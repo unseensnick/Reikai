@@ -152,10 +152,10 @@ class MangaReaderViewModelHarness private constructor(
     /**
      * Opens [chapterId] of [manga], waits for the first chapter to land, then asks [probe]. [preferences]
      * seeds the store the reader, download and library settings read, by key. The page loader throws for
-     * a chapter in [failing], as a dropped connection does, and the sources in [incognito] are private. A
-     * source in [missingSources] resolves to a stub, as an uninstalled extension's does. The device is on
-     * Wi-Fi only when [wifi] is set, so by default the next chapter's eager preload is held. A first open
-     * that fails throws its error, unless [allowInitError] hands the failed state to [probe] instead.
+     * a chapter in [failing], as a dropped connection does; sources in [incognito] are private and those in
+     * [missingSources] resolve to a stub. The device is on Wi-Fi only when [wifi] is set, so by default the
+     * next chapter's eager preload is held. A first open that fails throws, unless [allowInitError] hands the
+     * failed state to [probe]. [restored] is the chapter and page a process death saved.
      */
     suspend fun <T> open(
         manga: Manga,
@@ -174,6 +174,7 @@ class MangaReaderViewModelHarness private constructor(
         onDownload: (List<Chapter>) -> Unit = {},
         onDelete: (List<Chapter>) -> Unit = {},
         onEnqueueDelete: (List<Chapter>) -> Unit = {},
+        restored: Pair<Long, Int>? = null,
         probe: suspend (ReaderViewModel, ReaderViewModel.State) -> T,
     ): T {
         val resolved = group ?: single(manga)
@@ -225,7 +226,7 @@ class MangaReaderViewModelHarness private constructor(
                         "chapter" to chapterId,
                         "source_scoped" to sourceScoped,
                         "launch_page" to launchPage,
-                    ),
+                    ) + restored?.let { (id, page) -> mapOf("chapter_id" to id, "page_index" to page) }.orEmpty(),
                 ).also { savedState = it },
                 context = mockk<Context>(relaxed = true),
                 sourceManager = sourceManager,
