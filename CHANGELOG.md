@@ -52,6 +52,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Chapters downloaded as CBZ now keep their pages in reading order inside the archive, so other comic apps read them in order (from Mihon).** Upstream: mihonapp/mihon#4208.
 - **A novel chapter whose read mark could not be saved keeps its download, and the failure is reported.**
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
+- **Re-reading a manga chapter now downloads ahead from the chapters after it instead of your earliest unread ones (from Komikku).**
 
 ### Reader
 
