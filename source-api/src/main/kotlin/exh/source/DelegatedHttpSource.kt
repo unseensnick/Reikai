@@ -249,6 +249,18 @@ abstract class DelegatedHttpSource(val delegate: HttpSource) : HttpSource() {
      */
     override fun getFilterList() = delegate.getFilterList()
 
+    // getRelatedMangaList stays unforwarded, so a subclass customises related titles through these
+    override val supportsRelatedMangas get() = delegate.supportsRelatedMangas
+
+    override val disableRelatedMangasBySearch get() = delegate.disableRelatedMangasBySearch
+
+    override val disableRelatedMangas get() = delegate.disableRelatedMangas
+
+    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+        ensureDelegateCompatible()
+        return delegate.fetchRelatedMangaList(manga)
+    }
+
     protected open fun ensureDelegateCompatible() {
         if (versionId != delegate.versionId || lang != delegate.lang) {
             throw IncompatibleDelegateException(

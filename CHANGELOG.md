@@ -146,6 +146,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A pull to refresh made just as a novel's first load stops spinning is no longer ignored.**
 - **A novel's word count and chapter search now read "1 of 1 chapter" rather than "1 of 1 chapters".**
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
+- **Related titles on a series from an enhanced source now include the ones its extension provides, and follow its opt-outs (from Komikku).**
 
 ### Merged series
 

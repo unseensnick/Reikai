@@ -199,6 +199,20 @@ class EnhancedHttpSource(
      */
     override fun getFilterList() = source().getFilterList()
 
+    override val supportsRelatedMangas get() = source().supportsRelatedMangas
+
+    override val disableRelatedMangasBySearch get() = source().disableRelatedMangasBySearch
+
+    override val disableRelatedMangas get() = source().disableRelatedMangas
+
+    override suspend fun fetchRelatedMangaList(manga: SManga) = source().fetchRelatedMangaList(manga)
+
+    override suspend fun getRelatedMangaList(
+        manga: SManga,
+        exceptionHandler: (Throwable) -> Unit,
+        pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
+    ) = source().getRelatedMangaList(manga, exceptionHandler, pushResults)
+
     fun source(): HttpSource {
         return if (Injekt.get<DelegateSourcePreferences>().delegateSources().get()) {
             enhancedSource
