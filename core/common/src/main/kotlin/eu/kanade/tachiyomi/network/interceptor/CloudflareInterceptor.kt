@@ -65,6 +65,16 @@ class CloudflareInterceptor(
     private fun markSolved(host: String) {
         solvedAt[host] = solveCount.incrementAndGet()
     }
+
+    // When each host's solve last gave up, on the same numbering. A request queued behind it fails with its error
+    // rather than open another WebView on the same challenge; one made after it gets its own attempt.
+    private val failedAt = ConcurrentHashMap<String, Long>()
+
+    private fun markFailed(host: String) {
+        failedAt[host] = solveCount.incrementAndGet()
+    }
+
+    private fun failedSince(url: HttpUrl, since: Long): Boolean = (failedAt[url.host] ?: 0L) > since
     // RK <--
 
     private val listenerScript = """
@@ -120,6 +130,11 @@ class CloudflareInterceptor(
                     if (cleared(challenged, clearance, since)) {
                         response.close()
                         return@underHostLock false
+                    }
+                    if (failedSince(challenged, since)) {
+                        response.close()
+                        // Fails as the solve it queued behind did, with the same page to open
+                        bypassing(request, response) { throw CloudflareBypassException() }
                     }
                     if (!prepareWebView()) {
                         // The server needs no WebView, so it is what a device without one is left with
@@ -260,7 +275,10 @@ class CloudflareInterceptor(
                     if (outcome is WebViewFetcher.Outcome.Failed) {
                         logcat(LogPriority.WARN, outcome.error) { "WebView fetch failed for $host" }
                     }
-                    if (outcome !is WebViewFetcher.Outcome.Served) throw e
+                    if (outcome !is WebViewFetcher.Outcome.Served) {
+                        markFailed(challengeUrl.host)
+                        throw e
+                    }
                     webViewFetcher.markServed(fetchRequest)
                     return@bypassing served(chain, outcome.response, since)
                 }
@@ -330,12 +348,14 @@ class CloudflareInterceptor(
         // need two sites redirecting into each other, which no browser follows.
         hostLocks.computeIfAbsent(hop.url.host) { ReentrantReadWriteLock() }.write {
             if (cleared(hop.url, challenged, since)) return@write
+            // Open in WebView then opens the page that is challenged, not the site that sent it there.
+            if (failedSince(hop.url, since)) throw CloudflareBypassException(hop.url)
             clearClearance(hop.url)
             try {
                 resolveWithWebView(hop, hop.url, clearance(hop.url))
                 markSolved(hop.url.host)
             } catch (_: CloudflareBypassException) {
-                // Open in WebView then opens the page that is challenged, not the site that sent it there.
+                markFailed(hop.url.host)
                 throw CloudflareBypassException(hop.url)
             }
         }
@@ -430,9 +450,11 @@ class CloudflareInterceptor(
             } else {
                 webview.addJavascriptInterface(
                     object {
+                        // RK: WebView calls this on its JavaBridge thread, so the event is handled on the main
+                        //     thread, as the isolated-world listener's is, where onPageFinished reads what it sets.
                         @Suppress("unused")
                         @JavascriptInterface
-                        fun postMessage(event: String) = onChallengeEvent(event)
+                        fun postMessage(event: String) = executor.execute { onChallengeEvent(event) }
                     },
                     "mihon",
                 )

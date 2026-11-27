@@ -2,7 +2,9 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import android.os.Handler
 import android.os.Looper
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.util.system.WebViewUtil
@@ -18,6 +20,7 @@ import io.mockk.unmockkAll
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.Protocol
@@ -31,10 +34,11 @@ import okio.BufferedSource
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import java.io.IOException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -156,24 +160,119 @@ class CloudflareInterceptorTest {
 
     @Test
     fun `a failed solve releases the host for the next request`() {
+        setFetcher(challengedFetcher())
         val failures = AtomicInteger()
-        every { interceptor["solve"](any<Interceptor.Chain>(), any<Request>(), any<Response>()) } answers {
-            solves.incrementAndGet()
-            if (failures.getAndIncrement() == 0) throw IOException("bypass failed")
+        every { interceptor["resolveWithWebView"](any<Request>(), any<HttpUrl>(), any<String>()) } answers {
+            if (failures.getAndIncrement() == 0) throw bypassFailure()
             clearance = "solved"
-            null
+            Unit
         }
         runCatching { interceptor.intercept(chain("https://site.example/a")) }
 
         runBounded { interceptor.intercept(chain("https://site.example/b")) }?.code shouldBe 200
     }
 
+    @Test
+    fun `requests queued behind a failed solve fail with it rather than solve again`() {
+        setFetcher(challengedFetcher())
+        failWebViewSolve()
+        val respond = allChallenged(4, ::server)
+
+        runAll(4) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
+
+        solves.get() shouldBe 1
+    }
+
+    @Test
+    fun `WebView fetches queued behind a failed solve of the site they were sent to do not solve it again`() {
+        val arrived = CountDownLatch(4)
+        // The mirror's pages are fetched in the WebView, which lands on the main site's challenge. Every fetch
+        // has landed before any solve starts, so each queues on the main site's lock.
+        setFetcher(
+            mockk {
+                every { serves(any()) } returns true
+                every { fetch(any(), any()) } answers {
+                    arrived.countDown()
+                    if (!arrived.await(5, TimeUnit.SECONDS)) missedMeeting.set(true)
+                    WebViewFetcher.Outcome.Served(
+                        challenge(secondArg<Request>().newBuilder().url("https://main.example/").build()),
+                    )
+                }
+            },
+        )
+        failWebViewSolve()
+
+        runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it")).close() }
+
+        solves.get() shouldBe 1
+    }
+
+    @Test
+    fun `a challenge event from the page-world bridge is handled on the main thread`() {
+        val main = Executors.newSingleThreadExecutor { Thread(it, "main").apply { isDaemon = true } }
+        CloudflareInterceptor::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .set(interceptor, main)
+        mockkStatic(WebViewFeature::class)
+        every { WebViewFeature.isFeatureSupported(any()) } returns false
+        val bridge = CompletableFuture<Any>()
+        // Loaded once the WebView is set up, the solve armed included.
+        val loaded = CompletableFuture<Unit>()
+        val webView = mockk<WebView>(relaxed = true) {
+            every { addJavascriptInterface(any(), any()) } answers { bridge.complete(firstArg()) }
+            every { loadUrl(any(), any()) } answers { loaded.complete(Unit) }
+        }
+        every { interceptor.createWebView(any()) } returns webView
+        // Armed, so every event reaches the solve's report, which shows the thread it was handled on.
+        val reportedOn = CompletableFuture<String>()
+        val armed = mockk<TurnstileSolver.Solve>(relaxed = true) {
+            every { report(any()) } answers { reportedOn.complete(Thread.currentThread().name) }
+        }
+        mockkObject(TurnstileSolver)
+        every { TurnstileSolver.attach(any(), any(), any(), any(), any(), any()) } returns armed
+        val prefs = CloudflareInterceptor::class.java.getDeclaredField("networkPreferences")
+            .apply { isAccessible = true }.get(interceptor) as NetworkPreferences
+        every { prefs.enableTurnstileSolver.get() } returns true
+        every { prefs.enableTurnstileBackgroundSolver.get() } returns false
+        val resolve = CloudflareInterceptor::class.java.declaredMethods.first { it.name == "resolveWithWebView" }
+            .apply { isAccessible = true }
+        val url = "https://site.example/page".toHttpUrl()
+        val solving = thread(isDaemon = true) {
+            runCatching { resolve.invoke(interceptor, Request.Builder().url(url).build(), url, null) }
+        }
+
+        // This test thread stands in for WebView's JavaBridge thread.
+        loaded.get(5, TimeUnit.SECONDS)
+        val page = bridge.get()
+        page.javaClass.getMethod("postMessage", String::class.java).invoke(page, "interactiveBegin")
+        val thread = reportedOn.get(5, TimeUnit.SECONDS)
+        solving.interrupt()
+        solving.join(TimeUnit.SECONDS.toMillis(5))
+        main.shutdownNow()
+
+        thread shouldBe "main"
+    }
+
+    private fun setFetcher(fetcher: WebViewFetcher) {
+        CloudflareInterceptor::class.java.getDeclaredField("webViewFetcher").apply { isAccessible = true }
+            .set(interceptor, fetcher)
+    }
+
+    // The WebView fetch a failed solve falls back to is challenged too, so the solve gives up.
+    private fun challengedFetcher(): WebViewFetcher = mockk {
+        every { serves(any()) } returns false
+        every { fetch(any(), any()) } returns WebViewFetcher.Outcome.Challenged
+    }
+
+    private fun bypassFailure(): Throwable =
+        Class.forName("eu.kanade.tachiyomi.network.interceptor.CloudflareBypassException")
+            .getDeclaredConstructor(HttpUrl::class.java).apply { isAccessible = true }
+            .newInstance(null) as Throwable
+
     // Every WebView solve gives up, as one that times out does.
     private fun failWebViewSolve() {
-        val bypassFailure = Class.forName("eu.kanade.tachiyomi.network.interceptor.CloudflareBypassException")
-            .getDeclaredConstructor(HttpUrl::class.java).apply { isAccessible = true }
         every { interceptor["resolveWithWebView"](any<Request>(), any<HttpUrl>(), any<String>()) } answers {
-            throw bypassFailure.newInstance(null) as Throwable
+            solves.incrementAndGet()
+            throw bypassFailure()
         }
     }
 

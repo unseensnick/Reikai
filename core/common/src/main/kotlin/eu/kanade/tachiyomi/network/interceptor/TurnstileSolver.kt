@@ -70,9 +70,8 @@ object TurnstileSolver {
         }
 
         /**
-         * Feeds one Cloudflare challenge event in. Does nothing while a probe is watching. Hops to
-         * the main thread because the caller's bridge delivers this on WebView's JavaBridge thread,
-         * and the solve presses keys at the WebView.
+         * Feeds one Cloudflare challenge event in. Does nothing while a probe is watching. Posted
+         * as one of the solve's timers, so an event arriving after [cancel] does nothing.
          */
         fun report(event: String) {
             if (onEvent != null) post(0) { onEvent?.invoke(event) }

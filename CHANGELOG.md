@@ -482,6 +482,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An enhanced source installed in its all-languages version now follows that version's description settings and lists alternative titles in every language.** It had read details as English and judged a series finished by its English chapters only.
 - **Requests that reach a site through WebView to get past Cloudflare no longer fail when several sites load at once.**
 - **A signed-in request that a Cloudflare-protected site redirects elsewhere is now followed through WebView too.**
+- **Requests waiting on a Cloudflare check that could not be passed now fail together instead of each trying it again in turn (from Komikku).** A library update from such a site no longer stalls for minutes.
+- **On older WebView versions, a failed Cloudflare check is no longer sometimes taken for a passed one (from Komikku).**
 - **Series from a self-hosted archive server on a newer version load their details again (from Komikku).**
 - **An extension repo whose address starts serving a different repo now says so on its card, instead of its extensions silently stopping updating (from Komikku).**
 - **A paged light-novel plugin's later pages now report a site that is down instead of showing an empty page.**
