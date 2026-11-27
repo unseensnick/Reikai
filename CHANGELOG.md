@@ -492,6 +492,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Screen readers now announce the Discord button on a repo's details as Open Discord.**
 - **Applying filters after clearing the search box no longer brings the old search text back (from Mihon).** Upstream: mihonapp/mihon#4244.
 - **Global search results now show up to three lines of a title, as Mihon's do.**
+- **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
 
 ### Updates & History
 

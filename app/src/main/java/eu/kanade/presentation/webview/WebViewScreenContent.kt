@@ -110,6 +110,7 @@ fun WebViewScreenContent(
     var currentUrl by remember { mutableStateOf(url) }
     var showCloudflareHelp by remember { mutableStateOf(false) }
     var isActive by remember { mutableStateOf(true) }
+    var isRendererGone by remember { mutableStateOf(false) } // RK
 
     DisposableEffect(Unit) {
         onDispose { isActive = false }
@@ -158,7 +159,8 @@ fun WebViewScreenContent(
                 if (url.startsWith("intent://")) return true
 
                 // Only send source headers to the source itself
-                if (request.url.host != headersHost) return false
+                // RK: hosts are case-insensitive, and Chromium hands over the lower-case one
+                if (!request.url.host.equals(headersHost, ignoreCase = true)) return false
 
                 // Only open valid web urls
                 if (url.startsWith("http") || url.startsWith("https")) {
@@ -172,6 +174,12 @@ fun WebViewScreenContent(
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // RK -->
+                // A popup window's WebView keeps this client and shares the renderer, so each reports its
+                // death; close the screen once, or the page under this one is popped too
+                if (isRendererGone) return true
+                isRendererGone = true
+                // RK <--
                 // Not handling it kills the app along with the page
                 logcat(LogPriority.ERROR) {
                     "WebView renderer gone: crashed=${detail.didCrash()}, " +
