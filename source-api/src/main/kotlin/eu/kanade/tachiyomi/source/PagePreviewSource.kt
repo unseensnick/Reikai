@@ -32,6 +32,9 @@ data class PagePreviewInfo(
     @Transient
     private val _progress: MutableStateFlow<Int> = MutableStateFlow(-1),
 ) : ProgressListener {
+    // A stable signature for extensions: a call leaving out the defaults compiles to a synthetic constructor
+    constructor(index: Int, imageUrl: String) : this(index, imageUrl, MutableStateFlow(-1))
+
     @Transient
     val progress = _progress.asStateFlow()
 
