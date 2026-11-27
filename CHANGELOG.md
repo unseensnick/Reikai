@@ -493,6 +493,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Applying filters after clearing the search box no longer brings the old search text back (from Mihon).** Upstream: mihonapp/mihon#4244.
 - **Global search results now show up to three lines of a title, as Mihon's do.**
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
+- **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
 
 ### Updates & History
 
