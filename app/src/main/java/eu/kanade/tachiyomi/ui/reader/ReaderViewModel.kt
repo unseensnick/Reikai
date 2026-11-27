@@ -1018,15 +1018,16 @@ class ReaderViewModel(
                 // RK <--
             } else {
                 // RK --> ordered by the group's shared chapter settings, the settings owner's, as the reader pages, not
-                // the member's own sort GetNextChapters reads. From the next chapter on, as upstream slices.
-                getNextChapters.await(nextChapterManga.id)
+                // the member's own sort GetNextChapters reads. Every chapter, read ones too, so a read next
+                // chapter is still found and the queue starts after it rather than at the earliest unread one.
+                getNextChapters.await(nextChapterManga.id, onlyUnread = false)
                     .inReadingOrder(mergedGroup.chapterSettingsOf(nextChapterManga))
-                    .let { unread -> unread.drop(unread.indexOfFirst { it.id == nextChapter.id }.coerceAtLeast(0)) }
                     // RK <--
                     .let { next -> navigable(next, nextChapter, forwardEligibility(next)) }
                     // RK: a source-scoped session on a merged series skips what another source read too.
                     .let { own ->
-                        chaptersToDownloadAhead(own, 0, downloadAheadAmount, groupFlags(own, readNow ?: own)::isRead)
+                        val from = own.indexOfFirst { it.id == nextChapter.id } // RK
+                        chaptersToDownloadAhead(own, from, downloadAheadAmount, groupFlags(own, readNow ?: own)::isRead)
                     }
             }
 
