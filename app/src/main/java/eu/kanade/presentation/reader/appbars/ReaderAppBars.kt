@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -131,6 +135,8 @@ fun ReaderAppBars(
     // RK <--
 ) {
     val backgroundColor = readerChromeColor() // RK: shared scrim (see ReaderChrome)
+    // RK: keeps the chapter navigator clear of a side navigation bar and a display cutout, as in landscape
+    val navigatorInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
 
     // RK --> measured on the bars' slots, which take their full size as they start to enter, so a text
     // renderer gets where they settle rather than every frame of the slide. A slot sliding out is not
@@ -196,7 +202,10 @@ fun ReaderAppBars(
                         exit = slideOutHorizontally(ReaderBarsSlideSpec) { if (sliderOnLeft) -it else it } +
                             fadeOut(ReaderBarsFadeSpec),
                     ) {
-                        Row {
+                        // RK: Start is the rail's own edge, since the layout direction above flips with its side
+                        Row(
+                            modifier = Modifier.windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Start)),
+                        ) {
                             Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
                             Box(
                                 modifier = Modifier.fillMaxHeight(),
@@ -278,6 +287,8 @@ fun ReaderAppBars(
             Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
                 if (chapterNavigatorType.isHorizontal()) {
                     ChapterNavigator(
+                        // RK
+                        modifier = Modifier.windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Horizontal)),
                         type = chapterNavigatorType,
                         onNextChapter = onNextChapter,
                         enabledNext = enabledNext,

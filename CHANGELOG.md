@@ -358,6 +358,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Read aloud no longer skips a paragraph when you tap Next just as one finishes.**
 - **Typing a novel reader setting's value now shows your locale's decimal mark in the dialog, as the setting does.** TalkBack also says the value opens that dialog.
 - **A custom novel reader colour you are picking now stays open through a rotation or unfold.** TalkBack also names each colour slider.
+- **In landscape with button navigation, the reader's chapter slider no longer sits under the navigation bar or a screen cutout (from Komikku).**
 
 ### Statistics
 
