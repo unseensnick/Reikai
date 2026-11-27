@@ -394,7 +394,9 @@ fun WebViewScreenContent(
                     webView.context.applyWebContentsDebugging()
                     // RK <--
 
-                    webView.setUserAgent(headers["user-agent"] ?: defaultUserAgentProvider())
+                    // RK: toWebViewHeaders keeps the source's casing, usually "User-Agent"
+                    val userAgent = headers.entries.firstOrNull { it.key.equals("user-agent", ignoreCase = true) }
+                    webView.setUserAgent(userAgent?.value ?: defaultUserAgentProvider())
                 },
                 onDispose = { webView ->
                     val window = windowStack.find { it.webView == webView }
