@@ -1,0 +1,7 @@
+-- How many of a backup's entries from one source are already on the device, by the address a
+-- restore matches them by, so the Restore screen can say what will merge before anything is written.
+countMangaOnDevice:
+SELECT count(*) FROM manga WHERE source_id = :source AND remote_url IN :urls;
+
+countNovelsOnDevice:
+SELECT count(*) FROM novels WHERE source = :source AND url IN :urls;

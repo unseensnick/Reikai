@@ -21,6 +21,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -41,15 +42,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import logcat.LogPriority
 import mihon.core.navigation.LocalNavigator
 import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.BackupRepo
 import reikai.data.backup.RestoreInstallPlan
+import reikai.data.backup.RestorePreview
+import reikai.data.backup.RestorePreviewReader
 import reikai.data.backup.StagedRestoreFiles
 import reikai.data.backup.lnreader.LnReaderBackupConverter
 import reikai.presentation.backup.restoreInstallItems
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.LazyColumnWithAction
@@ -100,6 +105,7 @@ fun RestoreBackupScreen(uri: String) {
                                     viewModel.toggle(option.setter, it)
                                 },
                                 enabled = option.enabled(state.options), // RK
+                                subtitle = state.preview?.let { previewLine(option.label, it) }, // RK
                             )
                         }
                     }
@@ -233,6 +239,7 @@ class RestoreBackupViewModel(
     private val context: Context,
     private val lnReaderConverter: LnReaderBackupConverter, // RK
     private val stagedFiles: StagedRestoreFiles, // RK
+    private val previewReader: RestorePreviewReader, // RK
 ) : ViewModel() {
 
     val state: StateFlow<RestoreBackupViewModel.State>
@@ -260,6 +267,11 @@ class RestoreBackupViewModel(
             }
             state.update { it.copy(restoreUri = prepared.uri.toString(), skippedLocal = prepared.skippedLocal) }
             validate(prepared.uri)
+            if (state.value.canRestore) {
+                runCatchingCancellable { previewReader.preview(prepared.uri) }
+                    .onSuccess { preview -> state.update { it.copy(preview = preview) } }
+                    .onFailure { logcat(LogPriority.WARN, it) { "Restore preview failed" } }
+            }
             // RK <--
         }
     }
@@ -357,6 +369,8 @@ class RestoreBackupViewModel(
         // The staged copy the restore reads, and the local novels an LNReader backup could not carry
         val restoreUri: String? = null,
         val skippedLocal: List<String> = emptyList(),
+        // What the restore would bring, once counted
+        val preview: RestorePreview? = null,
         // RK <--
     )
 }
@@ -376,3 +390,12 @@ private data class InvalidRestore(
     val uri: Uri? = null,
     val message: String,
 )
+
+// RK: what the preview counted for a section, under its checkbox
+@Composable
+private fun previewLine(section: StringResource, preview: RestorePreview): String? = when (section) {
+    MR.strings.label_library ->
+        stringResource(MR.strings.restore_preview_entries, preview.newEntries, preview.entriesOnDevice)
+    MR.strings.categories -> stringResource(MR.strings.restore_preview_categories, preview.newCategories)
+    else -> null
+}

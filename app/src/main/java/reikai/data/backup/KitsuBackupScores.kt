@@ -9,27 +9,39 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import reikai.domain.backup.KitsuBackupScoreScale
 
-// An entry with only its tracks (and a novel's source) decoded, so a pass that reads just those, the
-// restore's Kitsu scores and the pre-restore check, skips the chapters. The numbers are BackupManga's
-// and BackupNovel's, pinned by KitsuScoreRestoreConformanceTest and BackupFileValidatorTest.
+// An entry with only its address and tracks decoded, so a pass that reads just those, the restore's
+// Kitsu scores and the pre-restore check, skips the chapters. The numbers are BackupManga's and
+// BackupNovel's, pinned by KitsuScoreRestoreConformanceTest and BackupFileValidatorTest.
 @Serializable
-private class BackupMangaTracks(@ProtoNumber(18) val tracking: List<BackupTracking> = emptyList())
+private class BackupMangaTracks(
+    @ProtoNumber(1) val source: Long = 0,
+    @ProtoNumber(2) val url: String = "",
+    @ProtoNumber(18) val tracking: List<BackupTracking> = emptyList(),
+)
 
 @Serializable
 private class BackupNovelTracks(
     @ProtoNumber(1) val source: String = "",
+    @ProtoNumber(2) val url: String = "",
     @ProtoNumber(22) val tracking: List<BackupNovelTracking> = emptyList(),
 )
+
+/** An encoded entry's source, address and tracker ids, as the pre-restore check reads them. */
+class ScannedEntry<S>(val source: S, val url: String, val trackerIds: List<Long>)
+
+fun ProtoBuf.scannedManga(data: ByteArray): ScannedEntry<Long> =
+    decodeFromByteArray(BackupMangaTracks.serializer(), data).let { manga ->
+        ScannedEntry(manga.source, manga.url, manga.tracking.map { it.syncId.toLong() })
+    }
+
+fun ProtoBuf.scannedNovel(data: ByteArray): ScannedEntry<String> =
+    decodeFromByteArray(BackupNovelTracks.serializer(), data).let { novel ->
+        ScannedEntry(novel.source, novel.url, novel.tracking.map { it.trackerId })
+    }
 
 /** Each (tracker id, score) of the encoded manga entry [data]. */
 fun ProtoBuf.mangaTrackScores(data: ByteArray): List<Pair<Long, Double>> =
     decodeFromByteArray(BackupMangaTracks.serializer(), data).tracking.map { it.syncId.toLong() to it.score.toDouble() }
-
-/** The source and every tracker id of the encoded novel entry [data]. */
-fun ProtoBuf.novelSourceAndTrackerIds(data: ByteArray): Pair<String, List<Long>> {
-    val novel = decodeFromByteArray(BackupNovelTracks.serializer(), data)
-    return novel.source to novel.tracking.map { it.trackerId }
-}
 
 /** Each (tracker id, score) of the encoded novel entry [data]. */
 fun ProtoBuf.novelTrackScores(data: ByteArray): List<Pair<Long, Double>> =

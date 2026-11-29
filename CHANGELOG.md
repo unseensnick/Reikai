@@ -544,6 +544,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **Restore backup now shows how many series are new and how many are already on this device, and how many categories are new, before you restore.**
 - **Restore backup can keep the categories of series already in your library.** Tick Keep categories of series in your library; left off, the backup's categories apply as in Mihon.
 - **Restore backup now takes an LNReader backup's library novels, with their read chapters, bookmarks, progress, history and categories, but not its local novels or downloaded chapters.**
 

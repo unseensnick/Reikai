@@ -100,8 +100,7 @@ class NovelRestorer(
      */
     suspend fun restoreCategories(backupCategories: List<BackupNovelCategory>, sortOverridesStored: Boolean) {
         if (backupCategories.isEmpty()) return
-        val dbCategoryNames = categoryRepository.getAll(CategoryContentType.NOVEL).mapTo(HashSet()) { it.name }
-        val created = backupCategories.filter { it.name !in dbCategoryNames }.sortedBy { it.order }
+        val created = newCategories(backupCategories).sortedBy { it.order }
         // The database places each after every row of either library, and all of them or none land.
         categoryRepository.insertAll(
             created.map {
@@ -114,6 +113,12 @@ class NovelRestorer(
                 backup.manualBase?.let { BackedUpManualBase(backup.name, CategoryContentType.NOVEL, it) }
             },
         ) { categoryRepository.getAll(CategoryContentType.NOVEL) }
+    }
+
+    /** The backup's novel categories this device has no row for, which a restore adds, as the Restore screen counts. */
+    suspend fun newCategories(backupCategories: List<BackupNovelCategory>): List<BackupNovelCategory> {
+        val dbCategoryNames = categoryRepository.getAll(CategoryContentType.NOVEL).mapTo(HashSet()) { it.name }
+        return backupCategories.filter { it.name !in dbCategoryNames }
     }
 
     suspend fun restore(

@@ -36,18 +36,7 @@ class CategoriesRestorer(
     ) {
         if (backupCategories.isEmpty()) return
 
-        val dbCategories = getCategories.await()
-        // RK: grouped, not associateBy: one name can belong to several rows (a universal category and a
-        // manga one can share it), and associateBy silently kept only the last.
-        val dbCategoriesByName = dbCategories.groupBy { it.name }
-
-        val newCategories = backupCategories
-            // RK: a row of the same content type matches first, then any row with that name. The
-            // fallback keeps a backup made before the content type existed (every entry reads as
-            // manga) matching a category the user has since made universal, instead of adding a
-            // duplicate beside it. Each new row keeps the backup's content type.
-            .filter { dbCategoriesByName[it.name].orEmpty().preferring(it.contentType) == null }
-            .sortedBy { it.order }
+        val newCategories = newCategories(backupCategories).sortedBy { it.order } // RK
         // RK --> a category spanning both libraries whose name a novel-only row already holds brings only
         // its manga half: a universal row beside it would list the name twice in the novel library, and
         // the novel restore matches the existing novel row instead.
@@ -86,6 +75,18 @@ class CategoriesRestorer(
     }
 
     // RK -->
+
+    /** The backup's categories this device has no row for, which a restore adds, as the Restore screen counts. */
+    suspend fun newCategories(backupCategories: List<BackupCategory>): List<BackupCategory> {
+        // Grouped, not associateBy: one name can belong to several rows (a universal category and a manga
+        // one can share it), and associateBy silently kept only the last.
+        val dbCategoriesByName = getCategories.await().groupBy { it.name }
+        // A row of the same content type matches first, then any row with that name. The fallback keeps a
+        // backup made before the content type existed (every entry reads as manga) matching a category the
+        // user has since made universal, instead of adding a duplicate beside it.
+        return backupCategories.filter { dbCategoriesByName[it.name].orEmpty().preferring(it.contentType) == null }
+    }
+
     // Reikai 0.3.0 to 0.3.2 wrote the override bit before the marker. Bit 1 is Mihon's retired display mode
     // and nothing Reikai writes, and bit 0 alone may be that mode too, so only a file Reikai wrote is trusted.
     private fun overrideBitTrusted(

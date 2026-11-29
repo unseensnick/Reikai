@@ -16,8 +16,8 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.FOREIGN_MERGED_SOURCE_ID
 import reikai.data.backup.RestoreInstallPlan
 import reikai.data.backup.RestoreInstallSources
-import reikai.data.backup.mangaTrackScores
-import reikai.data.backup.novelSourceAndTrackerIds
+import reikai.data.backup.scannedManga
+import reikai.data.backup.scannedNovel
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.domain.source.service.SourceManager
 
@@ -108,12 +108,12 @@ class BackupFileValidator(
         try {
             BackupProtoReader(context).read(uri) { fieldNumber, data ->
                 when (fieldNumber) {
-                    BackupFields.MANGA -> parser.mangaTrackScores(data).forEach { scanned.trackerIds.add(it.first) }
+                    BackupFields.MANGA -> scanned.trackerIds.addAll(parser.scannedManga(data).trackerIds)
                     BackupFields.SOURCES ->
                         scanned.backupSources.add(parser.decodeFromByteArray(BackupSource.serializer(), data))
-                    BackupFields.NOVELS -> parser.novelSourceAndTrackerIds(data).let { (source, trackerIds) ->
-                        scanned.novelSources.add(source)
-                        scanned.trackerIds.addAll(trackerIds)
+                    BackupFields.NOVELS -> parser.scannedNovel(data).let {
+                        scanned.novelSources.add(it.source)
+                        scanned.trackerIds.addAll(it.trackerIds)
                     }
                     BackupFields.NOVEL_SOURCES -> parser.decodeFromByteArray(BackupNovelSource.serializer(), data).let {
                         scanned.novelSourceNames[it.sourceId] = it.name
