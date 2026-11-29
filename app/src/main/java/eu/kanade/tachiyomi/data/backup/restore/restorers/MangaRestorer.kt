@@ -107,11 +107,15 @@ class MangaRestorer(
                 nextUpdate = restoredNextUpdate(manga.nextUpdate, nextUpdate, currentFetchWindow)
             }
         }
-        // RK: a local series' volume order and names, by its folder, as the novel restore keeps them
+        // RK --> a local series' volume order and names, by its folder, as the novel restore keeps them, and its
+        // Loose files mode unless the device chose one of its own (the default stores no row)
+        val deviceLoose = localVolumes.loadedLooseFiles()
         backupMangas.forEach {
             it.restoreLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, it.url)
-            it.looseFiles?.let { mode -> localVolumes.setLooseFiles(it.url, LooseFiles.of(mode)) }
+            val mode = it.looseFiles
+            if (mode != null && it.url !in deviceLoose) localVolumes.setLooseFiles(it.url, LooseFiles.of(mode))
         }
+        // RK <--
     }
 
     // RK --> merge groups and custom info restore

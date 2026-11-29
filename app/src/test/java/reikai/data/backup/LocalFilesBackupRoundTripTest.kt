@@ -188,6 +188,27 @@ class LocalFilesBackupRoundTripTest {
         }
     }
 
+    @Test
+    fun `a Loose files mode this device chose wins over the backup's`() = runTest {
+        val before = Db.create()
+        val after = Db.create()
+        try {
+            val volumes = LocalVolumeRepositoryImpl(before.database, backgroundScope)
+            Type.MANGA.seedSeries(before.driver, id = 1, url = SERIES)
+            volumes.setLooseFiles(SERIES, LooseFiles.EACH_ITS_OWN)
+            val wire = Type.MANGA.backUp(before.database, volumes)
+            val restored = LocalVolumeRepositoryImpl(after.database, backgroundScope)
+            restored.setLooseFiles(SERIES, LooseFiles.NO_VOLUME)
+
+            Type.MANGA.restore(after.database, wire, restored)
+
+            restored.loadedLooseFiles() shouldBe mapOf(SERIES to LooseFiles.NO_VOLUME)
+        } finally {
+            before.driver.close()
+            after.driver.close()
+        }
+    }
+
     data class Restored(
         val newId: Long,
         val volumes: List<LocalVolume>?,
