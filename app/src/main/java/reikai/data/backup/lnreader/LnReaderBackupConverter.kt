@@ -12,6 +12,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -59,25 +61,35 @@ class LnReaderBackupConverter(
         val sources = LinkedHashSet<String>()
         // Among the staged copies, so it outlives a restart as the file a restore reads does.
         val file = stagedFiles.newFile()
-        GZIPOutputStream(file.outputStream()).use { out ->
-            reader.forEachImported(onLocal = { skippedLocal += it }) { novel ->
-                sources += novel.pluginId
-                out.write(BackupFields.NOVELS, BackupNovel.serializer(), novel.toImportedNovel(header.categories, zone))
+        // A conversion that fails or is cancelled partway leaves no half-written file among the copies.
+        try {
+            GZIPOutputStream(file.outputStream()).use { out ->
+                reader.forEachImported(onLocal = { skippedLocal += it }) { novel ->
+                    sources += novel.pluginId
+                    out.write(
+                        BackupFields.NOVELS,
+                        BackupNovel.serializer(),
+                        novel.toImportedNovel(header.categories, zone),
+                    )
+                }
+                importedCategories(header.categories).forEach {
+                    out.write(BackupFields.NOVEL_CATEGORIES, BackupNovelCategory.serializer(), it)
+                }
+                sources.forEach { id ->
+                    out.write(
+                        BackupFields.NOVEL_SOURCES,
+                        BackupNovelSource.serializer(),
+                        BackupNovelSource(plugins[id]?.name.orEmpty(), id),
+                    )
+                }
+                pluginPreferences(header.plugins).forEach {
+                    out.write(BackupFields.PREFERENCES, BackupPreference.serializer(), it)
+                }
+                BackupProtoWriter.writeFormatMarkers(out, parser)
             }
-            importedCategories(header.categories).forEach {
-                out.write(BackupFields.NOVEL_CATEGORIES, BackupNovelCategory.serializer(), it)
-            }
-            sources.forEach { id ->
-                out.write(
-                    BackupFields.NOVEL_SOURCES,
-                    BackupNovelSource.serializer(),
-                    BackupNovelSource(plugins[id]?.name.orEmpty(), id),
-                )
-            }
-            pluginPreferences(header.plugins).forEach {
-                out.write(BackupFields.PREFERENCES, BackupPreference.serializer(), it)
-            }
-            BackupProtoWriter.writeFormatMarkers(out, parser)
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { file.delete() }
+            throw e
         }
         Converted(file.toUri(), skippedLocal)
     }

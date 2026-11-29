@@ -37,12 +37,14 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.BackupRepo
@@ -240,6 +242,7 @@ class RestoreBackupViewModel(
     private val lnReaderConverter: LnReaderBackupConverter, // RK
     private val stagedFiles: StagedRestoreFiles, // RK
     private val previewReader: RestorePreviewReader, // RK
+    @AppCoroutineScope private val appScope: CoroutineScope, // RK
 ) : ViewModel() {
 
     val state: StateFlow<RestoreBackupViewModel.State>
@@ -257,8 +260,10 @@ class RestoreBackupViewModel(
         viewModelScope.launchIO {
             // RK --> the app's own copy, converted first when it is an LNReader backup, is what validates and
             // restores, so a restarted restore still reads it
+            // Held in the state as soon as it exists, so a failed conversion or a closed screen still deletes it.
             val prepared = runCatchingCancellable {
                 val staged = stagedFiles.stage(uri.toUri())
+                state.update { it.copy(restoreUri = staged.toString()) }
                 lnReaderConverter.convertIfLnReader(staged)?.also { stagedFiles.discard(staged) }
                     ?: LnReaderBackupConverter.Converted(staged, emptyList())
             }.getOrElse {
@@ -293,7 +298,8 @@ class RestoreBackupViewModel(
     private var restoreStarted = false
 
     override fun onCleared() {
-        if (!restoreStarted) state.value.restoreUri?.let { stagedFiles.discard(it.toUri()) }
+        // On the app scope: a delete is disk I/O, kept off Main, and must outlive the cleared model.
+        if (!restoreStarted) state.value.restoreUri?.let { appScope.launchIO { stagedFiles.discard(it.toUri()) } }
     }
 
     fun startRestore() {
