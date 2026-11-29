@@ -7,5 +7,5 @@ package reikai.data
 const val MAX_SQL_IDS_PER_QUERY = 500
 
 /** Every row [read] returns for [ids], one statement per [MAX_SQL_IDS_PER_QUERY] of them. */
-suspend fun <T> readInChunks(ids: Collection<Long>, read: suspend (List<Long>) -> List<T>): List<T> =
+suspend fun <I, T> readInChunks(ids: Collection<I>, read: suspend (List<I>) -> List<T>): List<T> =
     ids.chunked(MAX_SQL_IDS_PER_QUERY).flatMap { read(it) }

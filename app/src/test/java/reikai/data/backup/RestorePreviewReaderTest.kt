@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.category.CategoryContentType
@@ -46,6 +47,22 @@ class RestorePreviewReaderTest {
             device.categories.insert(NewCategory(name = "Reading", flags = 0, contentType = type.contentType))
 
             val preview = preview(device, type.category("Reading", 1), type.category("Later", 2))
+
+            preview.newCategories shouldBe 1
+        }
+    }
+
+    @Test
+    fun `a category both libraries share counts once, as the restore adds it once`() = runTest {
+        MangaRestoreHarness.create().use { device ->
+            val shared = BackupCategory(name = "Shared", order = 1, contentType = CategoryContentType.UNIVERSAL)
+
+            val preview = preview(
+                device,
+                BackupFields.CATEGORIES to ProtoBuf.encodeToByteArray(BackupCategory.serializer(), shared),
+                BackupFields.NOVEL_CATEGORIES to
+                    ProtoBuf.encodeToByteArray(BackupNovelCategory.serializer(), BackupNovelCategory("Shared", 1)),
+            )
 
             preview.newCategories shouldBe 1
         }

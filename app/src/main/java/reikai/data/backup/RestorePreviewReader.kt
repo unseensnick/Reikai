@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.domain.backup.RestorePreviewKeys
+import reikai.domain.category.CategoryContentType
 import tachiyomi.core.common.util.lang.withIOContext
 
 /** What restoring a backup would bring onto this device, counted before anything is written. */
@@ -48,21 +49,18 @@ class RestorePreviewReader(
             }
         }
         val entries = manga.values.sumOf { it.size } + novels.values.sumOf { it.size }
-        val existing = manga.entries.sumOf { (source, urls) ->
-            urls.chunked(LOOKUP_BATCH).sumOf { onDevice.mangaOnDevice(source, it) }
-        } + novels.entries.sumOf { (source, urls) ->
-            urls.chunked(LOOKUP_BATCH).sumOf { onDevice.novelsOnDevice(source, it) }
-        }
+        val existing = manga.entries.sumOf { (source, urls) -> onDevice.mangaOnDevice(source, urls) } +
+            novels.entries.sumOf { (source, urls) -> onDevice.novelsOnDevice(source, urls) }
+        val newManga = categoriesRestorer.newCategories(categories)
+        // A backup lists a universal category with both libraries' categories, and the manga half's restore adds
+        // it first, so the novel half's then finds it already there.
+        val universal = newManga.filter { it.contentType == CategoryContentType.UNIVERSAL }.mapTo(HashSet()) { it.name }
         RestorePreview(
             newEntries = entries - existing,
             entriesOnDevice = existing,
-            newCategories = categoriesRestorer.newCategories(categories).size +
-                novelRestorer.newCategories(novelCategories).size,
+            newCategories = newManga.size + novelRestorer.newCategories(novelCategories).count {
+                it.name !in universal
+            },
         )
-    }
-
-    private companion object {
-        // Well under SQLite's bound-parameter limit.
-        const val LOOKUP_BATCH = 250
     }
 }
