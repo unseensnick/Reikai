@@ -42,7 +42,10 @@ class RepositoriesViewModelTest {
             getExtensionStores = mockk { every { subscribe() } returns flowOf(emptyList()) },
             addExtensionStore = mockk(),
             removeExtensionStore = mockk(),
-            extensionManager = mockk { every { storeStatuses } returns MutableStateFlow(emptyMap()) },
+            extensionManager = mockk {
+                every { storeStatuses } returns MutableStateFlow(emptyMap())
+                every { oversizedStoreMetadata } returns MutableStateFlow(emptySet())
+            },
             registries = mockk {
                 every { results } returns flowOf(emptyMap())
                 every { isRefreshing } returns MutableStateFlow(false)

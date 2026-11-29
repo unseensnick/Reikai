@@ -12,6 +12,12 @@ interface ExtensionStoreRepository {
 
     suspend fun upsert(store: ExtensionStore)
 
+    // RK -->
+
+    /** Adds a restored store while leaving any current row, including its signing key, intact. */
+    suspend fun insertIfMissing(store: ExtensionStore)
+    // RK <--
+
     suspend fun refreshAll(): StoreRefresh // RK: the stores reached, and those whose address serves another key
 
     // RK: fetchExtensions removed, ExtensionManager reads fetchExtensionsByStore

@@ -5,6 +5,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.source.service.SourcePreferences
 import mihon.domain.extension.model.ExtensionStore
+import reikai.domain.extension.signingKeys
 import tachiyomi.core.common.preference.getAndSet
 
 @Inject
@@ -14,7 +15,7 @@ class TrustExtension(
 ) {
 
     fun isTrusted(pkgInfo: PackageInfo, fingerprints: List<String>, stores: List<ExtensionStore>): Boolean {
-        val trustedFingerprints = stores.mapTo(HashSet()) { it.signingKey }
+        val trustedFingerprints = stores.signingKeys // RK: compare certificate fingerprints in canonical form
         val key = "${pkgInfo.packageName}:${PackageInfoCompat.getLongVersionCode(pkgInfo)}:${fingerprints.last()}"
         return trustedFingerprints.any { fingerprints.contains(it) } || key in preferences.trustedExtensions.get()
     }

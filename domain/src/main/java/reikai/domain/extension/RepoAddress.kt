@@ -6,6 +6,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** The signing key of a store that publishes none, which matches no extension's signature. */
 const val NO_SIGNING_KEY = "NO_SIGNING_KEY"
 
+private val sha256Fingerprint = Regex("""[0-9A-Fa-f]{64}|[0-9A-Fa-f]{2}([: -])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){30}""")
+
+/** Only well-formed SHA-256 fingerprints have equivalent spellings. Keep other store keys opaque. */
+fun canonicalizeSigningKey(key: String): String {
+    val trimmed = key.trim()
+    if (!sha256Fingerprint.matches(trimmed)) return key
+    return trimmed.filterNot { it == ':' || it == '-' || it == ' ' }.lowercase()
+}
+
 /** A store's key as a screen shows it: none for a keyless store. */
 fun shownSigningKey(key: String): String? = key.takeUnless { it == NO_SIGNING_KEY }
 
@@ -13,7 +22,7 @@ val ExtensionStore.hasSigningKey: Boolean get() = shownSigningKey(signingKey) !=
 
 /** The keys an apk from these stores can be signed with; a keyless store adds none. */
 val Collection<ExtensionStore>.signingKeys: Set<String>
-    get() = filter { it.hasSigningKey }.mapTo(HashSet()) { it.signingKey }
+    get() = filter { it.hasSigningKey }.mapTo(HashSet()) { it.canonicalSigningKey }
 
 /**
  * A name and website for a repo that publishes neither: a GitHub raw address names its owner and

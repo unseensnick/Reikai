@@ -9,7 +9,7 @@ import mihon.domain.extension.model.ExtensionStore
  * A store saved with no key yet (one carried over from a preference) takes whatever key it is served.
  */
 fun servesAnotherStore(savedKey: String, servedKey: String): Boolean =
-    shownSigningKey(savedKey) != null && servedKey != savedKey
+    shownSigningKey(savedKey) != null && canonicalizeSigningKey(servedKey) != canonicalizeSigningKey(savedKey)
 
 fun ExtensionStore.servesAnotherStore(servedKey: String): Boolean = servesAnotherStore(signingKey, servedKey)
 
@@ -28,12 +28,18 @@ data class RefusedStore(val indexUrl: String, val name: String, val servedKey: S
     companion object {
         fun decode(
             value: String,
-        ): RefusedStore? = runCatching { Json.decodeFromString<RefusedStore>(value) }.getOrNull()
+        ): RefusedStore? = runCatching { Json.decodeFromString<RefusedStore>(value) }
+            .getOrNull()
+            ?.let { it.copy(servedKey = canonicalizeSigningKey(it.servedKey)) }
     }
 }
 
 /** What a refresh of the saved stores found: the stores it [refused], and every store it [reached], those included. */
-data class StoreRefresh(val refused: List<RefusedStore>, val reached: Set<String>) {
+data class StoreRefresh(
+    val refused: List<RefusedStore>,
+    val reached: Set<String>,
+    val oversized: Set<String> = emptySet(),
+) {
     /**
      * The refusals to keep after it, given the ones [told] before and the stores still [saved]: its own, plus
      * any earlier one whose store it could not reach, since a list-url or legacy store's listing is refused by

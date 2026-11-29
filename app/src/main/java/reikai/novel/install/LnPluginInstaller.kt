@@ -4,7 +4,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import kotlinx.coroutines.async
@@ -16,9 +15,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import okhttp3.ResponseBody.Companion.asResponseBody
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
+import reikai.network.capRepositoryIndex
+import reikai.network.repositoryIndexRequest
 import reikai.novel.host.LnPluginHost
 import reikai.novel.host.LnPluginLoader
 import reikai.novel.host.loggableUrl
@@ -437,8 +439,8 @@ class LnPluginInstaller(
      * entries (typically: present a list and call [installFromUrl] for each chosen entry's `url`).
      */
     override suspend fun fetchRepo(repoJsonUrl: String): List<LnRegistryEntry> = withIOContext {
-        networkHelper.client.newCall(GET(repoJsonUrl)).awaitSuccess().use { res ->
-            LnRegistry.parse(res.body.string())
+        networkHelper.client.newCall(repositoryIndexRequest(repoJsonUrl)).awaitSuccess().use { res ->
+            LnRegistry.parse(res.body.source().capRepositoryIndex().asResponseBody(res.body.contentType()).string())
         }
     }
 }

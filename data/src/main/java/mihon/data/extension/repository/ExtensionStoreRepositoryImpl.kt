@@ -26,6 +26,7 @@ import reikai.domain.extension.NO_SIGNING_KEY
 import reikai.domain.extension.RefusedStore
 import reikai.domain.extension.StoreRefresh
 import reikai.domain.extension.servesAnotherStore
+import reikai.network.RepositoryIndexTooLargeException
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -77,10 +78,12 @@ class ExtensionStoreRepositoryImpl(
     override suspend fun refreshAll(): StoreRefresh { // RK: the stores reached and refused
         val refused = mutableListOf<RefusedStore>() // RK
         val reached = mutableSetOf<String>() // RK
+        val oversized = mutableSetOf<String>() // RK
         try {
             val refreshed = stores.first().mapNotNull { store ->
                 service.fetch(store.indexUrl)
                     .onFailure {
+                        if (it is RepositoryIndexTooLargeException) oversized += store.indexUrl // RK
                         logcat(LogPriority.ERROR, it) {
                             "Failed to refresh extension store '${store.name} (${store.indexUrl})'"
                         }
@@ -97,7 +100,7 @@ class ExtensionStoreRepositoryImpl(
                     }
                     // RK --> another store's index at this address never replaces the saved store
                     if (saved.servesAnotherStore(store.signingKey)) {
-                        refused += RefusedStore(indexUrl, saved.name, store.signingKey, store.name)
+                        refused += RefusedStore(indexUrl, saved.name, store.canonicalSigningKey, store.name)
                         return@forEach
                     }
                     // RK <--
@@ -111,7 +114,7 @@ class ExtensionStoreRepositoryImpl(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
         }
-        return StoreRefresh(refused, reached + refused.map { it.indexUrl }) // RK
+        return StoreRefresh(refused, reached + refused.map { it.indexUrl }, oversized) // RK
     }
 
     override suspend fun upsert(store: ExtensionStore) {
@@ -126,6 +129,21 @@ class ExtensionStoreRepositoryImpl(
             extensionListUrl = store.extensionListUrl,
         )
     }
+
+    // RK -->
+    override suspend fun insertIfMissing(store: ExtensionStore) {
+        database.extension_storeQueries.insertIfMissing(
+            indexUrl = store.indexUrl,
+            name = store.name,
+            badgeLabel = store.badgeLabel,
+            signingKey = store.signingKey,
+            contactWebsite = store.contact.website,
+            contactDiscord = store.contact.discord,
+            isLegacy = store.isLegacy,
+            extensionListUrl = store.extensionListUrl,
+        )
+    }
+    // RK <--
 
     // RK: fetchExtensions removed, ExtensionManager reads fetchExtensionsByStore
 

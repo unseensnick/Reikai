@@ -1,5 +1,7 @@
 package mihon.domain.extension.model
 
+import reikai.domain.extension.canonicalizeSigningKey
+
 data class ExtensionStore(
     val indexUrl: String,
     val name: String,
@@ -9,6 +11,9 @@ data class ExtensionStore(
     val isLegacy: Boolean,
     val extensionListUrl: String?,
 ) {
+    // RK: compare the fingerprint consistently without rewriting the repo's stored key.
+    val canonicalSigningKey: String = canonicalizeSigningKey(signingKey)
+
     data class Contact(
         val website: String,
         val discord: String?,

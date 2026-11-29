@@ -69,6 +69,16 @@ class RestoreExtensionInstallerTest {
     }
 
     @Test
+    fun `a trusted repo can spell the same certificate fingerprint differently at restore time`() = runTest {
+        val digest = "ab".repeat(32)
+        val formatted = digest.uppercase().chunked(2).joinToString(":")
+
+        installer(liveKey = formatted).addTrusted(ApprovedRepos(apps = mapOf(URL to digest)))
+
+        stored.single().signingKey shouldBe formatted
+    }
+
+    @Test
     fun `a trusted repo that changed its key since the Restore screen is not added`() = runTest {
         installer(liveKey = "other").addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
 

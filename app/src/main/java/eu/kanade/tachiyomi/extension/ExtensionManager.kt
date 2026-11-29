@@ -138,6 +138,9 @@ class ExtensionManager(
     /** Each store's outcome from the last [findAvailableExtensions], keyed by index URL; null before one. */
     val storeStatuses: StateFlow<Map<String, RepoStatus>?>
         field = MutableStateFlow<Map<String, RepoStatus>?>(null)
+
+    val oversizedStoreMetadata: StateFlow<Set<String>>
+        field = MutableStateFlow<Set<String>>(emptySet())
     // RK <--
 
     // RK --> loadMutex also keeps scans one at a time. A scan runs from three places on this scope, and
@@ -382,6 +385,7 @@ class ExtensionManager(
         val refresh = updateExtensionStores()
         val told = preferences.refusedExtensionStores.get().mapNotNullTo(HashSet(), RefusedStore::decode)
         val saved = extensionStoreRepository.getAll().mapTo(HashSet()) { it.indexUrl }
+        oversizedStoreMetadata.value = refresh.oversized intersect saved
         preferences.refusedExtensionStores.set(refresh.refusalsAfter(told, saved).mapTo(HashSet()) { it.encode() })
         val untold = refresh.refused.filter { it !in told }
         if (untold.isEmpty()) return
@@ -393,6 +397,10 @@ class ExtensionManager(
                 )
             }
         }
+    }
+
+    fun clearStoreMetadataError(indexUrl: String) {
+        oversizedStoreMetadata.update { it - indexUrl }
     }
 
     /** A refused store's listing is another store's, so it reads as refused, never as the saved store's. */
@@ -691,7 +699,7 @@ class ExtensionManager(
     private fun Extension.Installed.pickStore(
         available: List<Extension.Available> = availableExtensionListFlow.value, // RK: this apk kind's listings
     ): ExtensionStore? {
-        val signingStores = stores.filter { it.signingKey in signatures }
+        val signingStores = stores.filter { it.canonicalSigningKey in signatures } // RK
         val listedBy = available
             .filter { it.pkgName == pkgName }
             .mapTo(HashSet()) { it.store.indexUrl }
@@ -752,7 +760,7 @@ class ExtensionManager(
     ): StateFlow<List<Extension.Available>> {
         return combine(exhPreferences.isHentaiEnabled().changes()) { extensions, hentaiEnabled ->
             extensions
-                .groupBy { it.pkgName to it.store.signingKey }
+                .groupBy { it.pkgName to it.store.canonicalSigningKey } // RK
                 .values
                 .map { listings ->
                     listings.maxWith(compareBy<Extension.Available> { it.versionCode }.thenBy { it.libVersion })

@@ -1,5 +1,6 @@
 package reikai.novel.install
 
+import com.sun.net.httpserver.HttpServer
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.kotest.assertions.throwables.shouldThrow
@@ -12,7 +13,13 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.jupiter.api.Test
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.RepositoryIndexTooLargeException
+import java.net.InetSocketAddress
 
 /** A repo index is fetched the way Mihon fetches an extension store index (ExtensionStoreService.fetch). */
 class LnRegistryFetchTest {
@@ -33,8 +40,38 @@ class LnRegistryFetchTest {
                     .build()
             }
             .build()
+        return installer(client)
+    }
+
+    private fun installer(client: OkHttpClient): LnPluginInstaller {
         val network = mockk<NetworkHelper> { every { this@mockk.client } returns client }
         return LnPluginInstaller(network, mockk(), mockk(), mockk(), mockk(relaxed = true))
+    }
+
+    @Test
+    fun `a gzip encoded plugin registry is bounded after decompression`() = runTest {
+        val compressed = Buffer()
+        val spaces = ByteArray(8192) { ' '.code.toByte() }
+        GzipSink(compressed).buffer().use { gzip ->
+            gzip.writeUtf8("[]")
+            repeat((MAX_REPOSITORY_INDEX_BYTES / spaces.size).toInt()) { gzip.write(spaces) }
+        }
+        val bytes = compressed.readByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/plugins.min.json") { exchange ->
+                exchange.responseHeaders.set("Content-Encoding", "gzip")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            start()
+        }
+        try {
+            shouldThrow<RepositoryIndexTooLargeException> {
+                installer(OkHttpClient()).fetchRepo("http://127.0.0.1:${server.address.port}/plugins.min.json")
+            }
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

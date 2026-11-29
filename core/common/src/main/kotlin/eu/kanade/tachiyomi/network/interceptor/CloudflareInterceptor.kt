@@ -24,6 +24,7 @@ import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import reikai.network.RepositoryIndexTooLargeException
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -331,6 +332,7 @@ class CloudflareInterceptor(
                 e,
             )
         } catch (e: Exception) {
+            if (e is RepositoryIndexTooLargeException) throw e
             throw IOException(e)
         }
     }

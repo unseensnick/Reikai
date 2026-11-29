@@ -274,7 +274,7 @@ internal object ExtensionLoader {
                 isShared = extensionInfo.isShared,
                 contentWarning = ContentWarning.SAFE,
                 signatures = signatures,
-                store = stores.firstOrNull { it.signingKey in signatures },
+                store = stores.firstOrNull { it.canonicalSigningKey in signatures }, // RK
                 // RK -->
                 kind = extensionInfo.kind,
                 // RK <--
@@ -318,7 +318,7 @@ internal object ExtensionLoader {
         val versionName = pkgInfo.versionName
         val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
         val signatures = getSignatures(pkgInfo).orEmpty()
-        val store = stores.firstOrNull { it.signingKey in signatures }
+        val store = stores.firstOrNull { it.canonicalSigningKey in signatures } // RK
         val contentWarning = when {
             metaData == null -> ContentWarning.SAFE
             metaData.containsKey(METADATA_CONTENT_WARNING) -> {

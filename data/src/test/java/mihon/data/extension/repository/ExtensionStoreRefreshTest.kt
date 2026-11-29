@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.extension.RefusedStore
+import reikai.network.RepositoryIndexTooLargeException
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.IOException
@@ -88,6 +89,19 @@ class ExtensionStoreRefreshTest {
     }
 
     @Test
+    fun `a size failure is reported for only the affected store`() = runTest {
+        val service = mockk<ExtensionStoreService> {
+            coEvery { fetch(URL) } returns Result.failure(RepositoryIndexTooLargeException())
+            coEvery { fetch(OTHER_URL) } returns Result.failure(IOException("offline"))
+        }
+        val repository = ExtensionStoreRepositoryImpl(backgroundScope, service, database)
+        repository.insertFromPreference(URL, "Store")
+        repository.insertFromPreference(OTHER_URL, "Other")
+
+        repository.refreshAll().oversized shouldBe setOf(URL)
+    }
+
+    @Test
     fun `a store whose address now serves another key keeps its record and is reported`() = runTest {
         val service = mockk<ExtensionStoreService> {
             coEvery { fetch(URL) } returns Result.success(store(URL, "Other", signingKey = "other"))
@@ -98,6 +112,19 @@ class ExtensionStoreRefreshTest {
         val refused = repository.refreshAll().refused
 
         listOf(refused, nameOf(URL)) shouldBe listOf(listOf(RefusedStore(URL, "Store", "other", "Other")), "Store")
+    }
+
+    @Test
+    fun `a missing store can be added without replacing a row or signing key already at that address`() = runTest {
+        val repository = ExtensionStoreRepositoryImpl(backgroundScope, mockk(), database)
+        val existing = store(URL, "Current store", signingKey = "current")
+        val missing = store(OTHER_URL, "Missing store")
+        repository.upsert(existing)
+
+        repository.insertIfMissing(store(URL, "Backup store", signingKey = "backup"))
+        repository.insertIfMissing(missing)
+
+        repository.getAll().toSet() shouldBe setOf(existing, missing)
     }
 
     /** A refusal is lifted only by a refresh that reached the store, so one that could not keeps it. */

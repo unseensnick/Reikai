@@ -32,6 +32,9 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.RepositoryIndexTooLargeException
+import reikai.network.isRepositoryIndex
 import tachiyomi.core.common.util.system.logcat
 import java.io.IOException
 import java.util.Base64
@@ -191,6 +194,7 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
                 return collect(chain, request, id, inbox)
             } catch (e: IOException) {
                 main.post { if (!open.dead) proxy.postMessage(buildJsonObject { put("abort", id) }.toString()) }
+                if (e is RepositoryIndexTooLargeException) throw e
                 return Answer.Error(e.message ?: "aborted")
             }
         } finally {
@@ -208,6 +212,13 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FETCH_TIMEOUT_SECONDS)
         var head: JsonObject? = null
         val body = Buffer()
+        val repositoryIndex = request.isRepositoryIndex
+        val bodyLimit = if (repositoryIndex) MAX_REPOSITORY_INDEX_BYTES else MAX_BODY_BYTES
+        fun checkSize(size: Long) {
+            if (size <= bodyLimit) return
+            if (repositoryIndex) throw RepositoryIndexTooLargeException()
+            throw IOException("Response too large")
+        }
         while (true) {
             if (chain.call().isCanceled()) throw IOException("Canceled")
             if (System.nanoTime() > deadline) throw IOException("WebView fetch timed out")
@@ -217,17 +228,25 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             if (next["id"]?.jsonPrimitive?.content != id) continue
             when (next["kind"]?.jsonPrimitive?.content) {
                 "redirect" -> return Answer.Redirect()
+                "tooLarge" -> if (repositoryIndex) throw RepositoryIndexTooLargeException()
                 "error" -> {
                     val reason = next["message"]?.jsonPrimitive?.content?.take(64) ?: "error"
                     return Answer.Error(reason, fromPage = true)
                 }
                 "head" -> head = next.also {
-                    val length = it.headerPairs().firstOrNull { (n, _) -> n.equals("content-length", true) }
-                    if ((length?.second?.toLongOrNull() ?: 0L) > MAX_BODY_BYTES) throw IOException("Response too large")
+                    val headers = it.headerPairs()
+                    val encoded = headers.any { (n, v) ->
+                        n.equals("content-encoding", true) &&
+                            !v.equals("identity", true)
+                    }
+                    if (!repositoryIndex || !encoded) {
+                        val length = headers.firstOrNull { (n, _) -> n.equals("content-length", true) }
+                        checkSize(length?.second?.toLongOrNull() ?: 0L)
+                    }
                 }
                 "chunk" -> {
                     body.write(Base64.getDecoder().decode(next["data"]?.jsonPrimitive?.content.orEmpty()))
-                    if (body.size > MAX_BODY_BYTES) throw IOException("Response too large")
+                    checkSize(body.size)
                 }
                 "end" -> {
                     val done = head ?: return Answer.Error("no status")
@@ -486,9 +505,15 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
                     headers: list });
                   if (res.body) {
                     const reader = res.body.getReader();
+                    let received = 0;
                     for (;;) {
                       const { done, value } = await reader.read();
                       if (done) break;
+                      if (req.maxResponseBytes != null && (received += value.length) > req.maxResponseBytes) {
+                        send({ id, kind: 'tooLarge' });
+                        controller.abort();
+                        return;
+                      }
                       for (let i = 0; i < value.length; i += 196608) {
                         send({ id, kind: 'chunk', data: toBase64(value.subarray(i, i + 196608)) });
                       }

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.okio.decodeFromBufferedSource
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.Call
@@ -32,9 +33,15 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.utf8Size
 import org.jsoup.Jsoup
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.RepositoryIndexTooLargeException
+import reikai.network.capRepositorySolverEnvelope
+import reikai.network.isRepositoryIndex
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -176,11 +183,11 @@ class FlareSolverrClient(
     private fun speaksFlareSolverr(flareSolverrUrl: String): Boolean = flareSolverrBannerKept(flareSolverrUrl) == true
 
     // Null when the server gave no answer, which is never kept.
-    private fun flareSolverrBannerKept(flareSolverrUrl: String): Boolean? {
+    private fun flareSolverrBannerKept(flareSolverrUrl: String, boundedEnvelope: Boolean = false): Boolean? {
         val under = serverKey(flareSolverrUrl)
         bannerUnder?.takeIf { it.first == under }?.let { return it.second }
         if (bannerUnansweredAt?.let { it.first == under && now() - it.second < BANNER_RETRY_MS } == true) return null
-        val banner = flareSolverrBanner(flareSolverrUrl)
+        val banner = flareSolverrBanner(flareSolverrUrl, boundedEnvelope)
         if (banner == null) bannerUnansweredAt = under to now() else bannerUnder = under to banner
         return banner
     }
@@ -286,7 +293,12 @@ class FlareSolverrClient(
     }
 
     private fun resolveWithFlareSolverr(flareSolverrUrl: String, request: Request, cookieJar: CookieJar): Response =
-        runFlareSolverrRequest(flareSolverrUrl, request, cookieJar, ensureFlareSolverrSession(flareSolverrUrl))
+        runFlareSolverrRequest(
+            flareSolverrUrl,
+            request,
+            cookieJar,
+            ensureFlareSolverrSession(flareSolverrUrl, request.isRepositoryIndex),
+        )
 
     /**
      * Returns the shared FlareSolverr session id, or null when the server is sessionless (Byparr) or
@@ -294,7 +306,7 @@ class FlareSolverrClient(
      * solve still proceeds, just without the warm-cookie reuse a FlareSolverr session would give.
      * Only a banner that says "not FlareSolverr" is kept; a create that failed asks again next solve, a probe after BANNER_RETRY_MS.
      */
-    private fun ensureFlareSolverrSession(flareSolverrUrl: String): String? {
+    private fun ensureFlareSolverrSession(flareSolverrUrl: String, boundedEnvelope: Boolean): String? {
         if (!fsSessionsSupported && sessionlessUnder != serverKey(flareSolverrUrl)) fsSessionsSupported = true
         if (!fsSessionsSupported) return null
         fsSessionId?.let { return it }
@@ -304,7 +316,7 @@ class FlareSolverrClient(
             // Only real FlareSolverr implements sessions. Byparr is sessionless and 500s on
             // sessions.create (it has no url to navigate), spamming its console with a stack trace.
             // Probe the root banner so we attempt sessions.create only on FlareSolverr.
-            when (flareSolverrBannerKept(flareSolverrUrl)) {
+            when (flareSolverrBannerKept(flareSolverrUrl, boundedEnvelope)) {
                 null -> return@synchronized null
                 false -> {
                     sessionlessUnder = serverKey(flareSolverrUrl)
@@ -323,7 +335,10 @@ class FlareSolverrClient(
             val created = runCatching {
                 flareSolverrClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching false
-                    val parsed = json.decodeFromString(FlareSolverrResponse.serializer(), resp.body.string())
+                    val parsed = json.decodeFromString(
+                        FlareSolverrResponse.serializer(),
+                        resp.readSolverBody(boundedEnvelope),
+                    )
                     parsed.status == "ok"
                 }
             }.getOrDefault(false)
@@ -340,11 +355,11 @@ class FlareSolverrClient(
      * sessions.create command they can't handle. Null when the server gave no answer: unreachable, or a
      * server error such as a proxy's 502 while the solver boots.
      */
-    private fun flareSolverrBanner(flareSolverrUrl: String): Boolean? = runCatching {
+    private fun flareSolverrBanner(flareSolverrUrl: String, boundedEnvelope: Boolean): Boolean? = runCatching {
         val req = Request.Builder().url("${flareSolverrUrl.trimEnd('/')}/").get().build()
         flareSolverrClient.newCall(req).execute().use { resp ->
             if (resp.code >= 500) return@use null
-            resp.isSuccessful && resp.body.string().contains("FlareSolverr", ignoreCase = true)
+            resp.isSuccessful && resp.readSolverBody(boundedEnvelope).contains("FlareSolverr", ignoreCase = true)
         }
     }.getOrNull()
 
@@ -373,18 +388,24 @@ class FlareSolverrClient(
             .post(body)
             .build()
 
-        val fsResponse = flareSolverrClient.newCall(fsRequest).execute()
-        val fsBody = fsResponse.body.string()
-
-        // A solver answers every failure with an error status and says why in the body.
-        if (!fsResponse.isSuccessful) {
-            throw IOException(
-                listOfNotNull("FlareSolverr returned HTTP ${fsResponse.code}", flareSolverrFailureReason(fsBody))
-                    .joinToString(": "),
-            )
+        val result = flareSolverrClient.newCall(fsRequest).execute().use { fsResponse ->
+            val boundedEnvelope = request.isRepositoryIndex
+            // A solver answers every failure with an error status and says why in the body.
+            if (!fsResponse.isSuccessful) {
+                val reason = flareSolverrFailureReason(fsResponse.readSolverBody(boundedEnvelope))
+                throw IOException(
+                    listOfNotNull("FlareSolverr returned HTTP ${fsResponse.code}", reason).joinToString(": "),
+                )
+            }
+            if (boundedEnvelope) {
+                json.decodeFromBufferedSource(
+                    FlareSolverrResponse.serializer(),
+                    fsResponse.body.source().capRepositorySolverEnvelope(),
+                )
+            } else {
+                json.decodeFromString(FlareSolverrResponse.serializer(), fsResponse.body.string())
+            }
         }
-
-        val result = json.decodeFromString(FlareSolverrResponse.serializer(), fsBody)
         val solution = result.solutionOr { throw IOException("FlareSolverr error: $it") }
 
         // The site's own refusal is its answer, served as OkHttp would hand it over, so a source can
@@ -415,6 +436,11 @@ class FlareSolverrClient(
         return buildResponseFromFlareSolverr(request, solution)
     }
 
+    private fun Response.readSolverBody(boundedEnvelope: Boolean): String {
+        if (!boundedEnvelope) return body.string()
+        return body.source().capRepositorySolverEnvelope().asResponseBody(body.contentType()).string()
+    }
+
     /** The solution, or why the reply is not one: the rule the solve and the Test row both apply. */
     private inline fun FlareSolverrResponse.solutionOr(rejected: (String) -> Nothing): FlareSolverrSolution {
         if (status != "ok") rejected(message.ifBlank { "status: $status" })
@@ -433,6 +459,9 @@ class FlareSolverrClient(
         // the caller expects; HTML page sources are untouched (their <pre>, if any, isn't JSON).
         val unwrappedJson = unwrapBrowserJsonViewer(solution.response)
         val responseText = unwrappedJson ?: solution.response
+        if (request.isRepositoryIndex && responseText.utf8Size() > MAX_REPOSITORY_INDEX_BYTES) {
+            throw RepositoryIndexTooLargeException()
+        }
         val contentType = if (unwrappedJson != null) jsonMime.toString() else reportedContentType
 
         val body = responseText.toResponseBody(contentType.toMediaTypeOrNull())

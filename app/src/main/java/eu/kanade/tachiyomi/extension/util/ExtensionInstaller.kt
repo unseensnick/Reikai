@@ -94,7 +94,7 @@ class ExtensionInstaller(
                 val packageInfo = ExtensionLoader.getArchivePackageInfo(context, tmpFile)
                     ?.takeIf {
                         !extension.store.hasSigningKey ||
-                            extension.store.signingKey in ExtensionLoader.getSignatures(it).orEmpty()
+                            extension.store.canonicalSigningKey in ExtensionLoader.getSignatures(it).orEmpty() // RK
                     }
                 if (packageInfo == null) {
                     tmpFile.delete()

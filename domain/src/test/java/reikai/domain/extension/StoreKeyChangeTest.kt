@@ -14,8 +14,24 @@ class StoreKeyChangeTest {
     }
 
     @Test
+    fun `a change in fingerprint spelling does not change store identity`() {
+        val digest = "ab".repeat(32)
+        val formatted = digest.uppercase().chunked(2).joinToString(":")
+
+        store(formatted).servesAnotherStore(digest) shouldBe false
+    }
+
+    @Test
     fun `a refusal survives being saved and read back`() {
         RefusedStore.decode(refusal.encode()) shouldBe refusal
+    }
+
+    @Test
+    fun `a previously saved refusal reads with the canonical fingerprint`() {
+        val digest = "ab".repeat(32)
+        val saved = refusal.copy(servedKey = digest.uppercase().chunked(2).joinToString(":"))
+
+        RefusedStore.decode(saved.encode()) shouldBe refusal.copy(servedKey = digest)
     }
 
     /** The names come from a store's index, so any character must survive the round trip. */

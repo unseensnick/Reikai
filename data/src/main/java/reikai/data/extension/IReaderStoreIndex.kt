@@ -9,6 +9,7 @@ import mihon.domain.extension.model.ExtensionStore
 import okio.BufferedSource
 import reikai.domain.extension.NO_SIGNING_KEY
 import reikai.domain.extension.repoNameFromAddress
+import reikai.network.RepositoryIndexTooLargeException
 
 private const val INDEX_FILE = "/index.min.json"
 
@@ -46,7 +47,9 @@ val ExtensionStore.isIReaderIndex: Boolean get() = isLegacy && indexUrl.endsWith
  */
 fun readIReaderStore(indexUrl: String, source: BufferedSource, json: Json): ExtensionStore? {
     if (!indexUrl.endsWith(INDEX_FILE)) return null
-    val entries = runCatching { json.decodeFromBufferedSource<List<IReaderIndexEntry>>(source) }.getOrNull()
+    val entries = runCatching { json.decodeFromBufferedSource<List<IReaderIndexEntry>>(source) }
+        .onFailure { if (it is RepositoryIndexTooLargeException) throw it }
+        .getOrNull()
     if (entries.isNullOrEmpty()) return null
     val (name, website) = repoNameFromAddress(indexUrl)
     return ExtensionStore(

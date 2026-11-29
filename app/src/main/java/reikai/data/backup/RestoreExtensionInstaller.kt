@@ -11,6 +11,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.data.extension.service.ExtensionStoreService
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import reikai.domain.extension.canonicalizeSigningKey
 import reikai.novel.host.loggableUrl
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.registry.LnRegistryEntry
@@ -41,7 +42,9 @@ class RestoreExtensionInstaller(
             val live = storeService.fetch(url).getOrNull()
             when {
                 live == null -> failed += "Repo not added (unreachable): ${loggableUrl(url)}"
-                live.signingKey != key -> failed += "Repo not added (signing key changed): ${loggableUrl(url)}"
+                live.canonicalSigningKey != canonicalizeSigningKey(key) -> {
+                    failed += "Repo not added (signing key changed): ${loggableUrl(url)}"
+                }
                 else -> storeRepository.upsert(live)
             }
         }

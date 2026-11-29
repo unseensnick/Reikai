@@ -13,6 +13,8 @@ import okhttp3.Response
 import okio.Buffer
 import okio.BufferedSink
 import org.junit.jupiter.api.Test
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.repositoryIndexRequest
 import java.util.Base64
 
 class WebViewFetchTest {
@@ -34,6 +36,15 @@ class WebViewFetchTest {
         val value = "x'});navigator.serviceWorker.register('/sw.js');//"
 
         headersSent(get().header("X-Token", value).build()) shouldBe listOf("X-Token" to value)
+    }
+
+    @Test
+    fun `the bridge only receives a repository body limit for tagged requests`() {
+        val request = repositoryIndexRequest("https://www.example.com/index.json")
+
+        webViewFetchMessage("id", request, false)?.get("maxResponseBytes")?.jsonPrimitive?.content shouldBe
+            MAX_REPOSITORY_INDEX_BYTES.toString()
+        webViewFetchMessage("id", get().build(), false)?.get("maxResponseBytes").shouldBeNull()
     }
 
     @Test

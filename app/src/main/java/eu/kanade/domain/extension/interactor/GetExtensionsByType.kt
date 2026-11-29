@@ -78,7 +78,7 @@ internal fun partitionExtensions(
         .filter { extension ->
             installedSignatures[extension.pkgName].orEmpty().none {
                 // A keyless store's listing has no key to tell apart, so it hides behind any install
-                extension.store.signingKey in it || !extension.store.hasSigningKey
+                extension.store.canonicalSigningKey in it || !extension.store.hasSigningKey
             } &&
                 extension.contentWarning in enabledContentWarnings
         }
@@ -95,7 +95,7 @@ internal fun partitionExtensions(
         }
         .sortedWith(
             compareBy<Extension.Available, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
-                .thenBy { it.store.signingKey },
+                .thenBy { it.store.canonicalSigningKey },
         )
 
     // The listing that raised the update, so another store's listing of the same package never names it

@@ -17,6 +17,29 @@ class StoreSigningKeysTest {
     }
 
     @Test
+    fun `alternate spellings of a fingerprint contribute one signing key`() {
+        val digest = "ab".repeat(32)
+        val pairs = digest.uppercase().chunked(2)
+        val fingerprints = listOf(
+            digest,
+            digest.uppercase(),
+            pairs.joinToString(":"),
+            pairs.joinToString("-"),
+            pairs.joinToString(" "),
+        )
+
+        fingerprints.map(::store).signingKeys shouldBe setOf(digest)
+    }
+
+    @Test
+    fun `an invalid fingerprint keeps its exact identity`() {
+        val digest = "ab".repeat(32)
+        val malformed = digest.chunked(2).joinToString(":").replaceFirst(':', '_')
+
+        listOf(store(digest), store(malformed)).signingKeys shouldBe setOf(digest, malformed)
+    }
+
+    @Test
     fun `a store's key is shown as it is`() {
         shownSigningKey(KEY) shouldBe KEY
     }

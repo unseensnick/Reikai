@@ -236,7 +236,11 @@ private fun RepoCard(
             Text(
                 text = statusText(card),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (card.status is RepoStatus.Unreachable || card.status is RepoStatus.KeyChanged) {
+                color = if (
+                    card.status is RepoStatus.Unreachable ||
+                    card.status is RepoStatus.IndexTooLarge ||
+                    card.status is RepoStatus.KeyChanged
+                ) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -282,6 +286,7 @@ private fun RepoCard(
 private fun statusText(card: RepoCardUi): String = when (val status = card.status) {
     RepoStatus.Checking -> stringResource(MR.strings.repo_checking)
     is RepoStatus.Unreachable -> stringResource(MR.strings.repo_unreachable)
+    RepoStatus.IndexTooLarge -> stringResource(MR.strings.repo_index_too_large)
     is RepoStatus.KeyChanged -> stringResource(MR.strings.repo_key_changed)
     is RepoStatus.Reached -> when (card.format) {
         RepoFormat.STORE -> (status.manga + status.novels).let {
@@ -368,6 +373,9 @@ internal fun AddRepoDialog(
                         }
                         dialog.failed == AddRepoOutcome.UNREACHABLE -> {
                             { Text(text = stringResource(MR.strings.repo_add_unreachable)) }
+                        }
+                        dialog.failed == AddRepoOutcome.INDEX_TOO_LARGE -> {
+                            { Text(text = stringResource(MR.strings.repo_index_too_large)) }
                         }
                         dialog.failed != null -> {
                             { Text(text = stringResource(MR.strings.repo_add_failed)) }

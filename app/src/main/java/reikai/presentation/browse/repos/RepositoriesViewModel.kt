@@ -60,6 +60,7 @@ class RepositoriesViewModel(
         extensionManager.storeStatuses,
         prefs.addedRepoUrls().changes(),
         pluginStatuses,
+        extensionManager.oversizedStoreMetadata,
         ::repoCards,
     )
 
@@ -135,6 +136,7 @@ class RepositoriesViewModel(
             RepoFormat.PLUGINS -> registries.remove(card.address)
             RepoFormat.STORE -> viewModelScope.launchIO {
                 removeExtensionStore(card.address)
+                extensionManager.clearStoreMetadataError(card.address)
                 extensionManager.findAvailableExtensions()
             }
         }

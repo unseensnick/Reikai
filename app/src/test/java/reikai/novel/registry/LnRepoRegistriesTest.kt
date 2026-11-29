@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.NovelPreferences
+import reikai.network.RepositoryIndexTooLargeException
 import reikai.presentation.recents.EmittingPreferenceStore
 
 /** Each added repo is downloaded once per reason to, and keeps its own outcome. */
@@ -65,6 +66,26 @@ class LnRepoRegistriesTest {
         fetcher.fetchEach(listOf(REPO, DOWN_REPO)) shouldBe mapOf(
             REPO to LnRepoResult.Reached(listOf(ENTRY)),
             DOWN_REPO to LnRepoResult.Unreachable("HTTP 404"),
+        )
+    }
+
+    @Test
+    fun `an oversized refresh reports its size failure and preserves the last listing`() = runTest {
+        var failure: RepositoryIndexTooLargeException? = null
+        val registry = LnRepoRegistries(
+            LnRegistryFetcher { failure?.let { throw it } ?: listOf(ENTRY) },
+            prefs,
+        )
+        prefs.addedRepoUrls().set(setOf(REPO))
+        registry.results.first()
+
+        failure = RepositoryIndexTooLargeException()
+        registry.refresh()
+
+        registry.results.first().getValue(REPO) shouldBe LnRepoResult.Unreachable(
+            message = checkNotNull(failure.message),
+            lastGood = listOf(ENTRY),
+            indexTooLarge = true,
         )
     }
 

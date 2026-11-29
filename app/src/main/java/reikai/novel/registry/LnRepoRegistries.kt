@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import reikai.domain.novel.NovelPreferences
+import reikai.network.RepositoryIndexTooLargeException
 import reikai.novel.host.loggableUrl
 import reikai.novel.install.canonicalizePluginUrl
 import reikai.util.messageOrName
@@ -33,7 +34,11 @@ sealed interface LnRepoResult {
     data class Reached(val entries: List<LnRegistryEntry>) : LnRepoResult
 
     /** [lastGood] is what the repo last listed this session, null when it has not answered since launch. */
-    data class Unreachable(val message: String, val lastGood: List<LnRegistryEntry>? = null) : LnRepoResult
+    data class Unreachable(
+        val message: String,
+        val lastGood: List<LnRegistryEntry>? = null,
+        val indexTooLarge: Boolean = false,
+    ) : LnRepoResult
 }
 
 /** The entries to judge this repo by: its registry, or while it is down the listing it last gave. */
@@ -54,7 +59,7 @@ suspend fun LnRegistryFetcher.fetchEach(repos: Collection<String>): Map<String, 
                 onSuccess = { LnRepoResult.Reached(it) },
                 onFailure = {
                     logcat(LogPriority.WARN, it) { "LN repo fetch failed: ${loggableUrl(repo)}" }
-                    LnRepoResult.Unreachable(it.messageOrName)
+                    LnRepoResult.Unreachable(it.messageOrName, indexTooLarge = it is RepositoryIndexTooLargeException)
                 },
             )
             repo to result

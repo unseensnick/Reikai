@@ -12,8 +12,14 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.Request
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.RepositoryIndexTooLargeException
+import reikai.network.repositoryIndexRequest
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -34,11 +40,21 @@ class FlareSolverrSolveTest {
     @Volatile
     private var solution = """{"url": "https://site.example/", "status": 200, "response": "page"}"""
 
+    @Volatile
+    private var compressedEnvelope: ByteArray? = null
+
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             val body = if (exchange.requestURI.path == "/v1") {
                 val command = exchange.requestBody.readBytes().decodeToString().also { commands += it }
                 val created = "sessions.create" in command
+                val compressed = compressedEnvelope
+                if (!created && compressed != null) {
+                    exchange.responseHeaders.set("Content-Encoding", "gzip")
+                    exchange.sendResponseHeaders(200, compressed.size.toLong())
+                    exchange.responseBody.use { it.write(compressed) }
+                    return@createContext
+                }
                 if (created) """{"status": "ok"}""" else """{"status": "ok", "solution": $solution}"""
             } else {
                 bannerProbes.incrementAndGet()
@@ -65,6 +81,22 @@ class FlareSolverrSolveTest {
 
     private fun resolve(request: Request = page, cookieJar: CookieJar = CookieJar.NO_COOKIES) =
         client.resolve(request, cookieJar)
+
+    @Test
+    fun `a repository solve bounds a compressed solver envelope before decoding`() {
+        val request = repositoryIndexRequest("https://site.example/index.json")
+        resolve(request).use { it.body.string() } shouldBe "page"
+        val compressed = Buffer()
+        val spaces = ByteArray(8192) { ' '.code.toByte() }
+        GzipSink(compressed).buffer().use { gzip ->
+            gzip.writeByte('{'.code)
+            repeat((2 * MAX_REPOSITORY_INDEX_BYTES / spaces.size).toInt()) { gzip.write(spaces) }
+            gzip.writeUtf8(""""status": "ok", "solution": $solution}""")
+        }
+        compressedEnvelope = compressed.readByteArray()
+
+        shouldThrow<RepositoryIndexTooLargeException> { resolve(request).close() }
+    }
 
     @Test
     fun `the cookies forwarded are the ones the request's own client sends`() {

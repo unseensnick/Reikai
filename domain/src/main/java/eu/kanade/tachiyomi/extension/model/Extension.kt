@@ -67,7 +67,7 @@ sealed interface Extension {
          */
         fun canComeFrom(store: ExtensionStore, storeKeys: Set<String>): Boolean =
             if (store.hasSigningKey) {
-                store.signingKey in signatures
+                store.canonicalSigningKey in signatures
             } else {
                 signatures.none { it in storeKeys }
             }

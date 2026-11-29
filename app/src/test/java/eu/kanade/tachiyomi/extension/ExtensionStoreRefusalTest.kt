@@ -111,6 +111,18 @@ class ExtensionStoreRefusalTest {
         manager.storeStatuses.value?.get(URL) shouldBe RepoStatus.Reached(manga = 0, novels = 0)
     }
 
+    @Test
+    fun `a removed store drops its oversized metadata status`() = runTest {
+        val refresh = StoreRefresh(emptyList(), emptySet(), oversized = setOf(URL))
+        val manager = manager(savedKey = "key", refreshes = listOf(refresh))
+        manager.refreshStores()
+        manager.oversizedStoreMetadata.value shouldBe setOf(URL)
+
+        manager.clearStoreMetadataError(URL)
+
+        manager.oversizedStoreMetadata.value shouldBe emptySet()
+    }
+
     private fun refused() = StoreRefresh(listOf(refusal), reached = setOf(URL))
 
     private fun manager(savedKey: String, refreshes: List<StoreRefresh> = listOf(refused())): ExtensionManager {

@@ -11,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import reikai.network.RepositoryIndexTooLargeException
 import rx.Observable
 import rx.Producer
 import rx.Subscription
@@ -87,8 +88,11 @@ private suspend fun Call.await(callStack: Array<StackTraceElement>): Response {
         this.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isCancelled) return
-                val exception = IOException(e.message, e).apply { stackTrace = callStack }
+                // RK --> preserve the repository size error for its caller
+                val exception = if (e is RepositoryIndexTooLargeException) e else IOException(e.message, e)
+                exception.stackTrace = callStack
                 continuation.resumeWithException(exception)
+                // RK <--
             }
 
             override fun onResponse(call: Call, response: Response) {

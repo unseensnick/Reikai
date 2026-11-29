@@ -18,6 +18,15 @@ class ExtensionFindListingTest {
     }
 
     @Test
+    fun `a keyed store's listing matches the apk certificate regardless of fingerprint formatting`() {
+        val digest = "ab".repeat(32)
+        val formatted = digest.uppercase().chunked(2).joinToString(":")
+        val offered = listing(keyed.copy(signingKey = formatted))
+
+        installed(signedBy = digest).findListing(listOf(offered), storeKeys = setOf(digest)) shouldBe offered
+    }
+
+    @Test
     fun `the newest listing among the stores that sign the apk is the one taken`() {
         val older = listing(keyed, versionCode = 2)
         val newer = listing(keyed.copy(indexUrl = "https://b.example/index.min.json"), versionCode = 3)

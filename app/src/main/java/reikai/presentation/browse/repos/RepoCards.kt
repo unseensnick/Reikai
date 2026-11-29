@@ -7,6 +7,7 @@ import reikai.domain.extension.shownSigningKey
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.library.mixesContentTypes
+import reikai.network.RepositoryIndexTooLargeException
 import java.io.IOException
 
 enum class RepoFormat { STORE, PLUGINS }
@@ -46,6 +47,7 @@ fun repoCards(
     storeStatuses: Map<String, RepoStatus>?,
     pluginRepos: Set<String>,
     pluginStatuses: Map<String, RepoStatus>?,
+    oversizedStoreMetadata: Set<String> = emptySet(),
 ): List<RepoCardUi> {
     val storeCards = stores.map { store ->
         RepoCardUi(
@@ -55,7 +57,14 @@ fun repoCards(
             website = store.contact.website,
             discord = store.contact.discord,
             signingKey = shownSigningKey(store.signingKey),
-            status = storeStatuses?.get(store.indexUrl) ?: RepoStatus.Checking,
+            status = when (val status = storeStatuses?.get(store.indexUrl)) {
+                is RepoStatus.KeyChanged -> status
+                else -> if (store.indexUrl in oversizedStoreMetadata) {
+                    RepoStatus.IndexTooLarge
+                } else {
+                    status ?: RepoStatus.Checking
+                }
+            },
         )
     }
     val pluginCards = pluginRepos.map { url ->
@@ -75,7 +84,7 @@ fun repoCards(
 
 /**
  * Adds an address as whichever kind of repo it reads as. The plugin repo is tried first because that
- * fetch reads the whole body, which the HTTP cache then serves to the store attempt; the other way
+ * fetch can finish reading the body, which the HTTP cache then serves to the store attempt; the other way
  * round, the store attempt stops at the first byte, so nothing is cached and the address downloads twice.
  * Both failing to connect means the address was not reached, which reads differently from one that holds no repo.
  */
@@ -87,11 +96,15 @@ suspend fun addRepoOfEitherKind(
     if (plugin.isSuccess) return AddRepoOutcome.ADDED
     val store = addStore()
     if (store.isSuccess) return AddRepoOutcome.ADDED
-    return if (plugin.exceptionOrNull() is IOException && store.exceptionOrNull() is IOException) {
-        AddRepoOutcome.UNREACHABLE
-    } else {
-        AddRepoOutcome.NOT_A_REPO
+    val pluginFailure = plugin.exceptionOrNull()
+    val storeFailure = store.exceptionOrNull()
+    if (pluginFailure is RepositoryIndexTooLargeException || storeFailure is RepositoryIndexTooLargeException) {
+        return AddRepoOutcome.INDEX_TOO_LARGE
+    }
+    return when {
+        pluginFailure is IOException && storeFailure is IOException -> AddRepoOutcome.UNREACHABLE
+        else -> AddRepoOutcome.NOT_A_REPO
     }
 }
 
-enum class AddRepoOutcome { ADDED, UNREACHABLE, NOT_A_REPO }
+enum class AddRepoOutcome { ADDED, INDEX_TOO_LARGE, UNREACHABLE, NOT_A_REPO }

@@ -42,6 +42,19 @@ ON CONFLICT(index_url) DO UPDATE SET
     is_legacy = excluded.is_legacy,
     extension_list_url = excluded.extension_list_url;
 
+-- RK -->
+insertIfMissing:
+INSERT INTO extension_store(
+    index_url, name, badge_label, signing_key, contact_website, contact_discord, is_legacy,
+    extension_list_url
+)
+VALUES (
+    :indexUrl, :name, :badgeLabel, :signingKey, :contactWebsite, :contactDiscord, :isLegacy,
+    :extensionListUrl
+)
+ON CONFLICT(index_url) DO NOTHING;
+-- RK <--
+
 delete:
 DELETE FROM extension_store
 WHERE index_url = :indexUrl;

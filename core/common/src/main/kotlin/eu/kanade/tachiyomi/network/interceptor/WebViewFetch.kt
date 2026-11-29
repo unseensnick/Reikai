@@ -16,6 +16,8 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
 import okio.Buffer
+import reikai.network.MAX_REPOSITORY_INDEX_BYTES
+import reikai.network.isRepositoryIndex
 import java.util.Base64
 
 /*
@@ -57,6 +59,7 @@ internal fun webViewFetchMessage(id: String, request: Request, manualRedirect: B
         put("url", request.url.toString())
         put("method", method)
         put("redirect", if (manualRedirect) "manual" else "follow")
+        if (request.isRepositoryIndex) put("maxResponseBytes", MAX_REPOSITORY_INDEX_BYTES)
         // A page can only name a referrer on its own origin; the page sends none rather than its own.
         request.header("Referer")?.toHttpUrlOrNull()?.takeIf { isSameOrigin(it, request.url) }
             ?.let { put("referrer", it.toString()) }

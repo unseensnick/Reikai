@@ -11,6 +11,7 @@ import reikai.domain.extension.NO_SIGNING_KEY
 import reikai.domain.extension.RepoStatus
 import reikai.domain.extension.toRepoStatus
 import reikai.domain.library.ContentType
+import reikai.network.RepositoryIndexTooLargeException
 import java.io.IOException
 
 class RepoCardsTest {
@@ -25,6 +26,35 @@ class RepoCardsTest {
     fun `a store that could not be read is unreachable, not empty`() {
         Result.failure<List<Extension.Available>>(IllegalStateException("HTTP 404"))
             .toRepoStatus() shouldBe RepoStatus.Unreachable("HTTP 404")
+    }
+
+    @Test
+    fun `an oversized listing has its own status`() {
+        Result.failure<List<Extension.Available>>(RepositoryIndexTooLargeException())
+            .toRepoStatus() shouldBe RepoStatus.IndexTooLarge
+    }
+
+    @Test
+    fun `oversized metadata is visible even when the listing succeeds`() {
+        repoCards(
+            listOf(STORE),
+            storeStatuses = mapOf(STORE.indexUrl to RepoStatus.Reached(manga = 1, novels = 0)),
+            pluginRepos = emptySet(),
+            pluginStatuses = null,
+            oversizedStoreMetadata = setOf(STORE.indexUrl),
+        ).single().status shouldBe RepoStatus.IndexTooLarge
+    }
+
+    @Test
+    fun `a signing key refusal takes precedence over oversized metadata`() {
+        val refusal = RepoStatus.KeyChanged("Replacement")
+        repoCards(
+            listOf(STORE),
+            storeStatuses = mapOf(STORE.indexUrl to refusal),
+            pluginRepos = emptySet(),
+            pluginStatuses = null,
+            oversizedStoreMetadata = setOf(STORE.indexUrl),
+        ).single().status shouldBe refusal
     }
 
     @Test
@@ -124,6 +154,22 @@ class RepoCardsTest {
     fun `an address that is not a plugin repo is added as a store`() = runTest {
         addRepoOfEitherKind(
             addPluginRepo = { Result.failure(IllegalStateException()) },
+            addStore = { Result.success(Unit) },
+        ) shouldBe AddRepoOutcome.ADDED
+    }
+
+    @Test
+    fun `an oversized probe is reported when neither format can be added`() = runTest {
+        addRepoOfEitherKind(
+            addPluginRepo = { Result.failure(IOException("Plugin probe unavailable")) },
+            addStore = { Result.failure(RepositoryIndexTooLargeException()) },
+        ) shouldBe AddRepoOutcome.INDEX_TOO_LARGE
+    }
+
+    @Test
+    fun `an oversized plugin probe can fall back to a valid store`() = runTest {
+        addRepoOfEitherKind(
+            addPluginRepo = { Result.failure(RepositoryIndexTooLargeException()) },
             addStore = { Result.success(Unit) },
         ) shouldBe AddRepoOutcome.ADDED
     }

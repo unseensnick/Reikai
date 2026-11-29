@@ -4,7 +4,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.extension.model.Extension
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +21,13 @@ import mihon.domain.extension.model.ExtensionStore
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
-import reikai.data.extension.cappedAsStoreIndex
 import reikai.data.extension.isIReaderIndex
 import reikai.data.extension.readIReaderExtensions
 import reikai.data.extension.readIReaderStore
 import reikai.domain.extension.StoreKeyChangedException
 import reikai.domain.extension.servesAnotherStore
+import reikai.network.capRepositoryIndex
+import reikai.network.repositoryIndexRequest
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import kotlin.coroutines.cancellation.CancellationException
@@ -44,9 +44,11 @@ class ExtensionStoreService(
     private suspend fun fetchStore(indexUrl: String): Result<ExtensionStore> {
         var updatedIndexUrl: String = indexUrl
         return try {
-            val response = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess()
+            // RK --> bound the fetch and its transport fallback
+            val response = network.client.newCall(repositoryIndexRequest(updatedIndexUrl)).awaitSuccess()
+            // RK <--
             // RK: capped, so an oversized index fails the fetch
-            val store = response.body.source().decompressIfGzipped().cappedAsStoreIndex().use { source ->
+            val store = response.body.source().decompressIfGzipped().capRepositoryIndex().use { source ->
                 val networkStore = when (source.peek().readByte()) {
                     // "[..."
                     0x5B.toByte() -> run {
@@ -57,8 +59,9 @@ class ExtensionStoreService(
                         readIReaderStore(indexUrl, source.peek(), json)?.let { return Result.success(it) }
                         updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
                         // RK: capped
-                        val repo = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess()
-                        repo.body.source().cappedAsStoreIndex().use {
+                        val repo = network.client.newCall(repositoryIndexRequest(updatedIndexUrl)).awaitSuccess()
+                        repo.body.source().capRepositoryIndex().use {
+                            // RK
                             json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it)
                         }
                     }
@@ -91,9 +94,10 @@ class ExtensionStoreService(
     suspend fun getExtensions(store: ExtensionStore): Result<List<Extension.Available>> = withIOContext {
         try {
             val extensions = if (store.extensionListUrl != null) {
-                val response = network.client.newCall(GET(store.extensionListUrl!!)).awaitSuccess()
+                // RK: bound the transport fallback for the separate listing
+                val response = network.client.newCall(repositoryIndexRequest(store.extensionListUrl!!)).awaitSuccess()
                 // RK: capped
-                response.body.source().decompressIfGzipped().cappedAsStoreIndex().use { source ->
+                response.body.source().decompressIfGzipped().capRepositoryIndex().use { source ->
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore.ExtensionList>(source)
@@ -104,9 +108,9 @@ class ExtensionStoreService(
                         .toAvailableExtensions(store)
                 }
             } else if (!store.isLegacy) {
-                val response = network.client.newCall(GET(store.indexUrl)).awaitSuccess()
+                val response = network.client.newCall(repositoryIndexRequest(store.indexUrl)).awaitSuccess() // RK
                 // RK: capped
-                response.body.source().decompressIfGzipped().cappedAsStoreIndex().use { source ->
+                response.body.source().decompressIfGzipped().capRepositoryIndex().use { source ->
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore>(source)
@@ -120,15 +124,21 @@ class ExtensionStoreService(
                 }
                 // RK -->
             } else if (store.isIReaderIndex) {
-                network.client.newCall(GET(store.indexUrl)).awaitSuccess().body.source().cappedAsStoreIndex().use {
+                network.client.newCall(
+                    repositoryIndexRequest(store.indexUrl),
+                ).awaitSuccess().body.source().capRepositoryIndex().use {
                     readIReaderExtensions(store, it, json)
                 }
                 // RK <--
             } else {
                 val storeBaseUrl = store.indexUrl.removeSuffix("/repo.json")
-                val response = network.client.newCall(GET("$storeBaseUrl/index.min.json")).awaitSuccess()
+                // RK --> bound the transport fallback for legacy listings too
+                val response = network.client.newCall(
+                    repositoryIndexRequest("$storeBaseUrl/index.min.json"),
+                ).awaitSuccess()
+                // RK <--
                 // RK: capped
-                response.body.source().cappedAsStoreIndex().use { source ->
+                response.body.source().capRepositoryIndex().use { source ->
                     json.decodeFromBufferedSource<List<NetworkLegacyExtension>>(source)
                         .map { it.toAvailableExtension(store, storeBaseUrl) }
                 }

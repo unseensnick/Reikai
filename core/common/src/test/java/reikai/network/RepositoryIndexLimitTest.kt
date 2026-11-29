@@ -1,4 +1,4 @@
-package reikai.data.extension
+package reikai.network
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
@@ -8,18 +8,20 @@ import okio.Timeout
 import okio.blackholeSink
 import okio.buffer
 import org.junit.jupiter.api.Test
-import java.io.IOException
 
-class StoreIndexCapTest {
+class RepositoryIndexLimitTest {
 
     @Test
     fun `an index of exactly the cap is read whole`() {
-        zeros(MAX_STORE_INDEX_BYTES).cappedAsStoreIndex().readAll(blackholeSink()) shouldBe MAX_STORE_INDEX_BYTES
+        zeros(MAX_REPOSITORY_INDEX_BYTES).capRepositoryIndex().readAll(blackholeSink()) shouldBe
+            MAX_REPOSITORY_INDEX_BYTES
     }
 
     @Test
     fun `an index past the cap fails the read`() {
-        shouldThrow<IOException> { zeros(MAX_STORE_INDEX_BYTES + 1).cappedAsStoreIndex().readAll(blackholeSink()) }
+        shouldThrow<RepositoryIndexTooLargeException> {
+            zeros(MAX_REPOSITORY_INDEX_BYTES + 1).capRepositoryIndex().readAll(blackholeSink())
+        }
     }
 
     /** Generated as it is read, so the test never holds the index in memory. */
