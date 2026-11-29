@@ -185,6 +185,7 @@ class NovelReaderViewModel(
     // Dispatchers.IO in the app, which is what launchIO would have used. Passed in so a JVM test can
     // run the whole session on its own scheduler.
     @Assisted private val io: CoroutineDispatcher,
+    @Assisted startPosition: ChapterProgress.Percent? = null,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -198,6 +199,7 @@ class NovelReaderViewModel(
             savedState: SavedStateHandle,
             followSession: Boolean,
             io: CoroutineDispatcher,
+            startPosition: ChapterProgress.Percent?,
         ): NovelReaderViewModel
     }
 
@@ -291,11 +293,18 @@ class NovelReaderViewModel(
      * of it, which would otherwise see 0 while this initializer had not run.
      */
     private val openingChapterId: Long = savedState.get<LongArray>(SAVED_PLACE)?.get(0)
-        ?: spokenChapter()?.takeIf { followSession || readAloudSession.isSpoken(initialChapterId) }
+        ?: spokenChapter()?.takeIf {
+            startPosition == null &&
+                (followSession || readAloudSession.isSpoken(initialChapterId))
+        }
         ?: initialChapterId
 
     /** Whether the first load reopens after a process kill, which [newestStampedChapter] may move on. */
     private var restoringAfterKill = savedState.contains(SAVED_PLACE)
+    private var pendingStartPosition = startPosition.takeUnless { restoringAfterKill }
+
+    @Volatile
+    private var searchPreview = false
 
     /** Loading until the first chapter renders, so the host shows a spinner rather than a blank page.
      *  Declared above the init block that calls load(), which would otherwise write it before it exists. */
@@ -596,7 +605,7 @@ class NovelReaderViewModel(
     /** The renderer has started over on [generation]'s anchor, so what it reports is the reader's again. */
     fun rendererLanded(generation: Int) {
         val opened = currentChapterId
-        landing = NovelOpenLanding(opened) { id ->
+        landing = NovelOpenLanding(opened, protectOpeningPosition = searchPreview) { id ->
             val index = orderedIds.indexOf(id)
             index >= 0 && index < orderedIds.indexOf(opened)
         }
@@ -621,10 +630,14 @@ class NovelReaderViewModel(
         if (window.value.chapters.none { it.chapterId == id }) return
         val clamped = ChapterProgress.Percent.clamped(reported.hundredths)
         val wasLanding = !landing.settled
-        // In whole percents, so a landing still settling by a fraction of one is not the reader moving.
-        if (!landing.counts(id, clamped.wholePercent.toInt())) return
+        // Search previews already require user input, so a small movement can save their place.
+        val position = if (searchPreview) clamped.hundredths.toInt() else clamped.wholePercent.toInt()
+        if (!landing.counts(id, position)) return
         // The reader moved, so the chapter the renderer named while the landing held it now stands.
-        if (wasLanding && landing.settled) requestCrossing()
+        if (wasLanding && landing.settled) {
+            searchPreview = false
+            requestCrossing()
+        }
         latestReport = id to clamped
         if (id == currentChapterId) {
             val before = progress.value.wholePercent
@@ -1116,7 +1129,9 @@ class NovelReaderViewModel(
      * generation no window was published under, which closed the renderer's reports for good.
      */
     private suspend fun commitOpen(row: NovelChapter, text: NovelChapterText, bookmarked: Boolean) {
-        val opened = row.toLoadedChapter(text)
+        val saved = row.toLoadedChapter(text)
+        val match = pendingStartPosition?.takeIf { pendingChapterId == openingChapterId }
+        val opened = match?.let { saved.copy(progress = it) } ?: saved
         val around = neighboursOf(row.id)
         // A new generation tells the renderer to start over, and it closes reports until it has.
         val window = buildWindow(opened, around, openGeneration + 1)
@@ -1132,9 +1147,11 @@ class NovelReaderViewModel(
         chapter.value = opened
         if (!reloading) {
             progress.value = opened.progress
-            keepPlace(row.id, opened.progress)
+            searchPreview = match != null
+            keepPlace(row.id, saved.progress)
             latestTopLine = null
         }
+        pendingStartPosition = null
         openGeneration = window.generation
         visibleReport = openGeneration to opened.chapterId
         settleNeighbours(around)

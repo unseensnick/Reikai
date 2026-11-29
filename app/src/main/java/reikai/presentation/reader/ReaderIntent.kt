@@ -26,6 +26,7 @@ internal const val EXTRA_SOURCE_SCOPED = "source_scoped"
 
 /** The page a manga launch jumps to once, as ReaderViewModel reads it from its saved state. */
 internal const val EXTRA_LAUNCH_PAGE = "launch_page"
+internal const val EXTRA_NOVEL_START_POSITION = "novel_start_position"
 
 /**
  * Every novel launch's action. A PendingIntent is matched by its request code and its intent less the extras, so

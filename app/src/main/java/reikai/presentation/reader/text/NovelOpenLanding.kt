@@ -8,7 +8,11 @@ package reikai.presentation.reader.text
  * takes over only once the reader moves. A later one never waits, because the window grows below
  * without moving the reader, so reaching one takes a scroll.
  */
-class NovelOpenLanding(private val openedId: Long, private val isEarlier: (Long) -> Boolean) {
+class NovelOpenLanding(
+    private val openedId: Long,
+    private val protectOpeningPosition: Boolean = false,
+    private val isEarlier: (Long) -> Boolean,
+) {
 
     /** Set once the reader has moved, and never cleared: from there on, the renderer's word stands.
      *  Read off the thread the reports arrive on. */
@@ -24,7 +28,7 @@ class NovelOpenLanding(private val openedId: Long, private val isEarlier: (Long)
     private var moveArmed = false
 
     /** Whether [chapterId] may become the chapter being read. */
-    fun mayRead(chapterId: Long): Boolean = settled || !isEarlier(chapterId)
+    fun mayRead(chapterId: Long): Boolean = settled || (!protectOpeningPosition && !isEarlier(chapterId))
 
     /**
      * The reader dragged the page or pressed a key that scrolls it. That alone settles nothing, since
@@ -50,6 +54,7 @@ class NovelOpenLanding(private val openedId: Long, private val isEarlier: (Long)
             settled = true
             return true
         }
+        if (protectOpeningPosition) return false
         if (chapterId == openedId) {
             val first = openedAt ?: percent.also { openedAt = it }
             if (percent != first) settled = true

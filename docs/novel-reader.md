@@ -158,7 +158,7 @@ You can search the text of a novel's downloaded chapters, for example to find wh
 1. Type what to find and search.
 
 Each result shows the chapter, how many matches it has and a snippet around them.
-Tap one to open that chapter.
+Tap a snippet to open the chapter near that match. Tap the chapter title to open at your saved position.
 **Find with a pattern**, **Whole words only** and **Match case** work as they do in find and replace.
 
 Only downloaded chapters are searched.

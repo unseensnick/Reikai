@@ -314,6 +314,7 @@ class NovelWebViewport(
         }
         setOnGenericMotionListener { _, _ -> resumeVeil.isUp }
         setOnScrollChangeListener { _, _, y, _, oldY ->
+            if (fingerDown && y != oldY) callbacks.onReaderTurned()
             callbacks.onScrolled(y - oldY, fingerDown)
             viewScrollCaughtUp()
         }
@@ -937,6 +938,7 @@ class NovelWebViewport(
     /** Scrolls by a signed fraction of the screen (positive = forward), through the page's own
      *  relative animation so a volume press moves exactly as a tap does. */
     private fun scrollByFraction(fraction: Float) {
+        callbacks.onReaderTurned()
         webView.evaluateJavascript(
             "if (window.rkReader) rkReader.scrollSmoothlyBy(window.innerHeight * $fraction);",
             null,

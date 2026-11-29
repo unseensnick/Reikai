@@ -247,9 +247,15 @@ fun NovelChapterSearchScreen(novelId: Long, sourceScoped: Boolean) {
         onQueryChange = viewModel::updateQuery,
         onSearch = viewModel::search,
         onOptionsChange = viewModel::updateOptions,
-        onResultClick = { chapter ->
+        onResultClick = { chapter, startPosition ->
             context.startActivity(
-                ReaderActivity.newNovelIntent(context, chapter.novelId, chapter.id, sourceScoped),
+                ReaderActivity.newNovelIntent(
+                    context,
+                    chapter.novelId,
+                    chapter.id,
+                    sourceScoped,
+                    startPosition = startPosition,
+                ),
             )
         },
     )

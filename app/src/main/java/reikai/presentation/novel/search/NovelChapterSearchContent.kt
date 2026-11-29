@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import eu.kanade.presentation.components.SearchToolbar
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.ChapterSearchSnippet
 import reikai.presentation.novel.search.NovelChapterSearchRoute.SearchOptions
 import reikai.presentation.novel.search.NovelChapterSearchRoute.SearchResult
@@ -49,7 +50,7 @@ fun NovelChapterSearchContent(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onOptionsChange: (SearchOptions) -> Unit,
-    onResultClick: (NovelChapter) -> Unit,
+    onResultClick: (NovelChapter, ChapterProgress.Percent?) -> Unit,
 ) {
     Scaffold(
         topBar = { scrollBehavior ->
@@ -150,7 +151,7 @@ private fun SearchResults(
     state: State,
     totalChapters: Int,
     contentPadding: PaddingValues,
-    onResultClick: (NovelChapter) -> Unit,
+    onResultClick: (NovelChapter, ChapterProgress.Percent?) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -160,7 +161,7 @@ private fun SearchResults(
             SearchSummary(state = state, totalChapters = totalChapters)
         }
         items(items = state.results, key = { it.chapter.id }) { result ->
-            SearchResultItem(result = result, onClick = { onResultClick(result.chapter) })
+            SearchResultItem(result = result, onClick = { onResultClick(result.chapter, it) })
         }
     }
 }
@@ -216,15 +217,17 @@ private fun SearchSummary(
 @Composable
 private fun SearchResultItem(
     result: SearchResult,
-    onClick: () -> Unit,
+    onClick: (ChapterProgress.Percent?) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
             .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onClick(null) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = result.chapter.name,
                 style = MaterialTheme.typography.titleSmall,
@@ -240,13 +243,15 @@ private fun SearchResultItem(
             )
         }
         result.snippets.forEach { snippet ->
-            SnippetText(snippet = snippet)
+            SnippetText(snippet = snippet, onClick = {
+                onClick(ChapterProgress.Percent.of(snippet.position.toDouble()))
+            })
         }
     }
 }
 
 @Composable
-private fun SnippetText(snippet: ChapterSearchSnippet) {
+private fun SnippetText(snippet: ChapterSearchSnippet, onClick: () -> Unit) {
     val highlight = SpanStyle(
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Bold,
@@ -264,6 +269,7 @@ private fun SnippetText(snippet: ChapterSearchSnippet) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(top = MaterialTheme.padding.extraSmall),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(top = MaterialTheme.padding.extraSmall),
     )
 }

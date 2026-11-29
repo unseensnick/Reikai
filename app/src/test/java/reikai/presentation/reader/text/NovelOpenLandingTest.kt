@@ -109,4 +109,28 @@ class NovelOpenLandingTest {
         landing.counts(3L, 0)
         landing.mayRead(1L) shouldBe true
     }
+
+    @Test
+    fun `a search landing keeps the saved place while the renderer settles`() {
+        val preview = NovelOpenLanding(openedId = 2L, protectOpeningPosition = true) { it < 2L }
+
+        preview.counts(2L, 98) shouldBe false
+        preview.counts(2L, 100) shouldBe false
+    }
+
+    @Test
+    fun `a search landing does not finish the chapter just by showing its end`() {
+        val preview = NovelOpenLanding(openedId = 2L, protectOpeningPosition = true) { it < 2L }
+
+        preview.mayRead(2L) shouldBe false
+    }
+
+    @Test
+    fun `a search landing counts a change once the reader moves`() {
+        val preview = NovelOpenLanding(openedId = 2L, protectOpeningPosition = true) { it < 2L }
+        preview.counts(2L, 40)
+        preview.readerMoved()
+
+        preview.counts(2L, 41) shouldBe true
+    }
 }

@@ -179,6 +179,7 @@ class ReaderEngine(
      *  A continuous auto-scroll is held a moment first, so the reader sees where the scrub landed. */
     fun seek(progress: ChapterProgress) {
         holdForSeek()
+        provider.onReaderMoved()
         viewport.value?.seekTo(progress)
     }
 
