@@ -2,7 +2,7 @@
 
 ## Goal
 
-Restoring a backup shows what it holds before anything changes, never loses data already on the device, survives being interrupted, and ends with a report that can be reopened. It does this the same way for manga and novels (unseensnick/Reikai#121, unseensnick/Reikai#123).
+Restoring a backup shows what it holds before anything changes, survives being interrupted, and ends with a report that can be reopened. It does this the same way for manga and novels (unseensnick/Reikai#121, unseensnick/Reikai#123).
 
 ## Why
 
@@ -18,31 +18,25 @@ Backup creation was not touched. The extension fixes from the same work shipped 
 
 ## Approach
 
-In plain terms: work out the plan first, apply it one entry at a time inside a transaction that also records progress, and let a restart pick up where it stopped.
+In plain terms: keep Mihon's restore as it is, and add three things around it. Mihon restores by the sections the user ticks, merges each series already on the device, writes App settings over the device's when that section is ticked, and on a restart runs the whole restore again, which its merge rules make safe. None of that changes.
 
-1. **Preview from a staged copy.** Copy the chosen file once into app storage and read only that copy, so the preview and the restore see the same bytes. Count what would be added, merged or left alone, per content type and per section.
-2. **Merge into existing series, as Mihon does.** An entry on the device takes the backup's chapters, progress, tracking and categories through Mihon's merge path, and the device wins any field both sides set.
-3. **One "has a library" rule for both types.** The device has a library when it holds favourites, counted with their own data (progress, categories, tracking). A single kernel decides whether the device already has a library, and both content types call it. That decides whether library-wide settings from the backup are applied or kept.
-4. **A per-key settings guard.** The guard records which keys the user changed during the restore and keeps only those, rather than the whole file.
-5. **Run state in the database.** Each entry's restore and its journal row commit in one SQLDelight transaction. A restarted worker reads the journal, skips what is done, and replays merges and hidden-entry state for what was committed.
-6. **A best-effort report, by section.** A section that fails is recorded as failed with its reason, and the rest of the restore carries on. The report reads the journal, so it is correct after a process kill.
-7. **Lifecycle.** Cancel goes through WorkManager, not the screen's scope. Plugin and extension installs get a timeout, and a journal failure fails the run with a reason instead of leaving it half applied.
-8. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
+1. **A staged copy.** The chosen file is copied once into app storage, and the preview and the restore both read that copy. A restarted restore then never depends on the app still being allowed to read the file the user picked.
+2. **A preview.** Before anything is written, it counts, per section and per content type, what would be added and what would merge into a series already on the device.
+3. **A saved report.** Each run records what each section did and the entries that failed. It survives a process kill, since the run replays and rewrites it, and it reopens from Settings -> Data and storage.
+4. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
 
-Tests run the real `BackupRestorer` path against an in-memory database, parameterized over both content types where the code differs: restoring onto an existing series, a kill and restart mid-run, a settings edit during a run, and each fork's wire format. The spike's compatibility tests (`BackupForkCompatibilityTest`, `BackupLegacyForkTest`, `BackupKomikkuWireTest`) come back with this work.
+Tests run the real `BackupRestorer` path against an in-memory database. The spike's compatibility tests (`BackupForkCompatibilityTest`, `BackupLegacyForkTest`, `BackupKomikkuWireTest`) come back with this work.
 
 ## Key files
 
 - `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestorer.kt`: `restore`, the per-entry loop and Mihon's merge.
 - `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestoreWorker.kt`: the worker, cancel and restart.
-- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt`: app and source settings.
 - `app/src/main/java/reikai/data/backup/RestoreExtensionInstaller.kt`: extension and plugin installs during a restore.
 - `app/src/main/java/eu/kanade/presentation/more/settings/screen/data/RestoreBackupScreen.kt`: the entry screen for preview.
-- On `backup/restore-integration`: `RestorePreviewReader`, `RestoreRunJournal`, `RestorePreservation`, `RestoreGuardedPreferences`, `StagedRestoreArchive` and `RestoreReportScreen`, kept as reference. The preview and report UI can be reused; the journal, preservation and guard are what this plan replaces.
+- On `backup/restore-integration`: `StagedRestoreArchive`, `RestorePreviewReader`, `RestoreReviewReader` and `RestoreReportScreen` are reused. `RestoreRunJournal`, `RestorePreservation` and `RestoreGuardedPreferences` are not.
 
 ## Decisions & tradeoffs
 
-- A series already on the device is merged, not skipped, with the device winning any field both sides set, because skipping drops the backup's progress and tracking without saying so.
-- Having a library means favourites plus their own data. Cached browse entries and settings alone do not count, so they never block a restore.
+- The restore stays Mihon's. No "has a library" check on settings, no guard against an edit made during the run and no resume journal: App settings follow the checkbox as in Mihon, and a restarted run replays from the start, which the merge rules already make safe.
 - The spike was taken out rather than patched, because the faults were in the base (skip instead of merge, in-memory journal, per-file guard) and every screen above it depended on them.
 - The extension fixes shipped separately (`fix(extensions): bound repo indexes and normalize fingerprints`), since they shared hunks with the restore work but not its faults.
