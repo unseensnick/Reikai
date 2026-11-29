@@ -34,13 +34,19 @@ class RestoreCategoryGateConformanceTest {
         type.categoryNamesHanded(categories = true) shouldBe listOf("Reading")
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `the choice to keep library categories reaches the entry's restorer`(type: Type) = runTest {
+        type.restore(RestoreOptions(appSettings = false, keepLibraryCategories = true)).second shouldBe true
+    }
+
     enum class Type {
         MANGA {
-            override suspend fun categoryNamesHanded(categories: Boolean): List<String> {
-                var handed: List<String>? = null
+            override suspend fun restore(options: RestoreOptions): Pair<List<String>, Boolean> {
+                var handed: Pair<List<String>, Boolean>? = null
                 val restorer = mockk<MangaRestorer>(relaxed = true) {
-                    coEvery { restore(any(), any()) } answers {
-                        handed = secondArg<List<BackupCategory>>().map { it.name }
+                    coEvery { restore(any(), any(), any()) } answers {
+                        handed = secondArg<List<BackupCategory>>().map { it.name } to thirdArg<Boolean>()
                     }
                 }
                 restoreEncoded(
@@ -48,18 +54,18 @@ class RestoreCategoryGateConformanceTest {
                         backupManga = listOf(BackupManga(source = 1, url = "a", title = "T", categories = listOf(1L))),
                         backupCategories = listOf(BackupCategory(name = "Reading", order = 1)),
                     ),
-                    options(categories),
+                    options,
                     mangaRestorer = restorer,
                 )
                 return handed!!
             }
         },
         NOVELS {
-            override suspend fun categoryNamesHanded(categories: Boolean): List<String> {
-                var handed: List<String>? = null
+            override suspend fun restore(options: RestoreOptions): Pair<List<String>, Boolean> {
+                var handed: Pair<List<String>, Boolean>? = null
                 val restorer = mockk<NovelRestorer>(relaxed = true) {
-                    coEvery { restore(any(), any()) } answers {
-                        handed = secondArg<List<BackupNovelCategory>>().map { it.name }
+                    coEvery { restore(any(), any(), any()) } answers {
+                        handed = secondArg<List<BackupNovelCategory>>().map { it.name } to thirdArg<Boolean>()
                     }
                 }
                 restoreEncoded(
@@ -70,7 +76,7 @@ class RestoreCategoryGateConformanceTest {
                         ),
                         backupNovelCategories = listOf(BackupNovelCategory(name = "Reading", order = 1)),
                     ),
-                    options(categories),
+                    options,
                     novelRestorer = restorer,
                 )
                 return handed!!
@@ -78,10 +84,13 @@ class RestoreCategoryGateConformanceTest {
         },
         ;
 
-        /** Restores one entry filed in one backed-up category; the names handed to its restorer. */
-        abstract suspend fun categoryNamesHanded(categories: Boolean): List<String>
+        /**
+         * Restores one entry filed in one backed-up category; the category names and the keep choice
+         * handed to its restorer.
+         */
+        abstract suspend fun restore(options: RestoreOptions): Pair<List<String>, Boolean>
 
-        protected fun options(categories: Boolean) =
-            RestoreOptions(libraryEntries = true, categories = categories, appSettings = false)
+        suspend fun categoryNamesHanded(categories: Boolean): List<String> =
+            restore(RestoreOptions(libraryEntries = true, categories = categories, appSettings = false)).first
     }
 }

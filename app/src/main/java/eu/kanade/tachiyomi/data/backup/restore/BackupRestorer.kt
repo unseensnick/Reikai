@@ -469,7 +469,7 @@ class BackupRestorer(
                 PrefEraGrouping.Favorite(BackupNovelSourceRef(novel.url, novel.source), novel.title, novel.author)
                     .takeIf { novel.favorite }
             },
-            restore = { novelRestorer.restore(it, membershipCategories) },
+            restore = { novelRestorer.restore(it, membershipCategories, options.keepLibraryCategories) },
             title = { it.title },
             sourceName = { summary.novelSourceNames.backedUpSourceName(it.source) },
             isAdult = { adultContentChecker.adultNovelIdsAmong(listOf(it.toNovelImpl())).isNotEmpty() },
@@ -558,7 +558,11 @@ class BackupRestorer(
                 PrefEraGrouping.Favorite(BackupMangaSourceRef(manga.url, manga.source), manga.title, manga.author)
                     .takeIf { manga.favorite && !manga.isForeignMergedRow }
             },
-            restore = { if (!it.isForeignMergedRow) mangaRestorer.restore(listOf(it), backupCategories) },
+            restore = {
+                if (!it.isForeignMergedRow) {
+                    mangaRestorer.restore(listOf(it), backupCategories, options.keepLibraryCategories)
+                }
+            },
             title = { it.title },
             sourceName = { sourceMapping.backedUpSourceName(it.source) },
             isAdult = { adultContentChecker.adultIdsAmong(listOf(it.getMangaImpl())).isNotEmpty() },

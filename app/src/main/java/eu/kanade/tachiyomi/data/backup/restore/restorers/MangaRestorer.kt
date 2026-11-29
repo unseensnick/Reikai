@@ -63,6 +63,7 @@ class MangaRestorer(
     suspend fun restore(
         backupMangas: List<BackupManga>,
         backupCategories: List<BackupCategory>,
+        keepLibraryCategories: Boolean = false, // RK
     ) {
         // RK --> through the kernel the novel restore calls, since a universal row may share a manga row's name
         val categoryIdOf = backupCategoryIds(
@@ -77,6 +78,7 @@ class MangaRestorer(
                 manga = backupManga.getMangaImpl(),
                 chapters = backupManga.chapters.map { it.toChapterImpl() },
                 categoryIds = backupManga.categories.mapNotNull(categoryIdOf), // RK
+                keepLibraryCategories = keepLibraryCategories, // RK
                 history = backupManga.history.map {
                     val history = it.getHistoryImpl()
                     RestoredHistory(it.url, history.readAt, history.readDuration)

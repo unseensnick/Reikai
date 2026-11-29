@@ -98,6 +98,7 @@ fun RestoreBackupScreen(uri: String) {
                                 onCheckedChange = {
                                     viewModel.toggle(option.setter, it)
                                 },
+                                enabled = option.enabled(state.options), // RK
                             )
                         }
                     }

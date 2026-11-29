@@ -32,6 +32,8 @@ data class RestoredManga(
     val manualOrder: List<Pair<Long, Long>> = emptyList(),
     // A local series' removed chapters' kept reading state, keyed by url, which land after the chapters do.
     val chapterTombstones: List<ChapterTombstone> = emptyList(),
+    // Whether a series already in the library keeps its own categories and Manual order places.
+    val keepLibraryCategories: Boolean = false,
     // RK <--
 )
 

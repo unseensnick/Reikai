@@ -544,11 +544,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **Restore backup can keep the categories of series already in your library.** Tick Keep categories of series in your library; left off, the backup's categories apply as in Mihon.
 - **Restore backup now takes an LNReader backup's library novels, with their read chapters, bookmarks, progress, history and categories, but not its local novels or downloaded chapters.**
 
 #### Changed
 
-- **Restoring a backup onto a series already in your library now keeps its categories and your own edits.** Edited titles, covers and details, chapter number fixes and duplicate-chapter marks stay as you set them; the backup only fills in what you left unset.
+- **Restoring a backup onto a series already in your library now keeps your own edits.** Edited titles, covers and details, chapter number fixes and duplicate-chapter marks stay as you set them; the backup only fills in what you left unset.
 - **Creating a backup makes fewer database reads, which helps most on a large library.**
 
 #### Fixed

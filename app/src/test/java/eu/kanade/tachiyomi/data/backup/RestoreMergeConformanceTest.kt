@@ -18,6 +18,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -172,19 +173,16 @@ class RestoreMergeConformanceTest {
             listOf(40L, 40L)
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("restorers")
-    fun `a series in the device's library keeps its categories over the backup's`(restorer: MergeRestorer) =
-        runTest {
-            restorer.categories(deviceFavorite = true) shouldBe listOf("Device")
-        }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("restorers")
-    fun `a series not in the device's library is filed under the backup's categories`(restorer: MergeRestorer) =
-        runTest {
-            restorer.categories(deviceFavorite = false) shouldBe listOf("Backup")
-        }
+    @ParameterizedTest(name = "{0}: in library {1}, keep {2}")
+    @MethodSource("placements")
+    fun `a series keeps its own categories only in the library and with keeping asked for`(
+        restorer: MergeRestorer,
+        deviceFavorite: Boolean,
+        keepLibraryCategories: Boolean,
+        filedUnder: String,
+    ) = runTest {
+        restorer.categories(deviceFavorite, keepLibraryCategories) shouldBe listOf(filedUnder)
+    }
 
     companion object {
         const val DEVICE_ID = 10L
@@ -194,6 +192,15 @@ class RestoreMergeConformanceTest {
 
         @JvmStatic
         fun restorers() = listOf(MangaMergeRestorer(), NovelMergeRestorer())
+
+        @JvmStatic
+        fun placements() = restorers().flatMap { restorer ->
+            listOf(
+                Arguments.of(restorer, true, true, "Device"),
+                Arguments.of(restorer, true, false, "Backup"),
+                Arguments.of(restorer, false, true, "Backup"),
+            )
+        }
     }
 }
 
@@ -249,7 +256,7 @@ interface MergeRestorer {
      * Restores a series filed under a backup category named Backup over the device's copy filed under
      * Device, returning the names it is filed under afterwards.
      */
-    suspend fun categories(deviceFavorite: Boolean): List<String>
+    suspend fun categories(deviceFavorite: Boolean, keepLibraryCategories: Boolean): List<String>
 }
 
 class MangaMergeRestorer : MergeRestorer {
@@ -332,7 +339,7 @@ class MangaMergeRestorer : MergeRestorer {
             ChapterState(stored.read, stored.bookmark, stored.lastPageRead.toLong())
         }
 
-    override suspend fun categories(deviceFavorite: Boolean): List<String> =
+    override suspend fun categories(deviceFavorite: Boolean, keepLibraryCategories: Boolean): List<String> =
         MangaRestoreHarness.create().use { harness ->
             listOf("Device", "Backup").forEach { harness.categories.insert(NewCategory(name = it, flags = 0)) }
             val addedAt = Instant.fromEpochMilliseconds(1).takeIf { deviceFavorite }
@@ -342,6 +349,7 @@ class MangaMergeRestorer : MergeRestorer {
             harness.restorer().restore(
                 listOf(BackupManga(source = 1L, url = "u", favorite = true, categories = listOf(2L))),
                 listOf(BackupCategory(name = "Backup", order = 2)),
+                keepLibraryCategories,
             )
             harness.categories.getCategoriesByMangaId(id).map { it.name }
         }
@@ -594,7 +602,7 @@ class NovelMergeRestorer : MergeRestorer {
         }
     }
 
-    override suspend fun categories(deviceFavorite: Boolean): List<String> =
+    override suspend fun categories(deviceFavorite: Boolean, keepLibraryCategories: Boolean): List<String> =
         MangaRestoreHarness.create().use { harness ->
             listOf("Device", "Backup").forEach {
                 harness.categories.insert(NewCategory(name = it, flags = 0, contentType = CategoryContentType.NOVEL))
@@ -608,6 +616,7 @@ class NovelMergeRestorer : MergeRestorer {
             harness.novelCategoryRestorer(novels = novels).restore(
                 BackupNovel(source = "s", url = "u", favorite = true, categories = listOf(2L)),
                 listOf(BackupNovelCategory(name = "Backup", order = 2)),
+                keepLibraryCategories,
             )
             filed
         }

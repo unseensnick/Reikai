@@ -84,7 +84,7 @@ class RestoreRepositoryImpl(
         }
 
         // RK --> a series already in the device's library stays where it is filed
-        if (!deviceKeepsPlacement(dbManga?.favorite)) {
+        if (!deviceKeepsPlacement(entry.keepLibraryCategories, dbManga?.favorite)) {
             if (entry.categoryIds.isNotEmpty()) {
                 mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
             }

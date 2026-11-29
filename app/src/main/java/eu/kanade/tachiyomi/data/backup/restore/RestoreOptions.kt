@@ -13,6 +13,8 @@ data class RestoreOptions(
     val savedSearches: Boolean = true,
     // RK: the backup's extension apps and plugins this device lacks, from repos it has or the user trusts.
     val extensions: Boolean = true,
+    // RK: a series already in the library keeps its own categories; off is Mihon's, the backup's win.
+    val keepLibraryCategories: Boolean = false,
 ) {
 
     fun asBooleanArray() = booleanArrayOf(
@@ -23,6 +25,7 @@ data class RestoreOptions(
         sourceSettings,
         savedSearches, // RK
         extensions, // RK
+        keepLibraryCategories, // RK
     )
 
     // RK: savedSearches and extensions count too
@@ -63,6 +66,14 @@ data class RestoreOptions(
                 getter = RestoreOptions::savedSearches,
                 setter = { options, enabled -> options.copy(savedSearches = enabled) },
             ),
+            // RK -->
+            Entry(
+                label = MR.strings.restore_keep_library_categories,
+                getter = RestoreOptions::keepLibraryCategories,
+                setter = { options, enabled -> options.copy(keepLibraryCategories = enabled) },
+                enabled = { it.libraryEntries && it.categories },
+            ),
+            // RK <--
             // RK
             Entry(
                 label = MR.strings.restore_install_extensions,
@@ -80,6 +91,7 @@ data class RestoreOptions(
             // RK: see BackupOptions.fromBooleanArray.
             savedSearches = array.getOrElse(5) { true },
             extensions = array.getOrElse(6) { true }, // RK
+            keepLibraryCategories = array.getOrElse(7) { false }, // RK
         )
     }
 
@@ -87,5 +99,6 @@ data class RestoreOptions(
         val label: StringResource,
         val getter: (RestoreOptions) -> Boolean,
         val setter: (RestoreOptions, Boolean) -> RestoreOptions,
+        val enabled: (RestoreOptions) -> Boolean = { true }, // RK
     )
 }

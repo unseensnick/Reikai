@@ -32,10 +32,11 @@ fun restoredNextUpdate(carried: Instant?, predicted: Instant?, window: ClosedRan
 
 /**
  * Whether a restore leaves a series where the device filed it, its categories and its Manual order places:
- * once the series is in the device's library, so a restore never moves it. Mihon takes the backup's
- * categories instead; both types take this rule, pinned by RestoreMergeConformanceTest.
+ * only when the user asked to keep them and the series is in the device's library. Otherwise the backup's
+ * categories win, as in Mihon. Both types take this rule, pinned by RestoreMergeConformanceTest.
  */
-fun deviceKeepsPlacement(deviceFavorite: Boolean?): Boolean = deviceFavorite == true
+fun deviceKeepsPlacement(keepLibraryCategories: Boolean, deviceFavorite: Boolean?): Boolean =
+    keepLibraryCategories && deviceFavorite == true
 
 /** A chapter's user state as a restore merges it; [progress] is the type's own resume position. */
 data class RestoredChapterState(val read: Boolean, val bookmark: Boolean, val progress: Long)

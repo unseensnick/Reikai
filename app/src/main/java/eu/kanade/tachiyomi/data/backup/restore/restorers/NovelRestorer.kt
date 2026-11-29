@@ -116,7 +116,11 @@ class NovelRestorer(
         ) { categoryRepository.getAll(CategoryContentType.NOVEL) }
     }
 
-    suspend fun restore(backupNovel: BackupNovel, backupCategories: List<BackupNovelCategory>) {
+    suspend fun restore(
+        backupNovel: BackupNovel,
+        backupCategories: List<BackupNovelCategory>,
+        keepLibraryCategories: Boolean = false,
+    ) {
         val dbNovel = novelRepository.getByUrlAndSource(backupNovel.url, backupNovel.source)
         val novel = backupNovel.toNovelImpl()
 
@@ -149,7 +153,13 @@ class NovelRestorer(
             }
             check(novelRepository.update(update)) { "Failed to update novel ${novel.url}" }
         }
-        if (!deviceKeepsPlacement(dbNovel?.favorite)) restoreCategoryPlaces(novelId, backupNovel, backupCategories)
+        if (!deviceKeepsPlacement(
+                keepLibraryCategories,
+                dbNovel?.favorite,
+            )
+        ) {
+            restoreCategoryPlaces(novelId, backupNovel, backupCategories)
+        }
         restoreTracks(novelId, backupNovel.tracking)
         restoreHistory(chapters, backupNovel.history)
         readingLog.restore(ContentType.NOVELS, novelId, backupNovel.readingSessions.map { it.toUrlReadingSession() })
