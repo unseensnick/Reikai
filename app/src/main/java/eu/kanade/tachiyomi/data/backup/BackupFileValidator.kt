@@ -3,15 +3,25 @@ package eu.kanade.tachiyomi.data.backup
 import android.content.Context
 import android.net.Uri
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCustomMangaInfo
+import eu.kanade.tachiyomi.data.backup.models.BackupCustomNovelInfo
 import eu.kanade.tachiyomi.data.backup.models.BackupExtension
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
+import eu.kanade.tachiyomi.data.backup.models.BackupFeedRow
 import eu.kanade.tachiyomi.data.backup.models.BackupFields
+import eu.kanade.tachiyomi.data.backup.models.BackupMangaMergeGroup
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.PreferenceValue
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.FOREIGN_MERGED_SOURCE_ID
 import reikai.data.backup.RestoreInstallPlan
@@ -127,6 +137,9 @@ class BackupFileValidator(
                         parser.decodeFromByteArray(BackupPreference.serializer(), data).let { (key, value) ->
                             if (key in pluginKeys) scanned.pluginPreferences[key] = value
                         }
+                    // The rest of what a restore's first pass decodes, read only to refuse a malformed one here
+                    // rather than after the user taps Restore.
+                    else -> PASS_ONE_FIELDS[fieldNumber]?.let { parser.decodeFromByteArray(it, data) }
                 }
             }
         } catch (e: CancellationException) {
@@ -149,6 +162,23 @@ class BackupFileValidator(
         // The App settings entries that record the installed plugins and plugin repos, by key.
         val pluginPreferences: MutableMap<String, PreferenceValue> = mutableMapOf(),
     )
+
+    private companion object {
+        /** The root fields BackupRestorer.readBackupSummary decodes that [scan] reads for nothing else. */
+        val PASS_ONE_FIELDS: Map<Int, DeserializationStrategy<*>> = mapOf(
+            BackupFields.CATEGORIES to BackupCategory.serializer(),
+            BackupFields.SOURCE_PREFERENCES to BackupSourcePreferences.serializer(),
+            BackupFields.MANGA_MERGES to BackupMangaMergeGroup.serializer(),
+            BackupFields.MANGA_UNMERGES to BackupMangaMergeGroup.serializer(),
+            BackupFields.CUSTOM_MANGA_INFO to BackupCustomMangaInfo.serializer(),
+            BackupFields.NOVEL_CATEGORIES to BackupNovelCategory.serializer(),
+            BackupFields.NOVEL_MERGES to BackupNovelMergeGroup.serializer(),
+            BackupFields.NOVEL_UNMERGES to BackupNovelMergeGroup.serializer(),
+            BackupFields.CUSTOM_NOVEL_INFO to BackupCustomNovelInfo.serializer(),
+            BackupFields.SAVED_SEARCHES to BackupSavedSearch.serializer(),
+            BackupFields.FEED_ROWS to BackupFeedRow.serializer(),
+        )
+    }
     // RK <--
 
     data class Results(

@@ -574,6 +574,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A Mihon backup's categories no longer restore with their own sorts wrong because of an old display setting.**
 - **A restore that runs out of memory now shows an error instead of stopping without a word.**
 - **A damaged backup file, even one of only zeros, now says it is invalid instead of showing a raw error or restoring nothing.**
+- **A backup with a damaged category, merged series or saved search is now refused before you tap Restore, not after.**
 - **A crafted backup file that unpacks to gigabytes is refused instead of closing the app.**
 - **A backup now records extensions that are installed but not trusted or hidden, so a restore can name them.**
 - **A backup made with Extension stores on and App settings off now carries your light-novel plugins and their repos.** They follow the same option as the extension apps.

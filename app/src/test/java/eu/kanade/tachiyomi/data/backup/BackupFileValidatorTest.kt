@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.create.BackupProtoWriter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtension
+import eu.kanade.tachiyomi.data.backup.models.BackupFields
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
@@ -123,6 +124,14 @@ class BackupFileValidatorTest {
         // backup including the automatic ones, for a result the caller never reads.
         validator(mockk<NovelSourceManager>(), listOf(novel, extension, *plugin))
             .checkReadable(mockk<Uri>()) shouldBe Unit
+    }
+
+    // Pass 1 of the restore decodes this field, so the check must refuse it before Restore is tapped.
+    @Test
+    fun `the check refuses a backup whose category field does not decode`() = runTest {
+        shouldThrow<IllegalStateException> {
+            validator(BackupFields.CATEGORIES to byteArrayOf(0x0A, 0x7F)).checkReadable(mockk<Uri>())
+        }
     }
 
     @Test
