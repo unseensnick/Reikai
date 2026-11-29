@@ -554,6 +554,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A restore the system stops partway now finishes when it runs again, even if the backup file can no longer be opened.** The restore reads its own copy of the file you pick.
 - **Restoring a backup made before 0.4.0 no longer swaps a novel category's Downloaded and Tracker score sorts.**
 - **Restoring an older backup from Mihon or a fork now brings its extension repos back.**
 - **Restoring a backup with App settings no longer turns off Per-category sort while your categories keep their own sorts.**

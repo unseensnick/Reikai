@@ -45,6 +45,7 @@ import mihon.core.navigation.LocalNavigator
 import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.BackupRepo
 import reikai.data.backup.RestoreInstallPlan
+import reikai.data.backup.StagedRestoreFiles
 import reikai.data.backup.lnreader.LnReaderBackupConverter
 import reikai.presentation.backup.restoreInstallItems
 import reikai.util.runCatchingCancellable
@@ -231,6 +232,7 @@ class RestoreBackupViewModel(
     private val backupFileValidator: BackupFileValidator,
     private val context: Context,
     private val lnReaderConverter: LnReaderBackupConverter, // RK
+    private val stagedFiles: StagedRestoreFiles, // RK
 ) : ViewModel() {
 
     val state: StateFlow<RestoreBackupViewModel.State>
@@ -246,15 +248,18 @@ class RestoreBackupViewModel(
     init {
         // RK: validate now streams the file (suspend), so run it off the main thread.
         viewModelScope.launchIO {
-            // RK --> an LNReader backup becomes a Reikai one first, and that file is what validates and restores
-            val converted = runCatchingCancellable { lnReaderConverter.convertIfLnReader(uri.toUri()) }.getOrElse {
+            // RK --> the app's own copy, converted first when it is an LNReader backup, is what validates and
+            // restores, so a restarted restore still reads it
+            val prepared = runCatchingCancellable {
+                val staged = stagedFiles.stage(uri.toUri())
+                lnReaderConverter.convertIfLnReader(staged)?.also { stagedFiles.discard(staged) }
+                    ?: LnReaderBackupConverter.Converted(staged, emptyList())
+            }.getOrElse {
                 setError(error = InvalidRestore(uri.toUri(), it.message.toString()), canRestore = false)
                 return@launchIO
             }
-            converted?.let { c ->
-                state.update { it.copy(restoreUri = c.uri.toString(), skippedLocal = c.skippedLocal) }
-            }
-            validate((state.value.restoreUri ?: uri).toUri())
+            state.update { it.copy(restoreUri = prepared.uri.toString(), skippedLocal = prepared.skippedLocal) }
+            validate(prepared.uri)
             // RK <--
         }
     }
@@ -272,12 +277,20 @@ class RestoreBackupViewModel(
         state.update { it.copy(trusted = if (trusted) it.trusted + repo.url else it.trusted - repo.url) }
     }
 
+    // RK: a copy no restore took is the screen's to delete
+    private var restoreStarted = false
+
+    override fun onCleared() {
+        if (!restoreStarted) state.value.restoreUri?.let { stagedFiles.discard(it.toUri()) }
+    }
+
     fun startRestore() {
+        restoreStarted = true // RK
         // RK: an app repo is added only under the key shown here, so the restore refuses one that changed since
         val trusted = state.value.installs.repos.filter { it.url in state.value.trusted }
         BackupRestoreWorker.start(
             workManager = context.workManager,
-            uri = (state.value.restoreUri ?: uri).toUri(), // RK
+            uri = checkNotNull(state.value.restoreUri).toUri(), // RK: the staged copy
             options = state.value.options,
             trusted = ApprovedRepos( // RK
                 apps = trusted.filterNot { it.isPluginRepo }.associate { it.url to it.signingKey.orEmpty() },
@@ -286,12 +299,14 @@ class RestoreBackupViewModel(
         )
     }
 
-    private suspend fun validate(uri: Uri) {
+    // RK: reads the staged [file], and names the file the user picked in what it reports
+    private suspend fun validate(file: Uri) {
+        val picked = uri.toUri()
         val results = try {
-            backupFileValidator.validate(uri)
+            backupFileValidator.validate(file)
         } catch (e: Exception) {
             setError(
-                error = InvalidRestore(uri, e.message.toString()),
+                error = InvalidRestore(picked, e.message.toString()),
                 canRestore = false,
             )
             return
@@ -307,7 +322,7 @@ class RestoreBackupViewModel(
         ) {
             setError(
                 error = MissingRestoreComponents(
-                    uri,
+                    picked,
                     results.missingSources,
                     results.missingTrackers,
                     results.installs.unavailable, // RK
@@ -339,7 +354,7 @@ class RestoreBackupViewModel(
         // RK --> the restore's installs, and the backup repos the user trusted by address
         val installs: RestoreInstallPlan = RestoreInstallPlan(),
         val trusted: Set<String> = emptySet(),
-        // An LNReader backup's converted file, and the local novels it could not carry
+        // The staged copy the restore reads, and the local novels an LNReader backup could not carry
         val restoreUri: String? = null,
         val skippedLocal: List<String> = emptyList(),
         // RK <--

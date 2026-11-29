@@ -2,7 +2,6 @@ package reikai.data.backup.lnreader
 
 import android.content.Context
 import android.net.Uri
-import androidx.core.net.toFile
 import androidx.core.net.toUri
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.create.BackupProtoWriter
@@ -13,21 +12,18 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
-import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
-import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.protobuf.ProtoBuf
+import reikai.data.backup.StagedRestoreFiles
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
-import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.util.UUID
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -42,6 +38,7 @@ class LnReaderBackupConverter(
     private val context: Context,
     private val parser: ProtoBuf,
     private val novelPreferences: NovelPreferences,
+    private val stagedFiles: StagedRestoreFiles,
 ) {
 
     class Converted(val uri: Uri, val skippedLocal: List<String>)
@@ -50,9 +47,6 @@ class LnReaderBackupConverter(
     suspend fun convertIfLnReader(uri: Uri): Converted? = withIOContext {
         val reader = LnReaderBackupReader { checkNotNull(context.contentResolver.openInputStream(uri)) }
         if (!reader.isLnReaderBackup()) return@withIOContext null
-        val dir = importDir(context).apply { mkdirs() }
-        // One that never reached a restore; a restore running or queued may still read its own.
-        if (!BackupRestoreWorker.isPending(context.workManager)) dir.listFiles()?.forEach(File::delete)
 
         val header = try {
             reader.header()
@@ -63,7 +57,8 @@ class LnReaderBackupConverter(
         val zone = TimeZone.currentSystemDefault()
         val skippedLocal = mutableListOf<String>()
         val sources = LinkedHashSet<String>()
-        val file = File(dir, "${UUID.randomUUID()}.tachibk")
+        // Among the staged copies, so it outlives a restart as the file a restore reads does.
+        val file = stagedFiles.newFile()
         GZIPOutputStream(file.outputStream()).use { out ->
             reader.forEachImported(onLocal = { skippedLocal += it }) { novel ->
                 sources += novel.pluginId
@@ -119,13 +114,4 @@ class LnReaderBackupConverter(
 
     private fun <T> OutputStream.write(field: Int, serializer: SerializationStrategy<T>, value: T) =
         BackupProtoWriter.writeField(this, field, parser.encodeToByteArray(serializer, value))
-
-    companion object {
-        private fun importDir(context: Context) = File(context.cacheDir, "lnreader-import")
-
-        /** Deletes [uri] once its restore is over, when it is a converted backup; any other file is the user's. */
-        fun discard(context: Context, uri: Uri) {
-            if (uri.scheme == "file" && uri.toFile().parentFile == importDir(context)) uri.toFile().delete()
-        }
-    }
 }

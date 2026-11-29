@@ -9,6 +9,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -27,7 +28,7 @@ import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
 import reikai.data.backup.ApprovedRepos
-import reikai.data.backup.lnreader.LnReaderBackupConverter
+import reikai.data.backup.StagedRestoreFiles
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
 import tachiyomi.core.common.i18n.stringResource
@@ -45,6 +46,8 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
     @Inject private lateinit var notifier: BackupNotifier
 
     @Inject private lateinit var appTaskProgress: AppTaskProgress // RK
+
+    @Inject private lateinit var stagedFiles: StagedRestoreFiles // RK
 
     override suspend fun doWork(): Result {
         Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
@@ -85,7 +88,8 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             }
         } finally {
             context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
-            LnReaderBackupConverter.discard(context, uri) // RK: an LNReader backup's converted file
+            // RK: the copy the Restore screen staged, kept when the system stopped the run, since it runs it again
+            if (!isStopped || stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) stagedFiles.discard(uri)
         }
     }
 
