@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -78,11 +79,12 @@ class RestoreMergeConformanceTest {
     }
 
     // Novels only: a manga keeps no page count.
-    @Test
-    fun `a novel's page count comes with the details the backup fills in`() = runTest {
-        listOf(NovelMergeRestorer().totalPages(false, true), NovelMergeRestorer().totalPages(true, true)) shouldBe
-            listOf(12L, 1L)
-    }
+    @ParameterizedTest(name = "device initialized {0}")
+    @CsvSource("false, 12", "true, 1")
+    fun `a novel's page count comes with the details the backup fills in`(deviceInitialized: Boolean, pages: Long) =
+        runTest {
+            NovelMergeRestorer().totalPages(deviceInitialized, backupInitialized = true) shouldBe pages
+        }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("restorers")
@@ -166,11 +168,10 @@ class RestoreMergeConformanceTest {
     }
 
     // A length only differs when the chapter changed since the backup; neither side can tell which is current.
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("restorers")
-    fun `a chapter keeps the larger of its two lengths`(restorer: MergeRestorer) = runTest {
-        listOf(restorer.length(device = 40, backup = 25), restorer.length(device = 25, backup = 40)) shouldBe
-            listOf(40L, 40L)
+    @ParameterizedTest(name = "{0}: device {1}, backup {2}")
+    @MethodSource("lengths")
+    fun `a chapter keeps the larger of its two lengths`(restorer: MergeRestorer, device: Long, backup: Long) = runTest {
+        restorer.length(device, backup) shouldBe 40L
     }
 
     @ParameterizedTest(name = "{0}: in library {1}, keep {2}")
@@ -192,6 +193,11 @@ class RestoreMergeConformanceTest {
 
         @JvmStatic
         fun restorers() = listOf(MangaMergeRestorer(), NovelMergeRestorer())
+
+        @JvmStatic
+        fun lengths() = restorers().flatMap { restorer ->
+            listOf(Arguments.of(restorer, 40L, 25L), Arguments.of(restorer, 25L, 40L))
+        }
 
         @JvmStatic
         fun placements() = restorers().flatMap { restorer ->

@@ -15,6 +15,8 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import java.io.ByteArrayOutputStream
@@ -56,6 +58,20 @@ class BackupProtoReaderTest {
         }
 
         error.message shouldBe "Invalid backup"
+    }
+
+    // A JSON backup from another app is picked by mistake often enough to deserve its own message.
+    @ParameterizedTest
+    @ValueSource(strings = ["{}", "{\"version\":1}", "{\n  \"a\": 1}"])
+    fun `a JSON file says it is JSON rather than an unknown file`(text: String) = runTest {
+        val context = mockk<Context> {
+            every { contentResolver.openInputStream(any()) } returns text.encodeToByteArray().inputStream()
+            every { stringResource(MR.strings.invalid_backup_file_json) } returns "A JSON file"
+        }
+
+        val error = shouldThrow<IOException> { BackupProtoReader(context).read(mockk<Uri>()) { _, _ -> } }
+
+        error.message shouldBe "A JSON file"
     }
 
     // A few-KB gzip file can declare and inflate one field far past the heap, and the out-of-memory

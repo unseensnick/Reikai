@@ -62,6 +62,7 @@ class RestoreBatchRollbackTest {
     fun `a quietly rolled-back batch keeps its good entries and reports the bad one`() = runTest {
         val failures = restoreBatch(listOf("a", "bad", "c"), SqlDelightTransactions(database), ::restore)
 
-        listOf(restoredNames(), failures.map { it.first }) shouldBe listOf(listOf("a", "c"), listOf("bad"))
+        restoredNames() shouldBe listOf("a", "c")
+        failures.map { it.first } shouldBe listOf("bad")
     }
 }

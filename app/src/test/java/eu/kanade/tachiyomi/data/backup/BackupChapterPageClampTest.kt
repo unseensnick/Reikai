@@ -5,6 +5,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.novel.model.Novel
 import reikai.domain.reader.ChapterProgress
 
@@ -18,14 +20,11 @@ class BackupChapterPageClampTest {
     private fun restored(lastPageRead: Long = 0, pageCount: Long = 0) =
         BackupChapter(url = "c", name = "C", lastPageRead = lastPageRead, pageCount = pageCount).toChapterImpl()
 
-    @Test
-    fun `a page past the Int range restores as the highest page rather than a negative one`() {
-        restored(lastPageRead = Int.MAX_VALUE + 1L).lastPageRead shouldBe Int.MAX_VALUE
-    }
-
-    @Test
-    fun `a negative page restores as the first page`() {
-        restored(lastPageRead = -5).lastPageRead shouldBe 0
+    // Past the Int range it restores as the highest page rather than a negative one.
+    @ParameterizedTest
+    @CsvSource("2147483648, 2147483647", "-5, 0")
+    fun `a page outside the Int range restores clamped into it`(page: Long, expected: Int) {
+        restored(lastPageRead = page).lastPageRead shouldBe expected
     }
 
     @Test
@@ -41,14 +40,10 @@ class BackupChapterPageClampTest {
             lastTextProgress = progress,
         ).toChapterImpl(novelId = 1L).lastTextProgress
 
-    @Test
-    fun `a novel chapter's progress past the end restores as the end`() {
-        restoredNovel(500_000L) shouldBe ChapterProgress.Percent.FULL
-    }
-
-    @Test
-    fun `a negative novel chapter progress restores as not started`() {
-        restoredNovel(-5L) shouldBe 0L
+    @ParameterizedTest
+    @CsvSource("500000, $FULL", "-5, 0")
+    fun `a novel chapter's progress outside 0 to 100 percent restores clamped into it`(progress: Long, expected: Long) {
+        restoredNovel(progress) shouldBe expected
     }
 
     // The details page lists every page, so an oversized count would build that many keys on every open.
@@ -56,5 +51,9 @@ class BackupChapterPageClampTest {
     fun `a novel page count past the listable maximum restores as the maximum`() {
         BackupNovel(source = "s", url = "u", totalPages = 2_000_000_000L).toNovelImpl().totalPages shouldBe
             Novel.MAX_PAGES
+    }
+
+    private companion object {
+        const val FULL = ChapterProgress.Percent.FULL
     }
 }

@@ -268,4 +268,14 @@ class RestoreMergeGroupsTest {
 
         groupOf(1) shouldBe listOf(1L, 2L)
     }
+
+    // A backup entry and its merged-away duplicate both resolve to the survivor, so one group can name it twice.
+    @Test
+    fun `a group naming one entry twice is that entry alone and claims nothing from a later group`() = runTest {
+        (1L..2L).forEach { insertManga(it) }
+
+        restore(ContentType.MANGA, listOf(listOf(1, 1), listOf(1, 2)))
+
+        groupOf(1) shouldBe listOf(1L, 2L)
+    }
 }

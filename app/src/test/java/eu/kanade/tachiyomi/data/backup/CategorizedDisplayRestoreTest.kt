@@ -63,7 +63,9 @@ class CategorizedDisplayRestoreTest {
             harness.categories.getUnfiltered().filterNot(Category::isSystemCategory)
         }
 
-    private suspend fun restoredSwitch(backup: Backup): Boolean {
+    /** The switch after restoring [backup] where it started as [from], so a case can only pass by moving it. */
+    private suspend fun restoredSwitch(backup: Backup, from: Boolean): Boolean {
+        libraryPreferences.categorizedDisplaySettings.set(from)
         restore(backup)
         return libraryPreferences.categorizedDisplaySettings.get()
     }
@@ -87,6 +89,7 @@ class CategorizedDisplayRestoreTest {
                 ),
                 backupSortOverridesStored = BackupSortOverridesStored(),
             ),
+            from = false,
         ) shouldBe true
     }
 
@@ -108,18 +111,25 @@ class CategorizedDisplayRestoreTest {
 
     @Test
     fun `a hidden category alone leaves per-category sort off`() = runTest {
-        restoredSwitch(backup(BackupCategory("Hidden", 1, 3, CATEGORY_HIDDEN_MASK), marked = true)) shouldBe false
+        restoredSwitch(
+            backup(BackupCategory("Hidden", 1, 3, CATEGORY_HIDDEN_MASK), marked = true),
+            from = true,
+        ) shouldBe false
     }
 
     @Test
     fun `a sort left behind by a reset leaves per-category sort off`() = runTest {
-        restoredSwitch(backup(BackupCategory("Reset", 1, 3, lastReadAsc.flag), marked = true)) shouldBe false
+        restoredSwitch(
+            backup(BackupCategory("Reset", 1, 3, lastReadAsc.flag), marked = true),
+            from = true,
+        ) shouldBe false
     }
 
     @Test
     fun `a manga category keeping its own sort turns per-category sort on`() = runTest {
         restoredSwitch(
             backup(BackupCategory("Over", 1, 3, lastReadAsc.flag or CATEGORY_SORT_CUSTOMIZED), marked = true),
+            from = false,
         ) shouldBe true
     }
 
@@ -209,6 +219,7 @@ class CategorizedDisplayRestoreTest {
                 BackupCategory("A", 1, 1, lastReadAsc.flag or COMFORTABLE_GRID),
                 BackupCategory("B", 2, 2, lastReadAsc.flag),
             ),
+            from = true,
         ) shouldBe false
     }
 

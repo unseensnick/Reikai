@@ -75,12 +75,10 @@ class LocalNovelLanguageBackupTest {
     }
 
     @Test
-    fun `a backup without a language keeps the one already read`() = runTest {
-        languages.set("Book", "ja")
-
+    fun `a backup without a language leaves a novel not yet read without one`() = runTest {
         restorer().restore(BackupNovel(source = LocalNovelSource.ID, url = "Book"), emptyList())
 
-        languages.get("Book") shouldBe "ja"
+        languages.get("Book") shouldBe null
     }
 
     // The files on the device name its language now, as a local manga's memo keeps the device's over a backup's.

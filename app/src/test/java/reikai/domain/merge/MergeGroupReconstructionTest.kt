@@ -168,4 +168,15 @@ class MergeGroupReconstructionTest {
 
         groups shouldContainExactlyInAnyOrder listOf(listOf(1L, 3L), listOf(2L, 4L))
     }
+
+    // A group the device never had takes its order, and so its trunk, from this list.
+    @Test
+    fun `a rebuilt group lists its members in ascending id order whatever order they came in`() {
+        val groups = reconstruct(
+            candidates = listOf(candidate(3), candidate(1)),
+            manualMerges = setOf("3,1"),
+        )
+
+        groups shouldBe listOf(listOf(1L, 3L))
+    }
 }

@@ -39,8 +39,8 @@ class ForeignMergeRestoreTest {
         other: Pair<String, Long> = OTHER_URL to OTHER_SOURCE,
     ): ByteArray {
         val self = Triple(MERGED_URL, FOREIGN_MERGED_SOURCE_ID, -1)
-        // Listed info, self, other, with the info entry ranked last: only its mark puts it first, and
-        // without one only the priority sort and the self filter put the other member first.
+        // Listed info, self, other, with the info entry ranked last: only its mark puts it first, and without
+        // one the priority sort puts the other member first. Self drops out as a ref to a row the file lacks.
         val members = listOf(Triple(info.first, info.second, 1), self, Triple(other.first, other.second, 0))
         return when (layout) {
             Layout.TACHIYOMI_SY -> proto.encodeToByteArray(

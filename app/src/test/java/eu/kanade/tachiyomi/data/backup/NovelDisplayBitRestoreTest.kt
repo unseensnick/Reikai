@@ -10,7 +10,9 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 
 /**
  * A novel's chapter flags as the restorer receives them. A backup written before the title display had
@@ -18,29 +20,18 @@ import org.junit.jupiter.api.Test
  */
 class NovelDisplayBitRestoreTest {
 
-    @Test
-    fun `an unmarked backup's local sort also sets the local display`() = runTest {
-        restoredFlags(Backup(backupManga = emptyList())) shouldBe SORT_AND_DISPLAY_LOCAL
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backups")
+    fun `only an unmarked backup's local sort also sets the local display`(
+        case: String,
+        backup: Backup,
+        flags: Long,
+        expected: Long,
+    ) = runTest {
+        restoredFlags(backup, flags) shouldBe expected
     }
 
-    @Test
-    fun `a backup with the sort-override marker keeps its flags`() = runTest {
-        val backup = Backup(backupManga = emptyList(), backupSortOverridesStored = BackupSortOverridesStored())
-        restoredFlags(backup) shouldBe SORT_LOCAL
-    }
-
-    @Test
-    fun `a backup naming its novel sources keeps its flags`() = runTest {
-        val backup = Backup(backupManga = emptyList(), backupNovelSources = listOf(BackupNovelSource("S", "s")))
-        restoredFlags(backup) shouldBe SORT_LOCAL
-    }
-
-    @Test
-    fun `an unmarked backup without a local sort keeps its flags`() = runTest {
-        restoredFlags(Backup(backupManga = emptyList()), flags = 0x00000100L) shouldBe 0x00000100L
-    }
-
-    private suspend fun restoredFlags(backup: Backup, flags: Long = SORT_LOCAL): Long {
+    private suspend fun restoredFlags(backup: Backup, flags: Long): Long {
         val novels = mutableListOf<BackupNovel>()
         restoreEncoded(
             backup.copy(backupNovels = listOf(BackupNovel(source = "s", url = "a", chapterFlags = flags))),
@@ -52,7 +43,25 @@ class NovelDisplayBitRestoreTest {
         return novels.single().chapterFlags
     }
 
-    private companion object {
+    companion object {
+        @JvmStatic
+        fun backups() = listOf(
+            Arguments.of("unmarked, local sort", Backup(backupManga = emptyList()), SORT_LOCAL, SORT_AND_DISPLAY_LOCAL),
+            Arguments.of(
+                "with the sort-override marker",
+                Backup(backupManga = emptyList(), backupSortOverridesStored = BackupSortOverridesStored()),
+                SORT_LOCAL,
+                SORT_LOCAL,
+            ),
+            Arguments.of(
+                "naming its novel sources",
+                Backup(backupManga = emptyList(), backupNovelSources = listOf(BackupNovelSource("S", "s"))),
+                SORT_LOCAL,
+                SORT_LOCAL,
+            ),
+            Arguments.of("unmarked, no local sort", Backup(backupManga = emptyList()), 0x00000100L, 0x00000100L),
+        )
+
         // 46.sqm: chapter_flags | 67108864 WHERE chapter_flags & 16777216 != 0
         const val SORT_LOCAL = 16777216L
         const val SORT_AND_DISPLAY_LOCAL = 16777216L or 67108864L

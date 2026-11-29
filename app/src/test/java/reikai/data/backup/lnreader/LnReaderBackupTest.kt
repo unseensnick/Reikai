@@ -6,6 +6,8 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.TimeZone
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
@@ -76,6 +78,12 @@ class LnReaderBackupTest {
         reader(formatOne).isLnReaderBackup() shouldBe true
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["Version.json", "NovelAndChapters/1.json"])
+    fun `a zip with only one of the version file and the novel folder is not an LNReader backup`(file: String) {
+        reader(zip(file to "{}")).isLnReaderBackup() shouldBe false
+    }
+
     private val mixedLibrary = zip(
         "Version.json" to """{"version":"2.1.0"}""",
         "NovelAndChapters/1.json" to """{"id":1,"path":"in","pluginId":"p","name":"In","inLibrary":true}""",
@@ -125,7 +133,7 @@ class LnReaderBackupTest {
     // A crafted zip can inflate one entry past the heap, and the out-of-memory error reading it whole
     // raises is no Exception, so it would end the app instead of reaching the Restore screen's error.
     @Test
-    fun `an entry larger than any backup entry is refused without being buffered`() {
+    fun `an entry larger than any backup entry is refused`() {
         val bomb = ByteArrayOutputStream().also { bytes ->
             ZipOutputStream(bytes).use { zip ->
                 zip.putNextEntry(ZipEntry("Category.json"))
