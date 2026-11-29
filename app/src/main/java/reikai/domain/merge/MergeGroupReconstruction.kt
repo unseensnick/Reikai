@@ -74,7 +74,14 @@ object MergeGroupReconstruction {
                 val key = autoKey(candidate, switches.requireAuthor) ?: continue
                 buckets.getOrPut(key) { mutableListOf() }.add(candidate.id)
             }
+            val unmergedIds = unmergedPairs.flatMapTo(HashSet()) { (a, b) -> listOf(a, b) }
             for (bucket in buckets.values) {
+                // Untouched by any unmerge, a bucket is one group, joined in one pass rather than pairwise,
+                // which a crafted backup of thousands of same-titled favourites would make quadratic.
+                if (bucket.none { it in unmergedIds }) {
+                    for (i in 1 until bucket.size) sets.union(bucket[0], bucket[i])
+                    continue
+                }
                 for (i in bucket.indices) {
                     for (j in i + 1 until bucket.size) {
                         val a = bucket[i]

@@ -78,12 +78,10 @@ class RestoreMergeGroups(
                 val members = repository.getMembers(contentType, groupId)
                 val keep = members.filterNot { it in claimed }
                 keep.takeIf { it.size >= 2 }?.let {
-                    // Same trunk rule the plans below apply, and for the same reason: a remainder
-                    // whose leading source the restore just took away is no longer the order the
-                    // user set, so presenting it as theirs would move the library cover and the
-                    // details trunk onto a source they never put in front.
-                    val keepsTrunk = members.firstOrNull() in it
-                    it to (keepsTrunk && repository.getGroup(groupId)?.overrideSourceRanking == true)
+                    // A remainder whose leading source the restore just took away is no longer the order
+                    // the user set, so presenting it as theirs would move the library cover and the details
+                    // trunk onto a source they never put in front.
+                    it to carriesRanking(groupId, members, it.toHashSet())
                 }
             }
 
@@ -96,14 +94,9 @@ class RestoreMergeGroups(
             val local = localOrder.toHashSet()
             val named = ids.toHashSet()
             val ordered = localOrder.filter { it in named } + ids.filterNot { it in local }
-            // The ranking is carried only while the group it came from still leads with the source the
-            // user put in front. A backup group can span two local groups, taking some members from a
-            // ranked one and leaving its trunk behind; carrying the flag there would present an order
-            // nobody chose as the user's own, and the library cover and chapter trunk would follow it.
-            val keepsTrunk = localOrder.firstOrNull()?.let { it in named } == true
-            val override = keepsTrunk &&
-                localGroupId?.let { repository.getGroup(it)?.overrideSourceRanking } == true
-            ordered to override
+            // A backup group can span two local groups, taking some members from a ranked one and leaving its
+            // trunk behind; carrying the flag there would present an order nobody chose as the user's own.
+            ordered to carriesRanking(localGroupId, localOrder, named)
         }
 
         // One transaction for the whole plan. Each materialize deletes its members' existing groups
@@ -118,6 +111,14 @@ class RestoreMergeGroups(
             }
         }
     }
+
+    /**
+     * Whether group [groupId], in [order], keeps its source ranking once only [kept] of it remains: while its
+     * first member, the source the user put in front, is still there and the group was ranked.
+     */
+    private suspend fun carriesRanking(groupId: Long?, order: List<Long>, kept: Set<Long>): Boolean =
+        order.firstOrNull()?.let { it in kept } == true &&
+            groupId?.let { repository.getGroup(it)?.overrideSourceRanking } == true
 }
 
 /**
