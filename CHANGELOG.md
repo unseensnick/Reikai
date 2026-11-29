@@ -552,6 +552,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Restoring a backup onto a series already in your library now keeps your own edits.** Edited titles, covers and details, chapter number fixes, duplicate-chapter marks and local volume names, notes and order stay as you set them; the backup only fills in what you left unset.
 - **Creating a backup makes fewer database reads, which helps most on a large library.**
+- **A restore with App settings starts on your library sooner, without first waiting for the reader fonts.**
 
 #### Fixed
 

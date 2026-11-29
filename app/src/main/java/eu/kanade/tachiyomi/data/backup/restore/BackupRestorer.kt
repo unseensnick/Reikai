@@ -237,19 +237,24 @@ class BackupRestorer(
                 restoreSourcePreferences(summary.backupSourcePreferences) // RK: from the pass-1 summary
             }
             // RK: the fonts the restored reader settings name, after them, since a font restored under a cleaned
-            // name rewrites the setting
+            // name rewrites the setting. Launched, so the library streams below start without waiting on them.
             if (appPreferences != null) {
-                restoreIsolated("reader fonts") {
-                    appPreferences.join()
-                    restoreNovelFonts(uri)
+                launch {
+                    restoreIsolated("reader fonts") {
+                        appPreferences.join()
+                        restoreNovelFonts(uri)
+                    }
                 }
             }
             // RK: both types' libraries run the one sequence, see restoreLibraryStream
             if (options.libraryEntries) launch { restoreLibraryStream(uri, mangaLibrary(summary, options)) }
             // RK -->
             if (options.savedSearches) {
-                restoreIsolated("saved searches") {
-                    feedRestorer(summary.backupSavedSearches, summary.backupFeedRows)
+                // Launched for the same reason: the novel stream below need not wait on it.
+                launch {
+                    restoreIsolated("saved searches") {
+                        feedRestorer(summary.backupSavedSearches, summary.backupFeedRows)
+                    }
                 }
             }
             if (options.libraryEntries) launch { restoreLibraryStream(uri, novelLibrary(summary, options)) }

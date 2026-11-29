@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelFont
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -58,6 +60,24 @@ class NovelFontRestoreTest {
         restore(appSettings = true)
 
         order shouldBe listOf("settings", "font")
+    }
+
+    @Test
+    fun `the library starts restoring without waiting on the fonts`() = runTest {
+        restoreEncoded(
+            Backup(
+                listOf(BackupManga(source = 1L, url = "/m", title = "T")),
+                backupNovelFonts = listOf(BackupNovelFont("Literata.ttf", byteArrayOf(0, 1, 0, 0))),
+            ),
+            RestoreOptions(categories = false, appSettings = true, sourceSettings = false),
+            mangaRestorer = mockk<MangaRestorer>(relaxed = true) {
+                coEvery { restore(any(), any(), any()) } answers { order += "entry" }
+            },
+            novelFonts = fonts,
+            preferenceRestorer = preferences,
+        )
+
+        order.first() shouldBe "entry"
     }
 
     @Test
