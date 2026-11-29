@@ -74,6 +74,23 @@ class ForeignMergeRestoreTest {
         KomikkuManga(source = source, url = url, title = TITLE, favorite = false, flatMetadata = metadata),
     )
 
+    /** A member already in the library with its own date added, notes, edited title and track on tracker 2. */
+    private fun ownMemberRow(url: String, source: Long) = proto.encodeToByteArray(
+        KomikkuManga.serializer(),
+        KomikkuManga(
+            source = source,
+            url = url,
+            title = TITLE,
+            favorite = true,
+            dateAdded = OWN_DATE_ADDED,
+            notes = OWN_NOTES,
+            customTitle = OWN_TITLE,
+            tracking = listOf(BackupTracking(syncId = 2, libraryId = 7)),
+        ),
+    )
+
+    data class MemberData(val dateAdded: Long?, val notes: String, val title: String?, val trackLibraries: List<Long?>)
+
     private fun rows(layout: Layout) = listOf(
         mergedRow(layout),
         memberRow(OTHER_URL, OTHER_SOURCE),
@@ -240,6 +257,25 @@ class ForeignMergeRestoreTest {
         restored(rows(layout)) { mangas.getMangaByUrlAndSourceId(INFO_URL, INFO_SOURCE)!!.notes } shouldBe NOTES
     }
 
+    @ParameterizedTest
+    @EnumSource(Layout::class)
+    fun `the Primary member keeps its own date added, notes, edited title and tracks over the merged entry's`(
+        layout: Layout,
+    ) = runTest {
+        val rows = listOf(mergedRow(layout), ownMemberRow(INFO_URL, INFO_SOURCE), memberRow(OTHER_URL, OTHER_SOURCE))
+
+        restored(rows) {
+            val id = idOf(INFO_URL, INFO_SOURCE)!!
+            val manga = mangas.getMangaById(id)
+            MemberData(
+                dateAdded = manga.favoriteAt?.toEpochMilliseconds(),
+                notes = manga.notes,
+                title = customInfo.getByMangaIdAsFlow(id).first()?.title,
+                trackLibraries = tracks.getTracksByMangaId(id).map { it.libraryId },
+            )
+        } shouldBe MemberData(OWN_DATE_ADDED, OWN_NOTES, OWN_TITLE, listOf(7L))
+    }
+
     // The merged entry's own chapter list and reader settings are what the user saw, never the members' own.
     @ParameterizedTest
     @EnumSource(Layout::class)
@@ -300,6 +336,9 @@ class ForeignMergeRestoreTest {
         const val TITLE = "One-Punch Man"
         const val CUSTOM_TITLE = "OPM"
         const val NOTES = "notes"
+        const val OWN_NOTES = "the member's own notes"
+        const val OWN_TITLE = "Saitama"
+        const val OWN_DATE_ADDED = 1_600_000_000_000L
         const val CHAPTER_FLAGS = 0x102
         const val VIEWER_FLAGS = 0x13
         val EXCLUDED = listOf("Group A")

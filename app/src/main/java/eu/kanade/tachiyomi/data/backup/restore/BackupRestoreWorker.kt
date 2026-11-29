@@ -9,7 +9,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -89,7 +88,7 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
         } finally {
             context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
             // RK: the copy the Restore screen staged, kept when the system stopped the run, since it runs it again
-            if (!isStopped || stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) stagedFiles.discard(uri)
+            if (StagedRestoreFiles.runIsOver(isStopped, stopReason)) stagedFiles.discard(uri)
         }
     }
 

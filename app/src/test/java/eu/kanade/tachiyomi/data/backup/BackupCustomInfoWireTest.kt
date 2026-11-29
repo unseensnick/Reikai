@@ -13,6 +13,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 
 /**
  * Custom info crosses apps only if the field numbers match byte for byte, so these encode real
@@ -103,20 +105,10 @@ class BackupCustomInfoWireTest {
         )
     }
 
-    @Test
-    fun `a series keeps every custom field through a round trip`() {
-        val manga = BackupManga(source = 1L, url = "/m").apply { customInfo = everyField }
-
-        proto.decodeFromByteArray(BackupManga.serializer(), proto.encodeToByteArray(BackupManga.serializer(), manga))
-            .customInfo shouldBe everyField
-    }
-
-    @Test
-    fun `a novel keeps every custom field through a round trip`() {
-        val novel = BackupNovel(source = "src", url = "/n").apply { customInfo = everyField }
-
-        proto.decodeFromByteArray(BackupNovel.serializer(), proto.encodeToByteArray(BackupNovel.serializer(), novel))
-            .customInfo shouldBe everyField
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `an entry keeps every custom field through a round trip`(type: WireType) {
+        type.roundTrip(proto, everyField) shouldBe everyField
     }
 
     @Test
@@ -124,53 +116,10 @@ class BackupCustomInfoWireTest {
         BackupManga(source = 1L, url = "/m").customInfo shouldBe null
     }
 
-    @Test
-    fun `an old Reikai backup's manga custom info reaches its series`() {
-        val backup = decodeOldBackup(
-            Backup(
-                backupManga = listOf(BackupManga(source = 1L, url = "/m")),
-                backupCustomMangaInfo = listOf(
-                    BackupCustomMangaInfo(
-                        source = 1L,
-                        url = "/m",
-                        title = "My title",
-                        author = "My author",
-                        artist = "My artist",
-                        description = "My description",
-                        genre = listOf("Action", "Drama"),
-                        status = 2L,
-                        thumbnailUrl = "https://example.org/cover.jpg",
-                    ),
-                ),
-            ),
-        )
-
-        legacyOf(backup).applyTo(backup.backupManga.single()).customInfo shouldBe everyField
-    }
-
-    @Test
-    fun `an old Reikai backup's novel custom info reaches its novel`() {
-        val backup = decodeOldBackup(
-            Backup(
-                backupManga = emptyList(),
-                backupNovels = listOf(BackupNovel(source = "src", url = "/n")),
-                backupCustomNovelInfo = listOf(
-                    BackupCustomNovelInfo(
-                        source = "src",
-                        url = "/n",
-                        title = "My title",
-                        author = "My author",
-                        artist = "My artist",
-                        description = "My description",
-                        genre = listOf("Action", "Drama"),
-                        status = 2L,
-                        thumbnailUrl = "https://example.org/cover.jpg",
-                    ),
-                ),
-            ),
-        )
-
-        legacyOf(backup).applyTo(backup.backupNovels.single()).customInfo shouldBe everyField
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `an old Reikai backup's root-list custom info reaches its entry`(type: WireType) {
+        type.oldRootListFold(this) shouldBe everyField
     }
 
     @Test
@@ -221,4 +170,76 @@ class BackupCustomInfoWireTest {
         @ProtoNumber(804) val customDescription: String? = null,
         @ProtoNumber(805) val customGenre: List<String>? = null,
     )
+
+    enum class WireType {
+        MANGA {
+            override fun roundTrip(proto: ProtoBuf, info: BackupCustomInfo): BackupCustomInfo? {
+                val manga = BackupManga(source = 1L, url = "/m").apply { customInfo = info }
+                return proto.decodeFromByteArray(
+                    BackupManga.serializer(),
+                    proto.encodeToByteArray(BackupManga.serializer(), manga),
+                ).customInfo
+            }
+
+            override fun oldRootListFold(test: BackupCustomInfoWireTest): BackupCustomInfo? {
+                val backup = test.decodeOldBackup(
+                    Backup(
+                        backupManga = listOf(BackupManga(source = 1L, url = "/m")),
+                        backupCustomMangaInfo = listOf(
+                            BackupCustomMangaInfo(
+                                source = 1L,
+                                url = "/m",
+                                title = "My title",
+                                author = "My author",
+                                artist = "My artist",
+                                description = "My description",
+                                genre = listOf("Action", "Drama"),
+                                status = 2L,
+                                thumbnailUrl = "https://example.org/cover.jpg",
+                            ),
+                        ),
+                    ),
+                )
+                return test.legacyOf(backup).applyTo(backup.backupManga.single()).customInfo
+            }
+        },
+        NOVEL {
+            override fun roundTrip(proto: ProtoBuf, info: BackupCustomInfo): BackupCustomInfo? {
+                val novel = BackupNovel(source = "src", url = "/n").apply { customInfo = info }
+                return proto.decodeFromByteArray(
+                    BackupNovel.serializer(),
+                    proto.encodeToByteArray(BackupNovel.serializer(), novel),
+                ).customInfo
+            }
+
+            override fun oldRootListFold(test: BackupCustomInfoWireTest): BackupCustomInfo? {
+                val backup = test.decodeOldBackup(
+                    Backup(
+                        backupManga = emptyList(),
+                        backupNovels = listOf(BackupNovel(source = "src", url = "/n")),
+                        backupCustomNovelInfo = listOf(
+                            BackupCustomNovelInfo(
+                                source = "src",
+                                url = "/n",
+                                title = "My title",
+                                author = "My author",
+                                artist = "My artist",
+                                description = "My description",
+                                genre = listOf("Action", "Drama"),
+                                status = 2L,
+                                thumbnailUrl = "https://example.org/cover.jpg",
+                            ),
+                        ),
+                    ),
+                )
+                return test.legacyOf(backup).applyTo(backup.backupNovels.single()).customInfo
+            }
+        },
+        ;
+
+        abstract fun roundTrip(proto: ProtoBuf, info: BackupCustomInfo): BackupCustomInfo?
+
+        /** An old Reikai backup's root-list custom info, decoded and folded onto its one entry. */
+        abstract fun oldRootListFold(test: BackupCustomInfoWireTest): BackupCustomInfo?
+    }
 }

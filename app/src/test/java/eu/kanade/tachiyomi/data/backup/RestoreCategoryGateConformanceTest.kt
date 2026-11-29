@@ -13,7 +13,9 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 
 /**
  * The categories a restore hands each entry to file it under, over the real BackupRestorer and an
@@ -34,10 +36,15 @@ class RestoreCategoryGateConformanceTest {
         type.categoryNamesHanded(categories = true) shouldBe listOf("Reading")
     }
 
-    @ParameterizedTest
-    @EnumSource(Type::class)
-    fun `the choice to keep library categories reaches the entry's restorer`(type: Type) = runTest {
-        type.restore(RestoreOptions(appSettings = false, keepLibraryCategories = true)).second shouldBe true
+    @ParameterizedTest(name = "{0}, keep {1}")
+    @MethodSource("keeps")
+    fun `the choice to keep library categories reaches the entry's restorer`(type: Type, keep: Boolean) = runTest {
+        type.restore(RestoreOptions(appSettings = false, keepLibraryCategories = keep)).second shouldBe keep
+    }
+
+    companion object {
+        @JvmStatic
+        fun keeps() = Type.entries.flatMap { type -> listOf(true, false).map { Arguments.of(type, it) } }
     }
 
     enum class Type {

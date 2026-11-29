@@ -19,6 +19,9 @@ import mihon.domain.extension.model.ContentWarning
 import mihon.domain.extension.model.ExtensionStore
 import mihon.domain.extension.repository.ExtensionStoreRepository
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.registry.LnRegistryEntry
 import reikai.novel.registry.LnRepoRegistries
@@ -68,15 +71,21 @@ class RestoreExtensionInstallerTest {
         stored.single().signingKey shouldBe KEY
     }
 
-    @Test
-    fun `a trusted repo can spell the same certificate fingerprint differently at restore time`() = runTest {
-        val digest = "ab".repeat(32)
-        val formatted = digest.uppercase().chunked(2).joinToString(":")
+    // The Restore screen approves the key as the repo spelled it then, which can differ from its spelling now.
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a trusted repo can spell the same certificate fingerprint differently at restore time`(
+        approvedFormatted: Boolean,
+    ) =
+        runTest {
+            val digest = "ab".repeat(32)
+            val formatted = digest.uppercase().chunked(2).joinToString(":")
+            val (approved, live) = if (approvedFormatted) formatted to digest else digest to formatted
 
-        installer(liveKey = formatted).addTrusted(ApprovedRepos(apps = mapOf(URL to digest)))
+            installer(liveKey = live).addTrusted(ApprovedRepos(apps = mapOf(URL to approved)))
 
-        stored.single().signingKey shouldBe formatted
-    }
+            stored.single().signingKey shouldBe live
+        }
 
     @Test
     fun `a trusted repo that changed its key since the Restore screen is not added`() = runTest {
@@ -135,34 +144,30 @@ class RestoreExtensionInstallerTest {
             listOf(RestoreExtensionInstaller.NotInstalled("Foo", RestoreExtensionInstaller.Reason.NotListed))
     }
 
-    @Test
-    fun `a missing app that installs is not reported`() = runTest {
-        installListed(flowOf(InstallStep.Pending, InstallStep.Installing, InstallStep.Installed)).shouldBeEmpty()
+    // A dismissed prompt reports as Idle, not a failure to retry; one never answered must not hold up the rest.
+    @ParameterizedTest
+    @EnumSource(InstallEnd::class)
+    fun `a missing app is reported by how its install ended`(end: InstallEnd) = runTest {
+        installListed(end.steps()) shouldBe
+            listOfNotNull(end.reason?.let { RestoreExtensionInstaller.NotInstalled("Foo", it) })
     }
 
-    // The installer reports a dismissed prompt as Idle, which is not a failure the user needs to retry.
-    @Test
-    fun `a missing app whose install prompt was dismissed is reported as cancelled`() = runTest {
-        installListed(flowOf(InstallStep.Pending, InstallStep.Idle)) shouldBe
-            listOf(RestoreExtensionInstaller.NotInstalled("Foo", RestoreExtensionInstaller.Reason.InstallCancelled))
-    }
-
-    @Test
-    fun `a missing app whose install fails is reported as failed`() = runTest {
-        installListed(flowOf(InstallStep.Pending, InstallStep.Error("failed"))) shouldBe
-            listOf(RestoreExtensionInstaller.NotInstalled("Foo", RestoreExtensionInstaller.Reason.InstallFailed))
-    }
-
-    // An unanswered install prompt never completes, and must not hold up the rest of the restore.
-    @Test
-    fun `a missing app whose install never completes is reported as timed out`() = runTest {
-        installListed(
-            flow {
-                emit(InstallStep.Pending)
-                awaitCancellation()
+    enum class InstallEnd(val steps: () -> Flow<InstallStep>, val reason: RestoreExtensionInstaller.Reason?) {
+        INSTALLED({ flowOf(InstallStep.Pending, InstallStep.Installing, InstallStep.Installed) }, null),
+        DISMISSED({ flowOf(InstallStep.Pending, InstallStep.Idle) }, RestoreExtensionInstaller.Reason.InstallCancelled),
+        FAILED(
+            { flowOf(InstallStep.Pending, InstallStep.Error("failed")) },
+            RestoreExtensionInstaller.Reason.InstallFailed,
+        ),
+        NEVER_COMPLETES(
+            {
+                flow {
+                    emit(InstallStep.Pending)
+                    awaitCancellation()
+                }
             },
-        ) shouldBe
-            listOf(RestoreExtensionInstaller.NotInstalled("Foo", RestoreExtensionInstaller.Reason.TimedOut))
+            RestoreExtensionInstaller.Reason.TimedOut,
+        ),
     }
 
     /** Restores the backup's one missing app, which a trusted repo lists, through an install that emits [steps]. */
@@ -193,22 +198,24 @@ class RestoreExtensionInstallerTest {
     }
 
     // A plugin the backup never loaded is named by its script's file; the Restore screen named it by its listing.
-    @Test
-    fun `a listed plugin that fails to install is reported under its listing's name`() = runTest {
-        val pluginInstaller = mockk<LnPluginInstaller> {
-            coEvery { installFromUrl(any(), any()) } throws IllegalStateException()
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a listed plugin is reported under its listing's name only when its install fails`(installs: Boolean) =
+        runTest {
+            val pluginInstaller = mockk<LnPluginInstaller> {
+                if (installs) {
+                    coEvery { installFromUrl(any(), any()) } returns mockk()
+                } else {
+                    coEvery { installFromUrl(any(), any()) } throws IllegalStateException()
+                }
+            }
+
+            installer(liveKey = KEY, listedPlugin(), pluginInstaller).install(emptyList(), emptyMap()) shouldBe
+                listOfNotNull(
+                    RestoreExtensionInstaller.NotInstalled("Royal Road", RestoreExtensionInstaller.Reason.InstallFailed)
+                        .takeUnless { installs },
+                )
         }
-
-        installer(liveKey = KEY, listedPlugin(), pluginInstaller).install(emptyList(), emptyMap()) shouldBe
-            listOf(RestoreExtensionInstaller.NotInstalled("Royal Road", RestoreExtensionInstaller.Reason.InstallFailed))
-    }
-
-    @Test
-    fun `a listed plugin that installs is not reported`() = runTest {
-        val pluginInstaller = mockk<LnPluginInstaller> { coEvery { installFromUrl(any(), any()) } returns mockk() }
-
-        installer(liveKey = KEY, listedPlugin(), pluginInstaller).install(emptyList(), emptyMap()).shouldBeEmpty()
-    }
 
     private fun listedPlugin(): RestoreInstallSources {
         val plugin = RestoreItem.Plugin(PLUGIN_URL, null, "plugin")

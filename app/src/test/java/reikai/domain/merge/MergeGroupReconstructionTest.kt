@@ -158,4 +158,14 @@ class MergeGroupReconstructionTest {
 
         groups shouldBe listOf(listOf(1L, 2L))
     }
+
+    @Test
+    fun `a missing id never joins two manual merges it appears in`() {
+        val groups = reconstruct(
+            candidates = listOf(candidate(1), candidate(2), candidate(3), candidate(4)),
+            manualMerges = setOf("1,3,9", "9,2,4"),
+        )
+
+        groups shouldContainExactlyInAnyOrder listOf(listOf(1L, 3L), listOf(2L, 4L))
+    }
 }

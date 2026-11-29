@@ -171,9 +171,12 @@ class CategoryPreferenceRestoreTest {
         libraryPreferences.defaultCategory.get() shouldBe 0
     }
 
-    /** The default category a restore leaves for [kind], from a backup whose categories may [repeatIds]. */
+    /**
+     * The default category a restore leaves for [kind], from a backup whose two categories may [repeatIds],
+     * so that id names neither of them.
+     */
     private suspend fun restoredDefault(kind: String, repeatIds: Boolean, backupDefault: Int): Int? {
-        val ids = if (repeatIds) listOf(0L, 0L) else listOf(11L, 12L)
+        val ids = if (repeatIds) listOf(12L, 12L) else listOf(11L, 12L)
         val names = listOf("Reading", "Completed")
         val preference = if (kind == "manga") categoryIdPreferences.mangaDefault else categoryIdPreferences.novelDefault
         val backupCategories = ids.zip(names) { id, name -> BackupCategory(name = name, id = id) }
@@ -189,7 +192,7 @@ class CategoryPreferenceRestoreTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["manga", "novel"])
     fun `a default category naming a backup id that repeats is dropped rather than guessed`(kind: String) = runTest {
-        restoredDefault(kind, repeatIds = true, backupDefault = 3) shouldBe null
+        restoredDefault(kind, repeatIds = true, backupDefault = 12) shouldBe null
     }
 
     @ParameterizedTest(name = "{0}")

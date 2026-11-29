@@ -113,6 +113,15 @@ class BackupCustomInfoConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("restorers")
+    fun `the backup's alternative titles fill a device row that has none`(restorer: CustomInfoRestorer) = runTest {
+        val backup = EVERY_FIELD.copy(altTitles = listOf("Backup alt"))
+
+        restorer.restore(onEntry = backup, device = BackupCustomInfo(title = "Device title")) shouldBe
+            listOf(LOCAL_ID to backup.copy(title = "Device title"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restorers")
     fun `an older Reikai root list keeps the device's own overrides`(restorer: CustomInfoRestorer) = runTest {
         restorer.restore(inRootList = EVERY_FIELD, listed = false, device = DEVICE_EDITS) shouldBe
             listOf(LOCAL_ID to EVERY_FIELD.copy(title = DEVICE_EDITS.title, altTitles = DEVICE_EDITS.altTitles))

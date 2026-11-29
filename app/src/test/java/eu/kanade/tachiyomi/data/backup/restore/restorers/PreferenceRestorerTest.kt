@@ -257,33 +257,28 @@ class PreferenceRestorerTest {
         backupCategories = null,
     )
 
-    @Test
-    fun `a manga migration mask saved before the custom info option gains it`() = runTest {
-        restoreMasks(marked = false, manga = MigrationFlag.CHAPTER.flag)
+    // A mask saved before the custom info option existed gains it; one from a backup marked as knowing it keeps it off.
+    @ParameterizedTest(name = "{0}, marked {1}")
+    @MethodSource("masks")
+    fun `a migration mask gains the custom info option only from a backup older than it`(
+        type: MaskType,
+        marked: Boolean,
+    ) = runTest {
+        restoreChapterMask(type, marked)
 
-        sourcePreferences.migrationFlags.get() shouldBe setOf(MigrationFlag.CHAPTER, MigrationFlag.CUSTOM_INFO)
+        hasCustomInfo(type) shouldBe !marked
     }
 
-    @Test
-    fun `a novel migration mask saved before the custom info option gains it`() = runTest {
-        restoreMasks(marked = false, novels = NovelMigrationFlag.CHAPTER.bit)
+    enum class MaskType { MANGA, NOVEL }
 
-        novelPreferences.novelMigrationFlags().get() shouldBe
-            (NovelMigrationFlag.CHAPTER.bit or NovelMigrationFlag.CUSTOM_INFO.bit)
+    private suspend fun restoreChapterMask(type: MaskType, marked: Boolean) = when (type) {
+        MaskType.MANGA -> restoreMasks(marked, manga = MigrationFlag.CHAPTER.flag)
+        MaskType.NOVEL -> restoreMasks(marked, novels = NovelMigrationFlag.CHAPTER.bit)
     }
 
-    @Test
-    fun `a manga migration mask from a backup that knows the option keeps it off`() = runTest {
-        restoreMasks(marked = true, manga = MigrationFlag.CHAPTER.flag)
-
-        sourcePreferences.migrationFlags.get() shouldBe setOf(MigrationFlag.CHAPTER)
-    }
-
-    @Test
-    fun `a novel migration mask from a backup that knows the option keeps it off`() = runTest {
-        restoreMasks(marked = true, novels = NovelMigrationFlag.CHAPTER.bit)
-
-        novelPreferences.novelMigrationFlags().get() shouldBe NovelMigrationFlag.CHAPTER.bit
+    private fun hasCustomInfo(type: MaskType): Boolean = when (type) {
+        MaskType.MANGA -> MigrationFlag.CUSTOM_INFO in sourcePreferences.migrationFlags.get()
+        MaskType.NOVEL -> novelPreferences.novelMigrationFlags().get() and NovelMigrationFlag.CUSTOM_INFO.bit != 0
     }
 
     @Test
@@ -508,6 +503,9 @@ class PreferenceRestorerTest {
     }
 
     companion object {
+        @JvmStatic
+        fun masks() = MaskType.entries.flatMap { type -> listOf(false, true).map { Arguments.of(type, it) } }
+
         // The stored key; the real preference cannot be built here, since it reads the device's installers.
         private const val INSTALLER_KEY = "extension_installer"
 

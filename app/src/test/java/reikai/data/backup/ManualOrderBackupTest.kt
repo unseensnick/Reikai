@@ -10,6 +10,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.ManualOrderPosition
@@ -58,27 +60,34 @@ class ManualOrderBackupTest {
         entry.restoredManualOrder { null } shouldBe emptyList()
     }
 
-    @Test
-    fun `a manga's places survive the wire`() {
-        val manga = BackupManga(source = 1L, url = "/m").apply { manualOrder = listOf(BackupManualPosition(3, 4)) }
-
-        val decoded = ProtoBuf.decodeFromByteArray(
-            BackupManga.serializer(),
-            ProtoBuf.encodeToByteArray(BackupManga.serializer(), manga),
-        )
-
-        decoded.manualOrder.map { it.categoryOrder to it.position } shouldBe listOf(3L to 4L)
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `an entry's places survive the wire`(type: WireType) {
+        type.placesAfterTheWire(listOf(BackupManualPosition(3, 4))).map { it.categoryOrder to it.position } shouldBe
+            listOf(3L to 4L)
     }
 
-    @Test
-    fun `a novel's places survive the wire`() {
-        val novel = BackupNovel(source = "src", url = "/n").apply { manualOrder = listOf(BackupManualPosition(3, 4)) }
+    enum class WireType {
+        MANGA {
+            override fun placesAfterTheWire(places: List<BackupManualPosition>): List<BackupManualPosition> {
+                val manga = BackupManga(source = 1L, url = "/m").apply { manualOrder = places }
+                return ProtoBuf.decodeFromByteArray(
+                    BackupManga.serializer(),
+                    ProtoBuf.encodeToByteArray(BackupManga.serializer(), manga),
+                ).manualOrder
+            }
+        },
+        NOVEL {
+            override fun placesAfterTheWire(places: List<BackupManualPosition>): List<BackupManualPosition> {
+                val novel = BackupNovel(source = "src", url = "/n").apply { manualOrder = places }
+                return ProtoBuf.decodeFromByteArray(
+                    BackupNovel.serializer(),
+                    ProtoBuf.encodeToByteArray(BackupNovel.serializer(), novel),
+                ).manualOrder
+            }
+        },
+        ;
 
-        val decoded = ProtoBuf.decodeFromByteArray(
-            BackupNovel.serializer(),
-            ProtoBuf.encodeToByteArray(BackupNovel.serializer(), novel),
-        )
-
-        decoded.manualOrder.map { it.categoryOrder to it.position } shouldBe listOf(3L to 4L)
+        abstract fun placesAfterTheWire(places: List<BackupManualPosition>): List<BackupManualPosition>
     }
 }

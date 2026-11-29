@@ -27,6 +27,22 @@ class ReconcileMergedChaptersTest {
     }
 
     @Test
+    fun `a group whose stitch throws keeps its claim for the next reconcile`() = runTest {
+        val released = mutableListOf<Long>()
+        val repository = mockk<MergedChapterUnitRepository>(relaxed = true) {
+            coEvery { claimPendingGroups(ContentType.MANGA) } returns listOf(1L, 2L)
+            coEvery { claimPendingGroups(ContentType.NOVELS) } returns emptyList()
+            coEvery { isStale(any(), any()) } returns true
+            coEvery { releaseClaim(any()) } answers { released += firstArg<Long>() }
+        }
+
+        ReconcileMergedChapters(repository, linkedSetOf(stitcher(ContentType.MANGA), stitcher(ContentType.NOVELS)))
+            .await()
+
+        released shouldBe listOf(2L)
+    }
+
+    @Test
     fun `a reconcile for one type leaves the other type's groups pending`() = runTest {
         val rebuilt = mutableListOf<Long>()
         val repository = mockk<MergedChapterUnitRepository>(relaxed = true) {
