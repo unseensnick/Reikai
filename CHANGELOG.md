@@ -106,6 +106,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
+- **Novel word density now distinguishes longer chapters in 500-word steps.**
 - **A novel opened from Browse whose first load fails now shows its details page with the reason, and pulling down tries again, as manga does.** A shared novel link that cannot be loaded now goes to search instead of an error page.
 
 #### Fixed

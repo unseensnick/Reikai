@@ -2125,8 +2125,7 @@
     <string name="word_count_chapters_counted">Chapters counted</string>
     <string name="word_count_of_total">%1$s of %2$s</string>
     <string name="word_density_indicator">Word density %1$d</string>
-    <string name="word_density_range">Density %1$d of %2$d: %3$s to %4$s words a chapter</string>
-    <string name="word_density_range_top">Density %1$d of %2$d: over %3$s words a chapter</string>
+    <string name="word_density_range">Density %1$d: %2$s to %3$s words a chapter</string>
     <!-- RK: Statistics charts and the details screen -->
     <string name="stats_shelf_glance">At a glance</string>
     <string name="stats_shelf_charts">Charts</string>

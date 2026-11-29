@@ -8,26 +8,24 @@ import org.junit.jupiter.params.provider.CsvSource
 class NovelWordDensityTest {
 
     @ParameterizedTest
-    @CsvSource("0,1", "400,1", "401,2", "500,2", "501,3", "1200,9", "1201,10", "50000,10")
-    fun `the tier is 1 up to 400 words then one per 100`(average: Long, tier: Int) {
+    @CsvSource(
+        "0,1", "500,1", "501,2", "1000,2", "1001,3", "5000,10", "5001,11", "50001,101",
+        "9223372036854775807,18446744073709552",
+    )
+    fun `the tier increases every 500 words without a ceiling`(average: Long, tier: Long) {
         NovelWordDensity.densityTier(average) shouldBe tier
     }
 
     @ParameterizedTest
-    @CsvSource("1", "2", "5", "9", "10")
-    fun `a tier's lowest average lands in it`(tier: Int) {
-        NovelWordDensity.densityTier(NovelWordDensity.tierMinWords(tier)) shouldBe tier
+    @CsvSource("1,1", "2,501", "11,5001", "101,50001")
+    fun `the legend starts at the first word in each tier`(tier: Long, words: Long) {
+        NovelWordDensity.tierMinWords(tier) shouldBe words
     }
 
     @ParameterizedTest
-    @CsvSource("1", "2", "5", "9")
-    fun `a tier's highest average lands in it`(tier: Int) {
-        NovelWordDensity.densityTier(NovelWordDensity.tierMaxWords(tier)!!) shouldBe tier
-    }
-
-    @Test
-    fun `the top tier has no ceiling`() {
-        NovelWordDensity.tierMaxWords(NovelWordDensity.MAX_TIER) shouldBe null
+    @CsvSource("1,500", "2,1000", "11,5500", "101,50500", "18446744073709552,9223372036854775807")
+    fun `the legend ends at the last word in each tier`(tier: Long, words: Long) {
+        NovelWordDensity.tierMaxWords(tier) shouldBe words
     }
 
     @Test

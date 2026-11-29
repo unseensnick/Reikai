@@ -64,7 +64,7 @@ On a [merged series](/docs/multi-source), both follow the source you are viewing
 ## Can I search the text of a downloaded novel?
 Yes. On a novel's page, open <nav to="overflow"> and tap **Search chapter text**, which shows there while the novel has downloaded chapters and its source is installed. It searches every downloaded chapter, showing each match in context, and tapping a result opens that chapter in the reader. **Find with a pattern**, **Whole words only** and **Match case** narrow the search. Only downloaded chapters are searched. The [novel reader guide](/docs/novel-reader#search-chapter-text) walks through it.
 
-**Word count** in the same menu counts the words in the downloaded chapters: the total, the words per chapter, and a density from 1 to 10 for how long the chapters run.
+**Word count** in the same menu counts the words in the downloaded chapters: the total, the words per chapter, and a density tier that goes up every 500 average words per chapter.
 
 Both are for light novels only.
 

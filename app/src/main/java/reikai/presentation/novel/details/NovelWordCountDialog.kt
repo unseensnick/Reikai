@@ -6,7 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -140,15 +141,15 @@ private fun StatRow(label: String, value: String) {
     }
 }
 
-/** The square 1 to [NovelWordDensity.MAX_TIER] density figure. */
 @Composable
-private fun DensityBadge(tier: Int) {
+private fun DensityBadge(tier: Long) {
     val description = stringResource(MR.strings.word_density_indicator, tier)
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .sizeIn(minWidth = 40.dp, minHeight = 40.dp)
             .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = description }
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -161,22 +162,9 @@ private fun DensityBadge(tier: Int) {
 }
 
 @Composable
-private fun tierDescription(tier: Int, numberFormat: NumberFormat): String {
-    val maxWords = NovelWordDensity.tierMaxWords(tier)
-    return if (maxWords == null) {
-        stringResource(
-            MR.strings.word_density_range_top,
-            tier,
-            NovelWordDensity.MAX_TIER,
-            numberFormat.format(NovelWordDensity.tierMinWords(tier) - 1),
-        )
-    } else {
-        stringResource(
-            MR.strings.word_density_range,
-            tier,
-            NovelWordDensity.MAX_TIER,
-            numberFormat.format(NovelWordDensity.tierMinWords(tier)),
-            numberFormat.format(maxWords),
-        )
-    }
-}
+private fun tierDescription(tier: Long, numberFormat: NumberFormat): String = stringResource(
+    MR.strings.word_density_range,
+    tier,
+    numberFormat.format(NovelWordDensity.tierMinWords(tier)),
+    numberFormat.format(NovelWordDensity.tierMaxWords(tier)),
+)

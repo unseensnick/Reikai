@@ -33,7 +33,7 @@ The body also makes the pushes both types make alike, from the page's own state 
 - **Theme.** The cover's seed colour themes the page when `themeCoverBased` is on; the backdrop and gradient are `EntryInfoBox`.
 - **Status** labels and icons come from `entryStatusRes` / `entryStatusIcon`; novels store SManga's codes (`NovelStatusCode`).
 - **Capabilities.** `novelPageSelector` (a paged LN source: the page bar and sheet, named by `novelPageText`; sort and filter are page-scoped), `mangaPagePreviews`, `mangaRelatedCarousel` (inline or as an overflow action, a Settings choice) and `mangaGallery` (namespaced tags and the gallery card for adult sources).
-- **Novel-only overflow.** Search across downloaded chapters (`NovelChapterSearchScreen`) and word count (`NovelWordCountDialog`, words split on spaces by `NovelWords.countSpaced`), both over the chapters a tap would open; manga chapters on disk are images, so manga has neither.
+- **Novel-only overflow.** Search across downloaded chapters (`NovelChapterSearchScreen`) and word count (`NovelWordCountDialog`, words split on spaces by `NovelWords.countSpaced`), both over the chapters a tap would open; manga chapters on disk are images, so manga has neither. Density uses 500-word tiers based on the average chapter length, with no top tier.
 
 ### The chapter list
 
