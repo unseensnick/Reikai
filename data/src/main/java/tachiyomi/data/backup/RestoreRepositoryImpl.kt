@@ -16,6 +16,7 @@ import reikai.domain.backup.RestoredChapterHistory
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
+import reikai.domain.backup.deviceKeepsPlacement
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
@@ -82,19 +83,23 @@ class RestoreRepositoryImpl(
             updateManga(mergeManga(entry.manga, dbManga))
         }
 
-        if (entry.categoryIds.isNotEmpty()) {
-            mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
+        // RK --> a series already in the device's library stays where it is filed
+        if (!deviceKeepsPlacement(dbManga?.favorite)) {
+            if (entry.categoryIds.isNotEmpty()) {
+                mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
+            }
+            // Manual order places land with the categories they belong to
+            manualOrder.upsert(
+                entry.manualOrder.map { (categoryId, position) ->
+                    ManualOrderPosition(ContentType.MANGA, manga.id, categoryId, position)
+                },
+            )
         }
-        // RK: Manual order places land with the categories they belong to
-        manualOrder.upsert(
-            entry.manualOrder.map { (categoryId, position) ->
-                ManualOrderPosition(ContentType.MANGA, manga.id, categoryId, position)
-            },
-        )
+        // RK <--
         restoreChapters(manga, entry.chapters)
         chapterNumberOverrides.restore(StoredType.MANGA, manga.id, entry.chapterNumberOverrides) // RK
         val marks = entry.copyMarks.map { (url, mark) -> ChapterCopyMark(manga.id, url, mark) } // RK
-        copyMarks.set(StoredType.MANGA, marks) // RK
+        copyMarks.restore(StoredType.MANGA, marks) // RK
         restoreTracking(manga, entry.tracks)
         restoreHistory(manga, entry.history)
         readingLog.restore(ContentType.MANGA, manga.id, entry.readingSessions) // RK

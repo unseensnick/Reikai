@@ -98,6 +98,17 @@ class ChapterNumberOverrideBackupTest {
             listOf(ChapterNumberOverride("/c5", 6.0, 5.0))
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a restore keeps the device's own correction over the backup's`(type: Type) = runTest {
+        type.seed(driver)
+        overrides.set(type.storedType, 1, "/c5", 7.0)
+
+        type.restore(database)
+
+        type.number(driver) shouldBe 7.0
+    }
+
     @Test
     fun `a corrected novel chapter restores with the source's number for recognition to start from`() = runTest {
         // A later page sync reads a stored row's raw number as the plugin's; the corrected one would

@@ -71,7 +71,12 @@ class ChapterNumberOverrideRepositoryImpl(
     override suspend fun restore(type: StoredType, ownerId: Long, overrides: List<ChapterNumberOverride>) {
         if (overrides.isEmpty()) return
         database.transaction {
-            upsert(type, ownerId, overrides)
+            overrides.forEach {
+                when (type) {
+                    StoredType.NOVELS -> queries.restoreNovel(ownerId, it.url, it.number, it.sourceNumber)
+                    StoredType.MANGA -> queries.restoreManga(ownerId, it.url, it.number, it.sourceNumber)
+                }
+            }
             when (type) {
                 StoredType.NOVELS -> queries.applyNovelOverrides(ownerId)
                 StoredType.MANGA -> queries.applyMangaOverrides(ownerId)

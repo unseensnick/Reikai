@@ -37,6 +37,17 @@ SELECT novel_id, url, copy_group
 FROM novel_chapter_copy_mark
 WHERE novel_id = :ownerId;
 
+-- A restore keeps the device's own mark on a chapter both sides marked.
+restoreManga:
+INSERT INTO manga_chapter_copy_mark(manga_id, url, copy_group)
+VALUES (:ownerId, :url, :copyGroup)
+ON CONFLICT(manga_id, url) DO NOTHING;
+
+restoreNovel:
+INSERT INTO novel_chapter_copy_mark(novel_id, url, copy_group)
+VALUES (:ownerId, :url, :copyGroup)
+ON CONFLICT(novel_id, url) DO NOTHING;
+
 upsertManga:
 INSERT OR REPLACE INTO manga_chapter_copy_mark(manga_id, url, copy_group)
 VALUES (:ownerId, :url, :copyGroup);

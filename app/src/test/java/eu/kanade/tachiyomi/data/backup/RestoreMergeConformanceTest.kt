@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.data.backup
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.readinglog.ReadingPaceRepositoryImpl
+import reikai.domain.category.CategoryContentType
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
@@ -39,6 +42,7 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import tachiyomi.domain.category.model.NewCategory
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.model.Track
@@ -168,6 +172,20 @@ class RestoreMergeConformanceTest {
             listOf(40L, 40L)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restorers")
+    fun `a series in the device's library keeps its categories over the backup's`(restorer: MergeRestorer) =
+        runTest {
+            restorer.categories(deviceFavorite = true) shouldBe listOf("Device")
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restorers")
+    fun `a series not in the device's library is filed under the backup's categories`(restorer: MergeRestorer) =
+        runTest {
+            restorer.categories(deviceFavorite = false) shouldBe listOf("Backup")
+        }
+
     companion object {
         const val DEVICE_ID = 10L
         const val TRACKER_ID = 3L
@@ -226,6 +244,12 @@ interface MergeRestorer {
 
     /** Restores one chapter of [backup] length over the device's of [device] length, returning the length kept. */
     suspend fun length(device: Long, backup: Long): Long
+
+    /**
+     * Restores a series filed under a backup category named Backup over the device's copy filed under
+     * Device, returning the names it is filed under afterwards.
+     */
+    suspend fun categories(deviceFavorite: Boolean): List<String>
 }
 
 class MangaMergeRestorer : MergeRestorer {
@@ -306,6 +330,20 @@ class MangaMergeRestorer : MergeRestorer {
             )
             val stored = harness.chapters.getChapterByMangaId(id).single()
             ChapterState(stored.read, stored.bookmark, stored.lastPageRead.toLong())
+        }
+
+    override suspend fun categories(deviceFavorite: Boolean): List<String> =
+        MangaRestoreHarness.create().use { harness ->
+            listOf("Device", "Backup").forEach { harness.categories.insert(NewCategory(name = it, flags = 0)) }
+            val addedAt = Instant.fromEpochMilliseconds(1).takeIf { deviceFavorite }
+            val id = harness.insert(deviceManga.copy(favoriteAt = addedAt))
+            val deviceCategory = harness.categories.getUnfiltered().single { it.name == "Device" }
+            harness.mangas.setMangaCategories(id, listOf(deviceCategory.id))
+            harness.restorer().restore(
+                listOf(BackupManga(source = 1L, url = "u", favorite = true, categories = listOf(2L))),
+                listOf(BackupCategory(name = "Backup", order = 2)),
+            )
+            harness.categories.getCategoriesByMangaId(id).map { it.name }
         }
 
     override suspend fun length(device: Long, backup: Long): Long = MangaRestoreHarness.create().use { harness ->
@@ -555,6 +593,24 @@ class NovelMergeRestorer : MergeRestorer {
             driver.close()
         }
     }
+
+    override suspend fun categories(deviceFavorite: Boolean): List<String> =
+        MangaRestoreHarness.create().use { harness ->
+            listOf("Device", "Backup").forEach {
+                harness.categories.insert(NewCategory(name = it, flags = 0, contentType = CategoryContentType.NOVEL))
+            }
+            val names = harness.categories.getUnfiltered().associate { it.id to it.name }
+            var filed = listOf("Device")
+            val addedAt = Instant.fromEpochMilliseconds(1).takeIf { deviceFavorite }
+            val novels = novels(deviceNovel.copy(favoriteAt = addedAt)) {
+                coEvery { setCategories(any(), any()) } answers { filed = secondArg<List<Long>>().map(names::getValue) }
+            }
+            harness.novelCategoryRestorer(novels = novels).restore(
+                BackupNovel(source = "s", url = "u", favorite = true, categories = listOf(2L)),
+                listOf(BackupNovelCategory(name = "Backup", order = 2)),
+            )
+            filed
+        }
 
     private fun novels(dbNovel: Novel, block: NovelRepository.() -> Unit = {}) =
         mockk<NovelRepository>(relaxed = true) {

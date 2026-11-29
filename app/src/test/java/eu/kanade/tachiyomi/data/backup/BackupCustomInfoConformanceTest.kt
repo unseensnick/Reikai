@@ -37,6 +37,8 @@ import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.db.PassThroughTransactions
+import reikai.domain.entry.toCustomMangaInfo
+import reikai.domain.entry.toCustomNovelInfo
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.merge.RestoreMergeGroups
@@ -101,25 +103,19 @@ class BackupCustomInfoConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("restorers")
-    fun `a backup without alternative titles keeps the device's and replaces the rest`(restorer: CustomInfoRestorer) =
+    fun `the device's own overrides stay and the backup fills the ones it left unset`(restorer: CustomInfoRestorer) =
         runTest {
-            restorer.restore(onEntry = EVERY_FIELD, deviceAltTitles = DEVICE_ALTS) shouldBe
-                listOf(LOCAL_ID to EVERY_FIELD.copy(altTitles = DEVICE_ALTS))
+            val backup = EVERY_FIELD.copy(altTitles = listOf("Backup alt"))
+
+            restorer.restore(onEntry = backup, device = DEVICE_EDITS) shouldBe
+                listOf(LOCAL_ID to backup.copy(title = DEVICE_EDITS.title, altTitles = DEVICE_EDITS.altTitles))
         }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("restorers")
-    fun `an older Reikai root list keeps the device's alternative titles`(restorer: CustomInfoRestorer) = runTest {
-        restorer.restore(inRootList = EVERY_FIELD, listed = false, deviceAltTitles = DEVICE_ALTS) shouldBe
-            listOf(LOCAL_ID to EVERY_FIELD.copy(altTitles = DEVICE_ALTS))
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("restorers")
-    fun `a backup carrying alternative titles replaces the device's`(restorer: CustomInfoRestorer) = runTest {
-        val backup = EVERY_FIELD.copy(altTitles = listOf("Backup alt"))
-
-        restorer.restore(onEntry = backup, deviceAltTitles = DEVICE_ALTS) shouldBe listOf(LOCAL_ID to backup)
+    fun `an older Reikai root list keeps the device's own overrides`(restorer: CustomInfoRestorer) = runTest {
+        restorer.restore(inRootList = EVERY_FIELD, listed = false, device = DEVICE_EDITS) shouldBe
+            listOf(LOCAL_ID to EVERY_FIELD.copy(title = DEVICE_EDITS.title, altTitles = DEVICE_EDITS.altTitles))
     }
 
     @Test
@@ -274,7 +270,7 @@ class BackupCustomInfoConformanceTest {
 
     companion object {
         const val LOCAL_ID = 10L
-        val DEVICE_ALTS = listOf("Device alt")
+        val DEVICE_EDITS = BackupCustomInfo(title = "Device title", altTitles = listOf("Device alt"))
 
         val EVERY_FIELD = BackupCustomInfo(
             title = "My title",
@@ -320,13 +316,13 @@ interface CustomInfoRestorer {
      * Restores the entry with [onEntry] on its own fields and [inRootList] in an older backup's root list,
      * through the real BackupRestorer over the encoded file, and returns what was written as (local id,
      * custom info). An entry not [listed] in the backup is only on the device, as a 0.3.x novel out of the
-     * library was. [deviceAltTitles] are the alternative titles the device row already holds.
+     * library was. [device] is the custom info row the device already holds.
      */
     suspend fun restore(
         onEntry: BackupCustomInfo? = null,
         inRootList: BackupCustomInfo? = null,
         listed: Boolean = true,
-        deviceAltTitles: List<String> = emptyList(),
+        device: BackupCustomInfo? = null,
     ): List<Pair<Long, BackupCustomInfo>>
 }
 
@@ -338,7 +334,7 @@ class MangaCustomInfoRestorer : CustomInfoRestorer {
         onEntry: BackupCustomInfo?,
         inRootList: BackupCustomInfo?,
         listed: Boolean,
-        deviceAltTitles: List<String>,
+        device: BackupCustomInfo?,
     ): List<Pair<Long, BackupCustomInfo>> {
         val backup = Backup(
             backupManga = listOf(
@@ -352,7 +348,7 @@ class MangaCustomInfoRestorer : CustomInfoRestorer {
         val written = mutableListOf<Pair<Long, BackupCustomInfo>>()
         val repository = mockk<CustomMangaInfoRepository> {
             coEvery { getByMangaId(any()) } answers {
-                deviceAltTitles.takeIf { it.isNotEmpty() }?.let { CustomMangaInfo(firstArg(), altTitles = it) }
+                device?.toCustomMangaInfo(firstArg())
             }
             coEvery { set(any()) } answers {
                 val info = firstArg<CustomMangaInfo>()
@@ -378,7 +374,7 @@ class NovelCustomInfoRestorer : CustomInfoRestorer {
         onEntry: BackupCustomInfo?,
         inRootList: BackupCustomInfo?,
         listed: Boolean,
-        deviceAltTitles: List<String>,
+        device: BackupCustomInfo?,
     ): List<Pair<Long, BackupCustomInfo>> {
         val backup = Backup(
             backupManga = emptyList(),
@@ -393,7 +389,7 @@ class NovelCustomInfoRestorer : CustomInfoRestorer {
         val written = mutableListOf<Pair<Long, BackupCustomInfo>>()
         val repository = mockk<CustomNovelInfoRepository> {
             coEvery { getByNovelId(any()) } answers {
-                deviceAltTitles.takeIf { it.isNotEmpty() }?.let { CustomNovelInfo(firstArg(), altTitles = it) }
+                device?.toCustomNovelInfo(firstArg())
             }
             coEvery { set(any()) } answers {
                 val info = firstArg<CustomNovelInfo>()

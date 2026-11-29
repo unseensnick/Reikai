@@ -53,6 +53,9 @@ interface ChapterCopyMarkRepository {
 
     suspend fun set(type: StoredType, marks: List<ChapterCopyMark>)
 
+    /** Stores [marks] as a backup carried them, keeping the device's own mark on a chapter that has one. */
+    suspend fun restore(type: StoredType, marks: List<ChapterCopyMark>)
+
     suspend fun clear(type: StoredType, ownerId: Long, urls: List<String>)
 
     suspend fun report(type: StoredType): List<CopyMarkReport>

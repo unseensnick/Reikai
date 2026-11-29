@@ -29,6 +29,7 @@ import reikai.data.novel.novelFetchInterval
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
+import reikai.domain.backup.deviceKeepsPlacement
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
@@ -136,7 +137,7 @@ class NovelRestorer(
             backedUpOverrides(backupNovel.chapters, { it.url }, { it.chapterNumber }, { it.sourceChapterNumber }),
         )
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
-        copyMarks.set(
+        copyMarks.restore(
             StoredType.NOVELS,
             backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })
                 .map { (url, mark) -> ChapterCopyMark(novelId, url, mark) },
@@ -148,7 +149,7 @@ class NovelRestorer(
             }
             check(novelRepository.update(update)) { "Failed to update novel ${novel.url}" }
         }
-        restoreCategoryPlaces(novelId, backupNovel, backupCategories)
+        if (!deviceKeepsPlacement(dbNovel?.favorite)) restoreCategoryPlaces(novelId, backupNovel, backupCategories)
         restoreTracks(novelId, backupNovel.tracking)
         restoreHistory(chapters, backupNovel.history)
         readingLog.restore(ContentType.NOVELS, novelId, backupNovel.readingSessions.map { it.toUrlReadingSession() })

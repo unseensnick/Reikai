@@ -57,6 +57,21 @@ class ChapterCopyMarkRepositoryTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `a restore keeps the device's own mark and adds the ones it lacks`(type: StoredType) = runTest {
+        Database.Schema.create(driver).await()
+        val repository = ChapterCopyMarkRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)
+        repository.set(type, listOf(ChapterCopyMark(1L, "/one", CopyMark.NeverSkip)))
+
+        repository.restore(
+            type,
+            listOf(ChapterCopyMark(1L, "/one", CopyMark.Group(5L)), ChapterCopyMark(1L, "/two", CopyMark.Group(5L))),
+        )
+
+        repository.loadedMarks(type, 1L) shouldBe mapOf("/one" to CopyMark.NeverSkip, "/two" to CopyMark.Group(5L))
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a report names the series and the chapter a mark is on`(type: StoredType) = runTest {
         Database.Schema.create(driver).await()
         val repository = ChapterCopyMarkRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)

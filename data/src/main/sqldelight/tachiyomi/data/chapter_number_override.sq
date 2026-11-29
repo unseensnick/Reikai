@@ -56,6 +56,17 @@ FROM novel_chapters
 WHERE novel_id = :ownerId AND url = :url
 ON CONFLICT(novel_id, url) DO UPDATE SET number = excluded.number;
 
+-- A restore keeps the device's own correction on a chapter both sides corrected.
+restoreManga:
+INSERT INTO manga_chapter_number_override(manga_id, url, number, source_number)
+VALUES (:ownerId, :url, :number, :sourceNumber)
+ON CONFLICT(manga_id, url) DO NOTHING;
+
+restoreNovel:
+INSERT INTO novel_chapter_number_override(novel_id, url, number, source_number)
+VALUES (:ownerId, :url, :number, :sourceNumber)
+ON CONFLICT(novel_id, url) DO NOTHING;
+
 upsertManga:
 INSERT OR REPLACE INTO manga_chapter_number_override(manga_id, url, number, source_number)
 VALUES (:ownerId, :url, :number, :sourceNumber);

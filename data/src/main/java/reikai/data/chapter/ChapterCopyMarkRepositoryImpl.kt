@@ -59,6 +59,18 @@ class ChapterCopyMarkRepositoryImpl(
         }
     }
 
+    override suspend fun restore(type: StoredType, marks: List<ChapterCopyMark>) {
+        database.transaction {
+            marks.forEach {
+                val group = (it.mark as? CopyMark.Group)?.key
+                when (type) {
+                    StoredType.NOVELS -> queries.restoreNovel(it.ownerId, it.url, group)
+                    StoredType.MANGA -> queries.restoreManga(it.ownerId, it.url, group)
+                }
+            }
+        }
+    }
+
     override suspend fun clear(type: StoredType, ownerId: Long, urls: List<String>) {
         database.transaction {
             urls.forEach {

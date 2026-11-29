@@ -20,6 +20,7 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.RestoreMergeGroups
+import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
@@ -100,10 +101,11 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
     /** The novel restore over this database's categories, the rest of it relaxed. */
     fun novelCategoryRestorer(
         manualOrder: LibraryManualOrderRepository = FakeLibraryManualOrderRepository(),
+        novels: NovelRepository = mockk(relaxed = true),
     ) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
         manualOrder = manualOrder,
-        novelRepository = mockk(relaxed = true),
+        novelRepository = novels,
         novelChapterRepository = mockk(relaxed = true),
         categoryRepository = categories,
         novelTrackRepository = mockk(relaxed = true),

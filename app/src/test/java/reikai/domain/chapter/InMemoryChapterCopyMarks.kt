@@ -20,6 +20,15 @@ class InMemoryChapterCopyMarks : ChapterCopyMarkRepository {
         }
     }
 
+    override suspend fun restore(type: StoredType, marks: List<ChapterCopyMark>) {
+        byType.getValue(type).update { current ->
+            marks.fold(current) { acc, m ->
+                val owned = acc[m.ownerId].orEmpty()
+                if (m.url in owned) acc else acc + (m.ownerId to (owned + (m.url to m.mark)))
+            }
+        }
+    }
+
     override suspend fun clear(type: StoredType, ownerId: Long, urls: List<String>) {
         byType.getValue(type).update { it + (ownerId to (it[ownerId].orEmpty() - urls.toSet())) }
     }

@@ -22,7 +22,10 @@ interface ChapterNumberOverrideRepository {
     /** Puts the source's number back on the chapter at [url] and forgets the correction. */
     suspend fun clear(type: StoredType, ownerId: Long, url: String)
 
-    /** Stores [overrides] as a backup carried them and writes each onto its chapter row. */
+    /**
+     * Stores [overrides] as a backup carried them, keeping the device's own correction on a chapter that
+     * has one, and writes each stored correction onto its chapter row.
+     */
     suspend fun restore(type: StoredType, ownerId: Long, overrides: List<ChapterNumberOverride>)
 
     /** Records a new source number under corrections the source has since renumbered. */

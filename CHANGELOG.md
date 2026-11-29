@@ -548,6 +548,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
+- **Restoring a backup onto a series already in your library now keeps its categories and your own edits.** Edited titles, covers and details, chapter number fixes and duplicate-chapter marks stay as you set them; the backup only fills in what you left unset.
 - **Creating a backup makes fewer database reads, which helps most on a large library.**
 
 #### Fixed

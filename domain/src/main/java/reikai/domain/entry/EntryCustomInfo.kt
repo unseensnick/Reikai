@@ -43,12 +43,35 @@ suspend fun EntryCustomInfo.saveOrClear(write: suspend () -> Unit, clear: suspen
 }
 
 /**
- * The alternative titles a restore writes over [device]'s row. A backup made before they were backed up,
- * or by another app, carries none and cannot say so, so an empty list keeps the device's own; every other
- * field is replaced as before.
+ * The overrides a restore writes over [device]'s row: each field the device set stays, and [backup] fills
+ * only the ones it left unset, so a restore never undoes an edit made on the device.
  */
-fun restoredAltTitles(backup: EntryCustomInfo, device: EntryCustomInfo?): List<String> =
-    backup.altTitles.ifEmpty { device?.altTitles.orEmpty() }
+fun restoredCustomInfo(backup: EntryCustomInfo, device: EntryCustomInfo?): EntryCustomInfo =
+    if (device == null) {
+        backup
+    } else {
+        RestoredCustomInfo(
+            title = device.title ?: backup.title,
+            author = device.author ?: backup.author,
+            artist = device.artist ?: backup.artist,
+            description = device.description ?: backup.description,
+            genre = device.genre ?: backup.genre,
+            status = device.status ?: backup.status,
+            thumbnailUrl = device.thumbnailUrl ?: backup.thumbnailUrl,
+            altTitles = device.altTitles.ifEmpty { backup.altTitles },
+        )
+    }
+
+private data class RestoredCustomInfo(
+    override val title: String?,
+    override val author: String?,
+    override val artist: String?,
+    override val description: String?,
+    override val genre: List<String>?,
+    override val status: Long?,
+    override val thumbnailUrl: String?,
+    override val altTitles: List<String>,
+) : EntryCustomInfo
 
 /** These overrides as [mangaId]'s stored row. */
 fun EntryCustomInfo.toCustomMangaInfo(mangaId: Long) =
