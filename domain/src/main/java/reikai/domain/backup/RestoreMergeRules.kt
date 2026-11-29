@@ -44,8 +44,8 @@ data class RestoredChapterState(val read: Boolean, val bookmark: Boolean, val pr
 
 /**
  * Folds a backup chapter onto the device's copy: read and bookmark from either side, and the further
- * progress, so a restore never rewinds reading the device already has. Mihon lets any non-zero backup
- * position win instead; both types take this rule, pinned by RestoreMergeConformanceTest.
+ * progress, so a restore never rewinds reading the device already has, as Mihon's restore does too; both
+ * types take this rule, pinned by RestoreMergeConformanceTest.
  */
 fun RestoredChapterState.foldBackup(backup: RestoredChapterState) = RestoredChapterState(
     read = read || backup.read,

@@ -112,7 +112,7 @@ class RestoreRepositoryImpl(
         return manga
     }
 
-    // RK: the metadata a backup carries is keyed to the id the entry had on the device that made it
+    // RK: the metadata arrives with a placeholder id, so it is keyed to the restored entry's here
     private fun FlatMetadata.forManga(mangaId: Long) = FlatMetadata(
         metadata = metadata.copy(mangaId = mangaId),
         tags = tags.map { it.copy(id = null, mangaId = mangaId) },
