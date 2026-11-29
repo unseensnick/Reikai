@@ -25,6 +25,9 @@ interface MergedChapterUnitRepository {
     /** The ranking stamp each group was last stitched under, keyed by group; see [rankingStamps]. */
     suspend fun getRankings(): Map<Long, String>
 
+    /** The ranking stamp [groupId] was last stitched under, null when it never was; see [getRankings]. */
+    suspend fun getRanking(groupId: Long): String?
+
     /**
      * [groupId]'s stored stitch, in merged order, for a screen about to render it. Chapters the stitch
      * dropped are left out, since they render nowhere. Empty when the group has never been stitched.

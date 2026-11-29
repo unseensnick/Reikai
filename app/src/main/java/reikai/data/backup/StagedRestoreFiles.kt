@@ -12,7 +12,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import reikai.domain.download.hasRoomToCopy
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.i18n.MR
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -34,8 +36,8 @@ class StagedRestoreFiles(private val context: Context) {
         if (!BackupRestoreWorker.isPending(context.workManager)) directory.listFiles()?.forEach(File::delete)
         val target = newFile()
         try {
-            val input =
-                context.contentResolver.openInputStream(uri) ?: throw IOException("Could not read the backup file")
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException(context.stringResource(MR.strings.invalid_backup_file_unreadable))
             input.use { source -> target.outputStream().buffered().use { copyStaged(source, it, target) } }
             target.toUri()
         } catch (e: Throwable) {
@@ -62,7 +64,7 @@ class StagedRestoreFiles(private val context: Context) {
             if (count < 0) return
             if (copied >= nextSpaceCheck) {
                 if (!hasRoomToCopy(target.parentFile!!.usableSpace, SPACE_CHECK_INTERVAL)) {
-                    throw IOException("Not enough space to prepare the backup")
+                    throw IOException(context.stringResource(MR.strings.restore_not_enough_space))
                 }
                 nextSpaceCheck = copied + SPACE_CHECK_INTERVAL
             }

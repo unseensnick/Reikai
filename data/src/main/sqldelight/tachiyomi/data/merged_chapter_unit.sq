@@ -364,6 +364,9 @@ AND claimed = 1;
 storedRankings:
 SELECT group_id, ranking FROM merged_group_ranking;
 
+storedRanking:
+SELECT ranking FROM merged_group_ranking WHERE group_id = :groupId;
+
 -- Guarded like insert below: the rebuild reads the ranking before it writes, and a group dissolved in
 -- between would otherwise leave a row the foreign-key check refuses. Written after the group's units,
 -- and counted from them rather than passed in, since insert's own guard can skip a row.

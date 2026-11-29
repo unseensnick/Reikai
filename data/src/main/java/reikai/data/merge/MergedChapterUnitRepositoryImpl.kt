@@ -58,6 +58,8 @@ class MergedChapterUnitRepositoryImpl(
     override suspend fun getRankings(): Map<Long, String> =
         queries.storedRankings().awaitAsList().associate { it.group_id to it.ranking }
 
+    override suspend fun getRanking(groupId: Long): String? = queries.storedRanking(groupId).awaitAsOneOrNull()
+
     override suspend fun getStitch(contentType: ContentType, groupId: Long): List<ChapterUnit> =
         when (contentType) {
             ContentType.ALL -> error(ALL_UNSUPPORTED)

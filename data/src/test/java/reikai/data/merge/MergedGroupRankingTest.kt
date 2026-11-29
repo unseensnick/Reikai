@@ -49,6 +49,14 @@ class MergedGroupRankingTest {
     }
 
     @Test
+    fun `one group's ranking reads on its own, and a group never stitched has none`() = runTest {
+        val group = twoMemberGroup()
+        units.replaceGroup(ContentType.MANGA, group, GroupStitch(emptyList(), emptyMap()), ranking = "2;1")
+
+        listOf(units.getRanking(group), units.getRanking(group + 1)) shouldBe listOf("2;1", null)
+    }
+
+    @Test
     fun `a group with unstitched chapters reads as stale`() = runTest {
         val group = twoMemberGroup()
         driver.execute(
