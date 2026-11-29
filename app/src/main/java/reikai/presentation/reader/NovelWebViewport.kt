@@ -242,6 +242,7 @@ class NovelWebViewport(
             webFonts,
             scope,
             onRendererGone = ::closeReader,
+            onWebLink = callbacks.onWebLink,
         ) { image, fresh ->
             // The text renderer's fetch and cache, so switching modes downloads nothing again. A Retry reads
             // past the cache, as the text renderer's does, since the bytes that failed may be what it holds.

@@ -117,12 +117,15 @@ class ResolveNovelLink(
     private suspend fun single(text: String) = if (text in matches) {
         matches[text]
     } else {
-        SharedLink.parse(text)?.matchOne(
-            sources(),
-            siteOf = { it.site },
-            storedAt = { source, url -> novelRepository.getByUrlAndSource(url, source.id) },
-            webUrl = { source, path -> source.webUrl(path, true) },
-        ).also { matches[text] = it }
+        SharedLink.parse(text)?.let { address ->
+            address.matchOne(
+                sources(),
+                siteOf = { it.site },
+                storedAt = { source, url -> novelRepository.getByUrlAndSource(url, source.id) },
+                webUrl = { source, path -> source.webUrl(path, true) },
+                canonicalEntry = { source -> address.forNovelSource(source.id, source.site) },
+            )
+        }.also { matches[text] = it }
     }
 
     // A page that is not a novel's still parses on many sites; a name and something to read is the bar.

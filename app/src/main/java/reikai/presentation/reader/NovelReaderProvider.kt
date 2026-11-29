@@ -366,6 +366,7 @@ class NovelReaderProvider(
             // A turn is the reader moving, as a drag or a key is, which lets an earlier chapter be read.
             onReaderTurned = viewModel::readerMoved,
             onPageTurned = host::pageTurned,
+            onWebLink = host::openNovelChapterLink,
             onPageShown = { page, count -> shownPage.value = ChapterProgress.Pages(page, count) },
             onPictureOpened = { model, chapterTitle ->
                 val chapter = chapterTitle ?: viewModel.chapter.value?.title

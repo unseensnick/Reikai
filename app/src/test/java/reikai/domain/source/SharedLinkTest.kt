@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /** Cases ported from LNReader's resolveSharedUrl.test.ts, plus the spellings Reikai's sources differ by. */
@@ -96,6 +97,22 @@ class SharedLinkTest {
             "https://example.com/novel/1",
             "https://example.com/novel/1/",
         )
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "royalroad, fiction/21220, fiction/21220",
+        "royalroad, fiction/21220/mother-of-learning, fiction/21220",
+        "royalroad, fiction/21220/mother-of-learning/chapter/5500/intro, fiction/21220",
+        "royalroad, fiction/21220x,",
+        "royalroad, profile/42,",
+        "other-plugin, fiction/21220/mother-of-learning, fiction/21220/mother-of-learning",
+    )
+    fun `royal road novel guesses use the path the plugin stores`(sourceId: String, path: String, expected: String?) {
+        val site = "https://www.royalroad.com/"
+        val address = SharedLink.parse("https://royalroad.com/$path?shared=1")!!
+
+        address.forNovelSource(sourceId, site)?.relativeTo(site) shouldBe expected
     }
 
     private val link = SharedLink.parse("https://example.com/novel/1")!!

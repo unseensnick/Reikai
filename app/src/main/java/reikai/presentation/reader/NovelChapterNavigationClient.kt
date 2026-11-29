@@ -29,8 +29,8 @@ import java.io.ByteArrayInputStream
  * Keeps a chapter document on the page it was loaded as.
  *
  * The reader WebView carries the native bridge and the app's shared cookie jar, so a foreign page
- * loaded into it inherits both. Nothing in the pipeline strips anchors. A tapped link opens in the
- * browser; every other navigation is refused. It also serves the chapter's pictures, which
+ * loaded into it inherits both. Tapped web links go to the host and in-chapter anchors stay on the page.
+ * It also serves the chapter's pictures, which
  * [NovelWebImages] routes here.
  */
 class NovelChapterNavigationClient(
@@ -46,6 +46,7 @@ class NovelChapterNavigationClient(
     private val scope: CoroutineScope,
     /** Closes the reader once the renderer died; the WebView takes nothing but destroy() from here on. */
     private val onRendererGone: () -> Unit,
+    private val onWebLink: ((String) -> Unit)? = null,
     /** The picture, and whether it is a Retry, which reads past the cache. */
     private val fetchImage: suspend (NovelImage, fresh: Boolean) -> SourceFetchResult,
 ) : WebViewClient() {
@@ -88,7 +89,8 @@ class NovelChapterNavigationClient(
             Decision.ALLOW -> false
             Decision.BLOCK -> true
             Decision.OPEN_EXTERNALLY -> {
-                context.openInBrowser(Uri.parse(request.url.toString()))
+                val url = request.url.toString()
+                onWebLink?.invoke(url) ?: context.openInBrowser(Uri.parse(url))
                 true
             }
         }

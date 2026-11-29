@@ -127,7 +127,7 @@ class NovelTextViewport(
     private val shownPage = MutableStateFlow(ShownPage(Unit, ready = false))
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val renderer = NovelTextRenderer(context, scope, ::jumpToAnchor)
+    private val renderer = NovelTextRenderer(context, scope, callbacks.onWebLink, ::jumpToAnchor)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** Up while a chapter's saved percent waits on its pictures ([waitOutImages]), so the reader never sees

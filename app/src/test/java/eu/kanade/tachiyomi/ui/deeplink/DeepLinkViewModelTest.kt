@@ -8,18 +8,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.entry.EntryId
 import reikai.domain.source.NovelLinkTarget
+import reikai.domain.source.ResolveEntryLink
 import reikai.domain.source.ResolveMangaLink
 import reikai.domain.source.ResolveNovelLink
+import reikai.domain.source.ResolvedEntryLink
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 
@@ -41,29 +37,15 @@ class DeepLinkViewModelTest {
     }
     private var mangaSources: List<Source> = emptyList()
 
-    @BeforeEach
-    fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
-    }
-
-    @AfterEach
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
-    // The model resolves on the IO dispatcher from init, so this suspends until that settles.
-    private suspend fun resolved(): DeepLinkViewModel.State {
-        val model = DeepLinkViewModel(
-            LINK,
+    private suspend fun resolved(): ResolvedEntryLink? =
+        ResolveEntryLink(
             mockk<SourceManager> { coEvery { getAll() } returns mangaSources },
             mockk { coEvery { this@mockk.invoke(any<Manga>()) } returns manga },
             mockk(),
             mockk(),
             mangaLinks,
             novelLinks,
-        )
-        return model.state.first { it !is DeepLinkViewModel.State.Loading }
-    }
+        ).await(LINK)
 
     @Test
     fun `an extension that reads the link opens it before any other answer`() = runTest {
@@ -79,7 +61,7 @@ class DeepLinkViewModelTest {
         )
         coEvery { mangaLinks.bySearch(LINK) } returns manga.copy(id = 2L)
 
-        resolved() shouldBe DeepLinkViewModel.State.Result(manga)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Manga(manga.id))
     }
 
     @Test
@@ -93,7 +75,7 @@ class DeepLinkViewModelTest {
         )
         coEvery { novelLinks.byHook(LINK) } returns novel
 
-        resolved() shouldBe DeepLinkViewModel.State.NovelResult(5L)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Novel(5L))
     }
 
     @Test
@@ -101,7 +83,7 @@ class DeepLinkViewModelTest {
         coEvery { mangaLinks.bySearch(LINK) } returns manga
         coEvery { novelLinks.byHook(LINK) } returns novel
 
-        resolved() shouldBe DeepLinkViewModel.State.Result(manga)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Manga(manga.id))
     }
 
     @Test
@@ -109,7 +91,7 @@ class DeepLinkViewModelTest {
         coEvery { novelLinks.byHook(LINK) } returns novel
         coEvery { mangaLinks.byStoredRow(LINK) } returns manga
 
-        resolved() shouldBe DeepLinkViewModel.State.NovelResult(5L)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Novel(5L))
     }
 
     @Test
@@ -117,7 +99,7 @@ class DeepLinkViewModelTest {
         coEvery { mangaLinks.byStoredRow(LINK) } returns manga
         coEvery { novelLinks.byStoredRow(LINK) } returns novel
 
-        resolved() shouldBe DeepLinkViewModel.State.Result(manga)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Manga(manga.id))
     }
 
     @Test
@@ -125,7 +107,7 @@ class DeepLinkViewModelTest {
         coEvery { novelLinks.byStoredRow(LINK) } returns novel
         coEvery { mangaLinks.byGuess(LINK) } returns manga
 
-        resolved() shouldBe DeepLinkViewModel.State.NovelResult(5L)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Novel(5L))
     }
 
     @Test
@@ -133,26 +115,26 @@ class DeepLinkViewModelTest {
         coEvery { mangaLinks.byGuess(LINK) } returns manga
         coEvery { novelLinks.byGuess(LINK) } returns novel
 
-        resolved() shouldBe DeepLinkViewModel.State.Result(manga)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Manga(manga.id))
     }
 
     @Test
     fun `a novel guess opens when nothing else answers`() = runTest {
         coEvery { novelLinks.byGuess(LINK) } returns novel
 
-        resolved() shouldBe DeepLinkViewModel.State.NovelResult(5L)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Novel(5L))
     }
 
     @Test
     fun `a chapter a novel source reads opens in the reader`() = runTest {
         coEvery { novelLinks.byHook(LINK) } returns NovelLinkTarget.Chapter(3L, 4L)
 
-        resolved() shouldBe DeepLinkViewModel.State.NovelChapterResult(3L, 4L)
+        resolved() shouldBe ResolvedEntryLink(EntryId.Novel(3L), 4L)
     }
 
     @Test
-    fun `a link nothing answers falls to search`() = runTest {
-        resolved() shouldBe DeepLinkViewModel.State.NoResults
+    fun `a link nothing answers has no in-app destination`() = runTest {
+        resolved() shouldBe null
     }
 
     private companion object {

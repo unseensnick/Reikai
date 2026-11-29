@@ -23,7 +23,13 @@ object NovelChapterLinks {
 
     /** [baseUrl] is the document's base, the source's site, against which the policy blocks a link to the
      *  document itself, as the WebView's document base does. */
-    fun apply(spannable: Spannable, context: Context, baseUrl: String?, onAnchor: (TextView, Int) -> Unit) {
+    fun apply(
+        spannable: Spannable,
+        context: Context,
+        baseUrl: String?,
+        onAnchor: (TextView, Int) -> Unit,
+        onWebLink: ((String) -> Unit)?,
+    ) {
         val base = NovelChapterAddress.trustedBase(baseUrl)
         val urls = spannable.getSpans(0, spannable.length, URLSpan::class.java)
         urls.forEach { span ->
@@ -31,7 +37,7 @@ object NovelChapterLinks {
             val end = spannable.getSpanEnd(span)
             val flags = spannable.getSpanFlags(span)
             spannable.removeSpan(span)
-            spannable.setSpan(PolicyLinkSpan(span.url, context, base, onAnchor), start, end, flags)
+            spannable.setSpan(PolicyLinkSpan(span.url, context, base, onAnchor, onWebLink), start, end, flags)
         }
     }
 
@@ -40,6 +46,7 @@ object NovelChapterLinks {
         private val context: Context,
         private val baseUrl: String?,
         private val onAnchor: (TextView, Int) -> Unit,
+        private val onWebLink: ((String) -> Unit)?,
     ) : ClickableSpan() {
 
         override fun onClick(widget: View) {
@@ -51,7 +58,7 @@ object NovelChapterLinks {
             }
             val decision = NovelChapterNavigationClient.decide(url, baseUrl, hasGesture = true)
             if (decision == NovelChapterNavigationClient.Decision.OPEN_EXTERNALLY) {
-                context.openInBrowser(url.toUri())
+                onWebLink?.invoke(url) ?: context.openInBrowser(url.toUri())
             }
         }
     }

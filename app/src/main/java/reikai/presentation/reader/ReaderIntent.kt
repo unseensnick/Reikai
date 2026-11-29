@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import reikai.data.novel.tts.NovelTtsSession
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
+import reikai.domain.source.ResolvedEntryLink
 
 /**
  * How the reader host names the entry it was asked to open: a type tag beside a raw id, never a bare
@@ -33,6 +34,13 @@ internal const val EXTRA_NOVEL_START_POSITION = "novel_start_position"
  * without it a novel's would equal the manga entry's whose id shares its code, and one tap would open the other.
  */
 internal const val ACTION_OPEN_NOVEL = "reikai.reader.OPEN_NOVEL"
+
+internal fun ResolvedEntryLink.chapterIntent(context: Context): Intent? = chapterId?.let { id ->
+    when (val target = entry) {
+        is EntryId.Manga -> ReaderActivity.newIntent(context, target.rawId, id)
+        is EntryId.Novel -> ReaderActivity.newNovelIntent(context, target.rawId, id)
+    }
+}
 
 fun Intent.putEntryId(entryId: EntryId): Intent = apply {
     putExtra(EXTRA_ENTRY_TYPE, entryId.contentType.name)

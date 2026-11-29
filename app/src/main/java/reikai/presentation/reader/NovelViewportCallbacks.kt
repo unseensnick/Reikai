@@ -51,4 +51,5 @@ class NovelViewportCallbacks(
      * loads. [chapterTitle] is the chapter the picture is in, which a window spanning chapters need not have current.
      */
     val onPictureOpened: (model: Any, chapterTitle: String?) -> Unit = { _, _ -> },
+    val onWebLink: ((String) -> Unit)? = null,
 )

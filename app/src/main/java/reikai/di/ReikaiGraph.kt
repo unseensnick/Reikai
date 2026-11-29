@@ -35,6 +35,7 @@ import reikai.domain.recommendation.taste.RefreshTrackerLibrary
 import reikai.domain.recommendation.taste.TasteLibraryRepository
 import reikai.domain.recommendation.taste.TrackerLibraryFetcher
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.source.ResolveEntryLink
 import reikai.domain.task.TaskBannerPreferences
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadWorker
@@ -132,6 +133,7 @@ interface ReikaiGraph {
     val mangaMergeManager: MangaMergeManager
     val novelMergeManager: NovelMergeManager
     val novelFontManager: NovelFontManager
+    val resolveEntryLink: ResolveEntryLink
     val storageManager: StorageManager // the storage picker checks a folder before saving it
     val unifiedUpdatesWidgetManager: UnifiedUpdatesWidgetManager // the receiver reports widgets placed
 

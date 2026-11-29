@@ -4,12 +4,19 @@ import android.content.Context
 import android.content.Intent
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelRepository
+import reikai.presentation.reader.putEntryId
 import reikai.util.MainActivityTarget
+import reikai.util.toOwnTask
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.lang.withIOContext
 
 // The intents that open a series' details through MainActivity. Each sets only the route; callers add
 // their own flags, categories and notification extras.
+
+internal const val ACTION_OPEN_LINK_DETAILS = "reikai.details.OPEN_LINK"
+
+internal fun linkedDetailsIntent(context: Context, entry: EntryId): Intent =
+    Intent(context, MainActivityTarget::class.java).setAction(ACTION_OPEN_LINK_DETAILS).putEntryId(entry).toOwnTask()
 
 fun mangaDetailsIntent(context: Context, mangaId: Long): Intent =
     Intent(context, MainActivityTarget::class.java)

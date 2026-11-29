@@ -93,6 +93,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async // RK
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -118,6 +119,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress // RK
 import reikai.presentation.components.copyPictureToClipboard
+import reikai.presentation.details.linkedDetailsIntent // RK
 import reikai.presentation.reader.ACTION_OPEN_NOVEL
 import reikai.presentation.reader.EXTRA_FOLLOW_SESSION
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
@@ -143,8 +145,10 @@ import reikai.presentation.reader.ReaderTextSizeDialog
 import reikai.presentation.reader.ReaderThemeDialog
 import reikai.presentation.reader.ReaderViewport
 import reikai.presentation.reader.TextViewport
+import reikai.presentation.reader.awaitChapterLink // RK
 import reikai.presentation.reader.barIcon
 import reikai.presentation.reader.brightness
+import reikai.presentation.reader.chapterIntent // RK
 import reikai.presentation.reader.chapterTitleWords
 import reikai.presentation.reader.followsReadAloud
 import reikai.presentation.reader.isSameLaunch
@@ -159,6 +163,7 @@ import reikai.presentation.reader.settings.ReaderSettingsPages
 import reikai.presentation.reader.settings.ReaderSettingsSheet
 import reikai.presentation.reader.text.hasTravelled
 import reikai.util.MainActivityTarget
+import reikai.util.runCatchingCancellable // RK
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
@@ -894,7 +899,28 @@ class ReaderActivity : BaseActivity() {
     }
     // RK <--
 
+    // RK -->
+    private var chapterLinkJob: Job? = null
+
+    internal fun openNovelChapterLink(url: String) {
+        chapterLinkJob?.cancel()
+        chapterLinkJob = lifecycleScope.launch {
+            val lookup = lifecycleScope.async(Dispatchers.IO) {
+                runCatchingCancellable { graph.resolveEntryLink.await(url) }.getOrNull()
+            }
+            val target = lookup.awaitChapterLink()
+            if (target == null) {
+                openInBrowser(url.toUri())
+            } else {
+                val reader = this@ReaderActivity
+                startActivity(target.chapterIntent(reader) ?: linkedDetailsIntent(reader, target.entry))
+            }
+        }
+    }
+    // RK <--
+
     override fun onPause() {
+        chapterLinkJob?.cancel() // RK
         // RK: a session that defers its position writes flushes them here, or being backgrounded and
         // killed loses the pending one.
         engine.provider.flushPosition()

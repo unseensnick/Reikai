@@ -61,14 +61,30 @@ class SharedLink private constructor(
         siteOf: (S) -> String,
         storedAt: suspend (S, String) -> R?,
         webUrl: suspend (S, String) -> String,
+        canonicalEntry: (S) -> SharedLink? = { this },
     ): Match<S, R>? {
         val matches = sources.filter { relativeTo(siteOf(it)) != null }.mapNotNull { source ->
             val site = siteOf(source)
-            val stored = storedSpellings(site).firstNotNullOfOrNull { storedAt(source, it) }
-            val named = if (stored == null) named(candidates(site)) { webUrl(source, it) } else emptyList()
+            val entry = canonicalEntry(source)
+            val stored = (storedSpellings(site) + entry?.storedSpellings(site).orEmpty())
+                .distinct()
+                .firstNotNullOfOrNull { storedAt(source, it) }
+            val named = if (stored == null && entry != null) {
+                entry.named(entry.candidates(site)) { webUrl(source, it) }
+            } else {
+                emptyList()
+            }
             Match(source, stored, named).takeIf { stored != null || named.isNotEmpty() }
         }
         return matches.filter { it.stored != null }.singleOrNull() ?: matches.singleOrNull()
+    }
+
+    internal fun forNovelSource(sourceId: String, site: String): SharedLink? {
+        if (sourceId != "royalroad" || host != "royalroad.com") return this
+        val relative = relativeTo(site) ?: return null
+        val fiction = ROYAL_ROAD_FICTION.find(relative)?.groupValues?.get(1) ?: return null
+        val prefix = path.removeSuffix(relative)
+        return if (relative == fiction) this else SharedLink(scheme, authority, host, prefix + fiction)
     }
 
     companion object {
@@ -122,6 +138,7 @@ class SharedLink private constructor(
         }
 
         private val LEADING_SLASHES = Regex("^/+")
+        private val ROYAL_ROAD_FICTION = Regex("^(fiction/[0-9]+)(?:/|$)")
 
         private fun String.isAbsolute() = startsWith("http://") || startsWith("https://")
 

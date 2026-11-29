@@ -126,6 +126,7 @@ Speech keeps the reader's place itself, since it moves the screen only with Keep
 
 - **Word-density tiers apply to novels.** They measure chapter text, and manga pages are images.
 - **Opening a chapter at a search match applies to novels.** Search results identify a fraction of the chapter text, and manga pages are images. The opening position is approximate in chapters with uneven formatting or pictures. Merely landing there leaves the saved position and read flag alone.
+- **Chapter links apply to novels.** The renderers receive links from chapter text, and manga pages are images. Accepted web links use the shared deep-link tiers off the UI thread and fall back to the browser on a miss or after 1.5 seconds. A link within the chapter scrolls to its anchor.
 
 - **A JavaScript snippet switched off stays in effect on the open page until the next chapter load.** Script that has run cannot be undone without reloading the page, so turning a snippet off stops it reaching anything loaded after.
 - **Tsundoku's portable layers, not its viewers or a from-scratch renderer.** Their two viewers are welded to a forked `ReaderActivity` and to novels as manga rows (`Page.text`); a from-scratch renderer has no upstream to sync from. Their pipeline and native renderer have one, credited in [feature-ports.md](../feature-ports.md).

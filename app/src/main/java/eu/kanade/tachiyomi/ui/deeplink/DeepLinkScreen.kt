@@ -9,12 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
-import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import mihon.core.navigation.LocalNavigator
-import mihon.core.navigation.MangaRoute
-import reikai.domain.entry.EntryId
 import reikai.presentation.browse.globalsearch.outsideSearchRoute
 import reikai.presentation.details.detailsRoute
+import reikai.presentation.reader.chapterIntent
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -44,23 +42,15 @@ fun DeepLinkScreen(query: String) {
             is DeepLinkViewModel.State.Loading -> Unit
             // RK: both types' search over every source, as the app's own search intent opens
             is DeepLinkViewModel.State.NoResults -> navigator.replace(outsideSearchRoute(query))
+            // RK --> Share the resolved destinations with links in a chapter.
             is DeepLinkViewModel.State.Result -> {
-                if (result.chapterId == null) {
-                    navigator.replace(MangaRoute(result.manga.id, true))
+                val chapter = result.target.chapterIntent(context)
+                if (chapter == null) {
+                    navigator.replace(result.target.entry.detailsRoute(fromSource = true))
                 } else {
                     navigator.pop()
-                    ReaderActivity.newIntent(context, result.manga.id, result.chapterId)
-                        .also(context::startActivity)
+                    context.startActivity(chapter)
                 }
-            }
-            // RK -->
-            is DeepLinkViewModel.State.NovelResult -> {
-                navigator.replace(EntryId.Novel(result.novelId).detailsRoute(fromSource = true))
-            }
-            is DeepLinkViewModel.State.NovelChapterResult -> {
-                navigator.pop()
-                ReaderActivity.newNovelIntent(context, result.novelId, result.chapterId)
-                    .also(context::startActivity)
             }
             // RK <--
         }

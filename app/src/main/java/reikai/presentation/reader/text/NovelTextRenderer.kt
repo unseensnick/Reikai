@@ -34,6 +34,7 @@ class NovelTextRenderer(
     private val context: Context,
     private val scope: CoroutineScope,
     /** A link to a place in its own chapter was tapped: [AnchorSpan] [Int] of the chunk view's text. */
+    private val onWebLink: ((String) -> Unit)? = null,
     private val onAnchor: (widget: TextView, index: Int) -> Unit,
 ) {
 
@@ -117,7 +118,9 @@ class NovelTextRenderer(
                 val width = context.resources.displayMetrics.widthPixels
                 val text = chapterSpanned(html, baseUrl, width, imageGetter) { ensureActive() }
                 ensureActive()
-                styleForScreen(text, context, textSizePx.toInt(), spacingPx, contentWidth, baseUrl, bionic, onAnchor)
+                styleForScreen(
+                    text, context, textSizePx.toInt(), spacingPx, contentWidth, baseUrl, bionic, onAnchor, onWebLink,
+                )
             }
 
             // A later render or the block's removal has replaced this one: the rest is work nobody reads.
@@ -278,12 +281,13 @@ class NovelTextRenderer(
             baseUrl: String?,
             bionic: Boolean,
             onAnchor: (widget: TextView, index: Int) -> Unit,
+            onWebLink: ((String) -> Unit)? = null,
         ): SpannableStringBuilder = text
             .also { resizeSizedText(it) }
             .also { placeImages(it, emPx, spacingPx, contentWidth) }
             .also { NovelChapterTags.placeRules(it) }
             .also { shrinkScripts(it) }
-            .also { NovelChapterLinks.apply(it, context, baseUrl, onAnchor) }
+            .also { NovelChapterLinks.apply(it, context, baseUrl, onAnchor, onWebLink) }
             .also { if (bionic) NovelBionicSpans.apply(it) }
 
         /**
