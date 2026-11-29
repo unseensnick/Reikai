@@ -18,7 +18,6 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.NovelTrackRepositoryImpl
-import reikai.domain.backup.RestoredChapterHistory
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
@@ -40,6 +39,7 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.manga.model.Manga
@@ -206,7 +206,7 @@ class BackupDatesConformanceTest {
                     customNovelInfoRepository = mockk(relaxed = true),
                     novelHistoryRepository = mockk {
                         coEvery { getUrlKeyedHistoryByNovelIds(any()) } returns
-                            mapOf(ID to listOf(RestoredChapterHistory(CHAPTER_URL, dates.readAt, readDuration = 5L)))
+                            mapOf(ID to listOf(RestoredHistory(CHAPTER_URL, dates.readAt, readDuration = 5L)))
                     },
                     novelSourceManager = mockk(),
                     chapterNumberOverrides = NoChapterNumberOverrides,

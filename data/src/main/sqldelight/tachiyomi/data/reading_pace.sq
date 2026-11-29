@@ -27,8 +27,8 @@ INSERT INTO novel_chapter_words(chapter_id, words, listened_ms)
 VALUES (:chapterId, 0, :ms)
 ON CONFLICT(chapter_id) DO UPDATE SET listened_ms = listened_ms + excluded.listened_ms;
 
--- Backup restore and migration: a chapter's listened time is at least [ms], the longer of the two, as
--- novel_history.sq restoreUpsert keeps the longer time_read, so restoring twice adds nothing.
+-- Backup restore and migration: a chapter's listened time is at least [ms], the longer of the two, as a
+-- restore keeps the longer time_read (mergedHistory), so restoring twice adds nothing.
 keepNovelListened:
 INSERT INTO novel_chapter_words(chapter_id, words, listened_ms)
 VALUES (:chapterId, 0, :ms)

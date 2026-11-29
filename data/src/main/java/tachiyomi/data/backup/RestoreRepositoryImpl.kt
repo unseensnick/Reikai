@@ -12,7 +12,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import reikai.data.chapterNameFold
-import reikai.domain.backup.RestoredChapterHistory
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
@@ -285,11 +284,7 @@ class RestoreRepositoryImpl(
             .associateBy { it.chapter_id }
 
         val toUpdate = restoredHistory
-            // RK --> the copies fold through the kernel the novel restore calls too, by URL, which names
-            // one chapter of a manga
-            .map { RestoredChapterHistory(it.chapterUrl, it.readAt, it.readDuration) }
-            .foldHistoryCopies()
-            // RK <--
+            .foldHistoryCopies() // RK: through the kernel the novel restore calls too, by URL
             // Chapter doesn't exist; skip
             .filter { it.chapterUrl in chapterIdsByUrl }
             // RK --> the later read and the longer time, by the kernel the migrate carries call too

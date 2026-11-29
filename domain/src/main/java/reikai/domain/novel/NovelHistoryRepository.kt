@@ -1,10 +1,10 @@
 package reikai.domain.novel
 
 import kotlinx.coroutines.flow.Flow
-import reikai.domain.backup.RestoredChapterHistory
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelHistoryUpdate
 import reikai.domain.novel.model.NovelHistoryWithRelations
+import tachiyomi.domain.backup.model.RestoredHistory
 import kotlin.time.Instant
 
 /**
@@ -37,10 +37,13 @@ interface NovelHistoryRepository {
     suspend fun getHistoryByNovelId(novelId: Long): List<NovelHistory>
 
     /** Every history row of each of [novelIds], keyed by its chapter's url, as a backup carries it. */
-    suspend fun getUrlKeyedHistoryByNovelIds(novelIds: List<Long>): Map<Long, List<RestoredChapterHistory>>
+    suspend fun getUrlKeyedHistoryByNovelIds(novelIds: List<Long>): Map<Long, List<RestoredHistory>>
 
-    /** Backup restore of one chapter's history: the later read time and the longer duration win. */
-    suspend fun restoreHistory(chapterId: Long, readAt: Instant?, readDuration: Long)
+    /**
+     * Backup restore of one chapter's history as `mergedHistory` folded it: the read time as given, null
+     * for history the user removed, and [addedDuration] added to the row's own.
+     */
+    suspend fun restoreHistory(chapterId: Long, readAt: Instant?, addedDuration: Long)
 
     /**
      * Backup restore of an old backup's novel-level Last read stamp: a novel with no history row gets

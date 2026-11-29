@@ -33,6 +33,7 @@ import reikai.domain.backup.deviceKeepsPlacement
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
+import reikai.domain.backup.mergedHistory
 import reikai.domain.backup.restoredFavoriteAt
 import reikai.domain.backup.restoredNextUpdate
 import reikai.domain.category.CategoryContentType
@@ -169,7 +170,7 @@ class NovelRestorer(
             restoreCategoryPlaces(novelId, backupNovel, backupCategories)
         }
         restoreTracks(novelId, backupNovel.tracking)
-        restoreHistory(chapters, backupNovel.history)
+        restoreHistory(novelId, chapters, backupNovel.history)
         readingLog.restore(ContentType.NOVELS, novelId, backupNovel.readingSessions.map { it.toUrlReadingSession() })
         // After the chapters and their history, so a tombstone meets the row it belongs to, as manga's does.
         tombstones.restore(
@@ -316,16 +317,26 @@ class NovelRestorer(
     }
 
     private suspend fun restoreHistory(
+        novelId: Long,
         chapters: List<NovelChapter>,
         backupHistory: List<BackupNovelHistory>,
     ) {
         val chapterIdsByUrl = chapters.associate { it.url to it.id }
+        val storedByChapter = if (backupHistory.isEmpty()) {
+            emptyMap()
+        } else {
+            novelHistoryRepository.getHistoryByNovelId(novelId).associateBy { it.chapterId }
+        }
         backupHistory
             .map { it.toRestoredHistory() }
             .foldHistoryCopies()
             .forEach { history ->
                 val chapterId = chapterIdsByUrl[history.chapterUrl] ?: return@forEach
-                novelHistoryRepository.restoreHistory(chapterId, history.readAt, history.readDuration)
+                val device = storedByChapter[chapterId]
+                // The later read and the longer time, by the kernel manga's restore calls too.
+                val (readAt, added) =
+                    mergedHistory(history.readAt, history.readDuration, device?.readAt, device?.readDuration ?: 0L)
+                novelHistoryRepository.restoreHistory(chapterId, readAt, added)
             }
         // Copies of one chapter are one chapter's listening, as their read time is.
         backupHistory.groupBy { it.url }.forEach { (url, copies) ->

@@ -78,19 +78,6 @@ INNER JOIN novel_history H ON C._id = H.chapter_id
 WHERE C.novel_id IN :novelIds
 ORDER BY C.novel_id;
 
--- Backup restore. Idempotent upsert (MAX, not accumulate) so re-restoring the same backup doesn't
--- double-count time_read or rewind last_read. A NULL last_read on either side is history the user
--- removed, which a known time replaces.
-restoreUpsert:
-INSERT INTO novel_history(chapter_id, last_read, time_read)
-VALUES (:chapterId, :readAt, :timeRead)
-ON CONFLICT(chapter_id)
-DO UPDATE
-SET
-    last_read = MAX(COALESCE(last_read, :readAt), COALESCE(:readAt, last_read)),
-    time_read = MAX(time_read, :timeRead)
-WHERE chapter_id = :chapterId;
-
 -- Backup restore of an old backup's novel-level last-read stamp, which predates this table. A novel with
 -- no history row at all gets one on its latest-read chapter, so the Last read sort (derived from this
 -- table) keeps its place; a novel whose history was cleared keeps its rows and gets nothing. 47.sqm

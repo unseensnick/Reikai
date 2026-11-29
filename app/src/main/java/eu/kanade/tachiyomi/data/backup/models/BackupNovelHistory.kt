@@ -6,7 +6,7 @@ package eu.kanade.tachiyomi.data.backup.models
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toInstantOrNull
-import reikai.domain.backup.RestoredChapterHistory
+import tachiyomi.domain.backup.model.RestoredHistory
 
 @Serializable
 class BackupNovelHistory(
@@ -16,5 +16,5 @@ class BackupNovelHistory(
     // The part of readDuration spent read aloud, which keeps a listened chapter from teaching the reading pace.
     @ProtoNumber(4) var listenedMs: Long = 0,
 ) {
-    fun toRestoredHistory() = RestoredChapterHistory(url, lastRead.toInstantOrNull(), readDuration)
+    fun toRestoredHistory() = RestoredHistory(url, lastRead.toInstantOrNull(), readDuration)
 }
