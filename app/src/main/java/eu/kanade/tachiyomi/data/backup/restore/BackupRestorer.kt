@@ -652,6 +652,11 @@ class BackupRestorer(
             title = library.title,
             sourceName = library.sourceName,
             isAdult = library.isAdult,
+            // A favourite re-added mid-stream clears its whole group's hide (library_hidden.sq), so the device's
+            // own go back after every batch: a restore stopped before its last step leaves none of them lost.
+            afterBatch = {
+                if (deviceHidden.isNotEmpty()) restoreHiddenEntries.keep(library.type, deviceHidden)
+            },
         )
         // Each step isolated: a failure is recorded and must not cancel the other type's stream mid-batch.
         restoreIsolated("$noun custom info") { library.unclaimedCustomInfo() }
@@ -682,6 +687,7 @@ class BackupRestorer(
         title: (B) -> String,
         sourceName: (B) -> String,
         isAdult: suspend (B) -> Boolean,
+        afterBatch: suspend () -> Unit,
     ) {
         val batch = ArrayList<B>(RESTORE_CHUNK)
         suspend fun flush() {
@@ -689,6 +695,7 @@ class BackupRestorer(
             restoreBatch(batch, transactions, restore).forEach { (entry, e) ->
                 errors.add(Date() to "${title(entry)} [${sourceName(entry)}]: ${e.message}")
             }
+            afterBatch()
             restoreProgress.addAndFetch(batch.size)
 
             val last = batch.last()

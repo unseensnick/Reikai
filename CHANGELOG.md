@@ -550,11 +550,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
-- **Restoring a backup onto a series already in your library now keeps your own edits.** Edited titles, covers and details, chapter number fixes and duplicate-chapter marks stay as you set them; the backup only fills in what you left unset.
+- **Restoring a backup onto a series already in your library now keeps your own edits.** Edited titles, covers and details, chapter number fixes, duplicate-chapter marks and local volume names, notes and order stay as you set them; the backup only fills in what you left unset.
 - **Creating a backup makes fewer database reads, which helps most on a large library.**
 
 #### Fixed
 
+- **A restore that is cancelled or stopped partway no longer unhides your hidden merged series.**
 - **A restore the system stops partway now finishes when it runs again, even if the backup file can no longer be opened.** The restore reads its own copy of the file you pick.
 - **Restoring a backup made before 0.4.0 no longer swaps a novel category's Downloaded and Tracker score sorts.**
 - **Restoring an older backup from Mihon or a fork now brings its extension repos back.**
