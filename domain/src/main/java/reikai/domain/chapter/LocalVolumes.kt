@@ -49,7 +49,11 @@ interface LocalVolumeRepository : LocalVolumeOwnerRepository {
     /** Sets a volume's own [notes], or clears them when blank. */
     suspend fun setNotes(type: StoredType, series: String, key: String, notes: String)
 
-    /** Stores [volumes] as a backup carried them for [series]. */
+    /**
+     * Stores [volumes] as a backup carried them for [series], keeping the device's own order, names and
+     * notes: the backup orders only volumes the device has not, after the device's, and fills only
+     * names and notes the device left unset.
+     */
     suspend fun restore(type: StoredType, series: String, volumes: List<LocalVolume>)
 
     /** How each local manga series shows its loose files, by its folder; a series with none set reads one volume. */

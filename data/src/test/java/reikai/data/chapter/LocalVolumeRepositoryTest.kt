@@ -24,22 +24,40 @@ class LocalVolumeRepositoryTest {
         driver.close()
     }
 
-    // A volume added after the backup was taken keeps its place behind the backup's order, never tied in it.
     @Test
-    fun `a restored order goes first and the device's other ordered volumes follow it`() = runTest {
+    fun `a restore keeps the device's order and puts the volumes it has not ordered after it`() = runTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
         val repository = LocalVolumeRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)
-        repository.setOrder(StoredType.MANGA, "S", listOf("c", "a", "b"))
+        repository.setOrder(StoredType.MANGA, "S", listOf("a", "c"))
 
         repository.restore(
             StoredType.MANGA,
             "S",
-            listOf(LocalVolume("a", position = 0, label = null), LocalVolume("b", position = 1, label = null)),
+            listOf(
+                LocalVolume("d", position = 3, label = null),
+                LocalVolume("a", position = 0, label = null),
+                LocalVolume("b", position = 1, label = null),
+            ),
         )
 
         repository.loadedVolumes(StoredType.MANGA).getValue("S").sortedBy { it.position }.map { it.key } shouldBe
-            listOf("a", "b", "c")
+            listOf("a", "c", "b", "d")
+        driver.close()
+    }
+
+    @Test
+    fun `a restore keeps the name and notes set on the device over the backup's`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        Database.Schema.create(driver).await()
+        val repository = LocalVolumeRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)
+        repository.setLabel(StoredType.NOVELS, "S", "v1", "Device name")
+        repository.setNotes(StoredType.NOVELS, "S", "v1", "Device notes")
+
+        repository.restore(StoredType.NOVELS, "S", listOf(LocalVolume("v1", null, "Backup name", "Backup notes")))
+
+        repository.loadedVolumes(StoredType.NOVELS).getValue("S").single() shouldBe
+            LocalVolume("v1", null, "Device name", "Device notes")
         driver.close()
     }
 

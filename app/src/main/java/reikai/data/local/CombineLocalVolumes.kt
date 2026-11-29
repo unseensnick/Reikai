@@ -420,9 +420,12 @@ class CombineLocalVolumes(
         )
     }
 
-    // A moved row replaces the one at its key, so the fields that row won go back on after the regroup.
-    private suspend fun writeFolded(type: StoredType, folds: List<FoldedRow>) =
-        folds.groupBy({ it.to }, { it.fields }).forEach { (series, rows) -> localVolumes.restore(type, series, rows) }
+    // A moved row replaces the one at its key, so the fields that row won go back on after the regroup, over
+    // whatever is there: the fold already chose them, which a restore's keep-the-device's rule would undo.
+    private suspend fun writeFolded(type: StoredType, folds: List<FoldedRow>) = folds.forEach { fold ->
+        fold.fields.label?.let { localVolumes.setLabel(type, fold.to, fold.fields.key, it) }
+        fold.fields.notes?.let { localVolumes.setNotes(type, fold.to, fold.fields.key, it) }
+    }
 
     private suspend fun restoreGroup(type: StoredType, fresh: List<VolumeOwner>): LocalMoveResult {
         val units = fresh.mapTo(HashSet()) { it.folder to it.volume }

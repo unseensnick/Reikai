@@ -18,7 +18,6 @@ import reikai.data.toStoredType
 import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
-import reikai.domain.chapter.orderEnd
 import reikai.domain.library.StoredType
 import reikai.domain.local.VolumeOwner
 import tachiyomi.data.Database
@@ -93,22 +92,18 @@ class LocalVolumeRepositoryImpl(
     override suspend fun restore(type: StoredType, series: String, volumes: List<LocalVolume>) {
         if (volumes.isEmpty()) return
         database.transaction {
-            // The device's ordered volumes the backup does not name, ones added since it was taken, move after
-            // its order in their own, or a position they share with a restored volume ties.
-            val restoredEnd = volumes.orderEnd()
-            if (restoredEnd != null) {
-                val named = volumes.mapTo(HashSet()) { it.key }
-                queries.positionsOf(type.toDbValue(), series).awaitAsList()
-                    .filter { it.volume_key !in named }
-                    .forEachIndexed { i, row ->
-                        queries.setPosition(type.toDbValue(), series, row.volume_key, restoredEnd + i)
-                    }
-            }
-            // Only what the backup holds, so a field it lacks keeps the one set on this device.
+            // The device's own order stands; the backup orders only the volumes the device has not, after it.
+            val ordered = queries.positionsOf(type.toDbValue(), series).awaitAsList()
+            val placed = ordered.mapTo(HashSet()) { it.volume_key }
+            val deviceEnd = ordered.mapNotNull { it.position }.maxOrNull()?.plus(1)
+            volumes.filter { it.position != null && it.key !in placed }.sortedBy { it.position }
+                .forEachIndexed { i, volume ->
+                    queries.setPosition(type.toDbValue(), series, volume.key, deviceEnd?.plus(i) ?: volume.position)
+                }
+            // A name or notes set on this device stays; the backup fills only the ones it lacks.
             volumes.forEach {
-                it.position?.let { position -> queries.setPosition(type.toDbValue(), series, it.key, position) }
-                it.label?.let { label -> queries.setLabel(type.toDbValue(), series, it.key, label) }
-                it.notes?.let { notes -> queries.setNotes(type.toDbValue(), series, it.key, notes) }
+                it.label?.let { label -> queries.restoreLabel(type.toDbValue(), series, it.key, label) }
+                it.notes?.let { notes -> queries.restoreNotes(type.toDbValue(), series, it.key, notes) }
             }
         }
     }

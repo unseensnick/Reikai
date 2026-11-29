@@ -31,6 +31,17 @@ INSERT INTO local_volume(content_type, series, volume_key, notes)
 VALUES (:contentType, :series, :volumeKey, :notes)
 ON CONFLICT(content_type, series, volume_key) DO UPDATE SET notes = excluded.notes;
 
+-- A restore keeps a name or notes the device already set and fills only the ones it lacks.
+restoreLabel:
+INSERT INTO local_volume(content_type, series, volume_key, label)
+VALUES (:contentType, :series, :volumeKey, :label)
+ON CONFLICT(content_type, series, volume_key) DO UPDATE SET label = coalesce(local_volume.label, excluded.label);
+
+restoreNotes:
+INSERT INTO local_volume(content_type, series, volume_key, notes)
+VALUES (:contentType, :series, :volumeKey, :notes)
+ON CONFLICT(content_type, series, volume_key) DO UPDATE SET notes = coalesce(local_volume.notes, excluded.notes);
+
 positionsOf:
 SELECT volume_key, position
 FROM local_volume
