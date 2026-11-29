@@ -47,7 +47,10 @@ since git runs them; never bypass them (`--no-verify` is forbidden).
 
 JDK 21 (`C:\Users\unseensnick\.jdks\temurin-21.0.11`), Android SDK at
 `C:\Users\unseensnick\AppData\Local\Android\Sdk`. Gradle runs from PowerShell more reliably than from
-bash on this machine. Ask before a long Gradle run while Android Studio is open: two Gradle daemons on
+bash on this machine. **Codex:** pass `--no-daemon` to every Gradle run, since a daemon left running
+keeps the command open and it never reports an exit code; and call adb by its full path,
+`C:\Users\unseensnick\AppData\Local\Android\Sdk\platform-tools\adb.exe`, since Codex's command
+environment does not carry it on the PATH. Ask before a long Gradle run while Android Studio is open: two Gradle daemons on
 one project break each other's builds. Keep build and log output out of your context per
 `.claude/rules/tool-output.md`.
 
