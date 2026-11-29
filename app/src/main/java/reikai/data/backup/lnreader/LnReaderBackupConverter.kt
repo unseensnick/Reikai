@@ -27,8 +27,8 @@ import java.io.OutputStream
 import java.util.zip.GZIPOutputStream
 
 /**
- * Turns an LNReader backup into a Reikai one in the cache, which the ordinary restore then validates and
- * restores, merging into the library as it does any backup. Library novels come across with their
+ * Turns an LNReader backup into a Reikai one among the staged copies, which the ordinary restore then
+ * validates and restores, merging into the library as it does any backup. Library novels come across with their
  * chapters' read state, bookmarks, progress and history, and their categories; LNReader's plugins are
  * listed for the restore to install from the user's repos. Local novels cannot come across, since their
  * files live in LNReader, so they are named instead. See docs/dev/subsystems/data-and-backup.md.

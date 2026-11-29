@@ -18,25 +18,24 @@ Backup creation was not touched. The extension fixes from the same work shipped 
 
 ## Approach
 
-In plain terms: keep Mihon's restore as it is, and add three things around it. Mihon restores by the sections the user ticks, merges each series already on the device, writes App settings over the device's when that section is ticked, and on a restart runs the whole restore again, which its merge rules make safe. None of that changes.
+In plain terms: keep Mihon's restore as it is, and add what the user sees around it. The staged copy and the preview have landed (data-and-backup.md); what is left:
 
-1. **A staged copy.** The chosen file is copied once into app storage, and the preview and the restore both read that copy. A restarted restore then never depends on the app still being allowed to read the file the user picked.
-2. **A preview.** Before anything is written, it counts, per section and per content type, what would be added and what would merge into a series already on the device.
-3. **A saved report.** Each run records what each section did and the entries that failed. It survives a process kill, since the run replays and rewrites it, and it reopens from Settings -> Data and storage.
-4. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
+1. **A saved report.** Each run records what each section did and the entries that failed. It survives a process kill, since the run replays and rewrites it, and it reopens from Settings -> Data and storage.
+2. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
 
 Tests run the real `BackupRestorer` path against an in-memory database. The spike's compatibility tests (`BackupForkCompatibilityTest`, `BackupLegacyForkTest`, `BackupKomikkuWireTest`) come back with this work.
 
 ## Key files
 
-- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestorer.kt`: `restore`, the per-entry loop and Mihon's merge.
+- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestorer.kt`: `restore`, `restoreLibraryStream`, where a report would collect each section's outcome.
 - `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestoreWorker.kt`: the worker, cancel and restart.
-- `app/src/main/java/reikai/data/backup/RestoreExtensionInstaller.kt`: extension and plugin installs during a restore.
-- `app/src/main/java/eu/kanade/presentation/more/settings/screen/data/RestoreBackupScreen.kt`: the entry screen for preview.
-- On `backup/restore-integration`: `StagedRestoreArchive`, `RestorePreviewReader`, `RestoreReviewReader` and `RestoreReportScreen` are reused. `RestoreRunJournal`, `RestorePreservation` and `RestoreGuardedPreferences` are not.
+- `app/src/main/java/eu/kanade/presentation/more/settings/screen/data/RestoreBackupScreen.kt`: the Restore screen, with the preview.
+- `app/src/main/java/reikai/data/backup/StagedRestoreFiles.kt` and `RestorePreviewReader.kt`: the staged copy and the preview, landed.
+- On `backup/restore-integration`: `RestoreReviewReader` and `RestoreReportScreen` are to be reused. `RestoreRunJournal`, `RestorePreservation` and `RestoreGuardedPreferences` are not.
 
 ## Decisions & tradeoffs
 
-- The restore stays Mihon's. No "has a library" check on settings, no guard against an edit made during the run and no resume journal: App settings follow the checkbox as in Mihon, and a restarted run replays from the start, which the merge rules already make safe.
+- The restore stays close to Mihon's. No "has a library" check on settings, no guard against an edit made during the run and no resume journal: App settings follow the checkbox as in Mihon, and a restarted run replays from the start, which the merge rules make safe. It breaks from Mihon in two places: Keep categories of series in your library, off by default, which keeps a library series' own categories where Mihon takes the backup's; and custom info, merged field by field with the device's edits winning, where Mihon has no custom info at all. Chapter number fixes, copy marks and local volumes keep the device's values too, and Mihon has none of those either.
+- The preview counts manga and novels together, one line under Library, rather than a line per content type.
 - The spike was taken out rather than patched, because the faults were in the base (skip instead of merge, in-memory journal, per-file guard) and every screen above it depended on them.
 - The extension fixes shipped separately (`fix(extensions): bound repo indexes and normalize fingerprints`), since they shared hunks with the restore work but not its faults.
