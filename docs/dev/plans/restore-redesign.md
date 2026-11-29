@@ -21,8 +21,8 @@ Backup creation was not touched. The extension fixes from the same work shipped 
 In plain terms: work out the plan first, apply it one entry at a time inside a transaction that also records progress, and let a restart pick up where it stopped.
 
 1. **Preview from a staged copy.** Copy the chosen file once into app storage and read only that copy, so the preview and the restore see the same bytes. Count what would be added, merged or left alone, per content type and per section.
-2. **Merge into existing series, as Mihon does.** An entry on the device takes the backup's chapters, progress, tracking and categories through Mihon's merge path, and the device wins any field both sides set (pending Open question 1).
-3. **One "has a library" rule for both types.** A single kernel decides whether the device already has a library, and both content types call it. That decides whether library-wide settings from the backup are applied or kept (pending Open question 2).
+2. **Merge into existing series, as Mihon does.** An entry on the device takes the backup's chapters, progress, tracking and categories through Mihon's merge path, and the device wins any field both sides set.
+3. **One "has a library" rule for both types.** The device has a library when it holds favourites, counted with their own data (progress, categories, tracking). A single kernel decides whether the device already has a library, and both content types call it. That decides whether library-wide settings from the backup are applied or kept.
 4. **A per-key settings guard.** The guard records which keys the user changed during the restore and keeps only those, rather than the whole file.
 5. **Run state in the database.** Each entry's restore and its journal row commit in one SQLDelight transaction. A restarted worker reads the journal, skips what is done, and replays merges and hidden-entry state for what was committed.
 6. **A best-effort report, by section.** A section that fails is recorded as failed with its reason, and the rest of the restore carries on. The report reads the journal, so it is correct after a process kill.
@@ -40,12 +40,9 @@ Tests run the real `BackupRestorer` path against an in-memory database, paramete
 - `app/src/main/java/eu/kanade/presentation/more/settings/screen/data/RestoreBackupScreen.kt`: the entry screen for preview.
 - On `backup/restore-integration`: `RestorePreviewReader`, `RestoreRunJournal`, `RestorePreservation`, `RestoreGuardedPreferences`, `StagedRestoreArchive` and `RestoreReportScreen`, kept as reference. The preview and report UI can be reused; the journal, preservation and guard are what this plan replaces.
 
-## Open questions
-
-1. **When a series already on the device is in the backup, merge or skip it?** Options: merge as Mihon does, device winning conflicts; or skip it. Recommended: merge, since skipping drops the backup's progress and tracking without saying so.
-2. **What counts as already having a library?** Options: favourites plus their own data (progress, categories, tracking); or any user data at all. Recommended: favourites plus their data, since cached browse entries and settings alone should not block a restore.
-
 ## Decisions & tradeoffs
 
+- A series already on the device is merged, not skipped, with the device winning any field both sides set, because skipping drops the backup's progress and tracking without saying so.
+- Having a library means favourites plus their own data. Cached browse entries and settings alone do not count, so they never block a restore.
 - The spike was taken out rather than patched, because the faults were in the base (skip instead of merge, in-memory journal, per-file guard) and every screen above it depended on them.
 - The extension fixes shipped separately (`fix(extensions): bound repo indexes and normalize fingerprints`), since they shared hunks with the restore work but not its faults.
