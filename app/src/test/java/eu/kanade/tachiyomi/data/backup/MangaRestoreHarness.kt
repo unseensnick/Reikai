@@ -38,6 +38,7 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.FetchInterval
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
@@ -76,6 +77,7 @@ fun mangaRestorer(
         setCustomMangaInfo = SetCustomMangaInfo(customInfo),
         localVolumes = localVolumes,
         volumePicks = volumePicks,
+        getFavorites = GetFavorites(mangas),
     )
 }
 

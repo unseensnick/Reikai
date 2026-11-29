@@ -35,6 +35,7 @@ import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.backup.repository.RestoreRepository
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.manga.interactor.FetchInterval
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import kotlin.time.Clock
@@ -50,6 +51,7 @@ class MangaRestorer(
     private val setCustomMangaInfo: SetCustomMangaInfo,
     private val localVolumes: LocalVolumeRepository,
     private val volumePicks: VolumePickRepository,
+    private val getFavorites: GetFavorites,
     // RK <--
 ) {
 
@@ -133,6 +135,9 @@ class MangaRestorer(
             restoredId(it.source, it.url)
         }
     }
+
+    // RK: the manga in this device's library, whose categories a restore keeping them leaves alone
+    suspend fun libraryIds(): Set<Long> = getFavorites.await().mapTo(HashSet()) { it.id }
 
     // RK: the restored row a backup ref names, for the steps that run once every entry is back
     suspend fun restoredId(source: Long, url: String): Long? = getMangaByUrlAndSourceId.await(url, source)?.id

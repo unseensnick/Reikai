@@ -51,7 +51,7 @@ class RestoreSequenceConformanceTest {
                 { if (firstArg<StoredType>().contentType == type) steps += "local volumes" }
         }
         val align = mockk<AlignGroupCategories> {
-            coEvery { align(any()) } answers { if (firstArg<ContentType>() == type) steps += "align" }
+            coEvery { align(any(), any()) } answers { if (firstArg<ContentType>() == type) steps += "align" }
         }
         val gather = mockk<GatherGroupViewerFlags> {
             coEvery { gather(any()) } answers { if (firstArg<ContentType>() == type) steps += "gather" }

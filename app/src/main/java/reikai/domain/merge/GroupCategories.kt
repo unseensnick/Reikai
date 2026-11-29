@@ -51,9 +51,15 @@ open class GroupCategories(
         }
     }
 
-    /** Every group of [mergeManager]'s type takes its first library member's categories. */
-    suspend fun alignEveryGroup(mergeManager: EntryMergeManager) {
-        mergeManager.libraryGroups().forEach { adoptOwnerCategories(it) }
+    /**
+     * Every group of [mergeManager]'s type takes its first library member's categories, or its first
+     * member among [owners] when it has one: a restore keeping library categories passes the series
+     * whose own categories it kept, so a member the restore added cannot refile them.
+     */
+    suspend fun alignEveryGroup(mergeManager: EntryMergeManager, owners: Set<Long> = emptySet()) {
+        mergeManager.libraryGroups().forEach { group ->
+            adoptOwnerCategories(group.sortedByDescending { it in owners })
+        }
     }
 
     private suspend fun groupOf(id: Long, mergeManager: EntryMergeManager): List<Long> =

@@ -115,6 +115,9 @@ class NovelRestorer(
         ) { categoryRepository.getAll(CategoryContentType.NOVEL) }
     }
 
+    /** The novels in this device's library, whose categories a restore keeping them leaves alone. */
+    suspend fun libraryIds(): Set<Long> = novelRepository.getFavorites().mapTo(HashSet()) { it.id }
+
     /** The backup's novel categories this device has no row for, which a restore adds, as the Restore screen counts. */
     suspend fun newCategories(backupCategories: List<BackupNovelCategory>): List<BackupNovelCategory> {
         val dbCategoryNames = categoryRepository.getAll(CategoryContentType.NOVEL).mapTo(HashSet()) { it.name }

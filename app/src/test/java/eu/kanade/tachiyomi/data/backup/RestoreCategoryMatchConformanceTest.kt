@@ -108,6 +108,7 @@ class RestoreCategoryMatchConformanceTest {
                     setCustomMangaInfo = mockk(relaxed = true),
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
+                    getFavorites = mockk(relaxed = true),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", categories = orders)),
                     backup.map { (name, order) -> BackupCategory(name = name, order = order) },
@@ -132,6 +133,7 @@ class RestoreCategoryMatchConformanceTest {
                     setCustomMangaInfo = mockk(relaxed = true),
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
+                    getFavorites = mockk(relaxed = true),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", manualOrder = places)),
                     backup.map { (name, order) -> BackupCategory(name = name, order = order) },

@@ -11,7 +11,9 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.ContentType
 import reikai.domain.merge.AlignGroupCategories
 import reikai.domain.merge.GatherGroupViewerFlags
@@ -45,7 +47,7 @@ class RestoreGroupCategoriesConformanceTest {
                     coEvery { restoreMerges(any(), any()) } answers { steps += "groups ${ContentType.NOVELS}" }
                 },
                 alignGroupCategories = mockk<AlignGroupCategories> {
-                    coEvery { align(any()) } answers { steps += "align ${firstArg<ContentType>()}" }
+                    coEvery { align(any(), any()) } answers { steps += "align ${firstArg<ContentType>()}" }
                 },
                 gatherGroupViewerFlags = mockk<GatherGroupViewerFlags> {
                     coEvery { gather(any()) } answers { steps += "flags ${firstArg<ContentType>()}" }
@@ -54,4 +56,50 @@ class RestoreGroupCategoriesConformanceTest {
 
             steps.filter { it.endsWith(" $type") } shouldBe listOf("groups $type", "align $type", "flags $type")
         }
+
+    @ParameterizedTest(name = "{0}, keep {1}")
+    @MethodSource("keeps")
+    fun `with Keep categories ticked the series the device had lead their groups' categories`(
+        type: ContentType,
+        keepLibraryCategories: Boolean,
+    ) = runTest {
+        val owners = mutableMapOf<ContentType, Set<Long>>()
+        restoreEncoded(
+            Backup(
+                backupManga = listOf(BackupManga(source = 1, url = "a", title = "Manga")),
+                backupNovels = listOf(BackupNovel(source = "s1", url = "a", title = "Novel")),
+            ),
+            RestoreOptions(appSettings = false, keepLibraryCategories = keepLibraryCategories),
+            mangaRestorer = mockk<MangaRestorer>(relaxed = true) { coEvery { libraryIds() } returns setOf(MANGA_ID) },
+            novelRestorer = mockk<NovelRestorer>(relaxed = true) { coEvery { libraryIds() } returns setOf(NOVEL_ID) },
+            alignGroupCategories = mockk<AlignGroupCategories> {
+                coEvery { align(any(), any()) } answers { owners[firstArg()] = secondArg() }
+            },
+        )
+
+        val expected = if (keepLibraryCategories) {
+            setOf(
+                if (type ==
+                    ContentType.MANGA
+                ) {
+                    MANGA_ID
+                } else {
+                    NOVEL_ID
+                },
+            )
+        } else {
+            emptySet()
+        }
+        owners[type] shouldBe expected
+    }
+
+    companion object {
+        const val MANGA_ID = 7L
+        const val NOVEL_ID = 8L
+
+        @JvmStatic
+        fun keeps() = listOf(ContentType.MANGA, ContentType.NOVELS).flatMap { type ->
+            listOf(true, false).map { Arguments.of(type, it) }
+        }
+    }
 }

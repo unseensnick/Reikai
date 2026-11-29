@@ -161,6 +161,7 @@ class MangaMergeRoundTrip : MergeRoundTrip(ContentType.MANGA) {
             setCustomMangaInfo = mockk(relaxed = true),
             localVolumes = NoLocalVolumes,
             volumePicks = NoVolumePicks,
+            getFavorites = mockk(relaxed = true),
         ).restoreMerges(merges, prefEra = null)
         return grouped
     }

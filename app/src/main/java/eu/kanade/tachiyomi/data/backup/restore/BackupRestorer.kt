@@ -490,6 +490,7 @@ class BackupRestorer(
                 )
             },
             restoredId = { (source, url) -> novelRestorer.restoredId(source, url) },
+            keptPlacements = { if (options.keepLibraryCategories) novelRestorer.libraryIds() else emptySet() },
         )
     }
 
@@ -584,6 +585,7 @@ class BackupRestorer(
                 )
             },
             restoredId = { (source, url) -> mangaRestorer.restoredId(source, url) },
+            keptPlacements = { if (options.keepLibraryCategories) mangaRestorer.libraryIds() else emptySet() },
         )
     }
 
@@ -611,6 +613,8 @@ class BackupRestorer(
         val unclaimedCustomInfo: suspend () -> Unit,
         val merges: suspend (favorites: List<PrefEraGrouping.Favorite<R>>) -> Unit,
         val restoredId: suspend (Pair<S, String>) -> Long?,
+        /** The series whose own categories this restore keeps, read before any entry restores. */
+        val keptPlacements: suspend () -> Set<Long>,
     )
 
     // RK: one content type's library: its entries streamed, then, once every entry has a fresh id, the steps
@@ -627,6 +631,7 @@ class BackupRestorer(
         val hiddenRefs = mutableListOf<Pair<S, String>>()
         // Before a re-add clears one.
         val deviceHidden = restoreHiddenEntries.deviceHidden(library.type)
+        val kept = library.keptPlacements()
         restoreEntryStream(
             uri,
             fieldNumber = library.fieldNumber,
@@ -657,7 +662,7 @@ class BackupRestorer(
         restoreIsolated("$noun merges") {
             library.merges(favorites)
             // Entries were filed one at a time from the backup, so a group can come back disagreeing.
-            alignGroupCategories.align(library.type.contentType)
+            alignGroupCategories.align(library.type.contentType, kept)
             // A backup made before the upgrade that gathered them carries each member's own reader flags.
             gatherGroupViewerFlags.gather(library.type.contentType)
         }

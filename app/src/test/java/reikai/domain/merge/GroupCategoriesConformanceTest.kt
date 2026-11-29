@@ -179,6 +179,16 @@ class GroupCategoriesConformanceTest {
 
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a group takes the categories of the member a restore kept, wherever it stands`(type: ContentType) = runTest {
+        val side = side(type).grouped().apply { store(SIBLING, Z) }
+
+        side.categories.alignEveryGroup(side.mergeManager, owners = setOf(SIBLING))
+
+        side.categoriesOf(MEMBER) shouldBe setOf(Z)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `the upgrade leaves an entry outside any group alone`(type: ContentType) = runTest {
         val side = side(type).grouped().apply { store(OUTSIDER, Z) }
 

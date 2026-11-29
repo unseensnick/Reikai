@@ -20,10 +20,11 @@ class AlignGroupCategories(
     private val novelCategories: NovelGroupCategories,
 ) {
 
-    suspend fun align(contentType: ContentType) {
+    /** [owners] lead the groups they are in, see [GroupCategories.alignEveryGroup]. */
+    suspend fun align(contentType: ContentType, owners: Set<Long> = emptySet()) {
         when (contentType) {
-            ContentType.MANGA -> mangaCategories.alignEveryGroup(mangaMergeManager)
-            ContentType.NOVELS -> novelCategories.alignEveryGroup(novelMergeManager)
+            ContentType.MANGA -> mangaCategories.alignEveryGroup(mangaMergeManager, owners)
+            ContentType.NOVELS -> novelCategories.alignEveryGroup(novelMergeManager, owners)
             ContentType.ALL -> error("A group belongs to one content type")
         }
     }
