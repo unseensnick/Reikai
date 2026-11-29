@@ -19,6 +19,7 @@ import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.local.CombineLocalVolumes
 import reikai.domain.db.PassThroughTransactions
+import reikai.domain.db.Transactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -52,12 +53,14 @@ suspend fun restoreEncoded(
     preferenceRestorer: PreferenceRestorer = mockk(relaxed = true),
     restoreHiddenEntries: RestoreHiddenEntries = mockk(relaxed = true),
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
+    transactions: Transactions = PassThroughTransactions,
 ) = restoreFile(
     ProtoBuf.encodeToByteArray(Backup.serializer(), backup), options, categoriesRestorer, mangaRestorer,
     novelRestorer, sourceManager, stubSourceRepository, novelSourceManager, alignGroupCategories, manualOrder,
     restoreExtensionInstaller, trusted, combineLocalVolumes, novelFonts, preferenceRestorer, gatherGroupViewerFlags,
     restoreHiddenEntries = restoreHiddenEntries,
     restoreCategoryOrder = restoreCategoryOrder,
+    transactions = transactions,
 )
 
 /** Runs the real [BackupRestorer] over the backup file [file], as another app may have written it. */
@@ -82,6 +85,7 @@ suspend fun restoreFile(
     cacheDir: File? = null,
     restoreHiddenEntries: RestoreHiddenEntries = mockk(relaxed = true),
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
+    transactions: Transactions = PassThroughTransactions,
 ) {
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
@@ -112,7 +116,7 @@ suspend fun restoreFile(
             coEvery { adultIdsAmong(any()) } returns emptySet()
             coEvery { adultNovelIdsAmong(any()) } returns emptySet()
         },
-        transactions = PassThroughTransactions,
+        transactions = transactions,
         reikaiLibraryPreferences = ReikaiLibraryPreferences(InMemoryPreferenceStore()),
         alignGroupCategories = alignGroupCategories,
         gatherGroupViewerFlags = gatherGroupViewerFlags,

@@ -525,11 +525,14 @@ class BackupRestorer(
         // RK <--
     ) = launch {
         ensureActive()
-        val existingCategories = restoreCategoryOrder.existing() // RK
-        categoriesRestorer(backupCategories, sortOverridesStored, restoredPreferences, fromReikai) // RK
-        // RK -->
-        novelRestorer.restoreCategories(backupNovelCategories, sortOverridesStored)
-        restoreCategoryOrder.restore(existingCategories, backupCategories, backupNovelCategories)
+        // RK --> one transaction, so a stop between creating the categories and ordering them creates none, and a
+        // rerun does not read the rows it made as the device's own, which keep their places
+        transactions.run {
+            val existingCategories = restoreCategoryOrder.existing()
+            categoriesRestorer(backupCategories, sortOverridesStored, restoredPreferences, fromReikai)
+            novelRestorer.restoreCategories(backupNovelCategories, sortOverridesStored)
+            restoreCategoryOrder.restore(existingCategories, backupCategories, backupNovelCategories)
+        }
         if (backupCategories.isNotEmpty() || backupNovelCategories.isNotEmpty()) {
             categoriesRestorer.restoreCategorizedDisplay()
         }
