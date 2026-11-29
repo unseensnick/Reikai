@@ -58,6 +58,7 @@ import reikai.data.backup.novelTrackScores
 import reikai.data.backup.rescaleKitsu
 import reikai.data.backup.restoreBatch
 import reikai.data.backup.restoredOwners
+import reikai.data.backup.universalOrders
 import reikai.data.local.CombineLocalVolumes
 import reikai.domain.backup.KitsuBackupScoreScale
 import reikai.domain.db.Transactions
@@ -451,6 +452,7 @@ class BackupRestorer(
         // With Categories off, novels are not assigned to same-named pre-existing categories either, as manga's
         // are not. Pinned by RestoreCategoryGateConformanceTest.
         val membershipCategories = if (options.categories) summary.backupNovelCategories else emptyList()
+        val universalOrders = summary.backupCategories.universalOrders()
         return LibraryRestore(
             type = StoredType.NOVELS,
             fieldNumber = BackupFields.NOVELS,
@@ -469,7 +471,9 @@ class BackupRestorer(
                 PrefEraGrouping.Favorite(BackupNovelSourceRef(novel.url, novel.source), novel.title, novel.author)
                     .takeIf { novel.favorite }
             },
-            restore = { novelRestorer.restore(it, membershipCategories, options.keepLibraryCategories) },
+            restore = {
+                novelRestorer.restore(it, membershipCategories, options.keepLibraryCategories, universalOrders)
+            },
             title = { it.title },
             sourceName = { summary.novelSourceNames.backedUpSourceName(it.source) },
             isAdult = { adultContentChecker.adultNovelIdsAmong(listOf(it.toNovelImpl())).isNotEmpty() },

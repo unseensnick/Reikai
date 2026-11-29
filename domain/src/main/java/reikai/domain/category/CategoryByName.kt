@@ -9,6 +9,13 @@ import tachiyomi.domain.category.model.Category
 fun List<Category>.preferring(contentType: Long): Category? =
     firstOrNull { it.contentType == contentType } ?: firstOrNull()
 
-/** Each category name mapped to its row, choosing among rows that share a name by [preferring]. */
-fun List<Category>.byNamePreferring(contentType: Long): Map<String, Category> =
-    groupBy { it.name }.mapValues { (_, rows) -> rows.preferring(contentType)!! }
+/** A backed-up category as a restore matches it: its name and the content type the backup recorded. */
+class BackedUpCategory(val name: String, val contentType: Long)
+
+/**
+ * The row here a backed-up category means, among this device's rows grouped by name: one of its name, of
+ * the type the backup recorded first, so a universal category lands in the universal row even beside a
+ * same-named typed one.
+ */
+fun Map<String, List<Category>>.rowFor(category: BackedUpCategory): Category? =
+    this[category.name]?.preferring(category.contentType)

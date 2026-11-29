@@ -20,11 +20,11 @@ import exh.eh.EHentaiUpdateWorker
 import reikai.data.backup.AppPreferenceCarry
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.recommendation.taste.TrackerLibraryRefreshWorker
+import reikai.domain.category.BackedUpCategory
 import reikai.domain.category.CategoryContentType
 import reikai.domain.category.CategoryIdPreferences
 import reikai.domain.category.GetNovelCategories
-import reikai.domain.category.backupCategoryIdToName
-import reikai.domain.category.byNamePreferring
+import reikai.domain.category.backupCategoriesById
 import reikai.domain.category.translateCategoryId
 import reikai.novel.host.LnPluginHost
 import reikai.novel.source.lnPluginIdOf
@@ -113,16 +113,24 @@ class PreferenceRestorer(
         // Through the shared translation, which keeps the Default category and trusts no id a backup
         // repeats (Yōkai writes none, so all of its categories decode as 0). Only keys the backup
         // carries are translated, so a setting it left out keeps its live on-device value.
+        // Each by the content type the backup recorded, so a universal category's setting reaches the universal
+        // row beside a same-named typed one. Novel rows record none, and one table numbers both libraries, so a
+        // novel id the manga list records as universal is universal.
         val manga = categoryIdTranslation(
-            backupCategories.orEmpty().map { it.id to it.name },
+            backupCategories.orEmpty().map { it.id to BackedUpCategory(it.name, it.contentType) },
             allCategories,
-            CategoryContentType.MANGA,
         )
+        val universalIds = backupCategories.orEmpty()
+            .filter { it.contentType == CategoryContentType.UNIVERSAL }.mapTo(HashSet()) { it.id }
         val novelCategories = if (backupNovelCategories != null) getNovelCategories.await() else emptyList()
         val novel = categoryIdTranslation(
-            backupNovelCategories.orEmpty().map { it.id to it.name },
+            backupNovelCategories.orEmpty().map {
+                it.id to BackedUpCategory(
+                    it.name,
+                    if (it.id in universalIds) CategoryContentType.UNIVERSAL else CategoryContentType.NOVEL,
+                )
+            },
             novelCategories,
-            CategoryContentType.NOVEL,
         )
         // A shared set holds ids of both types, which never collide since both lists come from one table.
         // Per id rather than one merged name map, since a manga and a novel category may share a name.
@@ -245,11 +253,10 @@ private fun interface CategoryIdTranslation {
 
 // RK: one content type's translation, from the backup's categories to the ones restored here by name.
 private fun categoryIdTranslation(
-    backupIdsAndNames: List<Pair<Long, String>>,
+    backupById: List<Pair<Long, BackedUpCategory>>,
     localCategories: List<Category>,
-    contentType: Long,
 ): CategoryIdTranslation {
-    val backupIdToName = backupCategoryIdToName(backupIdsAndNames)
-    val nameToNewId = localCategories.byNamePreferring(contentType).mapValues { it.value.id.toString() }
-    return CategoryIdTranslation { translateCategoryId(it, backupIdToName, nameToNewId) }
+    val byId = backupCategoriesById(backupById)
+    val byName = localCategories.groupBy { it.name }
+    return CategoryIdTranslation { translateCategoryId(it, byId, byName) }
 }

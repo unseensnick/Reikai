@@ -74,6 +74,20 @@ class RestoreCategoryMatchConformanceTest {
         type.restoredCategoryIds(sameName, backupCategories, listOf(5)) shouldContainExactly listOf(100)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an entry filed in a universal category binds to the universal row beside a same-named typed one`(
+        type: Type,
+    ) = runTest {
+        val sameName = listOf(
+            Category(id = 100, name = "Reading", order = 0, flags = 0, contentType = type.contentType),
+            Category(id = 300, name = "Reading", order = 1, flags = 0, contentType = CategoryContentType.UNIVERSAL),
+        )
+
+        type.restoredCategoryIds(sameName, backupCategories, listOf(5), universal = setOf(5)) shouldContainExactly
+            listOf(300)
+    }
+
     // A place names its category by order as the entry's categories do, and Default by its fixed order.
     @ParameterizedTest
     @EnumSource(Type::class)
@@ -95,6 +109,7 @@ class RestoreCategoryMatchConformanceTest {
                 device: List<Category>,
                 backup: List<Pair<String, Long>>,
                 orders: List<Long>,
+                universal: Set<Long>,
             ): List<Long> {
                 val entries = mutableListOf<RestoredManga>()
                 MangaRestorer(
@@ -111,7 +126,10 @@ class RestoreCategoryMatchConformanceTest {
                     getFavorites = mockk(relaxed = true),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", categories = orders)),
-                    backup.map { (name, order) -> BackupCategory(name = name, order = order) },
+                    backup.map { (name, order) ->
+                        val type = if (order in universal) CategoryContentType.UNIVERSAL else CategoryContentType.MANGA
+                        BackupCategory(name = name, order = order, contentType = type)
+                    },
                 )
                 return entries.single().categoryIds
             }
@@ -159,6 +177,7 @@ class RestoreCategoryMatchConformanceTest {
                 device: List<Category>,
                 backup: List<Pair<String, Long>>,
                 orders: List<Long>,
+                universal: Set<Long>,
             ): List<Long> {
                 val written = slot<List<Long>>()
                 val novels = mockk<NovelRepository>(relaxed = true) {
@@ -170,6 +189,7 @@ class RestoreCategoryMatchConformanceTest {
                 novelRestorer(novels, categoryRepository(device).first).restore(
                     BackupNovel(source = "src", url = "u", title = "T", categories = orders),
                     backup.map { (name, order) -> BackupNovelCategory(name = name, order = order) },
+                    universalOrders = universal,
                 )
                 return written.captured
             }
@@ -207,11 +227,15 @@ class RestoreCategoryMatchConformanceTest {
             Category(id = 200, name = "Completed", order = 1, flags = 0, contentType = contentType),
         )
 
-        /** The ids a restored entry with [orders] is filed under, against [backup]'s (name, order) list. */
+        /**
+         * The ids a restored entry with [orders] is filed under, against [backup]'s (name, order) list, the
+         * [universal] orders among them recorded as universal categories.
+         */
         abstract suspend fun restoredCategoryIds(
             device: List<Category>,
             backup: List<Pair<String, Long>>,
             orders: List<Long>,
+            universal: Set<Long> = emptySet(),
         ): List<Long>
 
         /** The (category id, position) places a restored entry carrying [places] takes, against [backup]. */

@@ -21,6 +21,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.data.backup.BackedUpManualBase
+import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreBases
 import reikai.data.backup.restoreLocalVolumes
@@ -36,6 +37,7 @@ import reikai.domain.backup.foldHistoryCopies
 import reikai.domain.backup.mergedHistory
 import reikai.domain.backup.restoredFavoriteAt
 import reikai.domain.backup.restoredNextUpdate
+import reikai.domain.category.BackedUpCategory
 import reikai.domain.category.CategoryContentType
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
@@ -125,10 +127,12 @@ class NovelRestorer(
         return backupCategories.filter { it.name !in dbCategoryNames }
     }
 
+    /** [universalOrders] are the backup's universal categories, which only its manga list records as such. */
     suspend fun restore(
         backupNovel: BackupNovel,
         backupCategories: List<BackupNovelCategory>,
         keepLibraryCategories: Boolean = false,
+        universalOrders: Set<Long> = emptySet(),
     ) {
         val dbNovel = novelRepository.getByUrlAndSource(backupNovel.url, backupNovel.source)
         val novel = backupNovel.toNovelImpl()
@@ -167,7 +171,7 @@ class NovelRestorer(
                 dbNovel?.favorite,
             )
         ) {
-            restoreCategoryPlaces(novelId, backupNovel, backupCategories)
+            restoreCategoryPlaces(novelId, backupNovel, backupCategories.backedUpByOrder(universalOrders))
         }
         restoreTracks(novelId, backupNovel.tracking)
         restoreHistory(novelId, chapters, backupNovel.history)
@@ -273,14 +277,10 @@ class NovelRestorer(
     private suspend fun restoreCategoryPlaces(
         novelId: Long,
         backupNovel: BackupNovel,
-        backupCategories: List<BackupNovelCategory>,
+        backupCategories: Map<Long, BackedUpCategory>,
     ) {
         if (backupNovel.categories.isEmpty() && backupNovel.manualOrder.isEmpty()) return
-        val categoryIdOf = backupCategoryIds(
-            backupCategories.associate { it.order to it.name },
-            categoryRepository.getAll(CategoryContentType.NOVEL),
-            CategoryContentType.NOVEL,
-        )
+        val categoryIdOf = backupCategoryIds(backupCategories, categoryRepository.getAll(CategoryContentType.NOVEL))
         val categoryIds = backupNovel.categories.mapNotNull(categoryIdOf)
         if (categoryIds.isNotEmpty()) {
             novelRepository.setCategories(novelId, categoryIds)

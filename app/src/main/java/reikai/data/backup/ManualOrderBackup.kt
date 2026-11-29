@@ -1,9 +1,14 @@
 package reikai.data.backup
 
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManualOrderFields
 import eu.kanade.tachiyomi.data.backup.models.BackupManualPosition
-import reikai.domain.category.byNamePreferring
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategory
+import reikai.domain.category.BackedUpCategory
+import reikai.domain.category.CategoryContentType.NOVEL
+import reikai.domain.category.CategoryContentType.UNIVERSAL
 import reikai.domain.category.preferring
+import reikai.domain.category.rowFor
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
 import tachiyomi.domain.category.model.Category
@@ -64,16 +69,27 @@ fun BackupManualOrderFields.restoredManualOrder(categoryIdOf: (order: Long) -> L
 
 /**
  * A backup's category orders as this device's category ids, both content types alike: an order names a
- * category through [namesByOrder], the backup's own list, then that name's row here, [contentType]'s first.
+ * backed-up category in [byOrder], then its row here by [rowFor].
  */
-fun backupCategoryIds(
-    namesByOrder: Map<Long, String>,
-    device: List<Category>,
-    contentType: Long,
-): (order: Long) -> Long? {
-    val byName = device.byNamePreferring(contentType)
-    return { order -> namesByOrder[order]?.let { byName[it]?.id } }
+fun backupCategoryIds(byOrder: Map<Long, BackedUpCategory>, device: List<Category>): (order: Long) -> Long? {
+    val byName = device.groupBy { it.name }
+    return { order -> byOrder[order]?.let { byName.rowFor(it)?.id } }
 }
+
+/** The backup's manga categories by order, each with the content type it recorded. */
+fun List<BackupCategory>.backedUpByOrder(): Map<Long, BackedUpCategory> =
+    associate { it.order to BackedUpCategory(it.name, it.contentType) }
+
+/**
+ * The backup's novel categories by order. Their own message records no content type, so one the manga list
+ * records as universal at the same order (one table numbers both) is universal, and the rest are novels'.
+ */
+fun List<BackupNovelCategory>.backedUpByOrder(universalOrders: Set<Long>): Map<Long, BackedUpCategory> =
+    associate { it.order to BackedUpCategory(it.name, if (it.order in universalOrders) UNIVERSAL else NOVEL) }
+
+/** The orders of the backup's universal categories, which its novel list holds too. */
+fun List<BackupCategory>.universalOrders(): Set<Long> =
+    filter { it.contentType == UNIVERSAL }.mapTo(HashSet()) { it.order }
 
 /** The sort a backed-up Manual category started from, with the name and type its restore matches it by. */
 class BackedUpManualBase(val name: String, val contentType: Long, val base: Long)

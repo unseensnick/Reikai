@@ -15,6 +15,7 @@ import exh.metadata.sql.models.SearchTag
 import exh.metadata.sql.models.SearchTitle
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreLocalVolumes
 import reikai.data.backup.restoredManualOrder
@@ -67,13 +68,8 @@ class MangaRestorer(
         backupCategories: List<BackupCategory>,
         keepLibraryCategories: Boolean = false, // RK
     ) {
-        // RK --> through the kernel the novel restore calls, since a universal row may share a manga row's name
-        val categoryIdOf = backupCategoryIds(
-            backupCategories.associate { it.order to it.name },
-            getCategories.await(),
-            CategoryContentType.MANGA,
-        )
-        // RK <--
+        // RK: through the kernel the novel restore calls, since a universal row may share a manga row's name
+        val categoryIdOf = backupCategoryIds(backupCategories.backedUpByOrder(), getCategories.await())
 
         val entries = backupMangas.map { backupManga ->
             RestoredManga(

@@ -93,28 +93,29 @@ class CategoryIdPreferences(
 const val DEAD_LAST_USED_NOVEL_CATEGORY_KEY = "last_used_novel_category"
 
 /**
- * Translate a backup category id to the freshly restored local id, matched by category name. A restore
- * mints new rowids, so a stored id only survives if some restored category still carries the same name;
- * anything unmatched is null. PreferenceRestorer runs it on both content types' keys as it writes them,
- * so a key the backup left out is never translated and keeps its live value. 0 is the Default category
- * in Mihon, Yōkai and Reikai alike and is never in a backup's category list, so it stays 0.
+ * Translate a backup category id to the freshly restored local id, the backed-up category [backupById]
+ * names matched to its row here by [rowFor]. A restore mints new rowids, so a stored id only survives if
+ * some restored category still carries the same name; anything unmatched is null. PreferenceRestorer runs
+ * it on both content types' keys as it writes them, so a key the backup left out is never translated and
+ * keeps its live value. 0 is the Default category in Mihon, Yōkai and Reikai alike and is never in a
+ * backup's category list, so it stays 0.
  */
 fun translateCategoryId(
     id: String,
-    backupIdToName: Map<String, String>,
-    nameToNewId: Map<String, String>,
+    backupById: Map<String, BackedUpCategory>,
+    deviceByName: Map<String, List<Category>>,
 ): String? = if (id == Category.UNCATEGORIZED_ID.toString()) {
     id
 } else {
-    backupIdToName[id]?.let(nameToNewId::get)
+    backupById[id]?.let { deviceByName.rowFor(it)?.id?.toString() }
 }
 
 /**
- * A backup's category id to name, for [translateCategoryId]. Empty when two categories share an id:
- * Yōkai writes no category id, so each of its categories decodes as 0 and no id names one category.
+ * A backup's categories by id, for [translateCategoryId]. Empty when two categories share an id: Yōkai
+ * writes no category id, so each of its categories decodes as 0 and no id names one category.
  */
-fun backupCategoryIdToName(idsAndNames: List<Pair<Long, String>>): Map<String, String> =
-    idsAndNames
+fun backupCategoriesById(byId: List<Pair<Long, BackedUpCategory>>): Map<String, BackedUpCategory> =
+    byId
         .takeIf { list -> list.distinctBy { it.first }.size == list.size }
-        ?.associate { (id, name) -> id.toString() to name }
+        ?.associate { (id, category) -> id.toString() to category }
         .orEmpty()
