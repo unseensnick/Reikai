@@ -439,7 +439,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
 - **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
-- **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB after decompression.**
+- **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB, as downloaded or after decompression.**
 - **Extension repos whose certificate fingerprints use uppercase letters or separators now match the same signing certificate.**
 - **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
 - **Adding or refreshing a repo whose index keeps pointing to another index, or back to itself, now fails with an error instead of fetching forever.**

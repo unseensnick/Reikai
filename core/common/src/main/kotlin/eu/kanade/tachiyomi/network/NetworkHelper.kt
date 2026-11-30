@@ -14,6 +14,7 @@ import mihon.core.metro.AppCoroutineScope
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import reikai.network.capRepositoryIndexDownloads
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -48,6 +49,7 @@ class NetworkHelper(
             .addUserAgentInterceptors(::defaultUserAgentProvider) // RK: MangaDex's User-Agent first
             // RK: ahead of the logging interceptor, so verbose logs show the User-Agent actually sent.
             .pinFlareSolverrUserAgents(flareSolverr::pinnedUserAgentFor)
+            .capRepositoryIndexDownloads() // RK: a repository index's wire bytes, before OkHttp unzips them
 
         if (preferences.verboseLogging.get()) {
             val httpLoggingInterceptor = HttpLoggingInterceptor().apply {

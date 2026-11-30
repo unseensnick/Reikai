@@ -2,7 +2,16 @@ package reikai.network
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.mockk.every
+import io.mockk.mockk
+import okhttp3.Interceptor
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
+import okio.BufferedSource
 import okio.Source
 import okio.Timeout
 import okio.blackholeSink
@@ -21,6 +30,45 @@ class RepositoryIndexLimitTest {
     fun `an index past the cap fails the read`() {
         shouldThrow<RepositoryIndexTooLargeException> {
             zeros(MAX_REPOSITORY_INDEX_BYTES + 1).capRepositoryIndex().readAll(blackholeSink())
+        }
+    }
+
+    @Test
+    fun `a repository index past the cap on the wire fails the read, whatever it unzips to`() {
+        val response = RepositoryIndexWireCap.intercept(
+            chain(repositoryIndexRequest(URL), zeros(MAX_REPOSITORY_INDEX_BYTES + 1)),
+        )
+
+        shouldThrow<RepositoryIndexTooLargeException> { response.body.source().readAll(blackholeSink()) }
+    }
+
+    @Test
+    fun `a repository index declaring more than the cap fails before its body is read`() {
+        val body = zeros(MAX_REPOSITORY_INDEX_BYTES + 1)
+
+        shouldThrow<RepositoryIndexTooLargeException> {
+            RepositoryIndexWireCap.intercept(chain(repositoryIndexRequest(URL), body, MAX_REPOSITORY_INDEX_BYTES + 1))
+        }
+    }
+
+    @Test
+    fun `other downloads pass the wire cap untouched`() {
+        val chain = chain(Request.Builder().url(URL).build(), zeros(MAX_REPOSITORY_INDEX_BYTES + 1))
+
+        RepositoryIndexWireCap.intercept(chain) shouldBeSameInstanceAs chain.proceed(chain.request())
+    }
+
+    private fun chain(request: Request, body: BufferedSource, contentLength: Long = -1): Interceptor.Chain {
+        val response = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(body.asResponseBody(contentLength = contentLength))
+            .build()
+        return mockk {
+            every { request() } returns request
+            every { proceed(any()) } returns response
         }
     }
 
@@ -43,5 +91,6 @@ class RepositoryIndexLimitTest {
 
     private companion object {
         val CHUNK = ByteArray(8192)
+        const val URL = "https://repo.example/index.min.json"
     }
 }
