@@ -24,14 +24,17 @@ import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.app.di.AppGraph
+import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
 import reikai.data.notification.hiddenEntryIds
 import reikai.data.novel.NovelStatusCode
+import reikai.data.work.runIsOver
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.bookLanguage
@@ -51,6 +54,8 @@ import reikai.novel.source.NovelSourceManager
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.IOException
@@ -89,6 +94,8 @@ class NovelEpubExportWorker(
 
     @Inject private lateinit var adultChecker: AdultContentChecker
 
+    private val exportIds = EpubExportIds(context)
+
     // WorkManager's own cancel intent for this run, so the notification action needs no receiver. A book
     // cut short is deleted where it is written, so a cancel leaves no unreadable file behind.
     private val progress by lazy {
@@ -121,12 +128,14 @@ class NovelEpubExportWorker(
                 exportAll()
             } finally {
                 context.cancelNotification(Notifications.ID_EPUB_EXPORT_PROGRESS)
+                // Not suspended, so a cancel still deletes; doWork is off Main already.
+                if (runIsOver()) exportIds.delete(id)
             }
         }
     }
 
     private suspend fun exportAll(): Result {
-        val ids = inputData.getLongArray(KEY_NOVEL_IDS)?.toList().orEmpty()
+        val ids = withIOContext { exportIds.read(id) }
         val target = inputData.getString(KEY_TARGET)?.let(Uri::parse) ?: return Result.failure()
         val toFolder = inputData.getBoolean(KEY_TO_FOLDER, false)
         val writer = EpubWriter(includePictures = inputData.getBoolean(KEY_PICTURES, true))
@@ -246,7 +255,6 @@ class NovelEpubExportWorker(
     companion object {
         private const val WORK_NAME = "NovelEpubExport"
         private val exportLock = Mutex()
-        private const val KEY_NOVEL_IDS = "novel_ids"
         private const val KEY_TARGET = "target"
         private const val KEY_TO_FOLDER = "to_folder"
         private const val KEY_PICTURES = "pictures"
@@ -274,7 +282,6 @@ class NovelEpubExportWorker(
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setInputData(
                     workDataOf(
-                        KEY_NOVEL_IDS to novelIds.toLongArray(),
                         KEY_TARGET to target.toString(),
                         KEY_TO_FOLDER to toFolder,
                         KEY_PICTURES to includePictures,
@@ -284,7 +291,18 @@ class NovelEpubExportWorker(
                     ),
                 )
                 .build()
-            context.workManager.enqueue(request)
+            // On the app scope, since the ids are written to disk first and the caller is on Main.
+            context.appGraph.appCoroutineScope.launchIO {
+                val workManager = context.workManager
+                val unfinished = workManager.getWorkInfosByTagFlow(WORK_NAME).first()
+                    .filterNot { it.state.isFinished }
+                    .mapTo(HashSet()) { it.id }
+                EpubExportIds(context).apply {
+                    prune(unfinished)
+                    write(request.id, novelIds)
+                }
+                workManager.enqueue(request)
+            }
         }
     }
 }

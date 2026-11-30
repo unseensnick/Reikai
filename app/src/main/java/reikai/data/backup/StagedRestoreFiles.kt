@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.net.toFile
 import androidx.core.net.toUri
-import androidx.work.WorkInfo
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.util.system.workManager
@@ -99,12 +98,5 @@ class StagedRestoreFiles(private val context: Context) {
         private const val DIRECTORY = "staged-restore"
         private const val TRUSTED_SUFFIX = ".trusted.json"
         private const val SPACE_CHECK_INTERVAL = 4L shl 20
-
-        /**
-         * Whether a restore that ended, [stopped] or not, is done with its staged copy: WorkManager runs one
-         * the system stopped again from the same file, so only a run that finished or the user cancelled is.
-         */
-        fun runIsOver(stopped: Boolean, stopReason: Int): Boolean =
-            !stopped || stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
     }
 }

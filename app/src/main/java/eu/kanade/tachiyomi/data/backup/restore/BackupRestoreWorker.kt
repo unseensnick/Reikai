@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.data.backup.restore
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
@@ -33,6 +32,7 @@ import reikai.data.backup.RestoreReportStore
 import reikai.data.backup.StagedRestoreFiles
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
+import reikai.data.work.runIsOver
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -100,17 +100,12 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
         } finally {
             context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
             // RK: the copy the Restore screen staged, kept when the system stopped the run, since it runs it again
-            val runIsOver = StagedRestoreFiles.runIsOver(isStopped, stopReasonOnAnyApi())
+            val runIsOver = runIsOver()
             if (runIsOver) stagedFiles.discard(uri)
             // RK
             (outcome ?: RestoreReport.Status.CANCELLED.takeIf { runIsOver })?.let { restoreReport.finish(it, error) }
         }
     }
-
-    // RK: getStopReason is a plain read in WorkManager 2.12, and an app cancel records CANCELLED_BY_APP on every
-    // API (CancelWorkRunnable); @RequiresApi(31) is about the system's own reasons, which this only tells apart
-    @SuppressLint("NewApi")
-    private fun stopReasonOnAnyApi(): Int = stopReason
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         return ForegroundInfo(
