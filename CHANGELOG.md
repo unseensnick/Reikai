@@ -552,7 +552,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Restore backup now shows how many series are new and how many are already on this device, and how many categories are new, before you restore.**
 - **Restore backup can keep the categories of series already in your library.** Tick Keep current categories; left off, the backup's categories apply as in Mihon.
 - **A restore now keeps a report of what each part of it did and which series failed, reopened from Settings -> Data and storage -> Last restore report.** It follows the restore while it runs and is still there after the app closes.
-- **The restore report can list series the restore added that look like ones already in your library from another source.** Each pair opens either copy; merging them is up to you.
+- **With series merging on, the restore report can list series the restore added that look like ones already in your library from another source.** Each pair opens either copy; merging them is up to you.
 - **Restore backup now takes an LNReader backup's library novels, with their read chapters, bookmarks, progress, history and categories, but not its local novels or downloaded chapters.**
 
 #### Changed
@@ -563,8 +563,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Restoring a Yōkai backup now brings back all of its manga.** Before, most of them failed to restore and the restore could stop partway.
-- **Restoring a Mihon or TachiyomiSY backup no longer doubles its Kitsu scores.**
+- **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, a manga with no source notes failed to restore, and the restore could stop partway.
+- **Restoring a backup from a current Mihon or TachiyomiSY no longer doubles its Kitsu scores.**
 - **A restore that is cancelled or stopped partway no longer unhides your hidden merged series.**
 - **A restore stopped partway no longer leaves its new categories out of the backup's order when it runs again.**
 - **A restore now puts series back in a category shared by manga and novels, even beside a same-named category for one library.**
