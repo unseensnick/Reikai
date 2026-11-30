@@ -8,6 +8,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import coil3.asDrawable
 import coil3.imageLoader
@@ -255,6 +256,7 @@ class NovelEpubExportWorker(
     companion object {
         private const val WORK_NAME = "NovelEpubExport"
         private val exportLock = Mutex()
+        private val startLock = Mutex()
         private const val KEY_TARGET = "target"
         private const val KEY_TO_FOLDER = "to_folder"
         private const val KEY_PICTURES = "pictures"
@@ -291,17 +293,20 @@ class NovelEpubExportWorker(
                     ),
                 )
                 .build()
-            // On the app scope, since the ids are written to disk first and the caller is on Main.
+            // On the app scope, since the ids are written to disk first and the caller is on Main. Locked with
+            // the enqueue awaited, so the next export's prune sees this one's work and keeps its ids.
             context.appGraph.appCoroutineScope.launchIO {
-                val workManager = context.workManager
-                val unfinished = workManager.getWorkInfosByTagFlow(WORK_NAME).first()
-                    .filterNot { it.state.isFinished }
-                    .mapTo(HashSet()) { it.id }
-                EpubExportIds(context).apply {
-                    prune(unfinished)
-                    write(request.id, novelIds)
+                startLock.withLock {
+                    val workManager = context.workManager
+                    val unfinished = workManager.getWorkInfosByTagFlow(WORK_NAME).first()
+                        .filterNot { it.state.isFinished }
+                        .mapTo(HashSet()) { it.id }
+                    EpubExportIds(context).apply {
+                        prune(unfinished)
+                        write(request.id, novelIds)
+                    }
+                    workManager.enqueue(request).await()
                 }
-                workManager.enqueue(request)
             }
         }
     }
