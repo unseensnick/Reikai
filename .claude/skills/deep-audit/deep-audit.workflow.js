@@ -32,7 +32,8 @@ const AGAINST_READ = AGAINST.startsWith('../refs/')
   ? `read the files under ${AGAINST}`
   : `read them with git show ${AGAINST}:<path>, through PowerShell or with MSYS_NO_PATHCONV=1`
 
-// Every agent inherits the session model (Opus); no smaller model, since it misses what an audit is for.
+// Every agent inherits the session model (Opus). Measured against a known answer key, Sonnet finders on the
+// same slices found under a third of the confirmed findings and none of the data-loss ones, while spending only about 15% fewer tokens.
 const FINDER = { effort: 'medium' }
 const MAX_PAIRS = QUICK ? 5 : 6
 const MAX_GAPS = 5
