@@ -36,6 +36,7 @@ class ChapterLoader(
     private val canLoadAhead: () -> Boolean,
     // RK: resume position even on already-read chapters when enabled, and HttpPageLoader's load-ahead count
     private val readerPreferences: ReaderPreferences,
+    private val isBeingRead: (ReaderChapter) -> Boolean,
     private val manga: Manga,
     private val source: Source,
 ) {
@@ -57,18 +58,18 @@ class ChapterLoader(
                 val loader = getPageLoader(chapter, fromSource) // RK
                 chapter.pageLoader = loader
 
+                // If the chapter is partially read, set the starting page to the last the user read
+                // otherwise use the requested page. Before getPages, which starts loading from it.
+                // RK: optionally resume read chapters at the last position too, on the rule both types share
+                if (ReaderResume.keepsPosition(chapter.chapter.read, readerPreferences.preserveReadingPosition.get())) {
+                    chapter.requestedPage = chapter.chapter.lastPageRead
+                }
+
                 val pages = loader.getPages()
                     .onEach { it.chapter = chapter }
 
                 if (pages.isEmpty()) {
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
-                }
-
-                // If the chapter is partially read, set the starting page to the last the user read
-                // otherwise use the requested page.
-                // RK: optionally resume read chapters at the last position too, on the rule both types share
-                if (ReaderResume.keepsPosition(chapter.chapter.read, readerPreferences.preserveReadingPosition.get())) {
-                    chapter.requestedPage = chapter.chapter.lastPageRead
                 }
 
                 chapter.state = ReaderChapter.State.Loaded(pages)
@@ -120,8 +121,16 @@ class ChapterLoader(
                 }
             }
             // RK: readerPreferences for the user-set count of pages that load ahead off Wi-Fi
-            source is HttpSource ->
-                HttpPageLoader(chapter, source, chapterCache, appScope, canLoadAhead, readerPreferences)
+            source is HttpSource -> HttpPageLoader(
+                chapter,
+                source,
+                chapterCache,
+                appScope,
+                canLoadAhead,
+                readerPreferences,
+            ) {
+                isBeingRead(chapter)
+            }
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }

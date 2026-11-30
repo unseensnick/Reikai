@@ -295,6 +295,10 @@ class ReaderViewModel(
     private var restorePending = chapterPageIndex >= 0
     // RK <--
 
+    /** The chapter of the page last selected, the only one that loads ahead. */
+    @Volatile
+    private var activeChapter: ReaderChapter? = null
+
     /**
      * The chapter loader for the loaded manga. It'll be null until [manga] is set.
      */
@@ -670,6 +674,7 @@ class ReaderViewModel(
                     appScope,
                     ::canLoadAhead,
                     readerPreferences,
+                    { it === activeChapter },
                     group.mangaById,
                     sourceManager,
                 )
@@ -936,6 +941,8 @@ class ReaderViewModel(
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        activeChapter = selectedChapter
+        selectedChapter.pageLoader?.onPageSelected(page)
 
         // RK --> the in-memory position is written here, on the main thread and so in page order. From
         // the background save below, two pages could land out of order and the chrome show the earlier.

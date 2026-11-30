@@ -27,6 +27,7 @@ class MergedChapterLoader(
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
     private val readerPreferences: ReaderPreferences,
+    private val isBeingRead: (ReaderChapter) -> Boolean,
     private val mangaById: Map<Long, Manga>,
     private val sourceManager: SourceManager,
 ) {
@@ -49,6 +50,7 @@ class MergedChapterLoader(
             appScope,
             canLoadAhead,
             readerPreferences,
+            isBeingRead,
             manga,
             sourceManager.getOrStub(manga.source),
         )

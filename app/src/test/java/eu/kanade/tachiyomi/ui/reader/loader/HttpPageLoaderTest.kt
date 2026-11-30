@@ -50,12 +50,19 @@ class HttpPageLoaderTest {
     @AfterEach
     fun tearDown() = resetVirtualDispatchers()
 
-    private fun loader(chapter: ReaderChapter, canLoadAhead: Boolean, count: Int = 4): HttpPageLoader {
+    private fun loader(
+        chapter: ReaderChapter,
+        canLoadAhead: Boolean,
+        count: Int = 4,
+        beingRead: Boolean = true,
+    ): HttpPageLoader {
         val readerPreferences = mockk<ReaderPreferences> { every { preloadSize.get() } returns count }
         // The tests stub with coEvery, which leaves Default answering a bare mock.
         restubDefaultDispatcher()
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        return HttpPageLoader(chapter, source, chapterCache, appScope, { canLoadAhead }, readerPreferences)
+        return HttpPageLoader(chapter, source, chapterCache, appScope, {
+            canLoadAhead
+        }, readerPreferences) { beingRead }
     }
 
     @Test
@@ -121,6 +128,12 @@ class HttpPageLoaderTest {
         loadedFromFirstPage(canLoadAhead = true, preloadSize = 2) shouldContainExactly (0..9).toList()
     }
 
+    /** A preloaded chapter, so it only loads the pages its viewer asks for and leaves the bandwidth to the read one. */
+    @Test
+    fun `a chapter not being read loads nothing ahead`() = runTest {
+        loadedFromFirstPage(canLoadAhead = true, preloadSize = 2, beingRead = false) shouldContainExactly listOf(0)
+    }
+
     /** A write replaces the entry, so writing a cached list back would restart the hour that bounds its signed urls. */
     @Test
     fun `a page list served from the cache is not written back on close`() = runTest {
@@ -156,8 +169,12 @@ class HttpPageLoaderTest {
             listOf(own to listOf(Triple(0, "/0", "https://example.com/0.jpg")))
     }
 
-    /** The indices a ten-page chapter fetches once its first page is asked for, once every load has settled. */
-    private suspend fun TestScope.loadedFromFirstPage(canLoadAhead: Boolean, preloadSize: Int): List<Int> {
+    /** The indices a ten-page chapter fetches once its first page is selected, once every load has settled. */
+    private suspend fun TestScope.loadedFromFirstPage(
+        canLoadAhead: Boolean,
+        preloadSize: Int,
+        beingRead: Boolean = true,
+    ): List<Int> {
         val chapter = mockk<ReaderChapter>(relaxed = true)
         val pages = List(10) { ReaderPage(it, imageUrl = "https://example.com/$it.jpg") }
             .onEach { it.chapter = chapter }
@@ -167,9 +184,9 @@ class HttpPageLoaderTest {
             fetched += firstArg<ReaderPage>().index
             mockk<Response>(relaxed = true)
         }
-        val loader = loader(chapter, canLoadAhead, count = preloadSize)
+        val loader = loader(chapter, canLoadAhead, count = preloadSize, beingRead = beingRead)
         try {
-            loader.loadPage(pages.first())
+            loader.onPageSelected(pages.first())
             advanceUntilIdle()
             return fetched.toList()
         } finally {
