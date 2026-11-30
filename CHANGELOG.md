@@ -438,6 +438,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB after decompression.**
 - **Extension repos whose certificate fingerprints use uppercase letters or separators now match the same signing certificate.**
+- **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
 - **Adding or refreshing a repo whose index keeps pointing to another index, or back to itself, now fails with an error instead of fetching forever.**
 - **A repo whose index lists no extensions now says so on the Repos screen, instead of showing a null pointer error.**
 - **A search or a migration target pick in Browse now survives Android closing the app in the background.**

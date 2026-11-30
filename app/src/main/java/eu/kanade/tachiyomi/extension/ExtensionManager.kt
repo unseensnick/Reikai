@@ -536,6 +536,9 @@ class ExtensionManager(
         installer.updateInstallStep(downloadId, step)
     }
 
+    // RK: a Legacy install screen opened, so the installer waits on its result rather than its start
+    fun onLegacyInstallScreenShown(downloadId: Long) = installer.onLegacyScreenShown(downloadId)
+
     /**
      * Uninstalls the extension that matches the given package name.
      *
