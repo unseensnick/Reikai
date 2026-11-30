@@ -287,14 +287,9 @@ private fun ExtensionsList(
                     is ExtensionsListItem.Row -> "item"
                 }
             },
-            key = {
-                when (it) {
-                    is ExtensionsListItem.Header -> "header-${it.section}"
-                    // Section-qualified: a provider that let one source into two sections would
-                    // otherwise take the list down rather than merely look wrong.
-                    is ExtensionsListItem.Row -> "extension-${it.row.section}-${it.row.key}"
-                }
-            },
+            // Section-qualified: a provider that let one source into two sections would otherwise take the
+            // list down rather than merely look wrong.
+            key = { it.listKey },
         ) { item ->
             when (item) {
                 is ExtensionsListItem.Header ->

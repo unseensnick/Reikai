@@ -129,6 +129,7 @@ private fun Extension.toRow(
         searchTerms = searchTerms(),
         searchIds = searchIds(),
         payload = ExtensionUiModel.Item(this, downloads[pkgName] ?: InstallStep.Idle),
+        listing = (this as? Extension.Available)?.store?.indexUrl,
     )
 
 private fun Extension.searchTerms(): List<String> = buildList {

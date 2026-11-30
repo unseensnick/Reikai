@@ -871,7 +871,8 @@ data class EntryTrackerSearchRoute(
 
                 val result = withIOContext {
                     try {
-                        Result.success(port.search(tracker, query))
+                        // One row per tracker entry, so the result list's keys stay unique
+                        Result.success(port.search(tracker, query).distinctBy { it.remote_id })
                     } catch (e: Throwable) {
                         if (e is CancellationException) throw e
                         Result.failure(e)

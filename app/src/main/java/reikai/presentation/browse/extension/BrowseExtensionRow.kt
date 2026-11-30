@@ -67,6 +67,8 @@ data class BrowseExtensionRow(
     val payload: Any,
     /** The version a pending update brings, for a row under Updates. */
     val updateVersion: String? = null,
+    /** The store an available apk listing came from: two stores signing differently can list one package. */
+    val listing: String? = null,
 )
 
 /** Whether a row names its language: every section but a language's own, whose heading already does. */
@@ -87,6 +89,13 @@ sealed interface ExtensionsListItem {
     data class Header(val section: ExtensionSection) : ExtensionsListItem
     data class Row(val row: BrowseExtensionRow) : ExtensionsListItem
 }
+
+/** The item's key in the drawn list, unique per row: a listing's store tells apart one package two stores offer. */
+val ExtensionsListItem.listKey: String
+    get() = when (this) {
+        is ExtensionsListItem.Header -> "header-$section"
+        is ExtensionsListItem.Row -> "extension-${row.section}-${row.key}" + row.listing?.let { "-$it" }.orEmpty()
+    }
 
 /**
  * Groups every row into the one sectioned list the Extensions tab draws: pending updates, then what

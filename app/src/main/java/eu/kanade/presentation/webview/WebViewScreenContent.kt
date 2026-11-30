@@ -394,9 +394,11 @@ fun WebViewScreenContent(
                     webView.context.applyWebContentsDebugging()
                     // RK <--
 
-                    // RK: toWebViewHeaders keeps the source's casing, usually "User-Agent"
-                    val userAgent = headers.entries.firstOrNull { it.key.equals("user-agent", ignoreCase = true) }
-                    webView.setUserAgent(userAgent?.value ?: defaultUserAgentProvider())
+                    // Header names keep the source's case, e.g. "User-Agent"
+                    val userAgent = headers.entries
+                        .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                        ?.value
+                    webView.setUserAgent(userAgent ?: defaultUserAgentProvider())
                 },
                 onDispose = { webView ->
                     val window = windowStack.find { it.webView == webView }
