@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,8 +36,14 @@ import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
 import reikai.data.backup.RestoreReport
 import reikai.data.backup.RestoreReportStore
+import reikai.data.backup.RestoreReviewCandidate
+import reikai.data.backup.RestoreReviewReader
 import reikai.data.backup.RestoreSection
 import reikai.data.backup.RestoreSectionOutcome
+import reikai.domain.entry.EntryId
+import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
+import reikai.presentation.details.detailsRoute
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
@@ -109,6 +117,52 @@ fun RestoreReportScreen() {
                     )
                 }
             }
+            reviewItems(state, viewModel::review) { navigator.push(it.detailsRoute()) }
+        }
+    }
+}
+
+private fun LazyListScope.reviewItems(
+    state: RestoreReportViewModel.State,
+    onReview: () -> Unit,
+    onOpen: (EntryId) -> Unit,
+) {
+    val review = state.review
+    if (review == null) {
+        if (state.canReview) {
+            item {
+                TextButton(onClick = onReview, modifier = Modifier.padding(horizontal = MaterialTheme.padding.small)) {
+                    Text(stringResource(MR.strings.restore_report_review))
+                }
+            }
+        }
+        return
+    }
+    item {
+        Text(
+            stringResource(
+                when {
+                    review is RestoreReportViewModel.Review.Unavailable -> MR.strings.restore_report_review_unavailable
+                    (review as RestoreReportViewModel.Review.Found).candidates.isEmpty() ->
+                        MR.strings.restore_report_review_empty
+                    else -> MR.strings.restore_report_review_hint
+                },
+            ),
+            modifier = Modifier.padding(MaterialTheme.padding.medium),
+        )
+    }
+    if (review !is RestoreReportViewModel.Review.Found) return
+    items(review.candidates, key = { "${it.restored.contentType}:${it.restored.rawId}" }) { match ->
+        SectionCard {
+            Column(Modifier.padding(MaterialTheme.padding.medium)) {
+                Text(match.title, style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { onOpen(match.restored) }) {
+                    Text(stringResource(MR.strings.restore_report_open_restored))
+                }
+                TextButton(onClick = { onOpen(match.existing) }) {
+                    Text(stringResource(MR.strings.restore_report_open_existing))
+                }
+            }
         }
     }
 }
@@ -146,21 +200,55 @@ internal fun restoreReportShown(report: RestoreReport?, restorePending: Boolean)
 class RestoreReportViewModel(
     private val context: Context,
     private val store: RestoreReportStore,
+    private val reviewReader: RestoreReviewReader,
+    private val libraryPreferences: ReikaiLibraryPreferences,
 ) : ViewModel() {
 
     val state: StateFlow<State>
         field = MutableStateFlow(State())
 
+    private val review = MutableStateFlow<Review?>(null)
+
     init {
         viewModelScope.launchIO {
             store.load()
-            combine(store.report, BackupRestoreWorker.isPendingFlow(context.workManager)) { report, pending ->
-                state(report, restoreReportShown(report, pending))
+            val merging = libraryPreferences.seriesMergingEnabled.get()
+            val pending = BackupRestoreWorker.isPendingFlow(context.workManager)
+            combine(store.report, pending, review) { report, restorePending, review ->
+                val shown = restoreReportShown(report, restorePending)
+                val added = report?.addedIds().orEmpty()
+                state(report, shown).copy(
+                    // Only once the run has ended, since a running one is still adding series.
+                    canReview = merging && !shown.isActive && added.values.any { !it.isEmpty() },
+                    review = review,
+                )
             }.collect { state.value = it }
         }
     }
 
     fun cancel() = BackupRestoreWorker.stop(context.workManager)
+
+    fun review() {
+        val added = store.report.value?.addedIds() ?: return
+        viewModelScope.launchIO {
+            review.value = reviewReader.review(added)?.let { Review.Found(it) } ?: Review.Unavailable
+        }
+    }
+
+    private fun RestoreReport.addedIds(): Map<StoredType, LongRange> = sections.mapNotNull { outcome ->
+        when (outcome.section) {
+            RestoreSection.MANGA -> StoredType.MANGA to outcome.addedIds
+            RestoreSection.NOVELS -> StoredType.NOVELS to outcome.addedIds
+            else -> null
+        }
+    }.toMap()
+
+    sealed interface Review {
+        /** The library is too large to compare whole. */
+        data object Unavailable : Review
+
+        data class Found(val candidates: List<RestoreReviewCandidate>) : Review
+    }
 
     fun share() {
         val current = state.value
@@ -248,5 +336,7 @@ class RestoreReportViewModel(
         val times: List<String> = emptyList(),
         val sections: List<String> = emptyList(),
         val problems: List<String> = emptyList(),
+        val canReview: Boolean = false,
+        val review: Review? = null,
     )
 }

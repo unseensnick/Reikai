@@ -1280,6 +1280,12 @@
     <string name="restore_report_reader_fonts">Reader fonts</string>
     <string name="restore_report_problems">Problems</string>
     <string name="restore_report_unlisted">%1$d more not listed</string>
+    <string name="restore_report_review">Look for possible duplicates</string>
+    <string name="restore_report_review_hint">Same title and author from another source. Merge them from your library if they are the same series.</string>
+    <string name="restore_report_review_empty">No possible duplicates found</string>
+    <string name="restore_report_review_unavailable">Your library is too large to look for duplicates</string>
+    <string name="restore_report_open_restored">Open restored</string>
+    <string name="restore_report_open_existing">Open the one you had</string>
     <string name="restore_installs_ready">Installs after the restore</string>
     <string name="restore_installs_off">Missing, not installed</string>
     <string name="restore_repo_untrusted">Not on this device. Trust it to add it back and install from it.</string>

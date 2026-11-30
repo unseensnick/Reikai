@@ -6,10 +6,6 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 Backlog, grouped by area. Unordered within an area.
 
-### Backup & restore
-
-- **List the possible duplicates a restore brought in** `[S]` - on the restore report, without merging them (unseensnick/Reikai#121, unseensnick/Reikai#123). Plan: [restore-redesign.md](docs/dev/plans/restore-redesign.md).
-
 ### UI & design
 
 - **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; it starts by seeding tokens in `DESIGN.md`. [Doc](docs/dev/subsystems/content-layer.md).

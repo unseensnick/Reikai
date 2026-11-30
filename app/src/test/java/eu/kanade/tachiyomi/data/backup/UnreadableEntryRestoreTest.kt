@@ -18,6 +18,8 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.data.backup.RestoreSection
 import reikai.data.backup.RestoreSectionOutcome
+import reikai.domain.backup.RestoreReviewRows
+import reikai.domain.library.StoredType
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -35,6 +37,12 @@ class UnreadableEntryRestoreTest(private val type: Type) {
 
     private val restored = mutableListOf<String>()
     private val report = restoreReportStore()
+
+    // The table's highest id before the entries restore, then after.
+    private val reviewRows = mockk<RestoreReviewRows> {
+        coEvery { maxId(any()) } returns 0L
+        coEvery { maxId(type.stored) } returnsMany listOf(5L, 9L)
+    }
 
     private suspend fun restoreBadThenGood() {
         val file = ByteArrayOutputStream().also { out ->
@@ -55,6 +63,7 @@ class UnreadableEntryRestoreTest(private val type: Type) {
             },
             cacheDir = cache.root,
             restoreReport = report,
+            restoreReviewRows = reviewRows,
         )
     }
 
@@ -78,16 +87,23 @@ class UnreadableEntryRestoreTest(private val type: Type) {
 
         val saved = report.report.value!!
         saved.sections.single { it.section == type.section } shouldBe
-            RestoreSectionOutcome(type.section, done = true, restored = 1, failed = 1)
+            RestoreSectionOutcome(type.section, done = true, restored = 1, failed = 1, idsBefore = 5, idsAfter = 9)
         saved.failures.single().section shouldBe type.section
     }
 
-    enum class Type(val field: Int, val label: String, val section: RestoreSection) {
-        MANGA(BackupFields.MANGA, "Manga", RestoreSection.MANGA) {
+    @Test
+    fun `the restore report keeps the row ids the library's entries were added under`() = runTest {
+        restoreBadThenGood()
+
+        report.report.value!!.sections.single { it.section == type.section }.addedIds shouldBe 6L..9L
+    }
+
+    enum class Type(val field: Int, val label: String, val section: RestoreSection, val stored: StoredType) {
+        MANGA(BackupFields.MANGA, "Manga", RestoreSection.MANGA, StoredType.MANGA) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupManga.serializer(), BackupManga(source = 1, url = url))
         },
-        NOVEL(BackupFields.NOVELS, "Novel", RestoreSection.NOVELS) {
+        NOVEL(BackupFields.NOVELS, "Novel", RestoreSection.NOVELS, StoredType.NOVELS) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupNovel.serializer(), BackupNovel(source = "s", url = url))
         },

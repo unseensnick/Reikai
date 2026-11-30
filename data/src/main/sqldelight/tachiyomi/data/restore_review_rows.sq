@@ -1,0 +1,35 @@
+-- The favourites a restore's duplicate review compares. Text is prefixed with 'x' when it fits, so an empty value
+-- and one too long to read are told apart without reading the long one.
+mangaRestoreReviewRows:
+SELECT m.id, m.source_id,
+    CASE WHEN length(CAST(m.remote_title AS BLOB)) <= :maxTextBytes THEN 'x' || m.remote_title ELSE '' END AS title,
+    CASE WHEN length(CAST(coalesce(m.remote_author, '') AS BLOB)) <= :maxTextBytes THEN 'x' || coalesce(m.remote_author, '') ELSE '' END AS author,
+    EXISTS (
+        SELECT 1 FROM library_hidden_manga WHERE manga_id = m.id
+        UNION ALL
+        SELECT 1 FROM merge_group_manga WHERE manga_id = m.id
+    ) AS blocked
+FROM manga m
+WHERE m.user_favorite_at IS NOT NULL
+LIMIT :limit;
+
+novelRestoreReviewRows:
+SELECT n._id,
+    CASE WHEN length(CAST(n.source AS BLOB)) <= :maxTextBytes THEN 'x' || n.source ELSE '' END AS source,
+    CASE WHEN length(CAST(n.title AS BLOB)) <= :maxTextBytes THEN 'x' || n.title ELSE '' END AS title,
+    CASE WHEN length(CAST(coalesce(n.author, '') AS BLOB)) <= :maxTextBytes THEN 'x' || coalesce(n.author, '') ELSE '' END AS author,
+    EXISTS (
+        SELECT 1 FROM library_hidden_novel WHERE novel_id = n._id
+        UNION ALL
+        SELECT 1 FROM merge_group_novel WHERE novel_id = n._id
+    ) AS blocked
+FROM novels n
+WHERE n.favorite_at IS NOT NULL
+LIMIT :limit;
+
+-- A restore records these before and after its entries: a row it inserted has an id between the two.
+mangaMaxId:
+SELECT coalesce(max(id), 0) FROM manga;
+
+novelMaxId:
+SELECT coalesce(max(_id), 0) FROM novels;

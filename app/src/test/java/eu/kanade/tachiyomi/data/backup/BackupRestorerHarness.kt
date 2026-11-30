@@ -19,6 +19,7 @@ import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.backup.RestoreReportStore
 import reikai.data.local.CombineLocalVolumes
+import reikai.domain.backup.RestoreReviewRows
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.db.Transactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
@@ -89,6 +90,7 @@ suspend fun restoreFile(
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
     transactions: Transactions = PassThroughTransactions,
     restoreReport: RestoreReportStore = restoreReportStore(),
+    restoreReviewRows: RestoreReviewRows = mockk(relaxed = true),
 ) {
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
@@ -131,6 +133,7 @@ suspend fun restoreFile(
         restoreHiddenEntries = restoreHiddenEntries,
         restoreCategoryOrder = restoreCategoryOrder,
         restoreReport = restoreReport,
+        restoreReviewRows = restoreReviewRows,
     ).restore(uri, options, trusted)
 }
 

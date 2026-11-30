@@ -64,6 +64,7 @@ import reikai.data.backup.universalOrders
 import reikai.data.local.CombineLocalVolumes
 import reikai.domain.backup.BackupWriterFields
 import reikai.domain.backup.KitsuBackupScoreScale
+import reikai.domain.backup.RestoreReviewRows
 import reikai.domain.db.Transactions
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
@@ -130,6 +131,7 @@ class BackupRestorer(
     private val restoreHiddenEntries: RestoreHiddenEntries,
     private val restoreCategoryOrder: RestoreCategoryOrder,
     private val restoreReport: RestoreReportStore,
+    private val restoreReviewRows: RestoreReviewRows,
     // RK <--
 ) {
 
@@ -686,6 +688,8 @@ class BackupRestorer(
         // Before a re-add clears one.
         val deviceHidden = restoreHiddenEntries.deviceHidden(library.type)
         val kept = library.keptPlacements()
+        // The rows this type's entries insert lie above it, which the report's duplicate review reads.
+        val idsBefore = restoreReviewRows.maxId(library.type)
         restoreEntryStream(
             uri,
             section = section,
@@ -713,6 +717,7 @@ class BackupRestorer(
                 if (deviceHidden.isNotEmpty()) restoreHiddenEntries.keep(library.type, deviceHidden)
             },
         )
+        restoreReport.added(section, idsBefore, restoreReviewRows.maxId(library.type))
         // Each step isolated: a failure is recorded and must not cancel the other type's stream mid-batch.
         restoreIsolated(section, "$noun custom info") { library.unclaimedCustomInfo() }
         restoreIsolated(section, "local $noun volumes") {

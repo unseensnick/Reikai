@@ -54,7 +54,14 @@ data class RestoreSectionOutcome(
     /** Library sections only: the series it restored. */
     val restored: Int = 0,
     val failed: Int = 0,
-)
+    /** Library sections only: the table's highest row id before and after the entries restored. */
+    val idsBefore: Long? = null,
+    val idsAfter: Long? = null,
+) {
+    /** The row ids this section inserted, since ids only grow and an existing series is updated in place. */
+    val addedIds: LongRange
+        get() = if (idsBefore != null && idsAfter != null) idsBefore + 1..idsAfter else LongRange.EMPTY
+}
 
 /** One failure, worded as the error log words it. */
 @Serializable
@@ -109,6 +116,10 @@ class RestoreReportStore(context: Context) {
 
     fun restored(section: RestoreSection, count: Int) = edit { report ->
         report.withSection(section) { it.copy(restored = it.restored + count) }
+    }
+
+    fun added(section: RestoreSection, idsBefore: Long, idsAfter: Long) = edit { report ->
+        report.withSection(section) { it.copy(idsBefore = idsBefore, idsAfter = idsAfter) }
     }
 
     suspend fun done(section: RestoreSection) {
