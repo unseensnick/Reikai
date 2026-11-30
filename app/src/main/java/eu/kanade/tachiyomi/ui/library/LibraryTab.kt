@@ -53,6 +53,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -521,7 +522,7 @@ fun LibraryTab() {
                 onExportClicked = {
                     exportIds = activeSelection.filterIsInstance<EntryId.Novel>().map { it.rawId }
                     engine.clearSelection()
-                    exportFolder.launch(null)
+                    exportFolder.launchOrToast(context, null)
                 }.takeIf { engine.canExportSelection(libraryContentType) },
                 // RK: local series of one type become one series with volumes
                 onCombineClicked = engine::openCombineDialog.takeIf {

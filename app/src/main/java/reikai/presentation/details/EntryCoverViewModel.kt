@@ -6,6 +6,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.kanade.tachiyomi.data.saver.ImageSaver
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -90,7 +91,7 @@ abstract class EntryCoverViewModel<T : Any>(
 
     fun shareCover(context: Context, cover: Any) = saveCover(context, cover, forSharing = true) { uri ->
         if (uri != null) {
-            withUIContext { context.startActivity(uri.toShareIntent(context)) }
+            withUIContext { context.startActivityOrToast(uri.toShareIntent(context)) }
         } else {
             val message = context.stringResource(MR.strings.error_sharing_cover)
             snackbarHostState.showSnackbar(message, withDismissAction = true)

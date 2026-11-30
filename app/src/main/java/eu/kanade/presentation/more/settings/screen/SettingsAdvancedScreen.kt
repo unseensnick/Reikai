@@ -1,7 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebStorage
@@ -40,8 +39,10 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import eu.kanade.tachiyomi.util.system.isShizukuInstalled
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import eu.kanade.tachiyomi.util.system.powerManager
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.debug.SettingsDebugRoute
@@ -166,17 +167,16 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     onClick = {
                         val packageName: String = context.packageName
                         if (!context.powerManager.isIgnoringBatteryOptimizations(packageName)) {
-                            try {
-                                @SuppressLint("BatteryLife")
-                                val intent = Intent().apply {
-                                    action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                                    data = "package:$packageName".toUri()
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            } catch (e: ActivityNotFoundException) {
-                                context.toast(MR.strings.battery_optimization_setting_activity_not_found)
+                            @SuppressLint("BatteryLife")
+                            val intent = Intent().apply {
+                                action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                                data = "package:$packageName".toUri()
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
+                            context.startActivityOrToast(
+                                intent,
+                                MR.strings.battery_optimization_setting_activity_not_found,
+                            )
                         } else {
                             context.toast(MR.strings.battery_optimization_disabled)
                         }
@@ -194,7 +194,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
-                        context.startActivity(intent)
+                        context.startActivityOrToast(intent)
                     },
                 ),
                 // RK <--
@@ -391,7 +391,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_export_copy_marks),
                     subtitle = stringResource(MR.strings.pref_export_copy_marks_summary),
-                    onClick = { exportCopyMarks.launch("reikai-duplicate-marks.json") },
+                    onClick = { exportCopyMarks.launchOrToast(context, "reikai-duplicate-marks.json") },
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.updateMangaTitles,

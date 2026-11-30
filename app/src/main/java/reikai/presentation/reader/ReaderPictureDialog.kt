@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.reader.SetCoverDialog
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
@@ -52,7 +53,7 @@ fun ReaderPictureDialog(picture: ReaderDialog.Picture, onDismissRequest: () -> U
             when {
                 uri == null -> snackbarHostState.showSnackbar(context.stringResource(MR.strings.error_saving_picture))
                 copy -> context.copyPictureToClipboard(uri)
-                forSharing -> context.startActivity(uri.toShareIntent(context))
+                forSharing -> context.startActivityOrToast(uri.toShareIntent(context))
                 else -> snackbarHostState.showSnackbar(context.stringResource(MR.strings.picture_saved))
             }
         }

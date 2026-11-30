@@ -9,8 +9,8 @@ import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
-import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -98,11 +98,7 @@ internal fun rememberEntryWebActions(page: EntryWebPage?, title: String): EntryW
             },
             share = page?.let {
                 {
-                    try {
-                        context.startActivity(it.url.toUri().toShareIntent(context, type = "text/plain"))
-                    } catch (e: Exception) {
-                        context.toast(e.message)
-                    }
+                    context.startActivityOrToast(it.url.toUri().toShareIntent(context, type = "text/plain"))
                 }
             },
             copyUrl = page?.let { { context.copyToClipboard(it.url, it.url) } },

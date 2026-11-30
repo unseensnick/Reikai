@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import reikai.data.coil.withCoverFallbacks
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryCustomInfo
@@ -188,7 +189,7 @@ fun EntryDetailsDialogHost(
                     onEditClick = if (volume == null && isCoverEditable && isCoverAnchored) {
                         { action: EditCoverAction ->
                             when (action) {
-                                EditCoverAction.EDIT -> getContent.launch("image/*")
+                                EditCoverAction.EDIT -> getContent.launchOrToast(context, "image/*")
                                 EditCoverAction.DELETE -> coverViewModel.deleteCustomCover(context)
                             }
                         }

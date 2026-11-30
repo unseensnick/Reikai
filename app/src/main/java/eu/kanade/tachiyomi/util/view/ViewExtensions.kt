@@ -2,6 +2,7 @@
 
 package eu.kanade.tachiyomi.util.view
 
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.Rect
 import android.view.View
@@ -14,10 +15,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.core.view.inputmethod.EditorInfoCompat
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.theme.TachiyomiTheme
+import eu.kanade.tachiyomi.util.system.openInBrowser
 import exh.debug.LocalCoverImagesHidden
 import exh.debug.rememberCoverImagesHidden
 import kotlinx.coroutines.CoroutineScope
@@ -36,11 +41,16 @@ inline fun ComponentActivity.setComposeContent(
                 LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                 LocalMetroViewModelFactory provides appGraph.viewModelFactory,
                 LocalCoverImagesHidden provides rememberCoverImagesHidden(), // RK: the debug menu's hidden covers
+                LocalUriHandler provides remember { ToastingUriHandler(this) },
             ) {
                 content()
             }
         }
     }
+}
+
+class ToastingUriHandler(private val context: Context) : UriHandler {
+    override fun openUri(uri: String) = context.openInBrowser(uri)
 }
 
 fun View?.isVisibleOnScreen(): Boolean {

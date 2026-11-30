@@ -1,6 +1,5 @@
 package reikai.presentation.reader.settings
 
-import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShaders
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -140,13 +140,7 @@ private fun rememberShaderPicker(pref: Preference<List<WebGpuShader>>, sampler: 
         )
     }
 
-    return {
-        try {
-            pickShader.launch(arrayOf("*/*"))
-        } catch (e: ActivityNotFoundException) {
-            error = e.message ?: e.toString()
-        }
-    }
+    return { pickShader.launchOrToast(context, arrayOf("*/*")) }
 }
 
 @Composable

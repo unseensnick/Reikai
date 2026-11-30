@@ -44,6 +44,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.settings.screen.novel.components.NovelDeleteDialog
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -160,7 +161,7 @@ fun NovelFontsScreen() {
         null -> {}
         is NovelFontDialog.Add -> AddFontSheet(
             onDismissRequest = viewModel::dismissDialog,
-            onImport = { picker.launch(arrayOf("*/*")) },
+            onImport = { picker.launchOrToast(context, arrayOf("*/*")) },
             onBrowse = { viewModel.showDialog(NovelFontDialog.Browse) },
         )
         is NovelFontDialog.Browse -> BrowseGoogleFontsDialog(
