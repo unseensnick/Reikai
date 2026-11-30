@@ -1,0 +1,76 @@
+package reikai.presentation.reader.settings
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import ca.mpreg.webgpuviewer.renderer.ImageFilterWgsl
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
+import io.kotest.matchers.shouldBe
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import reikai.presentation.ComposeTestHost
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
+
+/** A bool or an enum has no bounds, so it gets a switch or its options by name rather than a number field. */
+@RunWith(RobolectricTestRunner::class)
+class ShaderParamsTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val pref = ReaderPreferences(InMemoryPreferenceStore()).imageFilters
+    private val shader = WebGpuShader(file = "f.wgsl", name = "Filter")
+    private val params = ImageFilterWgsl(SOURCE, "Filter").params
+
+    private fun show() {
+        pref.set(listOf(shader))
+        compose.setContent { ComposeTestHost { ShaderParams(pref, shader, params) } }
+    }
+
+    @Test
+    fun `a bool parameter is a switch that saves on`() {
+        show()
+
+        compose.onNode(isToggleable()).performSemanticsAction(SemanticsActions.OnClick)
+
+        pref.get().single().values["flip"] shouldBe 1f
+    }
+
+    @Test
+    fun `an enum parameter shows its option by name`() {
+        show()
+
+        compose.onNodeWithText("soft").assertIsDisplayed()
+    }
+
+    private companion object {
+        val SOURCE = """
+            //!DESC filter
+            //!HOOK MAIN
+            //!BIND HOOKED
+            //!COMPUTE 8 8
+            //!PARAM flip
+            //!TYPE bool
+            //!DEFAULT false
+            override flip: bool = false;
+            //!PARAM edge
+            //!TYPE enum
+            //!OPTIONS sharp soft
+            //!DEFAULT soft
+            override edge: u32 = 1u;
+            @group(0) @binding(0) var tex: texture_2d<f32>;
+            @group(0) @binding(1) var outputTexture: texture_storage_2d<rgba16float, write>;
+
+            @compute @workgroup_size(8, 8)
+            fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+                textureStore(outputTexture, id.xy, textureLoad(tex, id.xy, 0));
+            }
+        """.trimIndent()
+    }
+}

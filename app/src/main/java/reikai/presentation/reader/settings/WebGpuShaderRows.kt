@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.BaseSliderItem
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.HeadingItem
+import tachiyomi.presentation.core.components.SelectItem
 import tachiyomi.presentation.core.components.SettingsItemsPaddings
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -261,8 +263,17 @@ private fun ShaderList(labelRes: StringResource, pref: Preference<List<WebGpuSha
 
 private const val SLIDER_POSITIONS = 100
 
+/** A parameter's default as the user reads it: On or Off for a bool, an enum's option by name. */
 @Composable
-private fun ShaderParams(
+private fun defaultLabel(param: ImageFilterWgsl.Param, format: NumberFormat): String = when (param.type) {
+    ImageFilterWgsl.ParamType.Bool -> stringResource(if (param.default != 0f) MR.strings.on else MR.strings.off)
+    ImageFilterWgsl.ParamType.Enum -> param.options.getOrNull(param.default.roundToInt())
+        ?: format.format(param.default)
+    else -> format.format(param.default)
+}
+
+@Composable
+internal fun ShaderParams(
     pref: Preference<List<WebGpuShader>>,
     shader: WebGpuShader,
     params: List<ImageFilterWgsl.Param>,
@@ -287,7 +298,7 @@ private fun ShaderParams(
                     format.format(param.default),
                 )
             } else {
-                stringResource(MR.strings.shader_param_default, format.format(param.default))
+                stringResource(MR.strings.shader_param_default, defaultLabel(param, format))
             }
             val subtitle = listOf(param.description, meta).filter { it.isNotEmpty() }.joinToString("\n")
 
@@ -295,7 +306,35 @@ private fun ShaderParams(
                 val itemModifier = Modifier
                     .weight(1f)
                     .padding(start = SettingsItemsPaddings.Horizontal, top = SettingsItemsPaddings.Vertical)
-                if (min != null && max != null && max > min) {
+                // A bool or an enum has no bounds, and a number field would ask for 0, 1 or an option's index
+                if (param.type == ImageFilterWgsl.ParamType.Bool) {
+                    Row(modifier = itemModifier, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = value != 0f, onCheckedChange = { set(if (it) 1f else 0f) })
+                    }
+                } else if (param.type == ImageFilterWgsl.ParamType.Enum) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        SelectItem(
+                            label = title,
+                            options = param.options.toTypedArray(),
+                            selectedIndex = value.roundToInt(),
+                            onSelect = { set(it.toFloat()) },
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = SettingsItemsPaddings.Horizontal),
+                        )
+                    }
+                } else if (min != null && max != null && max > min) {
                     val span = max - min
                     val positions = if (integer && span <= SLIDER_POSITIONS) span.toInt() else SLIDER_POSITIONS
                     val position = ((value - min) / span * positions).roundToInt().coerceIn(0, positions)

@@ -247,6 +247,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).**
 - **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
+- **Image filter settings that are on or off, or a choice of named options, now show as a switch or a list on the high quality renderer.**
 - **Back from a manga or novel reader opened straight from a notification now goes to the library instead of leaving the app.**
 - **Paged novels now count a chapter's pages from its first page of text, and the transition between chapters keeps you on your page, as in manga.** Opening a chapter lands on its text rather than on the transition.
 - **Failed pages and chapter transitions now look the same in every manga reading mode (from Mihon).** Upstream: mihonapp/mihon#4193.
@@ -260,6 +261,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).**
+- **The high quality renderer shows fewer seams between the tiles of a large page.**
 - **Scrolling a long strip with the high quality renderer no longer jumps back or forward when a page just above finishes loading.**
 - **With the high quality renderer, a tap in the middle of the page now opens the manga reader menu while a chapter keeps failing to load.** A new failure on screen is still retried by that tap.
 - **With TalkBack, a keyboard or a D-pad, activating a novel paragraph now opens the reader menu instead of turning the page.**
