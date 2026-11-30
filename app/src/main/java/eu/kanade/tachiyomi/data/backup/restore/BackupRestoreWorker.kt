@@ -24,12 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
-import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.RestoreReport
 import reikai.data.backup.RestoreReportStore
 import reikai.data.backup.StagedRestoreFiles
@@ -67,9 +65,6 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
         }
 
         val isSync = inputData.getBoolean(SYNC_KEY, false)
-        // RK: the backup repos the user trusted on the Restore screen
-        val trusted = inputData.getString(TRUSTED_REPOS_KEY)?.let { Json.decodeFromString<ApprovedRepos>(it) }
-            ?: ApprovedRepos()
 
         setForegroundSafely()
 
@@ -80,6 +75,8 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             // RK: shown on the app-state banner while it runs, and restores what the user trusted
             appTaskProgress.during(AppTask.RESTORE) {
                 withIOContext {
+                    // RK: the backup repos the user trusted on the Restore screen, kept beside the staged copy
+                    val trusted = stagedFiles.trustedFor(uri)
                     backupRestorerFactory.create(notifier = notifier, isSync = isSync).restore(uri, options, trusted)
                 }
             }
@@ -144,13 +141,11 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             uri: Uri,
             options: RestoreOptions,
             sync: Boolean = false,
-            trusted: ApprovedRepos, // RK
         ) {
             val inputData = workDataOf(
                 LOCATION_URI_KEY to uri.toString(),
                 SYNC_KEY to sync,
                 OPTIONS_KEY to options.asBooleanArray(),
-                TRUSTED_REPOS_KEY to Json.encodeToString(trusted), // RK
             )
             val request = OneTimeWorkRequestBuilder<BackupRestoreWorker>()
                 .addTag(TAG)
@@ -170,4 +165,3 @@ private const val TAG = "BackupRestore"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
 private const val OPTIONS_KEY = "options" // BooleanArray
-private const val TRUSTED_REPOS_KEY = "trusted_repos" // RK: String, ApprovedRepos as JSON

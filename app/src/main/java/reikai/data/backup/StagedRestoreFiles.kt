@@ -12,6 +12,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import reikai.domain.download.hasRoomToCopy
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
@@ -50,10 +51,30 @@ class StagedRestoreFiles(private val context: Context) {
     /** A new file here, for a restore file the app writes itself. */
     fun newFile(): File = File(directory.apply { mkdirs() }, "${UUID.randomUUID()}.tachibk")
 
-    /** Deletes [uri] when it is a copy made here; any other file is the user's. */
+    /** Deletes [uri] when it is a copy made here, with the repos kept beside it; any other file is the user's. */
     fun discard(uri: Uri) {
-        if (uri.scheme == "file" && uri.toFile().parentFile == directory) uri.toFile().delete()
+        if (!isStaged(uri)) return
+        uri.toFile().delete()
+        trustedFile(uri).delete()
     }
+
+    /**
+     * Keeps the repos the user trusted beside the staged [uri] for its restore to read: WorkManager's input
+     * holds 10 KB, which a backup listing some 55 repos overflows, and a backup can be anyone's file.
+     */
+    fun keepTrusted(uri: Uri, trusted: ApprovedRepos) {
+        trustedFile(uri).writeText(Json.encodeToString(trusted))
+    }
+
+    /** The repos kept for the staged [uri], or none. */
+    fun trustedFor(uri: Uri): ApprovedRepos {
+        val file = uri.takeIf(::isStaged)?.let(::trustedFile)?.takeIf { it.exists() } ?: return ApprovedRepos()
+        return Json.decodeFromString(file.readText())
+    }
+
+    private fun isStaged(uri: Uri) = uri.scheme == "file" && uri.toFile().parentFile == directory
+
+    private fun trustedFile(uri: Uri) = File(uri.toFile().path + TRUSTED_SUFFIX)
 
     private suspend fun copyStaged(input: InputStream, output: OutputStream, target: File) {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -76,6 +97,7 @@ class StagedRestoreFiles(private val context: Context) {
 
     companion object {
         private const val DIRECTORY = "staged-restore"
+        private const val TRUSTED_SUFFIX = ".trusted.json"
         private const val SPACE_CHECK_INTERVAL = 4L shl 20
 
         /**

@@ -80,6 +80,27 @@ class StagedRestoreFilesTest {
     }
 
     @Test
+    fun `the repos kept beside a staged copy reach its restore, however many a backup lists`() = runTest {
+        val copy = staged.stage(folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }.toUri())
+        // Over the 10 KB WorkManager's input holds, which this many overflowed when it carried them.
+        val trusted = ApprovedRepos(apps = (1..100).associate { "https://repo$it.example/index.min.json" to KEY })
+
+        staged.keepTrusted(copy, trusted)
+
+        staged.trustedFor(copy) shouldBe trusted
+    }
+
+    @Test
+    fun `discarding a staged copy deletes the repos kept beside it`() = runTest {
+        val copy = staged.stage(folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }.toUri())
+        staged.keepTrusted(copy, ApprovedRepos(plugins = setOf("https://plugins.example/index.json")))
+
+        staged.discard(copy)
+
+        copy.toFile().parentFile!!.listFiles()!!.toList() shouldBe emptyList()
+    }
+
+    @Test
     fun `discarding never deletes a file the app did not stage`() {
         val picked = folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }
 
@@ -90,6 +111,7 @@ class StagedRestoreFilesTest {
 
     private companion object {
         val BYTES = byteArrayOf(1, 2, 3, 4)
+        val KEY = (1..32).joinToString(":") { "AB" }
         const val WORK_MANAGER_EXTENSIONS = "eu.kanade.tachiyomi.util.system.WorkManagerExtensionsKt"
     }
 }

@@ -305,18 +305,24 @@ class RestoreBackupViewModel(
     }
 
     fun startRestore() {
-        restoreStarted = true // RK
-        // RK: an app repo is added only under the key shown here, so the restore refuses one that changed since
+        // RK -->
+        restoreStarted = true
+        // An app repo is added only under the key shown here, so the restore refuses one that changed since
         val trusted = state.value.installs.repos.filter { it.url in state.value.trusted }
-        BackupRestoreWorker.start(
-            workManager = context.workManager,
-            uri = checkNotNull(state.value.restoreUri).toUri(), // RK: the staged copy
-            options = state.value.options,
-            trusted = ApprovedRepos( // RK
-                apps = trusted.filterNot { it.isPluginRepo }.associate { it.url to it.signingKey.orEmpty() },
-                plugins = trusted.filter { it.isPluginRepo }.mapTo(HashSet()) { it.url },
-            ),
-        )
+        val uri = checkNotNull(state.value.restoreUri).toUri() // the staged copy
+        val options = state.value.options
+        // On the app scope, since keeping the repos is disk I/O and the screen is replaced right after
+        appScope.launchIO {
+            stagedFiles.keepTrusted(
+                uri,
+                ApprovedRepos(
+                    apps = trusted.filterNot { it.isPluginRepo }.associate { it.url to it.signingKey.orEmpty() },
+                    plugins = trusted.filter { it.isPluginRepo }.mapTo(HashSet()) { it.url },
+                ),
+            )
+            BackupRestoreWorker.start(workManager = context.workManager, uri = uri, options = options)
+        }
+        // RK <--
     }
 
     // RK: reads the staged [file], and names the file the user picked in what it reports
