@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** A background job the app-state banner can show. The manga and novel updates are one library update there. */
-enum class AppTask { MANGA_UPDATE, NOVEL_UPDATE, RESTORE }
+enum class AppTask { MANGA_UPDATE, NOVEL_UPDATE, RESTORE, EXTENSION_UPDATE }
 
 /** How far a job has got; a [total] of 0 means it has not counted its work yet. */
 data class TaskCount(val done: Int, val total: Int)
@@ -26,6 +26,8 @@ sealed interface BannerTask {
     data class Updating(override val progress: Float?) : BannerTask
 
     data class Restoring(override val progress: Float?) : BannerTask
+
+    data class UpdatingExtensions(override val progress: Float?) : BannerTask
 }
 
 /** The jobs running now, each started and stopped by [during] and counted by [report]. */
@@ -51,14 +53,21 @@ class AppTaskProgress {
 }
 
 /**
- * A library update shows before a restore, its manga and novel counts summed into one percent. Each kind
- * shows only while its setting is on.
+ * A library update shows before a restore, and a restore before an extension update; the library update's
+ * manga and novel counts are summed into one percent. Each kind shows only while its setting is on.
  */
-fun bannerTask(running: Map<AppTask, TaskCount>, showUpdating: Boolean, showRestoring: Boolean): BannerTask? {
-    val updates = running.filterKeys { it != AppTask.RESTORE }.values
+fun bannerTask(
+    running: Map<AppTask, TaskCount>,
+    showUpdating: Boolean,
+    showRestoring: Boolean,
+    showUpdatingExtensions: Boolean,
+): BannerTask? {
+    val updates = running.filterKeys { it == AppTask.MANGA_UPDATE || it == AppTask.NOVEL_UPDATE }.values
     if (showUpdating && updates.isNotEmpty()) return BannerTask.Updating(fraction(updates))
     val restore = running[AppTask.RESTORE]
     if (showRestoring && restore != null) return BannerTask.Restoring(fraction(listOf(restore)))
+    val extensions = running[AppTask.EXTENSION_UPDATE]
+    if (showUpdatingExtensions && extensions != null) return BannerTask.UpdatingExtensions(fraction(listOf(extensions)))
     return null
 }
 
@@ -73,13 +82,18 @@ private fun fraction(counts: Collection<TaskCount>): Float? {
  * Komikku). Only appearing waits: the percent and the hiding follow at once.
  */
 @OptIn(FlowPreview::class)
-fun AppTaskProgress.banner(showUpdating: Flow<Boolean>, showRestoring: Flow<Boolean>): Flow<BannerTask?> = combine(
+fun AppTaskProgress.banner(
+    showUpdating: Flow<Boolean>,
+    showRestoring: Flow<Boolean>,
+    showUpdatingExtensions: Flow<Boolean>,
+): Flow<BannerTask?> = combine(
     running.map { it.isNotEmpty() }.distinctUntilChanged().debounce(SHOW_DELAY_MS),
     running,
     showUpdating,
     showRestoring,
-) { settled, running, showUpdating, showRestoring ->
-    if (settled) bannerTask(running, showUpdating, showRestoring) else null
+    showUpdatingExtensions,
+) { settled, running, showUpdating, showRestoring, showUpdatingExtensions ->
+    if (settled) bannerTask(running, showUpdating, showRestoring, showUpdatingExtensions) else null
 }
     .distinctUntilChanged()
 

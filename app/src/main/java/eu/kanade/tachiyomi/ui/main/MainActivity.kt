@@ -270,11 +270,12 @@ open class MainActivity : BaseActivity() { // RK
             val mangaIndexing by downloadCache.isInitializing.collectAsState() // RK
             val novelIndexing by novelDownloadCache.isInitializing.collectAsState() // RK
             val indexing = mangaIndexing || novelIndexing // RK
-            // RK --> a running library update or restore, which the indexing banner shows
+            // RK --> a running library update, restore or extension update, which the indexing banner shows
             val task by remember {
                 appTaskProgress.banner(
                     taskBannerPreferences.showUpdating.changes(),
                     taskBannerPreferences.showRestoring.changes(),
+                    taskBannerPreferences.showUpdatingExtensions.changes(),
                 )
             }.collectAsState(initial = null)
             // RK <--

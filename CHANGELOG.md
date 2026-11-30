@@ -416,6 +416,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **Update all in Browse -> Extensions now keeps going when you leave the screen, says how many are left and about how long, and can be cancelled.** A banner shows its progress too, which Settings -> Browse and sources can hide.
+- **Update all now updates the extensions with the most series in your library first.**
 - **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first.** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu, as an extension's page does.**
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**

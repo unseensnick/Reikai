@@ -22,6 +22,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.data.extension.ExtensionUpdateTask
+import reikai.data.extension.idleUpdateRun
 import reikai.domain.library.ContentType
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.novel.source.NovelExtensionFormat
@@ -142,7 +144,12 @@ class ExtensionsEngineTest {
         virtualDispatchers(dispatcher)
         try {
             val engine =
-                ExtensionsEngine(listOf(ChangingProvider(rows, repos)), MutableStateFlow<String?>(null), preferences)
+                ExtensionsEngine(
+                    listOf(ChangingProvider(rows, repos)),
+                    MutableStateFlow<String?>(null),
+                    preferences,
+                    idleUpdateRun(),
+                )
             val screen = launch { engine.state.collect {} }
             advanceUntilIdle()
             check(engine.state.value.isEmpty && !engine.state.value.hasRepos)
@@ -165,7 +172,7 @@ class ExtensionsEngineTest {
         val preferences = mockk<ReikaiSourcePreferences> {
             every { browseContentType.changes() } returns MutableStateFlow(chip)
         }
-        val engine = ExtensionsEngine(providers.toList(), MutableStateFlow<String?>(null), preferences)
+        val engine = ExtensionsEngine(providers.toList(), MutableStateFlow<String?>(null), preferences, idleUpdateRun())
         backgroundScope.launch { engine.state.collect {} }
         val state = engine.state.first { !it.isLoading && it.contentType == chip }
         // Cleared as a screen would clear it, while the test dispatcher is still Main: its scope works on
@@ -200,7 +207,7 @@ class ExtensionsEngineTest {
         override val isRefreshing = flowOf(false)
         override val needsInstallPermission = flowOf(needsInstallPermission)
         override fun refresh() = Unit
-        override fun updateAll(rows: List<BrowseExtensionRow>) = Unit
+        override fun updateTasks(rows: List<BrowseExtensionRow>) = emptyList<ExtensionUpdateTask>()
     }
 
     private class ChangingProvider(
@@ -211,6 +218,6 @@ class ExtensionsEngineTest {
         override val isRefreshing = flowOf(false)
         override val needsInstallPermission = flowOf(false)
         override fun refresh() = Unit
-        override fun updateAll(rows: List<BrowseExtensionRow>) = Unit
+        override fun updateTasks(rows: List<BrowseExtensionRow>) = emptyList<ExtensionUpdateTask>()
     }
 }

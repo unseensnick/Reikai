@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import reikai.data.extension.idleUpdateRun
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
@@ -63,6 +64,7 @@ class LnPluginManagerViewModelTest {
                 mockk(relaxed = true),
                 appScope,
                 sourcePreferences,
+                idleUpdateRun(),
             ),
         )
 

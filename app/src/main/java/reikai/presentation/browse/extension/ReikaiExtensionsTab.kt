@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
+import eu.kanade.presentation.util.toDurationString
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
@@ -55,6 +57,7 @@ import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.Settings
+import reikai.data.extension.ExtensionUpdateProgress
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.library.labelRes
@@ -161,6 +164,7 @@ fun reikaiExtensionsTab(
         ),
         content = { contentPadding, _ ->
             val state by engine.state.collectAsStateWithLifecycle()
+            val updateProgress by engine.updateProgress.collectAsStateWithLifecycle()
 
             Column {
                 ContentTypeFilterChips(
@@ -193,6 +197,8 @@ fun reikaiExtensionsTab(
                             extensionsViewModel = extensionsViewModel,
                             lnModel = lnModel,
                             onUpdateAll = engine::updateAll,
+                            updateProgress = updateProgress,
+                            onCancelUpdateAll = engine::cancelUpdateAll,
                         )
                     }
                 }
@@ -246,6 +252,8 @@ private fun ExtensionsList(
     extensionsViewModel: ExtensionsViewModel,
     lnModel: LnPluginManagerViewModel,
     onUpdateAll: () -> Unit,
+    updateProgress: ExtensionUpdateProgress?,
+    onCancelUpdateAll: () -> Unit,
 ) {
     val context = LocalContext.current
     val installGranted = rememberRequestPackageInstallsPermissionState(initialValue = true)
@@ -290,7 +298,14 @@ private fun ExtensionsList(
         ) { item ->
             when (item) {
                 is ExtensionsListItem.Header ->
-                    ExtensionsSectionHeader(item.section, state.updatesByType, onUpdateAll, Modifier.animateItem())
+                    ExtensionsSectionHeader(
+                        section = item.section,
+                        updatesByType = state.updatesByType,
+                        updateProgress = updateProgress,
+                        onUpdateAll = onUpdateAll,
+                        onCancelUpdateAll = onCancelUpdateAll,
+                        modifier = Modifier.animateItem(),
+                    )
                 is ExtensionsListItem.Row -> {
                     val badge: @Composable () -> Unit = {
                         // One pill at most: a phone row has no room for a type and a format side by side.
@@ -415,13 +430,15 @@ private fun ExtensionsList(
 private fun ExtensionsSectionHeader(
     section: ExtensionSection,
     updatesByType: Map<ContentType, Int>,
+    updateProgress: ExtensionUpdateProgress?,
     onUpdateAll: () -> Unit,
+    onCancelUpdateAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BrowseSectionHeader(
         modifier = modifier,
         title = when (section) {
-            ExtensionSection.Updates -> updatesPendingTitle(updatesByType)
+            ExtensionSection.Updates -> updateProgress?.let { updatingTitle(it) } ?: updatesPendingTitle(updatesByType)
             ExtensionSection.NotLoaded -> stringResource(MR.strings.ext_not_loaded)
             ExtensionSection.Installed -> stringResource(MR.strings.ext_installed)
             is ExtensionSection.Available -> browseLanguageLabel(section.lang, LocalContext.current)
@@ -429,12 +446,30 @@ private fun ExtensionsSectionHeader(
         action = {
             // One Update all, spanning both content types, because there is one Updates section.
             if (section == ExtensionSection.Updates) {
-                Button(onClick = onUpdateAll) {
-                    Text(text = stringResource(MR.strings.ext_update_all))
+                if (updateProgress != null) {
+                    OutlinedButton(onClick = onCancelUpdateAll) {
+                        Text(text = stringResource(MR.strings.ext_cancel_all))
+                    }
+                } else {
+                    Button(onClick = onUpdateAll) {
+                        Text(text = stringResource(MR.strings.ext_update_all))
+                    }
                 }
             }
         },
     )
+}
+
+/** How far Update all has got, and once a few have finished, about how long is left. */
+@Composable
+private fun updatingTitle(progress: ExtensionUpdateProgress): String {
+    val count = progress.finished + 1
+    val left = progress.remaining?.toDurationString(LocalContext.current, fallback = "")
+    return if (left.isNullOrEmpty()) {
+        stringResource(MR.strings.ext_updating_progress, minOf(count, progress.total), progress.total)
+    } else {
+        stringResource(MR.strings.ext_updating_progress_left, minOf(count, progress.total), progress.total, left)
+    }
 }
 
 /** Under the All chip, the counts per content type, so it is clear Update all covers each of them. */

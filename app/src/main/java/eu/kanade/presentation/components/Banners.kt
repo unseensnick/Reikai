@@ -182,6 +182,8 @@ private fun taskBannerText(task: BannerTask): String {
             ?: stringResource(MR.strings.updating_library)
         is BannerTask.Restoring -> percent?.let { stringResource(MR.strings.restoring_backup_progress, it) }
             ?: stringResource(MR.strings.restoring_backup)
+        is BannerTask.UpdatingExtensions -> percent?.let { stringResource(MR.strings.updating_extensions_progress, it) }
+            ?: stringResource(MR.strings.updating_extensions)
     }
 }
 // RK <--

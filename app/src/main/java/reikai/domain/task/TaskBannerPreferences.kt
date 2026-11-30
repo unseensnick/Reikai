@@ -14,4 +14,7 @@ class TaskBannerPreferences(preferenceStore: PreferenceStore) {
     val showUpdating: Preference<Boolean> = preferenceStore.getBoolean("pref_show_updating_progress_banner_key", true)
 
     val showRestoring: Preference<Boolean> = preferenceStore.getBoolean("pref_show_restoring_progress_banner_key", true)
+
+    val showUpdatingExtensions: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_show_updating_extensions_banner_key", true)
 }

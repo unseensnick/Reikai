@@ -62,6 +62,7 @@ data object SettingsBrowseScreen : SearchableSettings {
         // RK: page previews are a source capability (a few sources implement PagePreviewSource), so the
         // row lives with sources rather than with the app-wide look in Appearance.
         val uiPreferences = remember { context.appGraph.uiPreferences }
+        val taskBannerPreferences = remember { context.appGraph.taskBannerPreferences } // RK
 
         val reposCount by getExtensionStoreCountAsFlow().collectAsState(0)
         val novelRepoUrls by novelPreferences.addedRepoUrls().collectAsState() // RK
@@ -128,6 +129,11 @@ data object SettingsBrowseScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_extensions),
                 preferenceItems = listOf(
+                    // RK: the banner's Update all progress, beside the library and restore switches' own screens
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = taskBannerPreferences.showUpdatingExtensions,
+                        title = stringResource(MR.strings.pref_show_updating_extensions_banner),
+                    ),
                     Preference.PreferenceItem.MultiSelectListPreference(
                         preference = sourcePreferences.enabledContentWarnings,
                         entries = mapOf(

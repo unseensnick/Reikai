@@ -102,12 +102,13 @@ class NovelExtensionRowsTest {
     fun `Update all updates a plugin that failed to load too`() {
         val model = mockk<LnPluginManagerViewModel>(relaxUnitFun = true) {
             every { state } returns MutableStateFlow(LnPluginManagerViewModel.State())
+            every { updateTask(any()) } returns mockk()
         }
         val rows = novelExtensionRows(listOf(update("novelbin")), listOf(failure("novelbin")), emptyList(), emptyList())
 
-        NovelExtensionsProvider(model).updateAll(rows)
+        NovelExtensionsProvider(model).updateTasks(rows)
 
-        verify { model.update(update("novelbin")) }
+        verify { model.updateTask(update("novelbin")) }
     }
 
     @Test

@@ -1318,6 +1318,12 @@
     <string name="restoring_backup_progress">Restoring backup… (%s)</string>
     <string name="pref_show_restoring_banner">Show restore progress banner</string>
     <string name="pref_show_updating_banner">Show library update progress banner</string>
+    <string name="pref_show_updating_extensions_banner">Show extension update progress banner</string>
+    <string name="updating_extensions">Updating extensions…</string>
+    <string name="updating_extensions_progress">Updating extensions… (%s)</string>
+    <string name="ext_updating_progress">Updating %1$d of %2$d</string>
+    <string name="ext_updating_progress_left">Updating %1$d of %2$d, about %3$s left</string>
+    <string name="ext_cancel_all">Cancel all</string>
     <string name="backup_info">You should keep copies of backups in other places as well. Backups may contain sensitive data including any stored passwords; be careful if sharing.</string>
     <string name="last_auto_backup_info">Last automatically backed up: %s</string>
     <string name="label_data">Data</string>

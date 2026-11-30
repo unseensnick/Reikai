@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -30,6 +31,10 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
+import reikai.data.extension.ExtensionUpdateRun
+import reikai.data.extension.ExtensionUpdateTask
+import reikai.domain.source.SourceKey
+import reikai.novel.source.novelSourceId
 import tachiyomi.core.common.util.lang.launchIO
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -43,6 +48,7 @@ class ExtensionsViewModel(
     getExtensions: GetExtensionsByType,
     // RK: the shared Extensions list tells "no stores added" from "the stores returned nothing".
     getExtensionStoreCount: GetExtensionStoreCountAsFlow,
+    private val updateRun: ExtensionUpdateRun, // RK
 ) : ViewModel() {
 
     // RK -->
@@ -65,6 +71,9 @@ class ExtensionsViewModel(
     val currentDownloads: StateFlow<Map<String, InstallStep>>
         field = MutableStateFlow<Map<String, InstallStep>>(hashMapOf())
 
+    // RK: Update all's steps, from a run that outlives this screen
+    val updateSteps: StateFlow<Map<String, InstallStep>> = updateRun.steps
+
     /** Whether an extension store is added at all, so an empty list can say which kind of empty. */
     val hasRepos: StateFlow<Boolean> = getExtensionStoreCount()
         .map { it > 0 }
@@ -84,16 +93,33 @@ class ExtensionsViewModel(
     }
 
     fun installExtension(extension: Extension.Available) {
+        updateRun.clearError(extension.pkgName) // RK: an earlier Update all's error must not cover this install
         viewModelScope.launchIO {
             extensionManager.installExtension(extension).collectToInstallUpdate(extension)
         }
     }
 
     fun updateExtension(extension: Extension.Installed) {
+        updateRun.clearError(extension.pkgName) // RK: an earlier Update all's error must not cover this update
         viewModelScope.launchIO {
             extensionManager.updateExtension(extension).collectToInstallUpdate(extension)
         }
     }
+
+    // RK --> Update all's form of updateExtension, run on the app scope by ExtensionUpdateRun
+    fun updateTask(extension: Extension.Installed) = ExtensionUpdateTask(
+        key = extension.pkgName,
+        sources = (extension as? Extension.Loaded)?.sources.orEmpty().mapTo(HashSet()) { source ->
+            extension.kind.novelSourceId(source.id)?.let(SourceKey::Novel) ?: SourceKey.Manga(source.id)
+        },
+        install = { onStep ->
+            extensionManager.updateExtension(extension).onEach(onStep).firstOrNull { it.isCompleted() }
+                ?: InstallStep.Idle
+        },
+        // A download already handed to the system installer is queued there, outside this coroutine.
+        cancel = { extensionManager.cancelInstallUpdateExtension(extension) },
+    )
+    // RK <--
 
     fun cancelInstallUpdateExtension(extension: Extension) {
         extensionManager.cancelInstallUpdateExtension(extension)

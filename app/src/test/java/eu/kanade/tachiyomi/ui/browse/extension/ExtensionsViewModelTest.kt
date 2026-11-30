@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import org.junit.jupiter.api.Test
+import reikai.data.extension.idleUpdateRun
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
@@ -34,7 +35,14 @@ class ExtensionsViewModelTest {
         val storeCount = mockk<GetExtensionStoreCountAsFlow> { every { this@mockk.invoke() } returns flowOf(0) }
         virtualDispatchers(dispatcher)
         try {
-            val model = ExtensionsViewModel(mockk(relaxed = true), mockk(relaxed = true), getExtensions, storeCount)
+            val model =
+                ExtensionsViewModel(
+                    mockk(relaxed = true),
+                    mockk(relaxed = true),
+                    getExtensions,
+                    storeCount,
+                    idleUpdateRun(),
+                )
             val screen = launch { combine(model.extensions, model.hasRepos) { _, _ -> }.collect {} }
             advanceUntilIdle()
             check(model.extensions.value != null && !model.hasRepos.value)

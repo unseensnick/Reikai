@@ -323,7 +323,13 @@ class LibraryUpdateRunTest {
             queueDownloads = {},
         ) {
             it.progressed(1, 4)
-            shown = bannerTask(tasks.running.value, showUpdating = true, showRestoring = true)
+            shown =
+                bannerTask(
+                    tasks.running.value,
+                    showUpdating = true,
+                    showRestoring = true,
+                    showUpdatingExtensions = true,
+                )
         }
 
         shown shouldBe BannerTask.Updating(0.25f)

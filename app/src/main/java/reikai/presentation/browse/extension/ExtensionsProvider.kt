@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import reikai.data.extension.ExtensionUpdateTask
 import reikai.domain.library.ContentType
 import reikai.domain.source.homeUrl
 import reikai.novel.install.LnPluginLoadFailure
@@ -43,8 +44,8 @@ interface ExtensionsProvider {
 
     fun refresh()
 
-    /** Install the pending updates among [rows], which are this provider's own and on screen now. */
-    fun updateAll(rows: List<BrowseExtensionRow>)
+    /** The pending updates among [rows], which are this provider's own and on screen now, for one Update all run. */
+    fun updateTasks(rows: List<BrowseExtensionRow>): List<ExtensionUpdateTask>
 }
 
 /**
@@ -56,7 +57,13 @@ class ApkExtensionsProvider(private val model: ExtensionsViewModel) : Extensions
     override val contentTypes = setOf(ContentType.MANGA, ContentType.NOVELS)
 
     override val rows: Flow<List<BrowseExtensionRow>?> =
-        combine(model.extensions, model.novelExtensions, model.currentDownloads) { manga, novel, downloads ->
+        combine(model.extensions, model.novelExtensions, model.currentDownloads, model.updateSteps) {
+                manga,
+                novel,
+                single,
+                run,
+            ->
+            val downloads = single + run
             val mangaRows = apkExtensionRows(manga, downloads) { ExtensionKey.Manga(it.pkgName) }
             val novelRows = apkExtensionRows(novel, downloads) {
                 ExtensionKey.NovelApk(it.pkgName, it.kind.novelFormat ?: NovelExtensionFormat.APK)
@@ -80,10 +87,9 @@ class ApkExtensionsProvider(private val model: ExtensionsViewModel) : Extensions
 
     override fun refresh() = model.findAvailableExtensions()
 
-    override fun updateAll(rows: List<BrowseExtensionRow>) {
+    override fun updateTasks(rows: List<BrowseExtensionRow>) =
         rows.mapNotNull { (it.payload as? ExtensionUiModel.Item)?.extension as? Extension.Installed }
-            .forEach(model::updateExtension)
-    }
+            .map(model::updateTask)
 }
 
 /**
@@ -166,9 +172,8 @@ class NovelExtensionsProvider(private val model: LnPluginManagerViewModel) : Ext
 
     override fun refresh() = model.refresh()
 
-    override fun updateAll(rows: List<BrowseExtensionRow>) {
-        rows.mapNotNull { (it.payload as? NovelPluginUpdateRow)?.update }.forEach(model::update)
-    }
+    override fun updateTasks(rows: List<BrowseExtensionRow>) =
+        rows.mapNotNull { (it.payload as? NovelPluginUpdateRow)?.update }.map(model::updateTask)
 }
 
 /**

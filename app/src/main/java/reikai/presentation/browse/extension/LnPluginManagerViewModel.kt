@@ -23,10 +23,13 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import mihon.core.metro.AppCoroutineScope
+import reikai.data.extension.ExtensionUpdateRun
+import reikai.data.extension.ExtensionUpdateTask
 import reikai.domain.extension.repoNameFromAddress
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.source.SourceKey
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.LnPluginLoadFailure
 import reikai.novel.install.canonicalizePluginUrl
@@ -67,6 +70,7 @@ class LnPluginManagerViewModel(
     // Uninstalls are deletes, which closing the Extensions screen must not cut off.
     @AppCoroutineScope private val appScope: CoroutineScope,
     sourcePreferences: ReikaiSourcePreferences,
+    private val updateRun: ExtensionUpdateRun,
 ) : ViewModel() {
 
     /** Canonical URLs with an install in flight, and the last error per URL. */
@@ -94,7 +98,14 @@ class LnPluginManagerViewModel(
         installer.failures,
         fetched,
         registries.isRefreshing,
-        installs,
+        // An Update all run outlives this screen, so its plugins' steps come from the run.
+        combine(installs, updateRun.steps) { installs, run ->
+            installs.copy(
+                inProgress = installs.inProgress + run.filterValues { !it.isCompleted() }.keys,
+                errors =
+                installs.errors + run.mapNotNull { (key, step) -> (step as? InstallStep.Error)?.let { key to it } },
+            )
+        },
     ) { installed, failures, fetched, refreshing, installs ->
         State(
             isRefreshing = refreshing,
@@ -167,6 +178,7 @@ class LnPluginManagerViewModel(
 
     private fun install(url: String, metadata: LnInstalledPluginMetadata) {
         val key = canonicalizePluginUrl(url)
+        updateRun.clearError(key) // an earlier Update all's error must not cover this install
         // Claimed before the launch, so a second tap on any entry point finds it taken: two installs
         // of one plugin share its temp file, and the second rename fails.
         val claimed = installs.getAndUpdate {
@@ -186,6 +198,35 @@ class LnPluginManagerViewModel(
 
     /** Update is a reinstall of the newer registry entry: re-fetch, re-register, overwrite version. */
     fun update(update: LnPluginUpdate) = install(update.entry)
+
+    /** Update all's form of [update], for [ExtensionUpdateRun] to run on the app scope. */
+    fun updateTask(update: LnPluginUpdate): ExtensionUpdateTask {
+        val key = canonicalizePluginUrl(update.entry.url)
+        return ExtensionUpdateTask(
+            key = key,
+            sources = setOf(SourceKey.Novel(update.entry.id)),
+            install = { onStep ->
+                // The same claim a single install takes, since two installs of one plugin share its temp file.
+                val claimed = installs.getAndUpdate {
+                    if (key in
+                        it.inProgress
+                    ) {
+                        it
+                    } else {
+                        it.copy(inProgress = it.inProgress + key)
+                    }
+                }
+                if (key in claimed.inProgress) return@ExtensionUpdateTask InstallStep.Idle
+                try {
+                    onStep(InstallStep.Installing)
+                    installer.installFromUrl(update.entry.url, update.entry.toMetadata())
+                    InstallStep.Installed
+                } finally {
+                    installs.update { it.copy(inProgress = it.inProgress - key) }
+                }
+            },
+        )
+    }
 
     fun uninstall(source: NovelSource) {
         appScope.launchIO {

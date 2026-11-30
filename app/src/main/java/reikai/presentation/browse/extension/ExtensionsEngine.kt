@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import reikai.data.extension.ExtensionUpdateProgress
+import reikai.data.extension.ExtensionUpdateRun
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.source.ReikaiSourcePreferences
@@ -43,7 +45,11 @@ class ExtensionsEngine(
     @Assisted private val providers: List<ExtensionsProvider>,
     @Assisted private val query: StateFlow<String?>,
     private val sourcePreferences: ReikaiSourcePreferences,
+    private val updateRun: ExtensionUpdateRun,
 ) : ViewModel() {
+
+    /** The Update all run in progress, which outlives this screen; null while none is. */
+    val updateProgress: StateFlow<ExtensionUpdateProgress?> = updateRun.progress
 
     val state: StateFlow<State> = combine(
         combine(providers.map { it.snapshot() }) { it.toList() },
@@ -103,10 +109,14 @@ class ExtensionsEngine(
             .filterIsInstance<ExtensionsListItem.Row>()
             .map { it.row }
             .filter { it.section == ExtensionSection.Updates }
-        activeProviders().forEach { provider ->
-            provider.updateAll(pending.filter { it.key.contentType in provider.contentTypes })
-        }
+        updateRun.start(
+            activeProviders().flatMap { provider ->
+                provider.updateTasks(pending.filter { it.key.contentType in provider.contentTypes })
+            },
+        )
     }
+
+    fun cancelUpdateAll() = updateRun.cancelAll()
 
     private fun activeProviders() = providers.filter { it.shows(state.value.contentType) }
 
