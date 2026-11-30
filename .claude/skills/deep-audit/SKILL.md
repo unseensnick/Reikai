@@ -1,7 +1,7 @@
 ---
 name: deep-audit
-description: Read-only, many-agent audit of a whole range of work (default the current branch against main) for bugs, misconfiguration, missing wiring, dead code, duplicated code, rule violations and manga/novel drift. Runs a Workflow that slices the range, points fourteen lenses at it (including two-ends tracing, where independent agents start at the write side and the read side of one value and a third compares them), refutes high and medium findings before they count, and reports. A --quick mode reads the same range with far fewer agents and verifies only high findings. Never edits code; it reports, and fixing is a separate step. Use when the user asks for a broad audit, a pre-release audit, or "check that all the changes work together". NOT for one diff (/pr-review) or parity with the Yōkai branch (/port-audit).
-argument-hint: "[<rev>..<rev> | <path> | <surface>] [--quick] [--lenses a,b] [--mutate] [--yes]"
+description: Read-only, many-agent audit of a whole range of work (default the current branch against main) for bugs, misconfiguration, missing wiring, dead code, duplicated code, rule violations and manga/novel drift. Runs a Workflow that slices the range, points fourteen lenses at it (including two-ends tracing, where independent agents start at the write side and the read side of one value and a third compares them), refutes high and medium findings before they count, and reports. A --quick mode reads the same range with far fewer agents and verifies only high findings. Never edits code; it reports, and fixing is a separate step. Use when the user asks for a broad audit, a pre-release audit, or "check that all the changes work together". With --against <ref>, audits a ported feature for behavioural parity with the reference it came from (the Yōkai branch, Komikku, Tsundoku). NOT for one diff (/pr-review).
+argument-hint: "[<rev>..<rev> | <path> | <surface>] [--quick] [--lenses a,b] [--against <ref>] [--mutate] [--yes]"
 disable-model-invocation: false
 allowed-tools:
   - Bash(git status*)
@@ -16,8 +16,7 @@ Audit a whole range of Reikai work with many agents, verify every finding advers
 commits. Fixing is a separate step, and each fix starts by attacking its finding again before
 touching anything, which is what keeps fixes honest.
 
-How it differs from its siblings: `/pr-review` is a fast diff check with no verification, and
-`/port-audit` compares against the Yōkai branch.
+How it differs from its sibling: `/pr-review` is a fast diff check with no verification.
 This one is broad on purpose, and the map step shows what it will cost before anything expensive runs.
 A full run on a large range is a large share of a week's quota (one run over 674 files used more than
 80M tokens before the cost fixes), so reach for `--quick` unless the owner asks for full depth.
@@ -46,6 +45,13 @@ raised to match, it is "Dynamic workflow size" in the app's config.
   of up to five new tests, runs each test class through Gradle and reports tests that stay green.
   Off by default: it needs CLI Gradle, which is intermittent on this machine, and it runs one test at a
   time.
+- **`--against <ref>`**: a port audit. The `upstream` lens reads the reference the feature came from
+  instead of Mihon: a branch (`design/library-compose`, the Yōkai-era source) read with `git show`, or a
+  clone (`../refs/komikku`, `../refs/tsundoku`). The map lists each feature the reference also implements
+  with the reference's files, and the lens marks every behaviour present, partial, deferred or missing,
+  behaviour only (visual and layout differences are out of scope). Read `docs/dev/feature-ports.md` for
+  what each port took. Usually paired with a path or surface scope and `--lenses upstream,parity,tests`
+  to keep it cheap. Pass `against` in both workflow calls.
 - **`--yes`**: skip the approval stop after the map.
 - **Whole-tree mode** (workflow args, no flag): pass `files` (repo-relative paths) to audit those files as
   they stand now, however old. `rkFiles` names the ones that are Mihon's, audited for their `// RK` islands;
@@ -76,7 +82,7 @@ raised to match, it is "Dynamic workflow size" in the app's config.
 | `wiring` | the range, twice | Build and platform wiring (manifest, ProGuard keeps, catalog, DI scoping); data and settings wiring (`versionCode` gates, `.sqm` numbering, backup fields, settings with no effect) |
 | `parity` | user-visible changes, batched | Write-once gaps between manga and novels, and `twin of` markers that name no pin |
 | `sibling` | fix commits, batched | The same defect still sitting at another site: the other type, mode or viewer |
-| `upstream` | each taken-over surface, and Reikai code the range deleted | Behaviour the replaced or deleted code had that ours lost, walked from theirs |
+| `upstream` | each taken-over surface, and Reikai code the range deleted (with `--against`, each ported feature) | Behaviour the replaced or deleted code had that ours lost, walked from theirs |
 | `twoends` | the riskiest write/read pairs, at most six | Two blind tracers (write side, read side) and a reconciler that reports every mismatch |
 
 Quick mode folds these into fewer agents; the `--quick` argument above lists them.
@@ -114,7 +120,7 @@ their surface themselves; don't inline those docs.
 
 ```
 Workflow({ scriptPath: "<repo root>/.claude/skills/deep-audit/deep-audit.workflow.js",
-           args: { mode: "map", quick, base, head, pathFilter, lenses, ground } })
+           args: { mode: "map", quick, base, head, pathFilter, lenses, ground, against } })
 ```
 
 Four agents build the map (quick: one agent doing all four parts): slices (code, docs, tests) tagged by
@@ -133,7 +139,7 @@ cheap point to fix it.
 ## Step 3: Audit
 
 ```
-Workflow({ scriptPath: "<same>", args: { mode: "audit", quick, base, head, pathFilter, lenses, ground, mutate, map } })
+Workflow({ scriptPath: "<same>", args: { mode: "audit", quick, base, head, pathFilter, lenses, ground, against, mutate, map } })
 ```
 
 It runs in the background; wait for the completion notification. What the script does, so the report

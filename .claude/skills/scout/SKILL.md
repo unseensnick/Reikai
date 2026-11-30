@@ -1,14 +1,17 @@
 ---
 name: scout
-description: Investigate a non-trivial task, then produce the plan for it. Emits a file:line-cited findings report covering current behavior, upstream/reference equivalents, framework bridges, helpers to reuse and stale docs, followed by a sequenced plan and any blocking open questions. Use before porting an upstream change, adding or reworking a screen and its route, a content-layer takeover, touching unfamiliar modules, or any cross-cutting change. The point is to ground the plan in evidence, not memory. Investigates deeply and verifies adversarially by default; never edits files.
-argument-hint: "<task description> (e.g., 'port the upstream reader settings change', 'add per-category sort')"
+description: Investigate a non-trivial task, then produce the plan for it, or with --research answer a broad question over the codebase (test gaps, how a subsystem works end to end, where X happens everywhere) as a findings report with no plan. Emits a file:line-cited findings report covering current behavior, upstream/reference equivalents, framework bridges, helpers to reuse and stale docs, followed by a sequenced plan and any blocking open questions. Use before porting an upstream change, adding or reworking a screen and its route, a content-layer takeover, touching unfamiliar modules, or any cross-cutting change. The point is to ground the plan in evidence, not memory. Investigates by area with bounded agents, and skeptic agents try to refute the load-bearing claims; never edits files. NOT for auditing finished work (/deep-audit).
+argument-hint: "<task description> | --research <question> (e.g., 'add per-category sort', '--research where are our unit-test gaps')"
 disable-model-invocation: false
 allowed-tools:
   - Bash(git *)
   - Bash(JAVA_HOME=* ./gradlew *)
+  - Agent
 ---
 
 Investigate the task described by `$ARGUMENTS` deeply enough that the resulting plan cannot contain hallucinated functions, stale memories, or assumed framework behavior. Output is a findings report **and the plan that follows from it**. **This skill never edits files and never writes code**: it proposes, the owner approves, implementation is a separate step.
+
+**`--research <question>`** answers a broad question instead of planning one task: test gaps, how a subsystem works end to end, a risk or dead-code sweep, "where does X happen everywhere". Same steps, three differences: the areas in Step 3 are cut by module, data flow or concern to fit the question rather than taken from the table; for a test question, Step 2 also inventories the existing tests so agents don't re-flag covered ground, and findings note testability honestly (pure, needs mocking, needs a refactor first); and the report omits the plan section unless the research feeds an implementation the owner named.
 
 ## Standing defaults (no need to ask for these)
 
@@ -29,12 +32,15 @@ Use `/scout` for non-trivial work where shallow context is expensive:
 - Touching cross-cutting infrastructure (DI modules, preferences, theme bridges, coroutine helpers).
 - Working in modules the recent session hasn't touched.
 - Acting on a claim from memory or a Handoff that mentions specific files / functions / flags by name.
+- With `--research`: a question spanning many files or a whole subsystem, where you want coverage and confidence rather than a quick pointer.
 
 Do NOT use `/scout` for:
 
 - One-line tweaks, label swaps, copy edits.
 - Work entirely inside a file you just edited this session.
 - The "happy path" continuation of an active task (you already have the context).
+- A single fact or one-file lookup, even with `--research`: just read it.
+- Auditing finished work for defects: that is `/deep-audit`.
 
 If the user invokes it for trivial work, push back once and ask if they really need it. The skill costs tokens.
 
@@ -68,7 +74,7 @@ Write down for Step 3 (briefing the subagents):
 
 ## Step 3: Identify investigation areas
 
-Decide which of these areas the task touches. Skip the ones that don't apply, brief one Explore agent per area that does.
+Decide which of these areas the task touches. Skip the ones that don't apply, brief one Explore agent per area that does. (With `--research`, cut 3 to 6 areas to fit the question instead.)
 
 | Area | When relevant | What to brief |
 |---|---|---|
@@ -78,24 +84,36 @@ Decide which of these areas the task touches. Skip the ones that don't apply, br
 | Existing helpers (DRY) | Always | For every symbol the plan may add, the existing equivalent (`file:line`) or the searches run: name stem, receiver and return type, the rule it encodes, across all modules, the `reikai/domain/**` kernels and `refs/mihon`. |
 | Test coverage | Behavior changes, refactors | What's tested, what isn't, which test class to extend. |
 
-For each area, spawn one `Agent` call with `subagent_type: Explore` (read-only is enough). Run them in parallel in a single message. Brief each as a smart colleague who hasn't seen this conversation:
+For each area, spawn one `Agent` call with `subagent_type: Explore` (read-only is enough). Run them in parallel in a single message.
+
+**Keep every agent's area small enough to read without compacting.** An agent that fills its context compacts and loses what it read first, so an area is about 40 files or 6k lines at most; split a bigger one by subdirectory or by data flow rather than handing one agent the lot. Size areas on the main thread with a cheap `Glob` or `wc -l` before spawning.
+
+Brief each as a smart colleague who hasn't seen this conversation:
 
 - State the goal (what the user is going to do next).
-- Hand over the exact files / paths / git commands.
+- Hand over the exact files / paths / git commands, and the deferred list from Step 2 verbatim.
 - Demand `file:line` citations for every concrete claim.
 - Cap the response (~500 words is usually enough per area).
 - Ask for a "things I'm uncertain about" section.
+- Return claims, not file contents: each a one-line claim with its `file:line`, never more than a line or two of pasted code.
 
-## Step 4: Adversarially verify
+## Step 4: Adversarially verify, with skeptics
 
-Explore agents locate and summarize; they do not verify. Before anything reaches the report, re-read the current code yourself for the claims that would most distort the plan if wrong. Typical kills:
+Explore agents locate and summarize; they do not verify. Verification runs in skeptic agents rather than on the main thread, so the main context holds verdicts instead of re-read files.
+
+Pick the claims that would most distort the plan if wrong (the load-bearing ones, the surprising ones, every "X doesn't exist" and "nothing calls X"), plus any load-bearing claim carried in from `Handoff.md`, a plan doc or a memory. Group them by area, at most five per skeptic, and spawn the skeptics in parallel in one message, each `subagent_type: general-purpose` with `model: "opus"`. A skeptic gets only its claims, their citations and the deferred list, never the finder's whole report, and is told:
+
+- Try to refute each claim, defaulting to refuted when the code does not plainly support it. Read the cited lines, their callers and callees, and run a read-only command (a whole-tree grep, `git log`, `git show`) wherever one can settle it; a search that returns zero is re-run another way before it is believed.
+- Return per claim: `holds` or `refuted`, a one-line reason, and the `file:line` it rests on. Under about 300 words in all.
+
+A skeptic reads a handful of sites rather than an area, so it costs a fraction of a finder. Skip the round only when no claim is load-bearing. Typical kills:
 
 - A claim that something "doesn't exist" when it moved or was renamed.
 - A flagged problem the surrounding code already handles, or that cannot actually be reached.
 - A finding that is on the deferred list from Step 2 rather than a real gap.
 - A severity rating that does not survive reading the code around the cited line.
 
-Verify claims inherited from `Handoff.md`, plan docs and memories on the same footing as subagent claims. All of them have been wrong in this repo. Label each surviving finding **verified** (re-read) or **reported** (cited but not re-read); anything load-bearing for the plan must be verified.
+Claims inherited from `Handoff.md`, plan docs and memories go to the skeptics on the same footing as subagent claims. All of them have been wrong in this repo. Label each surviving finding **verified** (a skeptic upheld it, or you re-read it) or **reported** (cited but not checked); anything load-bearing for the plan must be verified. When a skeptic and a finder disagree and the plan depends on it, read the cited lines yourself rather than spawning another round.
 
 ## Step 5: Synthesize the report and the plan
 
@@ -114,7 +132,7 @@ Additions specific to this skill:
 
 End with one of:
 
-1. **"Ready to implement."** Findings verified, plan complete, no blocking questions.
+1. **"Ready to implement."** (with `--research`: "Ready to act", naming the first batch). Findings verified, plan complete, no blocking questions.
 2. **"Open questions block implementation."** The blocking ones from the last section, asked plainly.
 3. **"Investigation incomplete."** Name what is still unchecked and ask whether to spawn more agents or proceed with the gap documented.
 

@@ -26,6 +26,11 @@ const SCOPE = TREE
   : A.pathFilter ? `${RANGE}, limited to ${A.pathFilter}` : RANGE
 const GROUND = A.ground || {}
 const IN = TREE ? 'in this slice' : 'the range added'
+// A port audit points the upstream lens at the reference a feature came from instead of Mihon.
+const AGAINST = A.against || ''
+const AGAINST_READ = AGAINST.startsWith('../refs/')
+  ? `read the files under ${AGAINST}`
+  : `read them with git show ${AGAINST}:<path>, through PowerShell or with MSYS_NO_PATHCONV=1`
 
 // Every agent inherits the session model (Opus); no smaller model, since it misses what an audit is for.
 const FINDER = { effort: 'medium' }
@@ -75,7 +80,7 @@ const LENS_BRIEFS = {
   tests: { brief: 'Audit the tests: tests that cannot fail (assertTrue(true), asserting a mock was called without checking arguments, asserting the value just set), names that claim more than the body checks, twin tests that .claude/rules/testing.md says should be one conformance test, and a rule for both content types pinned on only one. Also name behaviour of the code under test that no test pins, when a regression there would reach a user. For up to five ' + (TREE ? '' : 'new ') + 'tests, do a reasoned mutation: name the production clause the test pins and say whether deleting it would turn the test red. If it would not, that is a finding, labelled traced.' },
   parity: { brief: 'For each user-visible change below, check that manga and novels both have it ' + (TREE ? 'in the current code' : 'in this range') + ', per the write-once rule in .claude/rules/content-layer.md. A gap is a finding unless a named mechanism makes the type unable to support it and the Decisions of the surface\'s subsystem doc record that, or ROADMAP.md labels the gap gated. Also report any "twin of" marker ' + (TREE ? 'in these files' : 'in the range') + ' that names no pin, and the same rule written for each type with nothing pinning the two (a shared kernel, a typed capability or a conformance test).' },
   sibling: { brief: 'Each commit below fixed a defect. For each one, read its diff, state the defect as a pattern, then search the whole tree for other sites with the same pattern: the other content type\'s twin, the other rendering mode, the other viewer, the same call shape elsewhere. Report every site that still carries the defect. A site the commit message deliberately left, with a reason, is not a finding.' },
-  upstream: { brief: 'This surface was taken over, or code on it was deleted. Walk the replaced code\'s behaviour end to end, starting from theirs rather than ours: for a Mihon takeover read ../refs/mihon (docs/dev/off-path-manifest.md lists the replaced files); for Reikai code the range deleted read it with git show at the range base. Mark each behaviour present (cite ours), deliberately dropped (cite the subsystem doc\'s Decisions) or missing. Report only the missing ones as findings.' },
+  upstream: { brief: AGAINST ? `This feature was ported from ${AGAINST}. Walk the reference's behaviour end to end, starting from theirs rather than ours: ${AGAINST_READ}. Behaviour only: visual and layout differences are out of scope. Mark each behaviour present (cite both sites), partial or divergent (name the divergence), deferred or deliberately not taken (cite the subsystem doc's Decisions, docs/dev/parked.md, docs/dev/feature-ports.md or ROADMAP.md), or missing. Report the partial and missing ones as findings, each citing the reference's file:line and where in ours the behaviour should be.` : 'This surface was taken over, or code on it was deleted. Walk the replaced code\'s behaviour end to end, starting from theirs rather than ours: for a Mihon takeover read ../refs/mihon (docs/dev/off-path-manifest.md lists the replaced files); for Reikai code the range deleted read it with git show at the range base. Mark each behaviour present (cite ours), deliberately dropped (cite the subsystem doc\'s Decisions) or missing. Report only the missing ones as findings.' },
 }
 
 // Range-wide and mostly executed, so it runs once in both modes rather than per slice.
@@ -326,7 +331,9 @@ const PAIRS_ASK = `Find the write/read pairs ${TREE ? 'the listed files hold' : 
 const COMMITS_ASK = TREE
   ? `List two things for ${SCOPE}. "fixCommits": every commit in ${RANGE} that fixed a defect in a listed file (git log --format='%h %s' ${RANGE} -- <the listed files>, keeping "fix" subjects; exclude "chore: sync Mihon"). "userVisibleChanges": every behaviour a user can observe that the listed code implements, taken from the area's docs/dev/subsystems/ doc, the user docs in docs/ and the strings the screens show, with the content types each should serve. Be complete: this list drives the manga/novel parity check.`
   : `Classify commits in ${SCOPE}. "fixCommits": every commit that fixed a defect (usually a "fix" subject; exclude "chore: sync Mihon"). "userVisibleChanges": what a user could notice, from CHANGELOG.md [Unreleased] entries added in the range (git diff ${RANGE} -- CHANGELOG.md) or commit subjects, with the content types each affects.`
-const SURFACES_ASK = TREE
+const SURFACES_ASK = AGAINST
+  ? `List the features ${TREE ? 'the listed files implement' : 'this range ports or touches'} that ${AGAINST} also implements (${AGAINST_READ}). For each, its subsystem doc (the Doc column of the seam-depth table in .claude/rules/content-layer.md) and, as replacedFiles, the reference's files that implement it. docs/dev/feature-ports.md records what each port took and from which SHA.`
+  : TREE
   ? `List the surfaces the listed files took over from Mihon (the seam-depth table in .claude/rules/content-layer.md; docs/dev/off-path-manifest.md names replaced Mihon files), and Reikai files under the listed files' directories that ${RANGE} deleted while they carried behaviour of their own (git diff --diff-filter=D --name-only ${RANGE}). For each, its subsystem doc (the Doc column of that table) and the replaced or deleted files.`
   : `List the surfaces this range took over from Mihon (the seam-depth table in .claude/rules/content-layer.md; docs/dev/off-path-manifest.md names replaced Mihon files) or on which it deleted Reikai code with behaviour of its own (git diff --diff-filter=D --name-only ${RANGE}). For each, its subsystem doc (the Doc column of that table) and the replaced or deleted files.`
 

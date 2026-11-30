@@ -4,7 +4,7 @@ alwaysApply: true
 
 # Plan and findings output format
 
-How a research report or implementation plan is written, whether it comes from `/scout`, `/code-research`, or a plan given directly in conversation. The goal is density: keep every technical claim and every `file:line`, cut the words around them.
+How a research report or implementation plan is written, whether it comes from `/scout` (a plan or a `--research` report) or a plan given directly in conversation. The goal is density: keep every technical claim and every `file:line`, cut the words around them.
 
 This file governs the structure. [prose-style.md](prose-style.md) governs the sentences inside it.
 
