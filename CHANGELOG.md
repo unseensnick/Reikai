@@ -245,6 +245,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
+- **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).**
+- **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Back from a manga or novel reader opened straight from a notification now goes to the library instead of leaving the app.**
 - **Paged novels now count a chapter's pages from its first page of text, and the transition between chapters keeps you on your page, as in manga.** Opening a chapter lands on its text rather than on the transition.
 - **Failed pages and chapter transitions now look the same in every manga reading mode (from Mihon).** Upstream: mihonapp/mihon#4193.
@@ -257,6 +259,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).**
 - **Scrolling a long strip with the high quality renderer no longer jumps back or forward when a page just above finishes loading.**
 - **With the high quality renderer, a tap in the middle of the page now opens the manga reader menu while a chapter keeps failing to load.** A new failure on screen is still retried by that tap.
 - **With TalkBack, a keyboard or a D-pad, activating a novel paragraph now opens the reader menu instead of turning the page.**
@@ -402,6 +405,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Opening a link, share sheet, file picker or system setting with no app to handle it now says so instead of closing the app (from Mihon).**
 - **TalkBack now names the show and hide password button in sign-in dialogs.**
 - **Settings -> Advanced -> Clear cookies and Clear WebView data now also sign novel plugins out of their sites.**
 - **Settings -> Advanced -> Test FlareSolverr now says why the server could not fetch the page, and no longer shows a stale result after the address or sign-in changes.** A source that fails through the server reports the server's reason too.
@@ -418,6 +422,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Update all in Browse -> Extensions now keeps going when you leave the screen, says how many are left and about how long, and can be cancelled.** A banner shows its progress too, which Settings -> Browse and sources can hide.
 - **Update all now updates the extensions with the most series in your library first.**
+- **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
 - **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first.** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu, as an extension's page does.**
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
@@ -434,6 +439,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).**
 - **On a device without a working WebView, site checks now go to your FlareSolverr server when one is set up.**
 - **Novel plugin sources that ask their servers for compressed replies now load.**
 - **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
@@ -525,6 +531,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Home-screen update widgets now show a new Edit info cover or a merge straight away, not at the next new chapter.**
 - **After a long press drops a collapsed group from a selection in Updates or History, the next long press selects only the row pressed.**
 - **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**
+- **Upcoming no longer closes the app when two of its rows look alike (from Mihon).**
 
 ### Migration
 
@@ -607,6 +614,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
+- **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).**
+- **The tracker and update-interval number pickers no longer close the app when they have no rows to show (from Mihon).**
 - **Logging in to MyAnimeList or the MDList tracker now completes when Android closes Reikai while you sign in (from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
 - **Logging in to the Comick tracker or MangaBaka now completes when Android closes Reikai while you sign in.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
