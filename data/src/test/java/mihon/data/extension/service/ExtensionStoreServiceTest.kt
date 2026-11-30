@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.extension.StoreKeyChangedException
 import reikai.network.MAX_REPOSITORY_INDEX_BYTES
 import reikai.network.RepositoryIndexTooLargeException
+import java.io.IOException
 
 /** The network is the boundary, so the client answers every request with one canned index. */
 class ExtensionStoreServiceTest {
@@ -82,6 +83,64 @@ class ExtensionStoreServiceTest {
 
         service.fetch("https://example.org/index.json").exceptionOrNull() shouldBe error
     }
+
+    @Test
+    fun `an index that lists no extensions fails with a reason rather than a null pointer`() = runTest {
+        val noList = index(
+            signingKey = "key",
+        ).replace(""""extensionList":{"extensions":[]}""", """"extensionList":null""")
+
+        val failure = service(noList).getExtensions(store(signingKey = "key")).exceptionOrNull()
+
+        (failure is NullPointerException) shouldBe false
+        failure?.message shouldBe "The repository index lists no extensions"
+    }
+
+    @Test
+    fun `a legacy repo pointing to its modern index is followed`() = runTest {
+        val service = service { request ->
+            when (request.url.encodedPath) {
+                "/repo.json" -> legacyRepo(indexV2 = "https://example.org/index.json").toResponseBody()
+                else -> index(signingKey = "key").toResponseBody()
+            }
+        }
+
+        service.fetch("https://example.org/repo.json").getOrThrow().signingKey shouldBe "key"
+    }
+
+    // The interceptor gives up after a fixed number of requests, so an unbounded chain fails the count, not the run.
+    @Test
+    fun `an index_v2 chain that loops back fails after a bounded number of requests`() = runTest {
+        var requests = 0
+        val service = service { request ->
+            if (++requests > 50) throw IOException("runaway chain")
+            val next = if (request.url.encodedPath == "/a.json") "/b.json" else "/a.json"
+            legacyRepo(indexV2 = "https://example.org$next").toResponseBody()
+        }
+
+        val result = service.fetch("https://example.org/a.json")
+
+        result.isFailure shouldBe true
+        requests shouldBe 2
+    }
+
+    @Test
+    fun `an index_v2 chain of ever new addresses stops after a few hops`() = runTest {
+        var requests = 0
+        val service = service {
+            if (++requests > 50) throw IOException("runaway chain")
+            legacyRepo(indexV2 = "https://example.org/hop$requests.json").toResponseBody()
+        }
+
+        val result = service.fetch("https://example.org/start.json")
+
+        result.isFailure shouldBe true
+        requests shouldBe MAX_INDEX_V2_HOPS + 1
+    }
+
+    private fun legacyRepo(indexV2: String) =
+        """{"index_v2":"$indexV2","meta":{"name":"Legacy","shortName":null,""" +
+            """"website":"https://example.org","signingKeyFingerprint":"legacy"}}"""
 
     private fun gzipIndex(index: String, paddingBytes: Long): ResponseBody {
         val compressed = Buffer()

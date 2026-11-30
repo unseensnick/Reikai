@@ -39,9 +39,12 @@ class ExtensionStoreService(
     private val json: Json,
     private val protoBuf: ProtoBuf,
 ) {
-    suspend fun fetch(indexUrl: String): Result<ExtensionStore> = withIOContext { fetchStore(indexUrl) }
+    suspend fun fetch(indexUrl: String): Result<ExtensionStore> = withIOContext {
+        fetchStore(indexUrl, emptySet(), 0)
+    } // RK
 
-    private suspend fun fetchStore(indexUrl: String): Result<ExtensionStore> {
+    // RK: followed and hops are the index_v2 chain so far, which bounds it
+    private suspend fun fetchStore(indexUrl: String, followed: Set<String>, hops: Int): Result<ExtensionStore> {
         var updatedIndexUrl: String = indexUrl
         return try {
             // RK --> bound the fetch and its transport fallback
@@ -75,7 +78,13 @@ class ExtensionStoreService(
                 }
 
                 if (networkStore is NetworkLegacyExtensionRepo && networkStore.indexV2 != null) {
-                    return fetchStore(networkStore.indexV2)
+                    // RK --> a chain that loops back or keeps going is refused, not followed forever
+                    val chain = followed + indexUrl + updatedIndexUrl
+                    if (networkStore.indexV2 in chain || hops >= MAX_INDEX_V2_HOPS) {
+                        throw IllegalStateException("Repository index_v2 chain does not end at ${networkStore.indexV2}")
+                    }
+                    return fetchStore(networkStore.indexV2, chain, hops + 1)
+                    // RK <--
                 }
 
                 networkStore.toExtensionStore(updatedIndexUrl)
@@ -119,7 +128,11 @@ class ExtensionStoreService(
                         // RK --> an index signed by another key is another store, not this one's listing
                         .also { if (store.servesAnotherStore(it.signingKey)) throw StoreKeyChangedException(it.name) }
                         // RK <--
-                        .extensionList!!
+                        // RK: the Repos screen shows this reason, where !! showed a null pointer
+                        .let {
+                            it.extensionList
+                                ?: throw IllegalStateException("The repository index lists no extensions")
+                        }
                         .toAvailableExtensions(store)
                 }
                 // RK -->
@@ -163,3 +176,6 @@ class ExtensionStoreService(
         return if (isGzip) gzip().buffer() else this
     }
 }
+
+// RK: a legacy repo.json points to its modern index once; a longer chain is broken or hostile
+internal const val MAX_INDEX_V2_HOPS = 3

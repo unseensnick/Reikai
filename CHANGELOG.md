@@ -438,6 +438,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB after decompression.**
 - **Extension repos whose certificate fingerprints use uppercase letters or separators now match the same signing certificate.**
+- **Adding or refreshing a repo whose index keeps pointing to another index, or back to itself, now fails with an error instead of fetching forever.**
+- **A repo whose index lists no extensions now says so on the Repos screen, instead of showing a null pointer error.**
 - **A search or a migration target pick in Browse now survives Android closing the app in the background.**
 - **A light-novel plugin can no longer read or change another plugin's settings or site sign-in.**
 - **A source's sign-in is no longer sent to another site when a request is redirected there and meets a Cloudflare check.**

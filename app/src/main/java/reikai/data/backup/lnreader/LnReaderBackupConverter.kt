@@ -24,6 +24,7 @@ import reikai.domain.novel.NovelPreferences
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.util.zip.GZIPOutputStream
@@ -47,7 +48,10 @@ class LnReaderBackupConverter(
 
     /** [uri] converted, or null when it is not an LNReader backup. */
     suspend fun convertIfLnReader(uri: Uri): Converted? = withIOContext {
-        val reader = LnReaderBackupReader { checkNotNull(context.contentResolver.openInputStream(uri)) }
+        val reader = LnReaderBackupReader {
+            context.contentResolver.openInputStream(uri)
+                ?: throw FileNotFoundException(context.stringResource(MR.strings.invalid_backup_file_unreadable))
+        }
         if (!reader.isLnReaderBackup()) return@withIOContext null
 
         val header = try {
