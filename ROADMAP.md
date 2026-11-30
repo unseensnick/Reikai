@@ -8,7 +8,7 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Backup & restore
 
-- **Safer restore with a preview and a report** `[L]` - see what a backup holds before it changes anything, keep the device's own data when restoring onto it, and reopen a report of what each restore did (unseensnick/Reikai#121, unseensnick/Reikai#123). Plan: [restore-redesign.md](docs/dev/plans/restore-redesign.md).
+- **A report of each restore** `[M]` - reopen what each restore did and which entries failed from Settings, and optionally list possible duplicates it brought in without merging them (unseensnick/Reikai#121, unseensnick/Reikai#123). Plan: [restore-redesign.md](docs/dev/plans/restore-redesign.md).
 
 ### UI & design
 
