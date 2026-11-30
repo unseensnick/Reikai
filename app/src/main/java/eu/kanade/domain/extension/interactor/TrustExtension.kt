@@ -1,7 +1,6 @@
 package eu.kanade.domain.extension.interactor
 
 import android.content.pm.PackageInfo
-import androidx.core.content.pm.PackageInfoCompat
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.source.service.SourcePreferences
 import mihon.domain.extension.model.ExtensionStore
@@ -16,16 +15,25 @@ class TrustExtension(
 
     fun isTrusted(pkgInfo: PackageInfo, fingerprints: List<String>, stores: List<ExtensionStore>): Boolean {
         val trustedFingerprints = stores.signingKeys // RK: compare certificate fingerprints in canonical form
-        val key = "${pkgInfo.packageName}:${PackageInfoCompat.getLongVersionCode(pkgInfo)}:${fingerprints.last()}"
-        return trustedFingerprints.any { fingerprints.contains(it) } || key in preferences.trustedExtensions.get()
+        // RK -->
+        // Per package and signing key, so an update signed by the same key stays trusted. Mihon's
+        // pkg:versionCode:hash entry, which backups carry too, counts the same, read by its two ends.
+        val pkgName = pkgInfo.packageName
+        val hash = fingerprints.last()
+        return trustedFingerprints.any { fingerprints.contains(it) } ||
+            preferences.trustedExtensions.get().any {
+                it.substringBefore(':') == pkgName &&
+                    it.substringAfterLast(':') == hash
+            }
+        // RK <--
     }
 
-    fun trust(pkgName: String, versionCode: Long, signatureHash: String) {
+    fun trust(pkgName: String, signatureHash: String) { // RK: no versionCode, see isTrusted
         preferences.trustedExtensions.getAndSet { exts ->
             // Remove previously trusted versions
             val removed = exts.filterNot { it.startsWith("$pkgName:") }.toMutableSet()
 
-            removed.also { it += "$pkgName:$versionCode:$signatureHash" }
+            removed.also { it += "$pkgName:$signatureHash" } // RK
         }
     }
 

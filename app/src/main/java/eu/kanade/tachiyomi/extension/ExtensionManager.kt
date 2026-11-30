@@ -561,7 +561,7 @@ class ExtensionManager(
             ?: return
 
         // Loading it again is left to the reload triggered by the trust change
-        trustExtension.trust(extension.pkgName, extension.versionCode, reason.signatureHash)
+        trustExtension.trust(extension.pkgName, reason.signatureHash) // RK: trusted per signing key, not version
     }
 
     /**
