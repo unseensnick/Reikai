@@ -1,0 +1,58 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.claude/hooks/block-dangerous-commands.sh\"",
+            "commandWindows": "C:/PROGRA~1/Git/usr/bin/bash.exe \"$(git rev-parse --show-toplevel)/.claude/hooks/block-dangerous-commands.sh\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "statusMessage": "Checking command safety..."
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.claude/hooks/protect-files.sh\"",
+            "commandWindows": "C:/PROGRA~1/Git/usr/bin/bash.exe \"$(git rev-parse --show-toplevel)/.claude/hooks/protect-files.sh\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "statusMessage": "Checking protected files..."
+          },
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.claude/hooks/warn-large-files.sh\"",
+            "commandWindows": "C:/PROGRA~1/Git/usr/bin/bash.exe \"$(git rev-parse --show-toplevel)/.claude/hooks/warn-large-files.sh\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "statusMessage": "Checking generated and binary paths..."
+          },
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.claude/hooks/scan-secrets.sh\"",
+            "commandWindows": "C:/PROGRA~1/Git/usr/bin/bash.exe \"$(git rev-parse --show-toplevel)/.claude/hooks/scan-secrets.sh\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "statusMessage": "Scanning for secrets..."
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\"",
+            "commandWindows": "C:/PROGRA~1/Git/usr/bin/bash.exe \"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "statusMessage": "Loading project context..."
+          }
+        ]
+      }
+    ]
+  }
+}

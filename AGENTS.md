@@ -13,9 +13,15 @@ what Claude gets from its own tooling and Codex does not.
 
 ## What Claude's hooks enforce, which you follow by hand
 
-Claude Code runs guard hooks (`.claude/hooks/`) before each command. Codex does not run them, so these
-are on you. The git hooks in `.githooks/` (commit message and pre-commit checks) run for every agent,
-since git runs them; never bypass them (`--no-verify` is forbidden).
+Claude Code runs guard hooks (`.claude/hooks/`) before each command. Codex runs the same scripts through
+`.codex/hooks.json` once you have trusted them in `/hooks` (re-trust after any edit to that file): the
+shell guard, the three edit guards on `apply_patch`, and the session-start context. Codex does not
+support a hook's "ask" decision, so what Claude Code asks about runs unprompted here: a write to
+`.claude/settings.json` and content that looks like a secret. Those, and everything below, are on you
+whether or not a hook fires. The git hooks in `.githooks/` (commit message and pre-commit checks) run
+for every agent, since git runs them; never bypass them (`--no-verify` is forbidden).
+
+`.codex/config.toml` is per machine (its sandbox roots, JDK and Gradle paths) and stays untracked.
 
 - **Never push to `main`.** Work lands on the current feature branch (today `feat/0.6.0`).
 - **Never force-push.** `--force-with-lease` only, and only when the owner asks.
