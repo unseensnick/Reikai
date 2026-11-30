@@ -114,6 +114,24 @@ class ExtensionUpdateRunTest {
     }
 
     @Test
+    fun `an Update all after cancelling one whose updates were about to start still runs to the end`() = runTest {
+        val run = run()
+        // Cancels while b and c are launched but not yet running, so their own code never gives back their slots.
+        val cancelling = ExtensionUpdateTask("a", setOf(SourceKey.Manga(9)), install = {
+            run.cancelAll()
+            InstallStep.Installed
+        })
+        run.start(listOf(cancelling, task("b", 5), task("c", 1)))
+        runCurrent()
+
+        run.start(listOf(task("d")))
+        advanceUntilIdle()
+
+        started shouldContainExactly listOf("d")
+        run.progress.value shouldBe null
+    }
+
+    @Test
     fun `a single install clears the extension's error from an earlier run`() = runTest {
         val run = run()
         run.start(listOf(task("bad", fails = true)))
