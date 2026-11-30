@@ -18,6 +18,8 @@ import org.jsoup.Jsoup
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.novel.content.NovelHtmlUtils
+import reikai.novel.content.RenderTarget
 import reikai.novel.network.NovelImageClient
 import java.util.concurrent.atomic.AtomicReference
 
@@ -100,6 +102,33 @@ class NovelChapterImageInlinerTest {
         inlined("""<img src="data:image/gif;base64,R0lGOD" srcset="/ill-800.jpg 800w">""")
 
         fetched shouldBe listOf("https://site.example/ill-800.jpg")
+    }
+
+    @Test
+    fun `a lazy-loaded picture is stored as its real address`() = runTest {
+        inlined("""<img src="/spinner.gif" data-src="/ill.jpg">""")
+
+        fetched shouldBe listOf("https://site.example/ill.jpg")
+    }
+
+    /** The readers' prune runs the same lazy-picture step over the stored copy, which must not undo the inlining. */
+    @Test
+    fun `a stored lazy-loaded picture reaches the readers inline`() = runTest {
+        val stored = inlineChapterImages(
+            """<img src="/spinner.gif" data-src="/ill.jpg" data-srcset="/ill-800.jpg 800w">""",
+            "https://site.example/chapter/1",
+            images,
+        )
+        val read = NovelHtmlUtils.sanitizeForRender(
+            stored,
+            RenderTarget.TEXT_VIEW,
+            keepEmbeddedCss = true,
+            keepEmbeddedJs = false,
+            blockMedia = false,
+        )
+
+        Jsoup.parse(read).selectFirst("img")!!.attributes().associate { it.key to it.value } shouldBe
+            mapOf("src" to "data:image/png;base64,AQID")
     }
 
     @Test

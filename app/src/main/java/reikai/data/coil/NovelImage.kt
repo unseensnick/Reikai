@@ -107,6 +107,8 @@ fun evictChapterPictures(
     diskCache: DiskCache?,
 ) {
     val document = Jsoup.parseBodyFragment(html)
+    // Reload hands over the source's raw chapter, so a lazy picture is found at the address the readers fetched.
+    NovelImageSources.promoteLazySources(document.body())
     val addresses = document.select("img[src]").map { it.attr("src") } +
         document.select("[srcset]").flatMap { element ->
             NovelImageSources.parseSrcset(element.attr("srcset")).map { it.first }

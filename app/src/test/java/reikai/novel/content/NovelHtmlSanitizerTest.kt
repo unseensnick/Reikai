@@ -2,6 +2,7 @@ package reikai.novel.content
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
@@ -51,6 +52,12 @@ class NovelHtmlSanitizerTest {
         val spliced = "<p>a</p><scr<!-- -->ipt>alert(1)</scr<!-- -->ipt>"
 
         Jsoup.parseBodyFragment(web(spliced)).select("script").shouldBeEmpty()
+    }
+
+    @Test
+    fun `a lazy-loaded picture reaches the readers with its real address`() {
+        Jsoup.parseBodyFragment(web("""<img src="/spinner.gif" data-src="a.jpg">""")).selectFirst("img")!!
+            .attr("src") shouldBe "a.jpg"
     }
 
     @Test

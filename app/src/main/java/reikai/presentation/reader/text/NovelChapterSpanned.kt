@@ -2,6 +2,8 @@ package reikai.presentation.reader.text
 
 import android.text.Html
 import android.text.SpannableStringBuilder
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import logcat.LogPriority
 import logcat.asLog
 import logcat.logcat
@@ -29,7 +31,20 @@ internal fun chapterSpanned(
     checkpoint()
     val spanned = Html.fromHtml(normalized, Html.FROM_HTML_MODE_LEGACY, imageGetter, NovelChapterTags)
     checkpoint()
-    return SpannableStringBuilder(spanned).also { NovelTextRenderer.collapseBlankLines(it) }
+    return SpannableStringBuilder(spanned).also {
+        dropSourceColours(it)
+        NovelTextRenderer.collapseBlankLines(it)
+    }
+}
+
+/**
+ * A chapter's own text and background colours, which `Html.fromHtml` reads from inline styles and `font`, are
+ * dropped so the theme's show, as WebView mode's overrides (`NovelWebDocument.overrides`) do by default:
+ * a source's dark text otherwise lands on a dark theme. Native mode has no source CSS priority setting.
+ */
+private fun dropSourceColours(text: SpannableStringBuilder) {
+    text.getSpans(0, text.length, ForegroundColorSpan::class.java).forEach(text::removeSpan)
+    text.getSpans(0, text.length, BackgroundColorSpan::class.java).forEach(text::removeSpan)
 }
 
 /** The chapter's paragraphs as read aloud counts them in the native renderer, with no renderer open. */

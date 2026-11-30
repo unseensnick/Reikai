@@ -332,8 +332,9 @@ object NovelHtmlUtils {
 
     /**
      * Drops markup a reader should not render, by one tree prune for both targets, so the two lay out the same
-     * text. `Html.fromHtml` prints a style or script it cannot render, so the native one never keeps them, and
-     * keeps inline styles, which it reads for alignment and colour.
+     * text, and puts a lazy picture's real address in place. `Html.fromHtml` prints a style or script it cannot
+     * render, so the native one never keeps them, and keeps inline styles, which it reads for alignment (its
+     * colours are dropped after parsing, in `chapterSpanned`).
      */
     fun sanitizeForRender(
         content: String,
@@ -373,6 +374,7 @@ object NovelHtmlUtils {
 
         doc.select(ALWAYS_DROPPED).remove()
         doc.select(SHOWN_AS_RAW_TEXT).forEach(::retagAsPre)
+        NovelImageSources.promoteLazySources(doc.body())
         if (!keepEmbeddedJs) {
             doc.select("script").remove()
             doc.select("*").forEach(::stripScriptingAttributes)

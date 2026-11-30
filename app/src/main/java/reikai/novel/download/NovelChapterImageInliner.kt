@@ -28,6 +28,7 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
     // styles as preformatted; only the image sources are meant to change here. Same trap as the
     // sanitiser's, in NovelHtmlUtils.
     document.outputSettings().prettyPrint(false)
+    NovelImageSources.promoteLazySources(document.body())
     // Both readers prefer a srcset over src, so a stored image keeps one source: the one inlined.
     NovelImageSources.unwrapPictures(document)
 

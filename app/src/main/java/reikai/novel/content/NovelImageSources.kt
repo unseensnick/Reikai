@@ -8,6 +8,10 @@ object NovelImageSources {
 
     private val widthDescriptor = Regex("^(\\d+)w$")
 
+    // In the order a loader is likeliest to hold the real address.
+    private val lazySrcAttributes = listOf("data-src", "data-lazy-src", "data-original")
+    private val lazySrcsetAttributes = listOf("data-srcset", "data-lazy-srcset")
+
     // The formats the text reader can decode, so a picture never collapses onto one it cannot show.
     private val decodableImageTypes = setOf(
         "image/jpeg",
@@ -39,6 +43,24 @@ object NovelImageSources {
             picture.unwrap()
         }
     }
+
+    /**
+     * Puts a lazy loader's real address in `src` and `srcset`, where both readers and the download look, since
+     * the script that would copy it there never runs. It wins over a `src` already there, which a loader fills
+     * with a placeholder (a `data:` image or a spinner GIF); a lazy attribute that is itself a placeholder is ignored.
+     * The lazy attributes go once read, so a second pass over a downloaded copy keeps the picture it inlined.
+     */
+    fun promoteLazySources(root: Element) {
+        root.select("img, source").forEach { element ->
+            lazyAddress(element, lazySrcAttributes)?.let { element.attr("src", it) }
+            lazyAddress(element, lazySrcsetAttributes)?.let { element.attr("srcset", it) }
+            (lazySrcAttributes + lazySrcsetAttributes).forEach(element::removeAttr)
+        }
+    }
+
+    private fun lazyAddress(element: Element, attributes: List<String>): String? =
+        attributes.map { element.attr(it).trim() }
+            .firstOrNull { it.isNotEmpty() && !NovelChapterAddress.isDataAddress(it) }
 
     /** [img]'s srcset candidate for [targetWidth]: the narrowest at least that wide, else the widest. */
     fun srcsetCandidate(img: Element, targetWidth: Int): String? {

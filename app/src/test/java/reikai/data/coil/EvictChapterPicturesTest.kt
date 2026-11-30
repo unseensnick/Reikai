@@ -68,6 +68,21 @@ class EvictChapterPicturesTest {
         (pictures + "https://c.test/other.png").map(::inMemory) shouldBe listOf(false, false, false, true)
     }
 
+    @Test
+    fun `a lazy-loaded picture the chapter names leaves the disk cache`() {
+        cached("https://a.test/chapter/lazy.png")
+
+        evictChapterPictures(
+            """<img src="spinner.gif" data-src="lazy.png">""",
+            "https://a.test/chapter/1",
+            "src",
+            memory,
+            disk,
+        )
+
+        inDisk("https://a.test/chapter/lazy.png") shouldBe false
+    }
+
     /** A local book's picture is cached under its source too, so the eviction has to name the same source. */
     @Test
     fun `a local book's picture the chapter names leaves the disk cache`() {
