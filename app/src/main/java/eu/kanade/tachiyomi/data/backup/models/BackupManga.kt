@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.JsonObjectEmptyBytes
 import mihon.core.common.extensions.toInstantOrNull
-import mihon.core.common.extensions.toJsonObject
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
 
@@ -105,7 +104,7 @@ class BackupManga(
             updateStrategy = this@BackupManga.updateStrategy,
             notes = this@BackupManga.notes,
             initialized = this@BackupManga.initialized,
-            memo = this@BackupManga.memo.toJsonObject(),
+            memo = this@BackupManga.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
             nextUpdate = this@BackupManga.nextUpdate.toInstantOrNull(),
         )
     }

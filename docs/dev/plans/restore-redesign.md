@@ -23,7 +23,7 @@ In plain terms: keep Mihon's restore as it is, and add what the user sees around
 1. **A saved report.** Each run records what each section did and the entries that failed. It survives a process kill, since the run replays and rewrites it, and it reopens from Settings -> Data and storage.
 2. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
 
-Tests run the real `BackupRestorer` path against an in-memory database. The spike's compatibility tests (`BackupForkCompatibilityTest`, `BackupLegacyForkTest`, `BackupKomikkuWireTest`) come back with this work.
+Tests run the real `BackupRestorer` path against an in-memory database.
 
 ## Key files
 
@@ -38,4 +38,5 @@ Tests run the real `BackupRestorer` path against an in-memory database. The spik
 - The restore stays close to Mihon's. No "has a library" check on settings, no guard against an edit made during the run and no resume journal: App settings follow the checkbox as in Mihon, and a restarted run replays from the start, which the merge rules make safe. It breaks from Mihon in two places: Keep current categories, off by default, which keeps a library series' own categories where Mihon takes the backup's; and custom info, merged field by field with the device's edits winning, where Mihon has no custom info at all. Chapter number fixes, copy marks and local volumes keep the device's values too, and Mihon has none of those either.
 - The preview counts manga and novels together, one line under Library, rather than a line per content type.
 - The spike was taken out rather than patched, because the faults were in the base (skip instead of merge, in-memory journal, per-file guard) and every screen above it depended on them.
+- Of the spike's compatibility tests, only the two that found a real fault came back, as `BackupMemoTest` and the writer cases of `KitsuScoreRestoreConformanceTest`. The others decode only field numbers the apps share with Mihon's meaning, or Mihon's own unchanged tracker id slot, so they could fail only if Mihon renumbered its format.
 - The extension fixes shipped separately (`fix(extensions): bound repo indexes and normalize fingerprints`), since they shared hunks with the restore work but not its faults.

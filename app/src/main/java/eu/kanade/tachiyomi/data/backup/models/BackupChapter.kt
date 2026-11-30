@@ -6,7 +6,6 @@ import mihon.core.common.extensions.JsonObjectEmptyBytes
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
-import mihon.core.common.extensions.toJsonObject
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
 
@@ -51,7 +50,7 @@ class BackupChapter(
             dateFetch = Instant.fromEpochMilliseconds(this@BackupChapter.dateFetch),
             dateUpload = this@BackupChapter.dateUpload.toInstantOrNull(),
             sourceOrder = this@BackupChapter.sourceOrder,
-            memo = this@BackupChapter.memo.toJsonObject(),
+            memo = this@BackupChapter.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
             pageCount = this@BackupChapter.pageCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), // RK: as above
         )
     }

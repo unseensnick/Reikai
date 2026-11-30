@@ -556,6 +556,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Restoring a Yōkai backup now brings back all of its manga.** Before, most of them failed to restore and the restore could stop partway.
+- **Restoring a Mihon or TachiyomiSY backup no longer doubles its Kitsu scores.**
 - **A restore that is cancelled or stopped partway no longer unhides your hidden merged series.**
 - **A restore stopped partway no longer leaves its new categories out of the backup's order when it runs again.**
 - **A restore now puts series back in a category shared by manga and novels, even beside a same-named category for one library.**

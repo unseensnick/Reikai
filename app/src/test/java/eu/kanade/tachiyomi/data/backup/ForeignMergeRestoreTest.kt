@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.backup.FOREIGN_MERGED_SOURCE_ID
 import reikai.data.backup.ForeignMergeReader
 import reikai.data.merge.MergeGroupRepositoryImpl
+import reikai.domain.backup.BackupWriterFields
 import reikai.domain.backup.KitsuBackupScoreScale
 import reikai.domain.library.ContentType
 
@@ -104,7 +105,7 @@ class ForeignMergeRestoreTest {
 
     private fun merges(rows: List<ByteArray>) = ForeignMergeReader()
         .apply { rows.forEach { read(proto, it) } }
-        .merges(KitsuBackupScoreScale.of(nativeScaleMarked = true, tracks = emptyList()))
+        .merges(KitsuBackupScoreScale.of(nativeScaleMarked = true, tracks = emptyList(), BackupWriterFields()))
 
     // Through the real restore, as the fork wrote the file: its rows are the backup's field 1, and nothing else.
     private suspend fun <T> restored(rows: List<ByteArray>, read: suspend MangaRestoreHarness.() -> T): T =

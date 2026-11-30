@@ -11,6 +11,11 @@ class KitsuBackupTrackerIdTest {
     fun `the backup scale rescales the tracker TrackerManager calls Kitsu`() {
         val id = trackerTestManager().kitsu.id
 
-        KitsuBackupScoreScale.of(nativeScaleMarked = false, listOf(id to 4.0)).restore(id, 4.0) shouldBe 8.0
+        KitsuBackupScoreScale.of(
+            nativeScaleMarked = false,
+            listOf(id to 4.0),
+            BackupWriterFields(),
+        ).restore(id, 4.0) shouldBe
+            8.0
     }
 }

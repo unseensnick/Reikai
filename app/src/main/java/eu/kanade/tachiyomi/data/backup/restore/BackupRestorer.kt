@@ -53,13 +53,14 @@ import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.backup.RestoreInstallSources
 import reikai.data.backup.backedUpNovelSources
 import reikai.data.backup.isForeignMergedRow
-import reikai.data.backup.mangaTrackScores
+import reikai.data.backup.mangaScaleEvidence
 import reikai.data.backup.novelTrackScores
 import reikai.data.backup.rescaleKitsu
 import reikai.data.backup.restoreBatch
 import reikai.data.backup.restoredOwners
 import reikai.data.backup.universalOrders
 import reikai.data.local.CombineLocalVolumes
+import reikai.domain.backup.BackupWriterFields
 import reikai.domain.backup.KitsuBackupScoreScale
 import reikai.domain.db.Transactions
 import reikai.domain.library.ContentType
@@ -314,6 +315,7 @@ class BackupRestorer(
         var kitsuNativeScale = false
         var fromReikai = false
         val trackScores = mutableListOf<Pair<Long, Double>>()
+        var writerFields = BackupWriterFields()
         val foreignMerges = ForeignMergeReader()
         var mangaCount = 0
         var novelCount = 0
@@ -323,7 +325,9 @@ class BackupRestorer(
             when (fieldNumber) {
                 BackupFields.MANGA -> {
                     mangaCount++
-                    trackScores += parser.mangaTrackScores(data)
+                    val evidence = parser.mangaScaleEvidence(data)
+                    trackScores += evidence.trackScores
+                    writerFields += evidence.writer
                     foreignMerges.read(parser, data)
                 }
                 BackupFields.NOVELS -> {
@@ -369,7 +373,11 @@ class BackupRestorer(
 
         // 38.sqm moved Kitsu to the native scale before either of the other two markers was written.
         val kitsuScoreScale =
-            KitsuBackupScoreScale.of(kitsuNativeScale || sortOverridesStored || mergeGroupsStored, trackScores)
+            KitsuBackupScoreScale.of(
+                kitsuNativeScale || sortOverridesStored || mergeGroupsStored,
+                trackScores,
+                writerFields,
+            )
         return BackupSummary(
             mangaCount = mangaCount,
             novelCount = novelCount,
