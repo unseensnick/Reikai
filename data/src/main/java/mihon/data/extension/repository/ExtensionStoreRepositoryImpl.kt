@@ -143,6 +143,7 @@ class ExtensionStoreRepositoryImpl(
             contactDiscord = store.contact.discord,
             isLegacy = store.isLegacy,
             extensionListUrl = store.extensionListUrl,
+            iconUrl = store.iconUrl,
         )
     }
     // RK <--

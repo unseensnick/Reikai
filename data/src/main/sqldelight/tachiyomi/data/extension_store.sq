@@ -48,11 +48,11 @@ ON CONFLICT(index_url) DO UPDATE SET
 insertIfMissing:
 INSERT INTO extension_store(
     index_url, name, badge_label, signing_key, contact_website, contact_discord, is_legacy,
-    extension_list_url
+    extension_list_url, icon_url
 )
 VALUES (
     :indexUrl, :name, :badgeLabel, :signingKey, :contactWebsite, :contactDiscord, :isLegacy,
-    :extensionListUrl
+    :extensionListUrl, :iconUrl
 )
 ON CONFLICT(index_url) DO NOTHING;
 -- RK <--

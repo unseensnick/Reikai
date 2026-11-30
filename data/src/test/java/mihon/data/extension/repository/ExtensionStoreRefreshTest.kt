@@ -118,7 +118,7 @@ class ExtensionStoreRefreshTest {
     fun `a missing store can be added without replacing a row or signing key already at that address`() = runTest {
         val repository = ExtensionStoreRepositoryImpl(backgroundScope, mockk(), database)
         val existing = store(URL, "Current store", signingKey = "current")
-        val missing = store(OTHER_URL, "Missing store")
+        val missing = store(OTHER_URL, "Missing store").copy(iconUrl = "https://example.org/icon.png")
         repository.upsert(existing)
 
         repository.insertIfMissing(store(URL, "Backup store", signingKey = "backup"))
