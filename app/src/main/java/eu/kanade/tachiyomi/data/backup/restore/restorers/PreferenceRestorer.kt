@@ -55,10 +55,11 @@ class PreferenceRestorer(
         backupCategories: List<BackupCategory>?,
         // RK: restored before the settings, like the manga categories
         backupNovelCategories: List<BackupNovelCategory>? = null,
-    ) {
+    ): List<String> { // RK: the keys that failed, for the restore report
         // RK --> on the App path only, so a Source settings entry never reaches an app-wide setting
+        val failed = mutableListOf<String>()
         appPreferenceCarry.restore(preferences) { toWrite ->
-            restorePreferences(
+            failed += restorePreferences(
                 toWrite,
                 preferenceStore,
                 backupCategories,
@@ -76,15 +77,17 @@ class PreferenceRestorer(
         NovelUpdateWorker.setupTask(context)
         TrackerLibraryRefreshWorker.setupTask(context)
         EHentaiUpdateWorker.setupTask(context)
+        return failed
         // RK <--
     }
 
-    suspend fun restoreSource(preferences: List<BackupSourcePreferences>) {
+    // RK: returns the keys that failed, for the restore report
+    suspend fun restoreSource(preferences: List<BackupSourcePreferences>): List<String> = buildList {
         preferences.forEach {
             // RK --> a plugin's settings go back to the app store, and only the keys in its own scope,
             // so a backup cannot reach any other app setting through Source settings.
             if (pluginStorageScope(it.sourceKey) == it.sourceKey) {
-                restorePreferences(
+                this += restorePreferences(
                     it.prefs.filter { pref ->
                         pluginStorageScope(pref.key) == it.sourceKey
                     },
@@ -98,7 +101,7 @@ class PreferenceRestorer(
             if (it.sourceKey.removePrefix("source_").toLongOrNull() == null) return@forEach
             // RK <--
             val sourcePrefs = AndroidPreferenceStore(sourcePreferences(it.sourceKey))
-            restorePreferences(it.prefs, sourcePrefs)
+            this += restorePreferences(it.prefs, sourcePrefs) // RK
         }
     }
 
@@ -107,7 +110,8 @@ class PreferenceRestorer(
         preferenceStore: PreferenceStore,
         backupCategories: List<BackupCategory>? = null,
         backupNovelCategories: List<BackupNovelCategory>? = null, // RK
-    ) {
+    ): List<String> { // RK: the keys that failed
+        val failed = mutableListOf<String>() // RK
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         // RK -->
         // Through the shared translation, which keeps the Default category and trusts no id a backup
@@ -202,8 +206,10 @@ class PreferenceRestorer(
                 }
             } catch (e: Exception) {
                 Log.e("PreferenceRestorer", "Failed to restore preference <$key>", e)
+                failed += key // RK
             }
         }
+        return failed // RK
     }
 
     // RK: the remapped key list comes from the shared CategoryIdPreferences registry, so it covers both

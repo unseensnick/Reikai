@@ -28,6 +28,8 @@ import mihon.core.navigation.LocalAssistContentManager
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.OverlaySheetScene
 import reikai.domain.source.SourceKey
+import reikai.presentation.backup.RestoreReportRoute
+import reikai.presentation.backup.RestoreReportScreen
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.catalogue.EntryCatalogueScreen
 import reikai.presentation.browse.extension.details.NovelPluginDetailsRoute
@@ -144,6 +146,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<NovelNotesRoute> { NovelNotesScreen(it.novelId) }
     entry<NovelPluginDetailsRoute> { NovelPluginDetailsScreen(it.pluginId) }
     entry<NovelRegexRulesRoute> { NovelRegexRulesScreen() }
+    entry<RestoreReportRoute> { RestoreReportScreen() }
     entry<PagePreviewRoute> { PagePreviewScreen(it.mangaId) }
     entry<PreferredSourcesRoute> { PreferredSourcesScreen() }
     entry<ReaderBottomButtonsRoute> { ReaderBottomButtonsScreen(it.scope) }

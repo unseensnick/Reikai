@@ -16,13 +16,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import reikai.data.backup.RestoreSection
+import reikai.data.backup.RestoreSectionOutcome
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
  * The summary pass reads only a few fields of each entry, so an entry that is unreadable elsewhere is
- * found only when the entries are restored. The restore skips it, notes it in the error log and carries
- * on with the rest, as it does for an entry that fails to restore, for both content types. Under
+ * found only when the entries are restored. The restore skips it, notes it in the error log and the report and
+ * carries on with the rest, as it does for an entry that fails to restore, for both content types. Under
  * Robolectric because writing the log reaches Android's graphics classes.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -32,6 +34,7 @@ class UnreadableEntryRestoreTest(private val type: Type) {
     val cache = TemporaryFolder()
 
     private val restored = mutableListOf<String>()
+    private val report = restoreReportStore()
 
     private suspend fun restoreBadThenGood() {
         val file = ByteArrayOutputStream().also { out ->
@@ -51,6 +54,7 @@ class UnreadableEntryRestoreTest(private val type: Type) {
                 coEvery { restore(any(), any()) } answers { restored += firstArg<BackupNovel>().url }
             },
             cacheDir = cache.root,
+            restoreReport = report,
         )
     }
 
@@ -68,12 +72,22 @@ class UnreadableEntryRestoreTest(private val type: Type) {
         File(cache.root, "reikai_restore_error.txt").readText() shouldContain "${type.label} entry 1 could not be read"
     }
 
-    enum class Type(val field: Int, val label: String) {
-        MANGA(BackupFields.MANGA, "Manga") {
+    @Test
+    fun `the restore report lists an unreadable entry under its own library`() = runTest {
+        restoreBadThenGood()
+
+        val saved = report.report.value!!
+        saved.sections.single { it.section == type.section } shouldBe
+            RestoreSectionOutcome(type.section, done = true, restored = 1, failed = 1)
+        saved.failures.single().section shouldBe type.section
+    }
+
+    enum class Type(val field: Int, val label: String, val section: RestoreSection) {
+        MANGA(BackupFields.MANGA, "Manga", RestoreSection.MANGA) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupManga.serializer(), BackupManga(source = 1, url = url))
         },
-        NOVEL(BackupFields.NOVELS, "Novel") {
+        NOVEL(BackupFields.NOVELS, "Novel", RestoreSection.NOVELS) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupNovel.serializer(), BackupNovel(source = "s", url = url))
         },

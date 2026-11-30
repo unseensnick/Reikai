@@ -51,6 +51,8 @@ import reikai.data.backup.RestoreCategoryOrder
 import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.backup.RestoreInstallSources
+import reikai.data.backup.RestoreReportStore
+import reikai.data.backup.RestoreSection
 import reikai.data.backup.backedUpNovelSources
 import reikai.data.backup.isForeignMergedRow
 import reikai.data.backup.mangaScaleEvidence
@@ -91,7 +93,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -128,6 +129,7 @@ class BackupRestorer(
     private val combineLocalVolumes: CombineLocalVolumes,
     private val restoreHiddenEntries: RestoreHiddenEntries,
     private val restoreCategoryOrder: RestoreCategoryOrder,
+    private val restoreReport: RestoreReportStore,
     // RK <--
 ) {
 
@@ -138,7 +140,7 @@ class BackupRestorer(
 
     private var restoreAmount = 0
     private val restoreProgress = AtomicInt(0)
-    private val errors = CopyOnWriteArrayList<Pair<Date, String>>()
+    // RK: errors is the report's failures, so the error log and the report list the same ones (RestoreReportStore)
 
     /**
      * Mapping of source ID to source name from backup data
@@ -147,6 +149,7 @@ class BackupRestorer(
 
     suspend fun restore(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos) { // RK: trusted
         val startTime = System.currentTimeMillis()
+        restoreReport.begin(restoreSections(options)) // RK: a rerun of the same work starts it afresh
 
         // RK: a restored merge group has no stored cross-source stitch yet, and until it does the group
         // badges the leading source's own unread count instead of the group's. Stitching here rather
@@ -171,7 +174,7 @@ class BackupRestorer(
 
         notifier.showRestoreComplete(
             time,
-            errors.size,
+            restoreReport.report.value?.failureCount ?: 0, // RK
             logFile.parent,
             logFile.name,
             isSync,
@@ -241,10 +244,11 @@ class BackupRestorer(
             // name rewrites the setting. Launched, so the library streams below start without waiting on them.
             if (appPreferences != null) {
                 launch {
-                    restoreIsolated("reader fonts") {
+                    restoreIsolated(RestoreSection.READER_FONTS, "reader fonts") {
                         appPreferences.join()
                         restoreNovelFonts(uri)
                     }
+                    restoreReport.done(RestoreSection.READER_FONTS)
                 }
             }
             // RK: both types' libraries run the one sequence, see restoreLibraryStream
@@ -253,9 +257,10 @@ class BackupRestorer(
             if (options.savedSearches) {
                 // Launched for the same reason: the novel stream below need not wait on it.
                 launch {
-                    restoreIsolated("saved searches") {
+                    restoreIsolated(RestoreSection.SAVED_SEARCHES, "saved searches") {
                         feedRestorer(summary.backupSavedSearches, summary.backupFeedRows)
                     }
+                    restoreReport.done(RestoreSection.SAVED_SEARCHES)
                 }
             }
             if (options.libraryEntries) launch { restoreLibraryStream(uri, novelLibrary(summary, options)) }
@@ -270,9 +275,12 @@ class BackupRestorer(
     // RK --> once the rest is back: the backup repos the user trusted, then the apps and plugins it lacks
     private suspend fun restoreExtensions(summary: BackupSummary, options: RestoreOptions, trusted: ApprovedRepos) {
         if (options.extensionStores) {
-            restoreIsolated("extension repos") {
-                restoreExtensionInstaller.addTrusted(trusted).forEach { errors.add(Date() to it) }
+            restoreIsolated(RestoreSection.EXTENSION_REPOS, "extension repos") {
+                restoreExtensionInstaller.addTrusted(trusted).forEach {
+                    restoreReport.fail(RestoreSection.EXTENSION_REPOS, it)
+                }
             }
+            restoreReport.done(RestoreSection.EXTENSION_REPOS)
         }
         if (!options.extensions) return
         notifier.showRestoreProgress(
@@ -281,14 +289,35 @@ class BackupRestorer(
             restoreAmount,
             isSync,
         )
-        restoreIsolated("extensions") {
+        restoreIsolated(RestoreSection.EXTENSIONS, "extensions") {
             val preferences = summary.backupPreferences
                 .filter { it.key in restoreInstallSources.pluginPreferenceKeys }
                 .associate { it.key to it.value }
             restoreExtensionInstaller.install(summary.backupExtensions, preferences).forEach {
-                errors.add(Date() to "Extension not reinstalled (${it.reason.label}): ${it.name}")
+                restoreReport.fail(
+                    RestoreSection.EXTENSIONS,
+                    "Extension not reinstalled (${it.reason.label}): ${it.name}",
+                )
             }
         }
+        restoreReport.done(RestoreSection.EXTENSIONS)
+    }
+
+    // The sections the chosen options run, in the order a reader of the report expects them.
+    private fun restoreSections(options: RestoreOptions) = buildList {
+        if (options.categories) add(RestoreSection.CATEGORIES)
+        if (options.libraryEntries) {
+            add(RestoreSection.MANGA)
+            add(RestoreSection.NOVELS)
+        }
+        if (options.appSettings) {
+            add(RestoreSection.APP_SETTINGS)
+            add(RestoreSection.READER_FONTS)
+        }
+        if (options.sourceSettings) add(RestoreSection.SOURCE_SETTINGS)
+        if (options.savedSearches) add(RestoreSection.SAVED_SEARCHES)
+        if (options.extensionStores) add(RestoreSection.EXTENSION_REPOS)
+        if (options.extensions) add(RestoreSection.EXTENSIONS)
     }
     // RK <--
 
@@ -544,6 +573,7 @@ class BackupRestorer(
         if (backupCategories.isNotEmpty() || backupNovelCategories.isNotEmpty()) {
             categoriesRestorer.restoreCategorizedDisplay()
         }
+        restoreReport.done(RestoreSection.CATEGORIES)
         // RK <--
 
         val progress = restoreProgress.incrementAndFetch()
@@ -645,6 +675,10 @@ class BackupRestorer(
         library: LibraryRestore<B, S, R>,
     ) {
         val (noun, nouns) = library.nouns
+        val section = when (library.type) {
+            StoredType.MANGA -> RestoreSection.MANGA
+            StoredType.NOVELS -> RestoreSection.NOVELS
+        }
         val favorites = mutableListOf<PrefEraGrouping.Favorite<R>>()
         val owners = mutableListOf<VolumeOwner>()
         val localSeries = mutableListOf<String>()
@@ -654,6 +688,7 @@ class BackupRestorer(
         val kept = library.keptPlacements()
         restoreEntryStream(
             uri,
+            section = section,
             fieldNumber = library.fieldNumber,
             kind = library.kind,
             decode = {
@@ -679,27 +714,29 @@ class BackupRestorer(
             },
         )
         // Each step isolated: a failure is recorded and must not cancel the other type's stream mid-batch.
-        restoreIsolated("$noun custom info") { library.unclaimedCustomInfo() }
-        restoreIsolated("local $noun volumes") {
+        restoreIsolated(section, "$noun custom info") { library.unclaimedCustomInfo() }
+        restoreIsolated(section, "local $noun volumes") {
             combineLocalVolumes.restoreOwners(library.type, owners, localSeries)
         }
         currentCoroutineContext().ensureActive()
-        restoreIsolated("$noun merges") {
+        restoreIsolated(section, "$noun merges") {
             library.merges(favorites)
             // Entries were filed one at a time from the backup, so a group can come back disagreeing.
             alignGroupCategories.align(library.type.contentType, kept)
             // A backup made before the upgrade that gathered them carries each member's own reader flags.
             gatherGroupViewerFlags.gather(library.type.contentType)
         }
-        restoreIsolated("hidden $nouns") {
+        restoreIsolated(section, "hidden $nouns") {
             restoreHiddenEntries.restore(library.type, deviceHidden, hiddenRefs) { library.restoredId(it) }
         }
+        restoreReport.done(section)
     }
 
     // RK: the streamed restore loop both content types run: [fieldNumber]'s entries are decoded one at a
     // time and restored in bounded batches through restoreBatch, which keeps a bad entry to itself.
     private suspend fun <B> restoreEntryStream(
         uri: Uri,
+        section: RestoreSection,
         fieldNumber: Int,
         kind: String,
         decode: (ByteArray) -> B,
@@ -712,9 +749,12 @@ class BackupRestorer(
         val batch = ArrayList<B>(RESTORE_CHUNK)
         suspend fun flush() {
             if (batch.isEmpty()) return
-            restoreBatch(batch, transactions, restore).forEach { (entry, e) ->
-                errors.add(Date() to "${title(entry)} [${sourceName(entry)}]: ${e.message}")
+            val failed = restoreBatch(batch, transactions, restore)
+            failed.forEach { (entry, e) ->
+                restoreReport.fail(section, "${title(entry)} [${sourceName(entry)}]: ${e.message}")
             }
+            restoreReport.restored(section, batch.size - failed.size)
+            restoreReport.save()
             afterBatch()
             restoreProgress.addAndFetch(batch.size)
 
@@ -740,7 +780,7 @@ class BackupRestorer(
                 decode(data)
                 // Any failure, not only the serializer's: decoding runs no suspension, so nothing here is a cancel.
             } catch (e: Exception) {
-                errors.add(Date() to "$kind entry $read could not be read: ${e.message}")
+                restoreReport.fail(section, "$kind entry $read could not be read: ${e.message}")
                 restoreProgress.addAndFetch(1)
                 return@read
             }
@@ -760,18 +800,18 @@ class BackupRestorer(
             val font = try {
                 parser.decodeFromByteArray(BackupNovelFont.serializer(), data)
             } catch (e: Exception) {
-                errors.add(Date() to "Font $read could not be read: ${e.message}")
+                restoreReport.fail(RestoreSection.READER_FONTS, "Font $read could not be read: ${e.message}")
                 return@read
             }
             if (!novelFonts.restore(font.fileName, font.bytes)) {
-                errors.add(Date() to "Font not restored: ${font.fileName}")
+                restoreReport.fail(RestoreSection.READER_FONTS, "Font not restored: ${font.fileName}")
             }
         }
     }
 
     // RK: run a post-loop restore phase, recording a failure instead of taking the whole restore down.
-    private suspend fun restoreIsolated(phase: String, block: suspend () -> Unit) {
-        runCatchingCancellable { block() }.onFailure { errors.add(Date() to "$phase: ${it.message}") }
+    private suspend fun restoreIsolated(section: RestoreSection, phase: String, block: suspend () -> Unit) {
+        runCatchingCancellable { block() }.onFailure { restoreReport.fail(section, "$phase: ${it.message}") }
     }
 
     private fun CoroutineScope.restoreAppPreferences(
@@ -784,7 +824,8 @@ class BackupRestorer(
             preferences,
             categories,
             novelCategories, // RK
-        )
+        ).forEach { restoreReport.fail(RestoreSection.APP_SETTINGS, "Setting not restored: $it") } // RK
+        restoreReport.done(RestoreSection.APP_SETTINGS) // RK
 
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(
@@ -799,6 +840,8 @@ class BackupRestorer(
     private fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) = launch {
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
+            .forEach { restoreReport.fail(RestoreSection.SOURCE_SETTINGS, "Source setting not restored: $it") } // RK
+        restoreReport.done(RestoreSection.SOURCE_SETTINGS) // RK
 
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(
@@ -811,14 +854,19 @@ class BackupRestorer(
 
     private fun writeErrorLog(): File {
         try {
-            if (errors.isNotEmpty()) {
+            val report = restoreReport.report.value // RK
+            if (report != null && report.failureCount > 0) { // RK
                 val file = context.createFileInCacheDir("reikai_restore_error.txt") // RK: Reikai-branded dump name
                 val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
 
                 file.bufferedWriter().use { out ->
-                    errors.forEach { (date, message) ->
-                        out.write("[${sdf.format(date)}] $message\n")
+                    // RK --> the report's failures, of which it keeps the first MAX_LISTED_FAILURES
+                    report.failures.forEach { failure ->
+                        out.write("[${sdf.format(Date(failure.at))}] ${failure.message}\n")
                     }
+                    val unlisted = report.failureCount - report.failures.size
+                    if (unlisted > 0) out.write("... and $unlisted more\n")
+                    // RK <--
                 }
                 return file
             }

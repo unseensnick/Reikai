@@ -53,6 +53,7 @@ import reikai.data.backup.RestorePreview
 import reikai.data.backup.RestorePreviewReader
 import reikai.data.backup.StagedRestoreFiles
 import reikai.data.backup.lnreader.LnReaderBackupConverter
+import reikai.presentation.backup.RestoreReportRoute
 import reikai.presentation.backup.restoreInstallItems
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.launchIO
@@ -87,7 +88,7 @@ fun RestoreBackupScreen(uri: String) {
             actionEnabled = state.canRestore && state.options.canRestore(),
             onClickAction = {
                 viewModel.startRestore()
-                navigator.pop()
+                navigator.replace(RestoreReportRoute) // RK: the report follows the run, and keeps it afterwards
             },
         ) {
             if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {

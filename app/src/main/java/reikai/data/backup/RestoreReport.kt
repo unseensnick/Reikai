@@ -1,0 +1,151 @@
+package reikai.data.backup
+
+import android.content.Context
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import logcat.LogPriority
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+
+/** What the last restore did, section by section, kept after the app closes so it can be read again. */
+@Serializable
+data class RestoreReport(
+    val status: Status,
+    val startedAt: Long,
+    val finishedAt: Long? = null,
+    val sections: List<RestoreSectionOutcome> = emptyList(),
+    /** The first [MAX_LISTED_FAILURES]; [failureCount] counts them all. */
+    val failures: List<RestoreFailure> = emptyList(),
+    val failureCount: Int = 0,
+    /** What stopped a FAILED run. */
+    val error: String? = null,
+) {
+    /** RUNNING is also what a run the process lost leaves behind; [RestoreReportStore] reads that as interrupted. */
+    enum class Status { RUNNING, FINISHED, CANCELLED, FAILED }
+}
+
+enum class RestoreSection {
+    CATEGORIES,
+    MANGA,
+    NOVELS,
+    APP_SETTINGS,
+    SOURCE_SETTINGS,
+    SAVED_SEARCHES,
+    READER_FONTS,
+    EXTENSION_REPOS,
+    EXTENSIONS,
+}
+
+@Serializable
+data class RestoreSectionOutcome(
+    val section: RestoreSection,
+    val done: Boolean = false,
+    /** Library sections only: the series it restored. */
+    val restored: Int = 0,
+    val failed: Int = 0,
+)
+
+/** One failure, worded as the error log words it. */
+@Serializable
+data class RestoreFailure(val section: RestoreSection, val message: String, val at: Long)
+
+const val MAX_LISTED_FAILURES = 500
+
+/**
+ * The last restore's report: held in memory for the screen while a run updates it, and written to a file at each
+ * batch and section, so a run the process loses still leaves its report, and a run WorkManager starts again
+ * overwrites it from the beginning.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class RestoreReportStore(context: Context) {
+
+    private val file = File(context.noBackupFilesDir, "restore-report.json")
+    private val json = Json { ignoreUnknownKeys = true }
+    private val writing = Mutex()
+
+    val report: StateFlow<RestoreReport?>
+        field = MutableStateFlow<RestoreReport?>(null)
+
+    /** Reads the saved report once, unless a run in this process already holds a newer one. */
+    suspend fun load() {
+        if (report.value != null) return
+        val saved = withIOContext {
+            runCatching { json.decodeFromString<RestoreReport>(file.readText()) }.getOrNull()
+        }
+        report.compareAndSet(null, saved)
+    }
+
+    suspend fun begin(sections: List<RestoreSection>, now: Long = System.currentTimeMillis()) {
+        report.value = RestoreReport(
+            status = RestoreReport.Status.RUNNING,
+            startedAt = now,
+            sections = sections.map { RestoreSectionOutcome(it) },
+        )
+        save()
+    }
+
+    fun fail(section: RestoreSection, message: String, now: Long = System.currentTimeMillis()) = edit { report ->
+        report.copy(
+            failures = if (report.failures.size < MAX_LISTED_FAILURES) {
+                report.failures + RestoreFailure(section, message, now)
+            } else {
+                report.failures
+            },
+            failureCount = report.failureCount + 1,
+        ).withSection(section) { it.copy(failed = it.failed + 1) }
+    }
+
+    fun restored(section: RestoreSection, count: Int) = edit { report ->
+        report.withSection(section) { it.copy(restored = it.restored + count) }
+    }
+
+    suspend fun done(section: RestoreSection) {
+        edit { report -> report.withSection(section) { it.copy(done = true) } }
+        save()
+    }
+
+    /** Non-cancellable, since a cancelled run is finished from its worker's finally. */
+    suspend fun finish(status: RestoreReport.Status, error: String? = null, now: Long = System.currentTimeMillis()) =
+        withContext(NonCancellable) {
+            edit { it.copy(status = status, finishedAt = now, error = error) }
+            save()
+        }
+
+    suspend fun save() {
+        val current = report.value ?: return
+        withIOContext {
+            writing.withLock {
+                try {
+                    val part = File(file.parentFile, "${file.name}.part")
+                    part.writeText(json.encodeToString(RestoreReport.serializer(), current))
+                    if (!part.renameTo(file)) {
+                        file.delete()
+                        part.renameTo(file)
+                    }
+                } catch (e: Exception) {
+                    // The report is a record of the run; failing to write it must not fail the restore.
+                    logcat(LogPriority.ERROR, e) { "Could not save the restore report" }
+                }
+            }
+        }
+    }
+
+    private fun edit(change: (RestoreReport) -> RestoreReport) = report.update { it?.let(change) }
+
+    private fun RestoreReport.withSection(
+        section: RestoreSection,
+        change: (RestoreSectionOutcome) -> RestoreSectionOutcome,
+    ) = copy(sections = sections.map { if (it.section == section) change(it) else it })
+}

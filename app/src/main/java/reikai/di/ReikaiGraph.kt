@@ -16,6 +16,7 @@ import exh.ui.login.EhLoginActivity
 import kotlinx.coroutines.CoroutineScope
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
+import reikai.data.backup.RestoreReportStore
 import reikai.data.local.LocalFileJournalReplay
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.track.TrackerRefreshWorker
@@ -123,6 +124,7 @@ interface ReikaiGraph {
     val reikaiLibraryPreferences: ReikaiLibraryPreferences
     val reikaiSourcePreferences: ReikaiSourcePreferences
     val taskBannerPreferences: TaskBannerPreferences // the Library and Data settings host its two switches
+    val restoreReportStore: RestoreReportStore // the Data settings' last-report row
     val chapterCopyMarks: ChapterCopyMarkRepository
     val volumePicking: VolumePicking
     val launcherIconState: LauncherIconState // the app header and the icon picker read it

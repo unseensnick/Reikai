@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import mihon.core.navigation.RestoreBackupRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import reikai.domain.library.LibraryExportRow
+import reikai.presentation.backup.RestoreReportRoute
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
@@ -227,6 +229,11 @@ data object SettingsDataScreen : SearchableSettings {
 
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp.collectAsState()
         val taskBannerPreferences = remember { context.appGraph.taskBannerPreferences } // RK
+        // RK --> the last restore's report, offered once one exists
+        val restoreReportStore = remember { context.appGraph.restoreReportStore }
+        LaunchedEffect(restoreReportStore) { restoreReportStore.load() }
+        val restoreReport by restoreReportStore.report.collectAsState()
+        // RK <--
 
         // RK: push the restore-options screen from a LaunchedEffect, not directly inside the
         // activity-result callback. That callback fires as the activity resumes from the file picker,
@@ -263,7 +270,7 @@ data object SettingsDataScreen : SearchableSettings {
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_backup),
-            preferenceItems = listOf(
+            preferenceItems = listOfNotNull( // RK: the report row is there only once a restore ran
                 // Manual actions
                 Preference.PreferenceItem.CustomPreference(
                     title = stringResource(restorePreferenceKeyString),
@@ -307,6 +314,15 @@ data object SettingsDataScreen : SearchableSettings {
                         },
                     )
                 },
+                // RK -->
+                restoreReport?.let {
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.restore_report_last),
+                        subtitle = relativeTimeSpanString(it.startedAt),
+                        onClick = { navigator.push(RestoreReportRoute) },
+                    )
+                },
+                // RK <--
 
                 // Automatic backups
                 Preference.PreferenceItem.ListPreference(

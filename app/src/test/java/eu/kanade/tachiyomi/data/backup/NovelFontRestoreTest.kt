@@ -36,6 +36,7 @@ class NovelFontRestoreTest {
         coEvery { restoreApp(any(), any(), any()) } coAnswers {
             delay(200)
             order += "settings"
+            emptyList()
         }
     }
 

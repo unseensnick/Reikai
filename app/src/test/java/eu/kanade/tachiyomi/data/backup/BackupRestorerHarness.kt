@@ -17,6 +17,7 @@ import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.RestoreCategoryOrder
 import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreHiddenEntries
+import reikai.data.backup.RestoreReportStore
 import reikai.data.local.CombineLocalVolumes
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.db.Transactions
@@ -32,6 +33,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import java.io.File
+import kotlin.io.path.createTempDirectory
 
 /** Runs the real [BackupRestorer] over [backup] encoded as a file, every collaborator relaxed but those passed. */
 suspend fun restoreEncoded(
@@ -86,6 +88,7 @@ suspend fun restoreFile(
     restoreHiddenEntries: RestoreHiddenEntries = mockk(relaxed = true),
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
     transactions: Transactions = PassThroughTransactions,
+    restoreReport: RestoreReportStore = restoreReportStore(),
 ) {
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
@@ -127,5 +130,10 @@ suspend fun restoreFile(
         combineLocalVolumes = combineLocalVolumes,
         restoreHiddenEntries = restoreHiddenEntries,
         restoreCategoryOrder = restoreCategoryOrder,
+        restoreReport = restoreReport,
     ).restore(uri, options, trusted)
 }
+
+/** A report store writing under a fresh temporary folder, as a run's would under no-backup files. */
+fun restoreReportStore(folder: File = createTempDirectory("restore-report").toFile()) =
+    RestoreReportStore(mockk { every { noBackupFilesDir } returns folder })

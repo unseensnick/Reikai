@@ -8,7 +8,7 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Backup & restore
 
-- **A report of each restore** `[M]` - reopen what each restore did and which entries failed from Settings, and optionally list possible duplicates it brought in without merging them (unseensnick/Reikai#121, unseensnick/Reikai#123). Plan: [restore-redesign.md](docs/dev/plans/restore-redesign.md).
+- **List the possible duplicates a restore brought in** `[S]` - on the restore report, without merging them (unseensnick/Reikai#121, unseensnick/Reikai#123). Plan: [restore-redesign.md](docs/dev/plans/restore-redesign.md).
 
 ### UI & design
 

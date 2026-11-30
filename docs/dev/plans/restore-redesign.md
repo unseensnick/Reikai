@@ -18,20 +18,15 @@ Backup creation was not touched. The extension fixes from the same work shipped 
 
 ## Approach
 
-In plain terms: keep Mihon's restore as it is, and add what the user sees around it. The staged copy and the preview have landed (data-and-backup.md); what is left:
-
-1. **A saved report.** Each run records what each section did and the entries that failed. It survives a process kill, since the run replays and rewrites it, and it reopens from Settings -> Data and storage.
-2. **Duplicate review stays optional** and only lists possible duplicates. Any merge is left to the user.
+In plain terms: keep Mihon's restore as it is, and add what the user sees around it. The staged copy, the preview and the saved report have landed (data-and-backup.md); what is left is the **duplicate review**, which stays optional and only lists possible duplicates on the report screen. Any merge is left to the user. It needs the run to record which series it added rather than merged into one already on the device, which no restorer returns yet (`RestoreRepositoryImpl.restoreManga`, `NovelRestorer.restore`).
 
 Tests run the real `BackupRestorer` path against an in-memory database.
 
 ## Key files
 
-- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestorer.kt`: `restore`, `restoreLibraryStream`, where a report would collect each section's outcome.
-- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestoreWorker.kt`: the worker, cancel and restart.
-- `app/src/main/java/eu/kanade/presentation/more/settings/screen/data/RestoreBackupScreen.kt`: the Restore screen, with the preview.
-- `app/src/main/java/reikai/data/backup/StagedRestoreFiles.kt` and `RestorePreviewReader.kt`: the staged copy and the preview, landed.
-- On `backup/restore-integration`: `RestoreReviewReader` and `RestoreReportScreen` are to be reused. `RestoreRunJournal`, `RestorePreservation` and `RestoreGuardedPreferences` are not.
+- `app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/BackupRestorer.kt`: `restoreLibraryStream`, where the run would collect the series it added.
+- `app/src/main/java/reikai/data/backup/RestoreReport.kt` and `app/src/main/java/reikai/presentation/backup/RestoreReportScreen.kt`: the report the review would sit on.
+- On `backup/restore-integration`: `RestoreReviewReader` and `RestoreReviewRows` (with their query file) are to be reused, keeping their exact title and author rule. `RestoreRunJournal`, `RestorePreservation` and `RestoreGuardedPreferences` are not.
 
 ## Decisions & tradeoffs
 

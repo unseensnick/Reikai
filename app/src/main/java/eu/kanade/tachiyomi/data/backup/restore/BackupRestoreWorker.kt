@@ -20,13 +20,17 @@ import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
 import reikai.data.backup.ApprovedRepos
+import reikai.data.backup.RestoreReport
+import reikai.data.backup.RestoreReportStore
 import reikai.data.backup.StagedRestoreFiles
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
@@ -48,6 +52,8 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
 
     @Inject private lateinit var stagedFiles: StagedRestoreFiles // RK
 
+    @Inject private lateinit var restoreReport: RestoreReportStore // RK
+
     override suspend fun doWork(): Result {
         Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
         graph.inject(this)
@@ -66,6 +72,9 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
 
         setForegroundSafely()
 
+        // RK: how the report ends; a run the system stopped stays RUNNING, since WorkManager starts it again
+        var outcome: RestoreReport.Status? = null
+        var error: String? = null
         return try {
             // RK: shown on the app-state banner while it runs, and restores what the user trusted
             appTaskProgress.during(AppTask.RESTORE) {
@@ -73,6 +82,7 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
                     backupRestorerFactory.create(notifier = notifier, isSync = isSync).restore(uri, options, trusted)
                 }
             }
+            outcome = RestoreReport.Status.FINISHED // RK
             Result.success()
             // RK: Throwable, as BackupCreateWorker catches: an Error skipped the Exception catch and the
             // restore vanished with no error shown.
@@ -83,12 +93,19 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             } else {
                 logcat(LogPriority.ERROR, e)
                 notifier.showRestoreError(e.message)
+                // RK -->
+                outcome = RestoreReport.Status.FAILED
+                error = e.message ?: e::class.simpleName
+                // RK <--
                 Result.failure()
             }
         } finally {
             context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
             // RK: the copy the Restore screen staged, kept when the system stopped the run, since it runs it again
-            if (StagedRestoreFiles.runIsOver(isStopped, stopReason)) stagedFiles.discard(uri)
+            val runIsOver = StagedRestoreFiles.runIsOver(isStopped, stopReason)
+            if (runIsOver) stagedFiles.discard(uri)
+            // RK
+            (outcome ?: RestoreReport.Status.CANCELLED.takeIf { runIsOver })?.let { restoreReport.finish(it, error) }
         }
     }
 
@@ -110,8 +127,11 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
         }
 
         // RK: running or still queued, either of which holds the file it was started on
-        suspend fun isPending(workManager: WorkManager): Boolean =
-            workManager.getWorkInfosByTagFlow(TAG).first().any { !it.state.isFinished }
+        suspend fun isPending(workManager: WorkManager): Boolean = isPendingFlow(workManager).first()
+
+        // RK
+        fun isPendingFlow(workManager: WorkManager): Flow<Boolean> =
+            workManager.getWorkInfosByTagFlow(TAG).map { works -> works.any { !it.state.isFinished } }
 
         fun start(
             workManager: WorkManager,

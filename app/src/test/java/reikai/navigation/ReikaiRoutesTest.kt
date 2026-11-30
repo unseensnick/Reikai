@@ -68,6 +68,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
 import reikai.novel.content.NovelSnippetKind
+import reikai.presentation.backup.RestoreReportRoute
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.extension.details.NovelPluginDetailsRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
@@ -192,6 +193,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             NovelNotesRoute(1L) to DrawnBy.MAIN,
             NovelPluginDetailsRoute("plugin") to DrawnBy.MAIN,
             NovelRegexRulesRoute to DrawnBy.MAIN,
+            RestoreReportRoute to DrawnBy.MAIN,
             PagePreviewRoute(1L) to DrawnBy.MAIN,
             PreferredSourcesRoute to DrawnBy.MAIN,
             ReaderBottomButtonsRoute(ReaderBottomButton.Scope.Novel) to DrawnBy.MAIN,
