@@ -17,7 +17,7 @@ class TrustExtension(
         val trustedFingerprints = stores.signingKeys // RK: compare certificate fingerprints in canonical form
         // RK -->
         // Per package and signing key, so an update signed by the same key stays trusted. Mihon's
-        // pkg:versionCode:hash entry, which backups carry too, counts the same, read by its two ends.
+        // pkg:versionCode:hash entry, kept on the device it was trusted on, counts the same, read by its two ends.
         val pkgName = pkgInfo.packageName
         val hash = fingerprints.last()
         return trustedFingerprints.any { fingerprints.contains(it) } ||
