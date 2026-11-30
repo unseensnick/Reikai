@@ -1257,7 +1257,8 @@
     <!-- RK: the backup's extension apps and plugins that no repo here or trusted at restore lists -->
     <string name="backup_restore_missing_extensions">Extensions to install:</string>
     <string name="restore_install_extensions">Missing extensions</string>
-    <string name="restore_keep_library_categories">Keep categories of series in your library</string>
+    <string name="restore_keep_library_categories">Keep current categories</string>
+    <string name="restore_keep_library_categories_summary">Series already in your library won\'t be moved</string>
     <string name="restore_preview_entries">%1$d new, %2$d already on this device</string>
     <string name="restore_preview_categories">%1$d new</string>
     <string name="restore_installs_ready">Installs after the restore</string>

@@ -107,7 +107,8 @@ fun RestoreBackupScreen(uri: String) {
                                     viewModel.toggle(option.setter, it)
                                 },
                                 enabled = option.enabled(state.options), // RK
-                                subtitle = state.preview?.let { previewLine(option.label, it) }, // RK
+                                subtitle = state.preview?.let { previewLine(option.label, it) } // RK
+                                    ?: option.summary?.let { stringResource(it) }, // RK
                             )
                         }
                     }

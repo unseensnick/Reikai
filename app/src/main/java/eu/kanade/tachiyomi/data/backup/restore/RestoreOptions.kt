@@ -69,6 +69,7 @@ data class RestoreOptions(
             // RK -->
             Entry(
                 label = MR.strings.restore_keep_library_categories,
+                summary = MR.strings.restore_keep_library_categories_summary,
                 getter = RestoreOptions::keepLibraryCategories,
                 setter = { options, enabled -> options.copy(keepLibraryCategories = enabled) },
                 enabled = { it.libraryEntries && it.categories },
@@ -100,5 +101,6 @@ data class RestoreOptions(
         val getter: (RestoreOptions) -> Boolean,
         val setter: (RestoreOptions, Boolean) -> RestoreOptions,
         val enabled: (RestoreOptions) -> Boolean = { true }, // RK
+        val summary: StringResource? = null, // RK: a line under the label saying what the option does
     )
 }
