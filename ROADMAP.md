@@ -10,6 +10,11 @@ Backlog, grouped by area. Unordered within an area.
 
 - **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; it starts by seeding tokens in `DESIGN.md`. [Doc](docs/dev/subsystems/content-layer.md).
 
+### Browse
+
+- **Trust an extension once per signing key** `[M]` - trusting an untrusted extension would carry to its later versions while the signature holds, with a way to revoke it, and a downloaded APK would be checked against its repo's key before install (unseensnick/Reikai#127).
+- **Cap an extension index's download size** `[S]` - a separate limit on the compressed bytes, beside the decompressed cap that shipped (unseensnick/Reikai#128).
+
 ### Novels
 
 - **Novel translation** `[L]` - read a novel in your own language: chapters, chapter titles, and titles and descriptions in browse and on the details page, translated on the device with ML Kit or through an engine you choose (unseensnick/Reikai#107). Plan: [novel-translation.md](docs/dev/plans/novel-translation.md).
