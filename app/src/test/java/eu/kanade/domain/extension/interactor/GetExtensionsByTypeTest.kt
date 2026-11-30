@@ -155,6 +155,7 @@ class GetExtensionsByTypeTest {
             ExtensionStore.Contact("", null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
         val keyless = keyed.copy(indexUrl = "https://keyless.example/index.min.json", signingKey = NO_SIGNING_KEY)
     }

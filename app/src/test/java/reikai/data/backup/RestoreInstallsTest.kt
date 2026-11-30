@@ -134,7 +134,17 @@ class RestoreInstallsTest {
     @Test
     fun `a backup repo named by its base address before stores is read at its index`() = runTest {
         val old =
-            BackupExtensionStore("https://old.example/repo", "Old", null, KEY, "https://old.example", null, null, null)
+            BackupExtensionStore(
+                "https://old.example/repo",
+                "Old",
+                null,
+                KEY,
+                "https://old.example",
+                null,
+                null,
+                null,
+                null,
+            )
 
         sources(liveAt = "https://old.example/repo/repo.json").plan(emptyList(), listOf(old), emptyMap())
             .repos.single().url shouldBe "https://old.example/repo/repo.json"
@@ -143,7 +153,8 @@ class RestoreInstallsTest {
     // A store carried over from a preference was saved before its key was known, and takes the one it is served.
     @Test
     fun `a backup store saved with no key is offered under the key read live`() = runTest {
-        val keyless = BackupExtensionStore(backupStore.indexUrl, "Backup", null, NO_SIGNING_KEY, "x", null, false, null)
+        val keyless =
+            BackupExtensionStore(backupStore.indexUrl, "Backup", null, NO_SIGNING_KEY, "x", null, false, null, null)
 
         sources(liveKey = KEY).plan(emptyList(), listOf(keyless), emptyMap()).repos.single().signingKey shouldBe KEY
     }
@@ -204,6 +215,7 @@ class RestoreInstallsTest {
         contactDiscord = null,
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 
     private fun sources(
@@ -244,6 +256,7 @@ class RestoreInstallsTest {
             contact = ExtensionStore.Contact(website = indexUrl, discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
 
         fun app(pkgName: String, kind: Extension.Kind, versionCode: Long = 1) = Extension.Available(

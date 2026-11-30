@@ -139,6 +139,7 @@ class ExtensionUpdateInstallTest {
                 contact = ExtensionStore.Contact(website = "https://a.example", discord = null),
                 isLegacy = false,
                 extensionListUrl = null,
+                iconUrl = null,
             ),
         )
     }

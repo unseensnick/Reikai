@@ -77,7 +77,7 @@ class UninstallPromptDialogTest(private val caller: Caller) {
             sources = emptyList(),
             apkUrl = "",
             iconUrl = "",
-            store = ExtensionStore("", "", "", "", ExtensionStore.Contact("", null), false, null),
+            store = ExtensionStore("", "", "", "", ExtensionStore.Contact("", null), false, null, null),
         )
 
         @JvmStatic

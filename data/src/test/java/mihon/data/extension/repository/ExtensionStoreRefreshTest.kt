@@ -156,6 +156,7 @@ class ExtensionStoreRefreshTest {
             contact = ExtensionStore.Contact(website = "https://example.org", discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
     }
 }

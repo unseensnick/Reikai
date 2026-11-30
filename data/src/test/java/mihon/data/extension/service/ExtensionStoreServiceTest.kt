@@ -174,7 +174,14 @@ class ExtensionStoreServiceTest {
             }
             .build()
         val network = mockk<NetworkHelper> { every { this@mockk.client } returns client }
-        return ExtensionStoreService(network, Json { ignoreUnknownKeys = true }, ProtoBuf)
+        return ExtensionStoreService(
+            network,
+            Json {
+                ignoreUnknownKeys = true
+                explicitNulls = false // As the app's own Json, so a field an index omits reads as null
+            },
+            ProtoBuf,
+        )
     }
 
     private fun index(signingKey: String) =
@@ -190,5 +197,6 @@ class ExtensionStoreServiceTest {
         contact = ExtensionStore.Contact(website = "https://example.org", discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 }

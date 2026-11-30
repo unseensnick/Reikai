@@ -92,6 +92,7 @@ class ExtensionFindListingTest {
             contact = ExtensionStore.Contact(website = "https://a.example", discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
         val keyless = keyed.copy(indexUrl = "https://c.example/index.min.json", signingKey = NO_SIGNING_KEY)
     }

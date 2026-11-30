@@ -79,6 +79,7 @@ class StoreKeyChangeTest {
         contact = ExtensionStore.Contact(website = "", discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 
     private companion object {

@@ -116,6 +116,7 @@ class IReaderStoreIndexTest {
             ),
             isLegacy = true,
             extensionListUrl = null,
+            iconUrl = null,
         )
 
         // Entries as the live index carries them.

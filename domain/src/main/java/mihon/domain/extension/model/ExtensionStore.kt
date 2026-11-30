@@ -10,6 +10,7 @@ data class ExtensionStore(
     val contact: Contact,
     val isLegacy: Boolean,
     val extensionListUrl: String?,
+    val iconUrl: String?,
 ) {
     // RK: compare the fingerprint consistently without rewriting the repo's stored key.
     val canonicalSigningKey: String = canonicalizeSigningKey(signingKey)

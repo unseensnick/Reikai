@@ -43,7 +43,7 @@ val ExtensionStore.isIReaderIndex: Boolean get() = isLegacy && indexUrl.endsWith
 /**
  * The store at [indexUrl] when [source] reads as a non-empty IReader index, else null. It publishes no
  * name and no key, so it is named from its address, and only IReader's own repo carries its known key;
- * any other IReader-format store's extensions are trusted per version.
+ * any other IReader-format store's extensions are trusted by hand, per signing key.
  */
 fun readIReaderStore(indexUrl: String, source: BufferedSource, json: Json): ExtensionStore? {
     if (!indexUrl.endsWith(INDEX_FILE)) return null
@@ -60,6 +60,7 @@ fun readIReaderStore(indexUrl: String, source: BufferedSource, json: Json): Exte
         contact = ExtensionStore.Contact(website = website ?: indexUrl, discord = null),
         isLegacy = true,
         extensionListUrl = null,
+        iconUrl = null,
     )
 }
 

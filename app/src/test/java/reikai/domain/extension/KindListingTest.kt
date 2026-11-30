@@ -193,6 +193,7 @@ class KindListingTest {
             contact = ExtensionStore.Contact(website = "https://$host.example", discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
     }
 }

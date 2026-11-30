@@ -70,6 +70,12 @@ class RepoCardsTest {
     }
 
     @Test
+    fun `a store's own icon reaches its card and a plugin repo shows none`() {
+        repoCards(listOf(STORE.copy(iconUrl = "https://example.org/icon.png")), null, setOf(LN_REPO), null)
+            .map { it.iconUrl } shouldBe listOf("https://example.org/icon.png", null)
+    }
+
+    @Test
     fun `a store's own key is shown`() {
         repoCards(listOf(STORE), null, emptySet(), null).single().signingKey shouldBe "key"
     }
@@ -214,6 +220,7 @@ class RepoCardsTest {
             contact = ExtensionStore.Contact(website = "https://keiyoushi.github.io", discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
         const val LN_REPO =
             "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json"

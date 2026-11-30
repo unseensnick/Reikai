@@ -21,6 +21,8 @@ data class RepoCardUi(
     val discord: String?,
     val signingKey: String?,
     val status: RepoStatus,
+    /** The icon a store names in its index; a plugin repo's format has none. */
+    val iconUrl: String? = null,
 ) {
     /** What the repo serves, as far as its last fetch showed; a plugin repo only ever serves novels. */
     val contentTypes: List<ContentType>
@@ -56,6 +58,7 @@ fun repoCards(
             name = store.name,
             website = store.contact.website,
             discord = store.contact.discord,
+            iconUrl = store.iconUrl,
             signingKey = shownSigningKey(store.signingKey),
             status = when (val status = storeStatuses?.get(store.indexUrl)) {
                 is RepoStatus.KeyChanged -> status

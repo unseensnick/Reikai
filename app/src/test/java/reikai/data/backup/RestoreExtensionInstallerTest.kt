@@ -250,6 +250,7 @@ class RestoreExtensionInstallerTest {
             contact = ExtensionStore.Contact(website = URL, discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
     }
 }

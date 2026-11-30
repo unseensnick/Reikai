@@ -170,6 +170,7 @@ class PartitionExtensionsTest {
             contact = ExtensionStore.Contact(website = "", discord = null),
             isLegacy = false,
             extensionListUrl = null,
+            iconUrl = null,
         )
         val otherKey = keyed.copy(indexUrl = "https://b.example/index.min.json", signingKey = "other")
         val keyless = keyed.copy(indexUrl = "https://c.example/index.min.json", signingKey = NO_SIGNING_KEY)

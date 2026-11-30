@@ -39,6 +39,7 @@ class ExtensionTrustReloadTest {
         contact = ExtensionStore.Contact(website = "", discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 
     @Before
