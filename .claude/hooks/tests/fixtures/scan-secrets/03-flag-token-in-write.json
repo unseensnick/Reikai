@@ -1,0 +1,14 @@
+{
+  "name": "a Write adding a token-shaped string is still flagged",
+  "stdin": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "a.txt",
+      "content": "ghp_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_contains": [
+    "ask"
+  ]
+}

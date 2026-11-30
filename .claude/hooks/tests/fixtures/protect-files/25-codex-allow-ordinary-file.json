@@ -1,0 +1,14 @@
+{
+  "name": "Codex apply_patch to an ordinary source file is allowed with no decision",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: app/src/main/java/Foo.kt\n@@\n-a\n+b\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "deny",
+    "ask"
+  ]
+}

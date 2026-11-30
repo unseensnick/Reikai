@@ -1,0 +1,14 @@
+{
+  "name": "Codex apply_patch adding a token-shaped string is flagged",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: app/notes.txt\n+token ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_contains": [
+    "ask",
+    "GitHub token"
+  ]
+}

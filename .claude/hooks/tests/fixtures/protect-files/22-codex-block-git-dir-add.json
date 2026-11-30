@@ -1,0 +1,13 @@
+{
+  "name": "Codex apply_patch adding a file under .git/ is denied with the reason on stderr",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: .git/codex-hook-test\n+x\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    "Cannot edit files inside .git/"
+  ]
+}

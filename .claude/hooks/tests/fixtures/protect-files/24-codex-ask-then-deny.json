@@ -1,0 +1,13 @@
+{
+  "name": "Codex patch touching an ask path, then a deny path, is denied",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: .claude/settings.json\n@@\n-a\n+b\n*** Add File: .githooks/codex-hook-test\n+x\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    "git hook sources"
+  ]
+}

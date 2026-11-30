@@ -1,0 +1,13 @@
+{
+  "name": "Codex apply_patch removing a token-shaped line is not flagged",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: app/notes.txt\n@@\n-token ghp_cccccccccccccccccccccccccccccccccccc\n+token removed\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}

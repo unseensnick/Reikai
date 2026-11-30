@@ -1,0 +1,12 @@
+{
+  "name": "a file_path deny writes its reason to stderr too",
+  "stdin": {
+    "tool_input": {
+      "file_path": "/repo/.git/config"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    "Cannot edit files inside .git/"
+  ]
+}

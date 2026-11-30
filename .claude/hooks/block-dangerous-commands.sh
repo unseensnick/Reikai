@@ -20,6 +20,8 @@ emit_deny() {
   # Emit a JSON deny decision and exit 2.
   local reason="${1//\"/\\\"}"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
+  # Codex blocks on exit 2 only with the reason on stderr.
+  printf '%s\n' "$1" >&2
   exit 2
 }
 

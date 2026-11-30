@@ -1,0 +1,13 @@
+{
+  "name": "Codex apply_patch adding a file under node_modules/ is denied with the reason on stderr",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: node_modules/codex-hook-test.js\n+x\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    "node_modules"
+  ]
+}

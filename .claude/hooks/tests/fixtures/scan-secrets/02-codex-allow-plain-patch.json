@@ -1,0 +1,13 @@
+{
+  "name": "Codex apply_patch adding ordinary text is not flagged",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: app/notes.txt\n+hello\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}

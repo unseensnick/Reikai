@@ -1,0 +1,13 @@
+{
+  "name": "Codex CRLF patch adding .env is denied",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\r\n*** Add File: .env\r\n+A=1\r\n*** End Patch\r\n"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    ".env"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "a push to main is denied with the reason on stderr",
+  "stdin": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git push origin main"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    "main"
+  ]
+}

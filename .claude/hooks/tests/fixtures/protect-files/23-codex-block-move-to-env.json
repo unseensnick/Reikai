@@ -1,0 +1,13 @@
+{
+  "name": "Codex apply_patch moving a file to .env is denied",
+  "stdin": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: app/notes.txt\n*** Move to: .env\n@@\n-a\n+b\n*** End Patch\n"
+    }
+  },
+  "expect_exit": 2,
+  "expect_stderr_contains": [
+    ".env"
+  ]
+}
