@@ -136,6 +136,7 @@ class MangaTitleRenameHalf : TitleRenameHalf {
             pendingDeleter = mockk(),
             sourceTitles = mockk { coEvery { otherMangaTitles(setOf(1L), 1L) } returns otherTitles },
             getChaptersByMangaId = mockk(),
+            stubSources = mockk(),
         )
 
         manager.renameManga(manga, newTitle)

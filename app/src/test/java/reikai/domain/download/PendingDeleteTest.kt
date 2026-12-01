@@ -41,6 +41,7 @@ class PendingDeleteTest {
                 pendingDeleter = mockk { every { getPendingChapters() } returns mapOf(manga to listOf(chapter)) },
                 sourceTitles = mockk(),
                 getChaptersByMangaId = mockk(),
+                stubSources = mockk(),
             ),
         ).also { spy ->
             coEvery { spy.deleteChapters(any(), any(), any()) } answers {

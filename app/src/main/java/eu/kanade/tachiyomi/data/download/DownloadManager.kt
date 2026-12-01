@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first // RK
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -41,6 +42,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.repository.StubSourceRepository // RK
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 
@@ -64,6 +66,7 @@ class DownloadManager(
     private val pendingDeleter: DownloadPendingDeleter,
     private val sourceTitles: SourceTitlesRepository, // RK
     private val getChaptersByMangaId: GetChaptersByMangaId, // RK
+    private val stubSources: StubSourceRepository, // RK
 ) {
 
     val queueState
@@ -423,7 +426,9 @@ class DownloadManager(
         if (oldFolder.name == newName) return@withIOContext true // RK
 
         // RK --> a folder another source of the same name and language still reads keeps it: this source's titles move
-        val shared = (sourceManager.getAll() + sourceManager.getStubSources()).any {
+        // Every recorded name, installed sources' too: getStubSources leaves those out, so a source renamed in the
+        // same pass would read as gone from the folder it still shares
+        val shared = (sourceManager.getAll() + stubSources.subscribeAll().first()).any {
             it.id != newSource.id && provider.getSourceDirName(it).equals(oldFolder.name, ignoreCase = true)
         }
         if (shared) {
