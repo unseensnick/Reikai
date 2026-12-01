@@ -95,7 +95,8 @@ internal fun UniFile.createFresh(context: Context, listed: List<UniFile>, name: 
         ?: throw IOException("Could not create $name in ${this.name}")
     val got = made.name.orEmpty()
     val fresh = if (directory) made.listOrNull(context)?.isEmpty() == true else made.length() == 0L
-    if (got != name && got.substringBeforeLast('.') != name.substringBeforeLast('.')) {
+    // A file's provider may change its extension by MIME type; a folder has none, so Dr. Stone (1) is a dodge
+    if (got != name && (directory || got.substringBeforeLast('.') != name.substringBeforeLast('.'))) {
         if (fresh) made.delete()
         throw FileExistsException("$name was taken in ${this.name} meanwhile")
     }
