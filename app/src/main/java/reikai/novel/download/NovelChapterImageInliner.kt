@@ -33,11 +33,11 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
     NovelImageSources.unwrapPictures(document)
 
     for (img in document.select("img")) {
-        // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Its
-        // widest candidate, because a stored copy is read at whatever width the device has; src when that one
-        // is over the cap or gone, so a real src still beats leaving the picture remote.
+        // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Widest
+        // first, because a stored copy is read at whatever width the device has, then narrower when one is over the
+        // cap or gone. Never src beside a srcset, which can be a spinner: a picture nothing stores stays remote.
         val given = img.attr("src").takeUnless { NovelChapterAddress.isDataAddress(it) }.orEmpty()
-        listOfNotNull(NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE), given)
+        NovelImageSources.srcsetWidestFirst(img).ifEmpty { listOf(given) }
             .filter { it.isNotBlank() }
             .distinct()
             .firstOrNull { inline(img, NovelChapterAddress.absolute(baseSite, it), images) }
