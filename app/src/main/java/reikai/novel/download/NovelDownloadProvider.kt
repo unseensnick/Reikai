@@ -29,6 +29,7 @@ import reikai.storage.deleteFile
 import reikai.storage.deleteIfEmpty
 import reikai.storage.deleteTree
 import reikai.storage.findFolderRecovering
+import reikai.storage.folderRecovering
 import reikai.storage.listOrNull
 import reikai.storage.parkIfSpent
 import reikai.storage.rename
@@ -132,7 +133,8 @@ class NovelDownloadProvider(
      * Moves each of [sources]' folders from the label [from] gives it to the one [to] gives it, where the old one
      * exists and the new one is free; a taken name leaves the folder where it is, its downloads unread but kept. A
      * source in [leavingShared] shares its folder with one that stays, so only its own titles move, those named.
-     * Returns the sources in [leavingShared] whose titles are not all moved yet.
+     * Returns the sources whose move is not done yet: every one when the downloads folder cannot be listed, since a
+     * failed lookup reads as no folder to move, and those in [leavingShared] whose titles are not all moved.
      */
     fun renameSourceFolders(
         sources: Collection<String>,
@@ -141,11 +143,11 @@ class NovelDownloadProvider(
         leavingShared: Map<String, List<String>> = emptyMap(),
     ): Set<String> {
         val root = downloadsDir ?: return emptySet()
+        val listed = root.listOrNull(context) ?: return sources.toSet()
         val unfinished = mutableSetOf<String>()
         sources.forEach { source ->
             val target = folderName(to(source))
-            val folder = root.findFolderRecovering(folderName(from(source)))?.takeIf { it.isDirectory }
-                ?: return@forEach
+            val folder = listed.folderRecovering(folderName(from(source)))?.takeIf { it.isDirectory } ?: return@forEach
             if (folder.name == target) return@forEach
             leavingShared[source]?.let { titles ->
                 if (!DownloadFolderMerge.moveTitles(context, root, from = folder, target = target, titles = titles)) {

@@ -132,6 +132,17 @@ class NovelDownloadProviderTest {
         File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
     }
 
+    /** A failed listing reads as no folder to move, which would record the rename over the folder it left. */
+    @Test
+    fun `a rename whose downloads folder cannot be listed is left unfinished`() {
+        val unreadable = mockk<UniFile> { every { listFiles() } returns null }
+
+        provider(unreadable).renameSourceFolders(listOf("plugin"), from = {
+            "Plugin Site"
+        }, to = { "New Site" }) shouldBe
+            setOf("plugin")
+    }
+
     /** A later change the same launch would otherwise record the stranded source as moved, so no launch retries it. */
     @Test
     fun `a move stopped at the free-space floor is retried by a later change the same launch`() = runTest {
