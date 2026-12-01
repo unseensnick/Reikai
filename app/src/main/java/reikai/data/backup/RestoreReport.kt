@@ -17,6 +17,9 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** What the last restore did, section by section, kept after the app closes so it can be read again. */
 @Serializable
@@ -135,16 +138,15 @@ class RestoreReportStore(context: Context) {
         }
 
     suspend fun save() {
-        val current = report.value ?: return
         withIOContext {
             writing.withLock {
+                // Read under the lock: sections save side by side, and the last to write must write the newest.
+                val current = report.value ?: return@withLock
                 try {
                     val part = File(file.parentFile, "${file.name}.part")
                     part.writeText(json.encodeToString(RestoreReport.serializer(), current))
-                    if (!part.renameTo(file)) {
-                        file.delete()
-                        part.renameTo(file)
-                    }
+                    // Replaces the old report in one step, so a failed or interrupted save keeps the last one.
+                    Files.move(part.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 } catch (e: Exception) {
                     // The report is a record of the run; failing to write it must not fail the restore.
                     logcat(LogPriority.ERROR, e) { "Could not save the restore report" }
