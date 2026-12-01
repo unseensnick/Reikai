@@ -16,8 +16,11 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.library.LibraryHiddenRepositoryImpl
@@ -30,6 +33,7 @@ import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.db.PassThroughTransactions
+import reikai.domain.db.Transactions
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.StoredType
@@ -127,31 +131,42 @@ class HiddenRestoreConformanceTest {
         }
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("worlds")
-    fun `the device's hidden group stays hidden when the restore stops before its last step`(world: HiddenWorld) =
-        runTest {
-            world.use {
-                it.device("c", favourite = true)
-                it.device("d", favourite = false)
-                it.group("c", "d")
-                it.hide("c")
+    @ParameterizedTest(name = "{0}, stopped {1}")
+    @MethodSource("stops")
+    fun `the device's hidden group stays hidden when the restore is stopped`(
+        world: HiddenWorld,
+        stop: HiddenRestoreStop,
+    ) = runTest {
+        world.use {
+            it.device("c", favourite = true)
+            it.device("d", favourite = false)
+            it.group("c", "d")
+            it.hide("c")
 
-                runCatching {
-                    it.restore(listOf(HiddenRestoreEntry("d")), listOf(listOf("c", "d")), stopAtMerges = true)
-                }
+            it.restore(listOf(HiddenRestoreEntry("d")), listOf(listOf("c", "d")), stop)
 
-                it.hiddenUrls() shouldBe setOf("c")
-            }
+            it.stopped shouldBe true
+            it.hiddenUrls() shouldBe setOf("c")
         }
+    }
 
     companion object {
         @JvmStatic
         fun worlds() = listOf(MangaHiddenWorld(), NovelHiddenWorld())
+
+        @JvmStatic
+        fun stops() = listOf(::MangaHiddenWorld, ::NovelHiddenWorld).flatMap { world ->
+            listOf(HiddenRestoreStop.AFTER_FIRST_BATCH, HiddenRestoreStop.AT_MERGES).map {
+                Arguments.of(world(), it)
+            }
+        }
     }
 }
 
 data class HiddenRestoreEntry(val url: String, val hidden: Boolean = false)
+
+/** Where a stopped restore is stopped: once its first batch has committed, or once its entries are in. */
+enum class HiddenRestoreStop { NONE, AFTER_FIRST_BATCH, AT_MERGES }
 
 /** One content type's restore over a fresh in-memory database. */
 abstract class HiddenWorld(private val type: StoredType) : AutoCloseable {
@@ -176,21 +191,40 @@ abstract class HiddenWorld(private val type: StoredType) : AutoCloseable {
     abstract suspend fun device(url: String, favourite: Boolean)
     abstract suspend fun idOf(url: String): Long
 
-    /** Restores [entries]; with [stopAtMerges] the restore is cancelled once its entries are in, as a stop would. */
+    /** Whether a [stop] the restore was given was reached, so a test cannot pass on a restore that failed early. */
+    var stopped = false
+        private set
+
+    /** Restores [entries], cancelled at [stop] as the user stopping it would. */
     abstract suspend fun restore(
         entries: List<HiddenRestoreEntry>,
         merges: List<List<String>> = emptyList(),
-        stopAtMerges: Boolean = false,
+        stop: HiddenRestoreStop = HiddenRestoreStop.NONE,
     )
 
-    protected fun mergesFor(stopAtMerges: Boolean): MergeGroupRepository = if (!stopAtMerges) {
+    protected fun mergesFor(stop: HiddenRestoreStop): MergeGroupRepository = if (stop != HiddenRestoreStop.AT_MERGES) {
         merges
     } else {
         object : MergeGroupRepository by merges {
-            override suspend fun getAllMemberships(contentType: ContentType): Map<Long, Long> =
+            override suspend fun getAllMemberships(contentType: ContentType): Map<Long, Long> {
+                stopped = true
                 throw CancellationException("stopped")
+            }
         }
     }
+
+    /** Cancels the stream's coroutine just after its first batch commits, before anything else runs. */
+    protected fun transactionsFor(stop: HiddenRestoreStop): Transactions =
+        if (stop != HiddenRestoreStop.AFTER_FIRST_BATCH) {
+            PassThroughTransactions
+        } else {
+            object : Transactions {
+                override suspend fun <T> run(block: suspend () -> T): T = block().also {
+                    stopped = true
+                    currentCoroutineContext().cancel()
+                }
+            }
+        }
     abstract suspend fun hiddenIds(): List<Long>
 
     suspend fun group(vararg urls: String) {
@@ -229,7 +263,11 @@ class MangaHiddenWorld : HiddenWorld(StoredType.MANGA) {
     override suspend fun idOf(url: String): Long =
         checkNotNull(MangaRepositoryImpl(database).getMangaByUrlAndSourceId(url, SOURCE)?.id)
 
-    override suspend fun restore(entries: List<HiddenRestoreEntry>, merges: List<List<String>>, stopAtMerges: Boolean) {
+    override suspend fun restore(
+        entries: List<HiddenRestoreEntry>,
+        merges: List<List<String>>,
+        stop: HiddenRestoreStop,
+    ) {
         restoreEncoded(
             Backup(
                 backupManga = entries.map {
@@ -247,8 +285,9 @@ class MangaHiddenWorld : HiddenWorld(StoredType.MANGA) {
                 backupMergeGroupsStored = BackupMergeGroupsStored(),
             ),
             RestoreOptions(libraryEntries = true, categories = false, appSettings = false),
-            mangaRestorer = mangaRestorer(database, mergeGroups = mergesFor(stopAtMerges)),
+            mangaRestorer = mangaRestorer(database, mergeGroups = mergesFor(stop)),
             restoreHiddenEntries = restoreHidden,
+            transactions = transactionsFor(stop),
         )
     }
 
@@ -271,7 +310,11 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
 
     override suspend fun idOf(url: String): Long = checkNotNull(novels.getByUrlAndSource(url, SOURCE)?.id)
 
-    override suspend fun restore(entries: List<HiddenRestoreEntry>, merges: List<List<String>>, stopAtMerges: Boolean) {
+    override suspend fun restore(
+        entries: List<HiddenRestoreEntry>,
+        merges: List<List<String>>,
+        stop: HiddenRestoreStop,
+    ) {
         restoreEncoded(
             Backup(
                 backupManga = emptyList(),
@@ -297,7 +340,7 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
                 novelChapterRepository = NovelChapterRepositoryImpl(database),
                 categoryRepository = CategoryRepositoryImpl(database),
                 novelTrackRepository = mockk(relaxed = true),
-                restoreMergeGroups = RestoreMergeGroups(mergesFor(stopAtMerges), PassThroughTransactions),
+                restoreMergeGroups = RestoreMergeGroups(mergesFor(stop), PassThroughTransactions),
                 setCustomNovelInfo = mockk(relaxed = true),
                 novelHistoryRepository = mockk(relaxed = true),
                 chapterNumberOverrides = NoChapterNumberOverrides,
@@ -309,6 +352,7 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
                 localNovelLanguages = NoLocalNovelLanguages,
             ),
             restoreHiddenEntries = restoreHidden,
+            transactions = transactionsFor(stop),
         )
     }
 
