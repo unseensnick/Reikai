@@ -1,6 +1,7 @@
 package reikai.presentation.novel.search
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.ChapterSearchSnippet
 import reikai.novel.content.ChapterTextSearch
 import reikai.novel.content.NovelRegexReplacements
@@ -248,19 +250,24 @@ fun NovelChapterSearchScreen(novelId: Long, sourceScoped: Boolean) {
         onSearch = viewModel::search,
         onOptionsChange = viewModel::updateOptions,
         onResultClick = { chapter, startPosition ->
-            context.startActivity(
-                ReaderActivity.newNovelIntent(
-                    context,
-                    chapter.novelId,
-                    chapter.id,
-                    sourceScoped,
-                    startPosition = startPosition,
-                    searchPreview = true,
-                ),
-            )
+            context.startActivity(searchResultIntent(context, chapter, sourceScoped, startPosition))
         },
     )
 }
+
+internal fun searchResultIntent(
+    context: Context,
+    chapter: NovelChapter,
+    sourceScoped: Boolean,
+    startPosition: ChapterProgress.Percent?,
+): Intent = ReaderActivity.newNovelIntent(
+    context,
+    chapter.novelId,
+    chapter.id,
+    sourceScoped,
+    startPosition = startPosition,
+    searchPreview = true,
+)
 
 // About 8 MB of text, a long novel's worth, so a search beyond it reads only what fell out.
 private const val MAX_CACHED_CHARS = 4_000_000L

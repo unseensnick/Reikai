@@ -183,8 +183,11 @@ class EpubWriter(private val includePictures: Boolean = true) {
             "link",
         ).attr("rel", "stylesheet").attr("type", "text/css").attr("href", "../style.css")
         val section = document.body().appendElement("section").attr("epub:type", "chapter")
-        val named = titleParagraph(body, chapter.title)?.tagName("h2") != null
-        if (!named && !startsWithHeading(body, chapter.title)) section.appendElement("h2").text(chapter.title)
+        val spelledTitle = titleParagraph(body, chapter.title)
+        spelledTitle?.tagName("h2")
+        if (spelledTitle == null && !startsWithHeading(body, chapter.title)) {
+            section.appendElement("h2").text(chapter.title)
+        }
         section.insertChildren(section.childNodeSize(), body.childNodes().toList())
         return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml()
     }
