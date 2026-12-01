@@ -56,8 +56,11 @@ sealed interface NovelFilters {
     /** The state before the reader has picked anything, built fresh for each call. */
     fun defaultState(): NovelFilterState
 
-    /** An LNReader plugin's `filters` schema, which the host passes through uninterpreted. */
-    data class LnSchema(val schema: JsonObject) : NovelFilters {
+    /**
+     * An LNReader plugin's `filters` schema, which the host passes through uninterpreted, and its tag lookup
+     * for the filters marked `autocomplete` when the plugin has one.
+     */
+    data class LnSchema(val schema: JsonObject, val suggestions: NovelFilterSuggestions? = null) : NovelFilters {
         override val applyToSearch: Boolean get() = false
 
         override fun defaultState() = NovelFilterState.LnValues(defaultFilterValues(schema))
@@ -124,4 +127,9 @@ sealed interface NovelLink {
  */
 fun interface NovelLinkResolver {
     suspend fun resolve(url: String): NovelLink?
+}
+
+/** A plugin's suggestions for what is typed into one of its filters, which throws when the plugin's call fails. */
+fun interface NovelFilterSuggestions {
+    suspend fun suggest(filterKey: String, query: String): List<String>
 }

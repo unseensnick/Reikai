@@ -259,14 +259,20 @@ private fun NovelCatalogue(
     ) { onDismiss ->
         // The sheet follows the source's filter format, never which kind of source it is.
         when (val draft = modelState.filterDraft) {
-            is NovelFilterState.LnValues -> NovelSourceFilterSheet(
-                filters = (source?.filters as? NovelFilters.LnSchema)?.schema,
-                values = draft.values,
-                onValueChange = viewModel::setFilterValue,
-                onApply = adapter::applyFilters,
-                onReset = viewModel::resetFilters,
-                onDismiss = onDismiss,
-            )
+            is NovelFilterState.LnValues -> {
+                val filters = source?.filters as? NovelFilters.LnSchema
+                val suggestions by viewModel.filterSuggestions.collectAsState()
+                NovelSourceFilterSheet(
+                    filters = filters?.schema,
+                    values = draft.values,
+                    onValueChange = viewModel::setFilterValue,
+                    onApply = adapter::applyFilters,
+                    onReset = viewModel::resetFilters,
+                    onDismiss = onDismiss,
+                    suggestions = suggestions,
+                    onSuggestionQuery = viewModel::askFilterSuggestions.takeIf { filters?.suggestions != null },
+                )
+            }
             is NovelFilterState.Filters -> SourceFilterDialog(
                 onDismissRequest = onDismiss,
                 filters = draft.list,

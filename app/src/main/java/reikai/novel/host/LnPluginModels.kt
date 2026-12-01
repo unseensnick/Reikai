@@ -46,6 +46,8 @@ data class LnPluginInfo(
     val supportsLatest: Boolean = false,
     /** The plugin declares lnreader's `webStorageUtilized`, asking for the site's browser storage. */
     val webStorageUtilized: Boolean = false,
+    /** The plugin defines lnreader's `getFilterSuggestions`. */
+    val filterSuggestions: Boolean = false,
 )
 
 /**
@@ -58,6 +60,20 @@ data class LnCallResult(
     val value: JsonElement? = null,
     val error: String? = null,
 )
+
+/**
+ * The values of a plugin's `getFilterSuggestions` answer, the first [limit] usable ones. The value is what a
+ * MultiText filter stores and shows, so an option's label goes unused. Anything off-spec reads as no
+ * suggestions rather than a failure, so a plugin's odd answer never slows the lookup's retries.
+ */
+internal fun filterSuggestionsOf(raw: JsonElement, limit: Int = 6): List<String> =
+    (raw as? JsonArray).orEmpty().asSequence()
+        .mapNotNull { option ->
+            ((option as? JsonObject)?.get("value") as? JsonPrimitive)
+                ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        }
+        .take(limit)
+        .toList()
 
 @Serializable
 data class NovelItem(

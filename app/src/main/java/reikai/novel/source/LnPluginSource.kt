@@ -35,7 +35,13 @@ class LnPluginSource(
         (value as? JsonPrimitive)?.takeIf { it.isString }?.let { name to it.content }
     }.toMap()
     override val iconUrl: String? = info.iconUrl
-    override val filters: NovelFilters? = info.filters?.takeIf { it.isNotEmpty() }?.let(NovelFilters::LnSchema)
+    override val filters: NovelFilters? = info.filters?.takeIf { it.isNotEmpty() }?.let { schema ->
+        NovelFilters.LnSchema(
+            schema,
+            suggestions = NovelFilterSuggestions { key, query -> host.filterSuggestions(info.id, key, query) }
+                .takeIf { info.filterSuggestions },
+        )
+    }
     override val settings: NovelSettings? = info.pluginSettings?.let { schema ->
         NovelSettings.LnSchema(
             schema,

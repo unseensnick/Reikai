@@ -4,6 +4,9 @@ import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 
 /** What a plugin hands back decodes as LNReader reads it, so one off-spec value never fails the whole result. */
 class PluginResultDecodingTest {
@@ -70,5 +73,22 @@ class PluginResultDecodingTest {
     @Test
     fun `a chapter body comes through as it is`() {
         chapterText(JsonPrimitive("<p>text</p>")) shouldBe "<p>text</p>"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("suggestionAnswers")
+    fun `filter suggestions keep the first six usable values`(answer: String, values: List<String>) {
+        filterSuggestionsOf(json.parseToJsonElement(answer)) shouldBe values
+    }
+
+    companion object {
+        @JvmStatic
+        fun suggestionAnswers() = listOf(
+            Arguments.of("""[{"label":"Harry","value":"Harry P"}]""", listOf("Harry P")),
+            Arguments.of("""[{"label":"A"},{"value":1},{"value":" "},{"value":"B"}]""", listOf("B")),
+            Arguments.of((1..8).joinToString(",", "[", "]") { """{"value":"v$it"}""" }, (1..6).map { "v$it" }),
+            Arguments.of("""{"value":"A"}""", emptyList<String>()),
+            Arguments.of("null", emptyList<String>()),
+        )
     }
 }

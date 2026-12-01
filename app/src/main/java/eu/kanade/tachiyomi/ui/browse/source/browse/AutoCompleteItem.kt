@@ -49,6 +49,8 @@ fun AutoCompleteItem(
     values: ImmutableList<String>,
     skipAutoFillTags: ImmutableList<String>,
     validPrefixes: ImmutableList<String>,
+    // Set when the source looks suggestions up as the text changes; [values] is then its answer, shown as is.
+    onQueryChange: ((String) -> Unit)? = null,
     onChange: (List<String>) -> Unit,
 ) {
     Column(
@@ -62,7 +64,9 @@ fun AutoCompleteItem(
             values = values,
             label = name,
             placeholder = hint,
+            onTextChange = onQueryChange,
             onValueFilter = { tag ->
+                if (onQueryChange != null) return@AutoCompleteTextField Pair({ true }, null)
                 val prefix = validPrefixes.find { tag.startsWith(it) }
                 val tagNoPrefix = if (prefix != null) {
                     tag.removePrefix(prefix)
@@ -120,6 +124,7 @@ fun AutoCompleteTextField(
     values: ImmutableList<String>,
     onValueFilter: ((String) -> (Pair<(String) -> Boolean, String?>)),
     onSubmit: (String) -> Boolean,
+    onTextChange: ((String) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var value by remember { mutableStateOf(TextFieldValue("")) }
@@ -142,6 +147,7 @@ fun AutoCompleteTextField(
         OutlinedTextField(
             value = value,
             onValueChange = {
+                if (it.text != value.text) onTextChange?.invoke(it.text)
                 value = it
                 expanded = true // todo remove if focus bug is fixed
             },
@@ -170,7 +176,8 @@ fun AutoCompleteTextField(
             colors = ExposedDropdownMenuDefaults.textFieldColors(),
         )
 
-        val filteredValues by produceState(emptyList(), value) {
+        // Keyed on the list too, since a looked-up one arrives after the keystroke that asked for it.
+        val filteredValues by produceState(emptyList(), value, values) {
             withContext(Dispatchers.Default) {
                 val (filter, prefix) = onValueFilter(value.text)
                 this@produceState.value = values.asSequence()

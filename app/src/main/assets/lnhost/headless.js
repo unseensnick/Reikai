@@ -1162,6 +1162,8 @@
         imageHeaders: (loaded.imageRequestInit && loaded.imageRequestInit.headers) || null,
         // LNReader's opt-in to the in-app browser's storage; a plugin without it is handed none.
         webStorageUtilized: loaded.webStorageUtilized === true,
+        // LNReader's optional tag lookup for filters marked `autocomplete`; most plugins lack it.
+        filterSuggestions: typeof loaded.getFilterSuggestions === "function",
       };
     } catch (e) {
       log("error", "loadPlugin failed: " + (e && e.stack ? e.stack : e));

@@ -909,6 +909,29 @@ class HeadlessJsIntegrationTest {
         expectedId: String? = null,
     ): LnPluginInfo = inspectPlugin(source, iconUrl, lang, expectedId).also { retainPlugin(it.id, source) }
 
+    /** A plugin's filter lookup is reported at load and answers through the host; one without it says so. */
+    @Test
+    fun aPluginsFilterSuggestionsReachTheApp() = runBlocking {
+        val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
+        val withLookup = host.load(
+            """
+            module.exports.default = {
+              id: 'suggest-test', name: 'T', site: 'https://example.org', version: '1.0.0',
+              getFilterSuggestions: async function (key, query) {
+                return [{ label: 'L', value: key + ':' + query }, { label: 'no value' }];
+              },
+            };
+            """.trimIndent(),
+        )
+        val without = host.load(
+            "module.exports.default = { id: 'no-suggest-test', name: 'N', site: 'https://example.org' };",
+        )
+
+        assertTrue(withLookup.filterSuggestions)
+        assertFalse(without.filterSuggestions)
+        assertEquals(listOf("fandoms:harry"), host.filterSuggestions("suggest-test", "fandoms", "harry"))
+    }
+
     /** LNReader's opt-in to the browser's storage reaches the app, which keeps none for a plugin without it. */
     @Test
     fun aPluginAskingForTheSiteStorageSaysSo() = runBlocking {

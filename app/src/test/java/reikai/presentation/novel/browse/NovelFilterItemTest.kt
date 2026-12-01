@@ -1,8 +1,12 @@
 package reikai.presentation.novel.browse
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import io.kotest.matchers.shouldBe
@@ -42,6 +46,60 @@ class NovelFilterItemTest {
         compose.onNodeWithText("Tags").performImeAction()
 
         sent.toString() shouldBe """["isekai","magic"]"""
+    }
+
+    @Test
+    fun `suggestions that arrive after typing show, and picking one adds it to the list`() {
+        var typed = ""
+        var suggestions by mutableStateOf(emptyList<String>())
+        compose.setContent {
+            ComposeTestHost {
+                NovelFilterItem(
+                    schema = Json.parseToJsonElement("""{"type":"MultiText","label":"Tags"}""").jsonObject,
+                    current = null,
+                    onValueChange = { sent = it },
+                    suggestions = suggestions,
+                    onQuery = { typed = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Tags").performTextInput("harr")
+        // Settle the typed frame first, so the answer lands in a later one, as a lookup's does.
+        compose.waitForIdle()
+        typed shouldBe "harr"
+        // The plugin's answer, which need not contain the typed text.
+        suggestions = listOf("Harry Potter - J. K. Rowling", "Hermione Granger")
+        compose.onNodeWithText("Hermione Granger").performClick()
+
+        sent.toString() shouldBe """["Hermione Granger"]"""
+    }
+
+    @Test
+    fun `the sheet looks up suggestions only for a filter the plugin marks autocomplete`() {
+        val asked = mutableListOf<String>()
+        compose.setContent {
+            ComposeTestHost {
+                NovelSourceFilterSheet(
+                    filters = Json.parseToJsonElement(
+                        """{"fandoms":{"type":"MultiText","label":"Fandoms","value":[],"autocomplete":true},
+                           |"words":{"type":"MultiText","label":"Words","value":[]}}
+                        """.trimMargin(),
+                    ).jsonObject,
+                    values = emptyMap(),
+                    onValueChange = { _, _ -> },
+                    onApply = {},
+                    onReset = {},
+                    onDismiss = {},
+                    onSuggestionQuery = { key, text -> asked += "$key:$text" },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Fandoms").performTextInput("harr")
+        compose.onNodeWithText("Words").performTextInput("long")
+
+        asked shouldBe listOf("fandoms:harr")
     }
 
     @Test

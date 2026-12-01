@@ -432,6 +432,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
 - **A light-novel plugin's page now has its own Incognito mode switch, as an extension's page does.**
 - **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet (from LNReader).** A filter type the app does not know yet shows as unsupported instead of vanishing.
+- **Tag filters on light-novel plugins that offer suggestions now suggest tags as you type (from LNReader).** Suggestions start from the third character.
 
 #### Changed
 

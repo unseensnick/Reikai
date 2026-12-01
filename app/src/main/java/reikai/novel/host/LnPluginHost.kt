@@ -375,6 +375,12 @@ class LnPluginHost(
         raw.jsonPrimitive.contentOrNull
     }.getOrNull()
 
+    /** Optional lnreader `getFilterSuggestions`, asked only of a plugin whose info says it has one. */
+    suspend fun filterSuggestions(pluginId: String, filterKey: String, query: String): List<String> =
+        filterSuggestionsOf(
+            callMethod(pluginId, "getFilterSuggestions", listOf(JsonPrimitive(filterKey), JsonPrimitive(query))),
+        )
+
     suspend fun searchNovels(pluginId: String, query: String, pageNo: Int): List<NovelItem> {
         val raw = callMethod(
             pluginId,

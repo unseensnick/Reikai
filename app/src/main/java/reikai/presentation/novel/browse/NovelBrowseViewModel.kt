@@ -39,6 +39,7 @@ import reikai.novel.host.NovelItem
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.LnPluginLoadFailure
 import reikai.novel.source.NovelFilterState
+import reikai.novel.source.NovelFilters
 import reikai.novel.source.NovelListing
 import reikai.novel.source.NovelListingPagingSource
 import reikai.novel.source.NovelSearchPagingSource
@@ -263,6 +264,15 @@ class NovelBrowseViewModel(
     fun setFilterState(filters: NovelFilterState?) = state.update { it.copy(filterDraft = filters) }
 
     fun resetFilters() = state.update { it.copy(filterDraft = it.source?.filters?.defaultState()) }
+
+    private val suggestionLookup = FilterSuggestionLookup(viewModelScope) { key, query ->
+        (state.value.source?.filters as? NovelFilters.LnSchema)?.suggestions?.suggest(key, query).orEmpty()
+    }
+
+    /** The suggestions for what is being typed into one of the plugin's filters. */
+    val filterSuggestions: StateFlow<FilterSuggestions?> = suggestionLookup.shown
+
+    fun askFilterSuggestions(key: String, text: String) = suggestionLookup.ask(key, text)
 
     fun openFilterSheet() = state.update { it.copy(filterSheetOpen = true) }
     fun closeFilterSheet() = state.update { it.copy(filterSheetOpen = false) }

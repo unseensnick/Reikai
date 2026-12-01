@@ -52,6 +52,9 @@ internal fun NovelSourceFilterSheet(
     onApply: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    suggestions: FilterSuggestions? = null,
+    // Null when the plugin has no lookup, so its filters stay plain text fields.
+    onSuggestionQuery: ((key: String, text: String) -> Unit)? = null,
 ) {
     val entries = filters.orEmpty().mapNotNull { (k, v) -> (v as? JsonObject)?.let { k to it } }
     AdaptiveSheet(onDismissRequest = onDismiss) {
@@ -78,10 +81,14 @@ internal fun NovelSourceFilterSheet(
                 }
             }
             items(items = entries, key = { it.first }) { (key, schema) ->
+                val looksUp =
+                    onSuggestionQuery != null && (schema["autocomplete"] as? JsonPrimitive)?.booleanOrNull == true
                 NovelFilterItem(
                     schema = schema,
                     current = values[key] ?: schema["value"],
                     onValueChange = { value -> onValueChange(key, value) },
+                    suggestions = suggestions?.takeIf { it.filterKey == key }?.values.orEmpty(),
+                    onQuery = if (looksUp) { text -> onSuggestionQuery(key, text) } else null,
                 )
             }
         }
@@ -93,6 +100,8 @@ internal fun NovelFilterItem(
     schema: JsonObject,
     current: JsonElement?,
     onValueChange: (JsonElement) -> Unit,
+    suggestions: List<String> = emptyList(),
+    onQuery: ((String) -> Unit)? = null,
 ) {
     val label = schema.label()
     when (LnFilterType.of(schema["type"]?.jsonPrimitive?.contentOrNull)) {
@@ -137,10 +146,11 @@ internal fun NovelFilterItem(
             name = label,
             state = checkedValues(current).toImmutableList(),
             hint = "",
-            values = persistentListOf(),
+            values = suggestions.toImmutableList(),
             skipAutoFillTags = persistentListOf(),
             validPrefixes = persistentListOf(),
             onChange = { onValueChange(multiTextValue(it)) },
+            onQueryChange = onQuery,
         )
         null -> UnsupportedFilterRow(label)
     }
