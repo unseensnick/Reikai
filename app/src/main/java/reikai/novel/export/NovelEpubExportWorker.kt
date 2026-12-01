@@ -327,7 +327,7 @@ class NovelEpubExportWorker(
             enqueue: suspend () -> Unit,
         ): Boolean = startLock.withLock {
             val unfinishedWork = unfinished()
-            runCatching {
+            runCatchingCancellable {
                 ids.prune(unfinishedWork)
                 ids.write(work, novelIds)
             }
