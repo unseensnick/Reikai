@@ -60,17 +60,22 @@ class NovelDownloadProviderTest {
 
     /** The id leads, so the folder is found by it whatever follows; an app catalogue adds its language. */
     @ParameterizedTest(name = "{0} names its new folder {1}")
-    @CsvSource("tachiyomi:123, tachiyomi_123 (Novel Site EN)", "plugin, plugin (Plugin Site)", "unknown, unknown")
+    @CsvSource("tachiyomi:123, tachiyomi_123 [Novel Site EN]", "plugin, plugin [Plugin Site]", "unknown, unknown")
     fun `a new source folder is named by the id, then the source's name`(source: String, folder: String) {
         provider.sourceDirName(source) shouldBe folder
     }
 
-    /** A bare id is how 0.5.1 named every folder; a name after the id is whatever name the source had then. */
+    /**
+     * A bare id is how 0.5.1 named every folder; a name after the id is whatever name the source had then. Preview
+     * builds wrote `id (Name)` and `Name (LANG)`, which a plugin whose id is that name must never read as its own.
+     */
     @ParameterizedTest(name = "{1} reads the folder {0}: {2}")
     @CsvSource(
         "tachiyomi_123, tachiyomi:123, true",
-        "tachiyomi_123 (Old Name EN), tachiyomi:123, true",
-        "tachiyomi_123 (Novel Site EN), tachiyomi:12, false",
+        "tachiyomi_123 [Old Name EN], tachiyomi:123, true",
+        "tachiyomi_123 [Novel Site EN], tachiyomi:12, false",
+        "plugin (Plugin Site), plugin, false",
+        "plugin (EN), plugin, false",
     )
     fun `a source's folder is found by its id`(folder: String, source: String, found: Boolean) {
         File(root, "$folder/Old Title").mkdirs()
@@ -80,14 +85,42 @@ class NovelDownloadProviderTest {
     }
 
     /** Every reader has to pick the same one of two folders for one id, or a write lands where reads never look. */
+    // Listed named-first, since a disk that lists alphabetically would pass by its order alone
     @Test
     fun `a bare id folder wins over a named one for the same id`() {
-        listOf("tachiyomi_123" to "bare", "tachiyomi_123 (Novel Site EN)" to "named").forEach { (folder, text) ->
-            File(root, "$folder/Old Title").mkdirs()
-            File(root, "$folder/Old Title/${provider.chapterFileName(chapter)}").writeText(text)
+        val folders = listOf("tachiyomi_123 [Novel Site EN]", "tachiyomi_123").map { folderName ->
+            mockk<UniFile> {
+                every { name } returns folderName
+                every { isDirectory } returns true
+            }
         }
 
-        provider.readChapter(novel.copy(source = "tachiyomi:123"), chapter) shouldBe "bare"
+        sourceFoldersById(folders).getValue("tachiyomi_123").name shouldBe "tachiyomi_123"
+    }
+
+    /** A listing taken before a drop may miss what the drop was for, so it is used once and not kept. */
+    @Test
+    fun `a listing a drop overtook is read again at the next lookup`() {
+        lateinit var provider: NovelDownloadProvider
+        var listings = 0
+        val downloads = mockk<UniFile>(relaxed = true) {
+            every { listFiles() } answers {
+                if (++listings == 1) provider.dropFolderMap()
+                emptyArray()
+            }
+        }
+        provider = NovelDownloadProvider(
+            context = mockk(relaxed = true),
+            storageManager = mockk<StorageManager> { every { getNovelDownloadsDirectory() } returns downloads },
+            downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
+            libraryPreferences = libraryPreferences,
+            novelPreferences = novelPreferences,
+        )
+
+        provider.findNovelDir(novel)
+        provider.findNovelDir(novel)
+
+        listings shouldBe 2
     }
 
     /** A picked folder's failed listing reads as empty, and making a folder on it would twin the source's own. */
@@ -116,7 +149,7 @@ class NovelDownloadProviderTest {
 
         provider.writeChapter(plugin, chapter.copy(id = 8L, url = "/c/8", name = "Chapter 8"), "<p>two</p>")
 
-        root.list()!!.toList() shouldBe listOf("plugin (Plugin Site)")
+        root.list()!!.toList() shouldBe listOf("plugin [Plugin Site]")
     }
 
     private val novel = Novel.create().copy(id = 1L, source = "src", url = "/n", title = "Old Title")

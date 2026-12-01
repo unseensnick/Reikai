@@ -242,7 +242,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
 
     class NovelHalf : Half {
         override fun toString() = "novel"
-        override val sourceFolder = "tachiyomi_1 (src EN)"
+        override val sourceFolder = "tachiyomi_1 [src EN]"
         override val sharesSourceFolder = false
 
         private val novel = Novel.create().copy(id = 1L, source = "tachiyomi:1", url = "/n", title = "Title")

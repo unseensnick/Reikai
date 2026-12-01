@@ -58,15 +58,16 @@ class NovelDownloadProvider(
 
     /**
      * The name a new folder for [source] takes: its id, then its name as the seen record holds it now, an app
-     * catalogue's with its language (`tachiyomi_123 (Novel Site EN)`, `chikari (Chikari)`). The bare id when no
-     * name is recorded.
+     * catalogue's with its language (`tachiyomi_123 [Novel Site EN]`, `plugin [Plugin Site]`). The bare id when no
+     * name is recorded. The name goes in brackets, which preview builds never wrote, so none of their `Name (LANG)` or
+     * `id (Name)` folders reads as a source's; file names keep them under either non-ASCII setting.
      */
     fun sourceDirName(source: String): String {
         val key = sourceFolderKey(source)
         val identity = novelPreferences.seenNovelSources().get()[source]
         val name = identity?.name?.takeIf { it.isNotBlank() && it != source } ?: return key
         val lang = identity.lang?.takeIf { isNovelAppSourceId(source) && it.isNotBlank() }?.uppercase()
-        return folderName(if (lang != null) "$key ($name $lang)" else "$key ($name)")
+        return folderName(if (lang != null) "$key [$name $lang]" else "$key [$name]")
     }
 
     /** [label] made a valid file name under the current non-ASCII setting. */
@@ -140,13 +141,19 @@ class NovelDownloadProvider(
      */
     private fun novelDir(novel: Novel): UniFile? = synchronized(folderLock) {
         val root = downloadsDir ?: return null
-        val folders = sourceFolders(root) ?: return null
-        val sourceDir = folders[sourceFolderKey(novel.source)]
-            ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
-        val dir = sourceDir?.madeFolder(novelDirName(novel))
-        // A folder deleted outside the app since it was read makes nothing, so the root is read again next time
-        if (dir == null) dropFolderMap()
-        dir
+        // A miss, or a folder that makes nothing, may be a map gone stale since it was read (a folder made or
+        // deleted outside the app), so the root is read once more before a source folder is made
+        repeat(2) { attempt ->
+            val known = (sourceFolders(root) ?: return null)[sourceFolderKey(novel.source)]
+            if (known == null && attempt == 0) {
+                dropFolderMap()
+                return@repeat
+            }
+            val sourceDir = known ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
+            sourceDir?.madeFolder(novelDirName(novel))?.let { return it }
+            dropFolderMap()
+        }
+        null
     }
 
     /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */
@@ -245,12 +252,13 @@ class NovelDownloadProvider(
 
 /**
  * Each source's download folder in [listed], the novel download root's listing, keyed by the source id it is named
- * by ([NovelDownloadProvider.sourceFolderKey]): the bare id, as 0.5.1 named it, or the id followed by " (" and a
- * name. The key ends at the first " (", so `tachiyomi_12` never reads `tachiyomi_123 (Name)`. Where one id has two
- * folders the bare one wins, then the first by name, so every reader picks the same one.
+ * by ([NovelDownloadProvider.sourceFolderKey]): the bare id, as 0.5.1 named it, or the id followed by " [" and a
+ * name. The key ends at the first " [", so `tachiyomi_12` never reads `tachiyomi_123 [Novel Site]`, and an id holding
+ * " [" itself would never be found (no plugin or app id does). Where one id has two folders the bare one wins, then
+ * the first by name, so every reader picks the same one.
  */
 internal fun sourceFoldersById(listed: List<UniFile>): Map<String, UniFile> =
     listed.filter { it.isDirectory && !it.name.isNullOrBlank() }
         .sortedBy { it.name }
-        .groupBy { it.name!!.substringBefore(" (") }
+        .groupBy { it.name!!.substringBefore(" [") }
         .mapValues { (_, folders) -> folders.first() }

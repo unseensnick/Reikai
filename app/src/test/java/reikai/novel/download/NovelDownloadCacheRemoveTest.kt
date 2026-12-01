@@ -122,8 +122,8 @@ class NovelDownloadCacheRemoveTest {
     /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
     @Test
     fun `a chapter in a source folder named after its id and name is indexed`() = runTest {
-        File(root, "src (Src Site)/Novel").mkdirs()
-        File(root, "src (Src Site)/Novel/${provider.chapterFileName(kept)}").writeText("<p>text</p>")
+        File(root, "src [Src Site]/Novel").mkdirs()
+        File(root, "src [Src Site]/Novel/${provider.chapterFileName(kept)}").writeText("<p>text</p>")
 
         val cache = cache()
         advanceUntilIdle()
