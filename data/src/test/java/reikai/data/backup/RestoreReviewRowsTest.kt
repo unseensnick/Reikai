@@ -14,26 +14,28 @@ class RestoreReviewRowsTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `the review reads favourites only, marks the hidden and leaves text too long unread`(type: Type) = runTest {
-        withRows(type) { rows ->
-            val favorites = rows.favorites(type.stored, limit = 10, maxTextBytes = 5)
+    fun `the review reads favourites only, marks the hidden and merged and leaves text too long unread`(type: Type) =
+        runTest {
+            withRows(type) { rows ->
+                val favorites = rows.favorites(type.stored, limit = 10, maxTextBytes = 5)
 
-            favorites.map { it.id }.toSet() shouldBe setOf(1L, 2L)
-            favorites.single { it.id == 2L }.blocked shouldBe true
-            favorites.all { it.title == "Title" && it.author == null } shouldBe true
+                favorites.map { it.id }.toSet() shouldBe setOf(1L, 2L, 3L)
+                favorites.filter { it.blocked }.map { it.id }.toSet() shouldBe setOf(2L, 3L)
+                favorites.all { it.title == "Title" && it.author == null } shouldBe true
+            }
         }
-    }
 
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `the highest row id counts rows outside the library too`(type: Type) = runTest {
-        withRows(type) { rows -> rows.maxId(type.stored) shouldBe 3L }
+        withRows(type) { rows -> rows.maxId(type.stored) shouldBe 4L }
     }
 
     private suspend fun withRows(type: Type, block: suspend (RestoreReviewRowsImpl) -> Unit) {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             Database.Schema.create(driver).await()
-            // Two favourites and one row outside the library, all titled "Title" by an author too long to read.
+            // Three favourites (one hidden, one merged) and one row outside the library, all titled "Title" by an
+            // author too long to read.
             type.rows.forEach { driver.execute(null, it, 0).await() }
             block(RestoreReviewRowsImpl(DatabaseBindings.providesDatabase(driver)))
         }
@@ -51,9 +53,12 @@ class RestoreReviewRowsTest {
                 ) VALUES
                     (1, 1, '/a', 'Title', 'Author', 0, 0, '{}', 1, '', 0, 0, 0, 1),
                     (2, 2, '/a', 'Title', 'Author', 0, 0, '{}', 1, '', 0, 0, 0, 1),
-                    (3, 3, '/a', 'Title', 'Author', 0, 0, '{}', NULL, '', 0, 0, 0, 1)
+                    (3, 3, '/a', 'Title', 'Author', 0, 0, '{}', 1, '', 0, 0, 0, 1),
+                    (4, 4, '/a', 'Title', 'Author', 0, 0, '{}', NULL, '', 0, 0, 0, 1)
                 """.trimIndent(),
                 "INSERT INTO library_hidden_manga (manga_id) VALUES (2)",
+                "INSERT INTO merge_group (_id, content_type) VALUES (1, 0)",
+                "INSERT INTO merge_group_manga (group_id, manga_id) VALUES (1, 3)",
             ),
         ),
         NOVELS(
@@ -64,9 +69,12 @@ class RestoreReviewRowsTest {
                 VALUES
                     (1, 'a', '/a', 'Title', 'Author', 0, 0, 0, 1),
                     (2, 'b', '/a', 'Title', 'Author', 0, 0, 0, 1),
-                    (3, 'c', '/a', 'Title', 'Author', 0, 0, 0, NULL)
+                    (3, 'c', '/a', 'Title', 'Author', 0, 0, 0, 1),
+                    (4, 'd', '/a', 'Title', 'Author', 0, 0, 0, NULL)
                 """.trimIndent(),
                 "INSERT INTO library_hidden_novel (novel_id) VALUES (2)",
+                "INSERT INTO merge_group (_id, content_type) VALUES (1, 1)",
+                "INSERT INTO merge_group_novel (group_id, novel_id) VALUES (1, 3)",
             ),
         ),
     }
