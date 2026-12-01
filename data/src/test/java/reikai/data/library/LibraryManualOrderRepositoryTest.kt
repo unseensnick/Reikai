@@ -66,6 +66,7 @@ class LibraryManualOrderRepositoryTest {
         repository.upsert(listOf(place(ContentType.MANGA, 1, 0), place(ContentType.NOVELS, 1, 1)))
 
         repository.getForEntries(ContentType.MANGA, listOf(1)) shouldBe listOf(place(ContentType.MANGA, 1, 0))
+        repository.getForEntries(ContentType.NOVELS, listOf(1)) shouldBe listOf(place(ContentType.NOVELS, 1, 1))
     }
 
     @Test

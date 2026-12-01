@@ -95,14 +95,17 @@ class NovelLibraryRowsTest {
     /** Its badge reads Generic before and after, so only its registering can tell the rows to re-read its name. */
     @Test
     fun `the library's iconless plugin registering re-reads its name`() = runTest {
+        coEvery { sourceManager.identityOf(SOURCE) } returnsMany
+            listOf(LnSourceIdentity(name = "Plugin"), LnSourceIdentity(name = "Renamed"))
+        var shown: NovelLibraryRows.Rows? = null
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            rowsClass(backgroundScope).buildRows().collect {}
+            rowsClass(backgroundScope).buildRows().collect { shown = it }
         }
 
         registered.value = listOf(iconlessPlugin)
         advanceUntilIdle()
 
-        coVerify(exactly = 2) { sourceManager.identityOf(SOURCE) }
+        shown!!.items.single().sourceName shouldBe "renamed"
     }
 
     private val iconlessPlugin = mockk<NovelSource> {
