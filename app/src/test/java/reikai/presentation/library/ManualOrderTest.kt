@@ -188,6 +188,29 @@ class ManualOrderTest {
         dropped shouldBe listOf("B", "C", "A")
     }
 
+    /** Undo sends a section its old rows again, which a drag in another section must not reorder. */
+    @Test
+    fun `a drag in one section leaves another's undone order alone`() {
+        val order = ManualOrder(mockk(relaxed = true))
+        val other = listOf(row(4, "D"), row(5, "E"))
+        val rowsOf = { section: Any -> if (section == PAGE_SECTION) rows else other }
+        order.orderOf(PAGE_SECTION, rows)
+        order.orderOf(OTHER, other)
+        order.pressed(Offset.Zero)
+        order.longPressed()
+        order.move(keyOf(rows[0]), keyOf(rows[1]), rowsOf)
+        order.dragged(Offset(100f, 0f))
+        order.released(PAGE_SECTION, slop = 1f, ManualOrderDrag { _, _ -> }) {}
+        val undone = rows.toList()
+        rows = undone
+        order.pressed(Offset.Zero)
+        order.longPressed()
+
+        order.move(manualOrderKey(OTHER, other[0]), manualOrderKey(OTHER, other[1]), rowsOf)
+
+        order.orderOf(PAGE_SECTION, undone).map(::titleOf) shouldBe listOf("A", "B", "C")
+    }
+
     @Test
     fun `a tile outside a manual category keeps its own long press`() {
         show(draggable = false)
@@ -236,6 +259,7 @@ class ManualOrderTest {
     )
 
     private companion object {
+        const val OTHER = "other"
         const val LONG_PRESS_MS = 1_000L
         const val STEPS = 20
     }
