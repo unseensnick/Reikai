@@ -33,11 +33,10 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
     NovelImageSources.unwrapPictures(document)
 
     for (img in document.select("img")) {
-        // With no src, the widest candidate, since a stored copy is read at whatever width the device has.
-        // A data: src beside a srcset is a lazy-load placeholder, and the srcset holds the picture.
-        val widest = NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE).orEmpty()
-        val given = img.attr("src")
-        val src = if (given.isBlank() || NovelChapterAddress.isDataAddress(given)) widest else given
+        // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Its
+        // widest candidate, because a stored copy is read at whatever width the device has.
+        val given = img.attr("src").takeUnless { NovelChapterAddress.isDataAddress(it) }.orEmpty()
+        val src = NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE) ?: given
         if (src.isBlank()) continue
         val absolute = NovelChapterAddress.absolute(baseSite, src)
         // Suspending, so a pause cancels the fetch in flight and ends the loop, rather than fetching
