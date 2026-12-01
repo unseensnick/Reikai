@@ -84,7 +84,7 @@ class ReconcileMergedChapters(
      */
     suspend fun currentStitch(contentType: ContentType, groupId: Long): List<ChapterUnit> {
         stitchers.firstOrNull { it.contentType == contentType }?.let { stitcher ->
-            rebuildIfStale(stitcher, groupId, stitcher.rankings()[groupId])
+            rebuildIfStale(stitcher, groupId, stitcher.ranking(groupId))
         }
         return repository.getStitch(contentType, groupId)
     }

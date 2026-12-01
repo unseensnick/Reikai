@@ -9,6 +9,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
+import reikai.domain.merge.RankedMember
 import reikai.domain.merge.rankingStamps
 import reikai.domain.merge.storedUnitsOf
 import tachiyomi.domain.chapter.model.Chapter
@@ -79,8 +80,13 @@ class MangaGroupStitcher(
 
     /** The ranking stamps, each also naming the members on a gallery source: whether a source is one decides
      *  which chapters pair, and the answer moves when its extension or the gallery switch comes and goes. */
-    override suspend fun rankings(): Map<Long, String> {
-        val members = mergeGroupRepository.getRankedMangaMembers()
+    override suspend fun rankings(): Map<Long, String> = stamps(mergeGroupRepository.getRankedMangaMembers())
+
+    // Narrowed before the stamps, so one group's check classifies only its own members' sources
+    override suspend fun ranking(groupId: Long): String? =
+        stamps(mergeGroupRepository.getRankedMangaMembers().filter { it.groupId == groupId })[groupId]
+
+    private suspend fun stamps(members: List<RankedMember<Long>>): Map<Long, String> {
         val isGallery = members.map { it.sourceId }.distinct()
             .associateWith { GallerySources.isGallerySource(it, sourceManager) }
         val galleries = members.filter { isGallery.getValue(it.sourceId) }.groupBy({ it.groupId }, { it.memberId })
