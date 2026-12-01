@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -201,6 +202,8 @@ class NovelLibraryViewModel(
                 ContentType.NOVELS,
                 mergeGroupRepository,
                 reikaiLibraryPreferences,
+                // A novel stitch ranks each member's stored source, installed or not
+                flowOf(Unit),
             )
         }
     }

@@ -23,6 +23,7 @@ class StitchInputChangesTest {
         every { getLibraryMembershipsAsFlow(any()) } returns memberships
     }
     private val preferences = ReikaiLibraryPreferences(EmittingPreferenceStore())
+    private val installed = MutableStateFlow<Set<Long>>(setOf(1L))
 
     private fun reorderPreferredSources(type: ContentType) = when (type) {
         ContentType.MANGA -> preferences.preferredMangaSources.set(listOf(2L, 1L))
@@ -35,7 +36,7 @@ class StitchInputChangesTest {
     fun `reordering the preferred sources asks for a reconcile`(type: ContentType) = runTest {
         var emissions = 0
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            stitchInputChanges(type, repository, preferences).collect { emissions++ }
+            stitchInputChanges(type, repository, preferences, installed).collect { emissions++ }
         }
 
         reorderPreferredSources(type)
@@ -47,10 +48,22 @@ class StitchInputChangesTest {
     fun `a membership change still asks for a reconcile`() = runTest {
         var emissions = 0
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            stitchInputChanges(ContentType.MANGA, repository, preferences).collect { emissions++ }
+            stitchInputChanges(ContentType.MANGA, repository, preferences, installed).collect { emissions++ }
         }
 
         memberships.value = mapOf(1L to 10L, 2L to 10L)
+
+        emissions shouldBe 2
+    }
+
+    @Test
+    fun `installing a source asks for a reconcile`() = runTest {
+        var emissions = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            stitchInputChanges(ContentType.MANGA, repository, preferences, installed).collect { emissions++ }
+        }
+
+        installed.value = setOf(1L, 2L)
 
         emissions shouldBe 2
     }

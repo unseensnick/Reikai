@@ -283,6 +283,8 @@ class LibraryViewModel(
                 ContentType.MANGA,
                 mergeGroupRepository,
                 reikaiLibraryPreferences,
+                // Installing or dropping a gallery source changes which chapters pair
+                sourceManager.sources.map { sources -> sources.mapTo(HashSet()) { it.id } },
             )
         }
     }
