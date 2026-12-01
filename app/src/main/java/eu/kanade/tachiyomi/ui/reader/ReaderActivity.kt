@@ -119,6 +119,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress // RK
+import reikai.navigation.ReaderReturn // RK
 import reikai.presentation.components.copyPictureToClipboard
 import reikai.presentation.details.linkedDetailsIntent // RK
 import reikai.presentation.reader.ACTION_OPEN_NOVEL
@@ -910,11 +911,24 @@ class ReaderActivity : BaseActivity() {
                 runCatchingCancellable { graph.resolveEntryLink.await(url) }.getOrNull()
             }
             val target = lookup.awaitChapterLink()
-            if (target == null) {
-                openInBrowser(url.toUri())
-            } else {
-                val reader = this@ReaderActivity
-                startActivity(target.chapterIntent(reader) ?: linkedDetailsIntent(reader, target.entry))
+            val chapterIntent = target?.chapterIntent(this@ReaderActivity)
+            when {
+                target == null -> openInBrowser(url.toUri())
+                chapterIntent != null -> startActivity(chapterIntent)
+                else -> {
+                    // Leaving the series page reopens this chapter where it is, which incognito and a search
+                    // preview save nowhere else.
+                    val back = ReaderReturn(
+                        novelViewModel.novelId,
+                        engine.currentChapterId.value,
+                        novelViewModel.sourceScoped,
+                        novelViewModel.progress.value.hundredths,
+                    )
+                    startActivity(linkedDetailsIntent(this@ReaderActivity, target.entry, back))
+                    // Its clear-top would remove this reader without finish(), which runs the deferred deletions;
+                    // a reader that is its task's root stays, and the return clears the main screen above it.
+                    if (!isTaskRoot) finish()
+                }
             }
         }
     }

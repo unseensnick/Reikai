@@ -15,6 +15,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaRoute
 import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
+import reikai.navigation.ReaderReturn
 import reikai.novel.host.NovelItem
 import reikai.presentation.browse.catalogue.EntryBrowseRow
 import reikai.presentation.browse.item
@@ -30,10 +31,13 @@ import tachiyomi.i18n.MR
 // lands here rather than at each caller. DetailsRoutesGuardTest fails on a construction anywhere else.
 // A page is addressed by its row id, so a listing that has no row yet stores one before it opens.
 
-/** The details page of [this] entry; one since removed opens on a not-found page. */
-fun EntryId.detailsRoute(fromSource: Boolean = false): NavKey = when (this) {
-    is EntryId.Manga -> MangaRoute(rawId, fromSource)
-    is EntryId.Novel -> NovelRoute(rawId, fromSource)
+/**
+ * The details page of [this] entry; one since removed opens on a not-found page. [readerReturn] is the novel
+ * reader a chapter link opened it from, which leaving the page reopens.
+ */
+fun EntryId.detailsRoute(fromSource: Boolean = false, readerReturn: ReaderReturn? = null): NavKey = when (this) {
+    is EntryId.Manga -> MangaRoute(rawId, fromSource, readerReturn)
+    is EntryId.Novel -> NovelRoute(rawId, fromSource, readerReturn)
 }
 
 /**

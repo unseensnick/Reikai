@@ -3,6 +3,7 @@ package mihon.core.navigation
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 import reikai.navigation.NovelWebTarget
+import reikai.navigation.ReaderReturn
 
 @Serializable
 data object HomeRoute : NavKey
@@ -25,6 +26,7 @@ data class MangaNotesRoute(val mangaId: Long) : NavKey
 data class MangaRoute(
     val mangaId: Long,
     val fromSource: Boolean = false,
+    val readerReturn: ReaderReturn? = null, // RK
 ) : NavKey
 
 @Serializable

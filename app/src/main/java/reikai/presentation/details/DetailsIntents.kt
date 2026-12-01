@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelRepository
+import reikai.navigation.ReaderReturn
 import reikai.presentation.reader.putEntryId
 import reikai.util.MainActivityTarget
 import reikai.util.toOwnTask
@@ -15,8 +16,30 @@ import tachiyomi.core.common.util.lang.withIOContext
 
 internal const val ACTION_OPEN_LINK_DETAILS = "reikai.details.OPEN_LINK"
 
-internal fun linkedDetailsIntent(context: Context, entry: EntryId): Intent =
-    Intent(context, MainActivityTarget::class.java).setAction(ACTION_OPEN_LINK_DETAILS).putEntryId(entry).toOwnTask()
+internal fun linkedDetailsIntent(context: Context, entry: EntryId, back: ReaderReturn): Intent =
+    Intent(context, MainActivityTarget::class.java).setAction(ACTION_OPEN_LINK_DETAILS).putEntryId(entry)
+        .putExtra(EXTRA_RETURN_NOVEL, back.novelId)
+        .putExtra(EXTRA_RETURN_CHAPTER, back.chapterId)
+        .putExtra(EXTRA_RETURN_SOURCE_SCOPED, back.sourceScoped)
+        .putExtra(EXTRA_RETURN_POSITION, back.position)
+        .toOwnTask()
+
+/** The reader a [linkedDetailsIntent] came from, or null when it names none. */
+internal fun Intent.readerReturn(): ReaderReturn? {
+    val novelId = getLongExtra(EXTRA_RETURN_NOVEL, -1L).takeIf { it > 0L } ?: return null
+    val chapterId = getLongExtra(EXTRA_RETURN_CHAPTER, -1L).takeIf { it > 0L } ?: return null
+    return ReaderReturn(
+        novelId,
+        chapterId,
+        getBooleanExtra(EXTRA_RETURN_SOURCE_SCOPED, false),
+        getLongExtra(EXTRA_RETURN_POSITION, 0L),
+    )
+}
+
+private const val EXTRA_RETURN_NOVEL = "reikai.details.return_novel"
+private const val EXTRA_RETURN_CHAPTER = "reikai.details.return_chapter"
+private const val EXTRA_RETURN_SOURCE_SCOPED = "reikai.details.return_source_scoped"
+private const val EXTRA_RETURN_POSITION = "reikai.details.return_position"
 
 fun mangaDetailsIntent(context: Context, mangaId: Long): Intent =
     Intent(context, MainActivityTarget::class.java)

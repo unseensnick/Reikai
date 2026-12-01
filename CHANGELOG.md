@@ -222,7 +222,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Added
 
 - **Tap a novel search snippet to open the reader near that match.** It keeps your saved place, read status and History as they were until you scroll.
-- **Links inside novel chapters can open related novels in Reikai.**
+- **Links inside novel chapters can open related novels in Reikai.** Going back from the novel you opened returns you to the chapter where you tapped the link.
 - **Novel read aloud keeps going after you leave the reader, and its notification reopens the reader where it is speaking.** With Continue to the next chapter on it reads on through the next chapters; left paused for half an hour with the reader closed, it stops.
 - **Long-press a chapter in the reader's chapter list to select chapters and mark, bookmark, download or delete them, or mark everything before one as read.** The same bar as on the series screen.
 - **A novel can keep its own reading mode and chapter display, set from the reader settings sheet's For this series.** Settings -> Novel reader sets them for every other novel.

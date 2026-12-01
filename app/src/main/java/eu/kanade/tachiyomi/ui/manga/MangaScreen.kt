@@ -39,6 +39,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 import reikai.domain.library.tagAliasesFlow // RK
 import reikai.domain.source.SourceKey
+import reikai.navigation.ReaderReturn // RK
 import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
@@ -60,6 +61,7 @@ import reikai.presentation.details.detailsVolumeMoves // RK
 import reikai.presentation.details.editInfoDialog
 import reikai.presentation.details.keptForScreen // RK
 import reikai.presentation.details.openDownloadFolder
+import reikai.presentation.details.rememberDetailsLeave // RK
 import reikai.presentation.manga.EhRemoveFavoriteDialog
 import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.recommendation.browse.RelatedMangasBrowseRoute
@@ -73,11 +75,14 @@ import tachiyomi.domain.manga.model.MangaWithChapterCount
 fun MangaScreen(
     mangaId: Long,
     fromSource: Boolean,
+    readerReturn: ReaderReturn? = null, // RK
 ) {
     val navigator = LocalNavigator.current
     val setAssistUrl = LocalAssistUrl.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // RK: leaving a page a novel chapter's link opened reopens that reader
+    val leave = rememberDetailsLeave(EntryId.Manga(mangaId).detailsRoute(fromSource, readerReturn), readerReturn)
     // RK: no haptic read; upstream's MangaScreen composable that took it is replaced below
     val viewModel = assistedMetroViewModel<MangaViewModel, MangaViewModel.Factory> {
         create(mangaId = mangaId, isFromSource = fromSource)
@@ -85,7 +90,9 @@ fun MangaScreen(
 
     // RK: the E-Hentai root redirect opens the gallery's favorited copy in this screen's place
     LaunchedEffect(viewModel) {
-        viewModel.exhRootRedirects.collect { navigator.replace(EntryId.Manga(it).detailsRoute()) }
+        viewModel.exhRootRedirects.collect {
+            navigator.replace(EntryId.Manga(it).detailsRoute(readerReturn = readerReturn))
+        }
     }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -111,7 +118,7 @@ fun MangaScreen(
     // neutral state alone: it is mapped from the model's, so a loaded one means the model's is Success.
     val loaded = neutralState as? EntryDetailsScreenState.Loaded
     if (loaded == null) {
-        EntryDetailsNotLoaded(neutralState, navigator::pop)
+        EntryDetailsNotLoaded(neutralState, leave)
         return
     }
     // RK <--
@@ -141,7 +148,7 @@ fun MangaScreen(
             chapterSwipeStartAction = viewModel.chapterSwipeStartAction,
             chapterSwipeEndAction = viewModel.chapterSwipeEndAction,
             nav = EntryDetailsNavigation(
-                navigateUp = navigator::pop,
+                navigateUp = leave, // RK
                 // A specific source chip opens source scope; the All chip (null) opens group scope.
                 // Reads the model's state at the tap rather than capturing this emission's, so the
                 // lambda outlives an emission and the chapter rows can skip recomposing.

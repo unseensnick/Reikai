@@ -95,7 +95,7 @@ import reikai.presentation.track.EntryTrackSheetRoute
 fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<NovelRoute> { route ->
         LocalAssistContentManager.current.Provide(route) {
-            NovelScreen(route.novelId, route.fromSource)
+            NovelScreen(route.novelId, route.fromSource, route.readerReturn)
         }
     }
     entry<EntryCatalogueRoute> { route ->

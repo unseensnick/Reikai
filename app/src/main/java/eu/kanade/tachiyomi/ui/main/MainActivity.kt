@@ -139,6 +139,7 @@ import reikai.presentation.details.ACTION_OPEN_LINK_DETAILS // RK
 import reikai.presentation.details.detailsRoute // RK
 import reikai.presentation.details.legacyNovelToOpen
 import reikai.presentation.details.novelToOpen
+import reikai.presentation.details.readerReturn // RK
 import reikai.presentation.library.updateerror.UpdateErrorsRoute
 import reikai.presentation.local.importFiles
 import reikai.presentation.local.importedFiles
@@ -613,7 +614,7 @@ open class MainActivity : BaseActivity() { // RK
         // RK --> Reader links use the same source details route as external links.
         if (intent.action == ACTION_OPEN_LINK_DETAILS) {
             val entry = intent.readEntryId() ?: return false
-            navigator.push(entry.detailsRoute(fromSource = true))
+            navigator.push(entry.detailsRoute(fromSource = true, readerReturn = intent.readerReturn()))
             ready = true
             return true
         }

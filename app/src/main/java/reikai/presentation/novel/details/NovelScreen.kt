@@ -37,6 +37,7 @@ import reikai.domain.novel.model.NovelWithChapterCount
 import reikai.domain.novel.model.asNovelCover
 import reikai.domain.novel.model.withCustomInfo
 import reikai.domain.source.SourceKey
+import reikai.navigation.ReaderReturn
 import reikai.novel.export.epubFileName
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSettings
@@ -61,6 +62,7 @@ import reikai.presentation.details.detailsVolumeMoves
 import reikai.presentation.details.editInfoDialog
 import reikai.presentation.details.keptForScreen
 import reikai.presentation.details.openDownloadFolder
+import reikai.presentation.details.rememberDetailsLeave
 import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
@@ -78,14 +80,16 @@ data class NovelRoute(
     val novelId: Long,
     // Opened from a source listing: starts the synopsis expanded, and closes when incognito ends.
     val fromSource: Boolean = false,
+    val readerReturn: ReaderReturn? = null,
 ) : NavKey
 
 @Composable
-fun NovelScreen(novelId: Long, fromSource: Boolean) {
+fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? = null) {
     val navigator = LocalNavigator.current
     val setAssistUrl = LocalAssistUrl.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)
     }
@@ -119,7 +123,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean) {
     // the model's is Loaded too.
     val loaded = neutralState as? EntryDetailsScreenState.Loaded
     if (loaded == null) {
-        EntryDetailsNotLoaded(neutralState, navigator::pop)
+        EntryDetailsNotLoaded(neutralState, leave)
         return
     }
     val s = state as NovelDetailsState.Loaded
@@ -139,7 +143,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean) {
             chapterSwipeStartAction = s.chapterSwipeActions.start,
             chapterSwipeEndAction = s.chapterSwipeActions.end,
             nav = EntryDetailsNavigation(
-                navigateUp = navigator::pop,
+                navigateUp = leave,
                 onOpenChapter = { chapterId ->
                     // Route to the chapter's own source (a unified-list row keeps its owning
                     // novelId). The All chip opens group scope; a source chip opens source scope.

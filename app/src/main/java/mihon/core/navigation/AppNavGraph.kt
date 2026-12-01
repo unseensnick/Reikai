@@ -55,7 +55,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<MangaRoute> { route ->
         LocalAssistContentManager.current.Provide(route) {
-            MangaScreen(route.mangaId, route.fromSource)
+            MangaScreen(route.mangaId, route.fromSource, route.readerReturn) // RK
         }
     }
 
