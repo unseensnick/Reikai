@@ -246,6 +246,14 @@ class ReaderChapterListDialogTest {
         bar("Delete").assertExists()
     }
 
+    /** Each provider hands over the typed progress; this is where the sheet writes it under the title. */
+    @Test
+    fun `a started row says how far in reading got`() {
+        show(listOf(row(1).copy(progress = ChapterProgress.Pages(lastPageRead = 4, pageCount = 10)), row(2)))
+
+        compose.onNodeWithText("Page: 5/10").assertExists()
+    }
+
     @Test
     fun `a row that has begun offers mark as unread`() {
         show(
