@@ -98,6 +98,18 @@ class NovelDownloadProviderTest {
         sourceFoldersById(folders).getValue("tachiyomi_123").name shouldBe "tachiyomi_123"
     }
 
+    /** The provider keeps the folders it read, so a source folder made outside the app since must not be twinned. */
+    @Test
+    fun `a write after a source folder appeared outside the app uses that folder`() {
+        val plugin = novel.copy(source = "plugin")
+        provider.findNovelDir(plugin)
+        File(root, "plugin").mkdirs()
+
+        provider.writeChapter(plugin, chapter, "<p>text</p>")
+
+        root.list()!!.toList() shouldBe listOf("plugin")
+    }
+
     /** A listing taken before a drop may miss what the drop was for, so it is used once and not kept. */
     @Test
     fun `a listing a drop overtook is read again at the next lookup`() {

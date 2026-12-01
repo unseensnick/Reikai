@@ -25,6 +25,7 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
+import java.util.Locale
 
 /**
  * Resolves on-disk locations for downloaded novel chapter text, mirroring the manga [DownloadProvider]:
@@ -59,14 +60,14 @@ class NovelDownloadProvider(
     /**
      * The name a new folder for [source] takes: its id, then its name as the seen record holds it now, an app
      * catalogue's with its language (`tachiyomi_123 [Novel Site EN]`, `plugin [Plugin Site]`). The bare id when no
-     * name is recorded. The name goes in brackets, which preview builds never wrote, so none of their `Name (LANG)` or
-     * `id (Name)` folders reads as a source's; file names keep them under either non-ASCII setting.
+     * name is recorded. The name goes in brackets, which file names keep under either non-ASCII setting, so preview
+     * builds' `Name (LANG)` and `id (Name)` folders read as no source's, but for the residue downloads.md records.
      */
     fun sourceDirName(source: String): String {
         val key = sourceFolderKey(source)
         val identity = novelPreferences.seenNovelSources().get()[source]
         val name = identity?.name?.takeIf { it.isNotBlank() && it != source } ?: return key
-        val lang = identity.lang?.takeIf { isNovelAppSourceId(source) && it.isNotBlank() }?.uppercase()
+        val lang = identity.lang?.takeIf { isNovelAppSourceId(source) && it.isNotBlank() }?.uppercase(Locale.ROOT)
         return folderName(if (lang != null) "$key [$name $lang]" else "$key [$name]")
     }
 
@@ -201,20 +202,22 @@ class NovelDownloadProvider(
     /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
     fun deleteNovel(novel: Novel) {
         findNovelDir(novel)?.deleteTree()
-        // Under the folder lock: a picked folder's delete takes everything in it, so a write must not land between
-        synchronized(folderLock) {
-            if (downloadsDir?.let { findSourceDir(it, novel.source) }?.deleteIfEmpty(context) == true) dropFolderMap()
-        }
+        deleteSourceDirIfEmpty(novel.source)
     }
 
     /**
-     * Deletes the novel's folder, as [deleteNovel], when a trusted listing shows nothing left in it, checked and
+     * Deletes the novel's folder, as [deleteNovel], when [deleteIfEmpty] finds nothing left in it, checked and
      * deleted under the folder lock so a chapter written meanwhile keeps it. True when it went.
      */
     fun deleteNovelIfEmpty(novel: Novel): Boolean = synchronized(folderLock) {
-        if (findNovelDir(novel)?.listOrNull(context)?.isEmpty() != true) return false
-        deleteNovel(novel)
+        if (findNovelDir(novel)?.deleteIfEmpty(context) != true) return false
+        deleteSourceDirIfEmpty(novel.source)
         true
+    }
+
+    // Under the folder lock: a picked folder's delete takes everything in it, so a write must not land between
+    private fun deleteSourceDirIfEmpty(source: String) = synchronized(folderLock) {
+        if (downloadsDir?.let { findSourceDir(it, source) }?.deleteIfEmpty(context) == true) dropFolderMap()
     }
 
     /**
