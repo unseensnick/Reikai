@@ -30,8 +30,18 @@ class WebViewFetcherTest {
 
     @Test
     fun aPageStillOpeningIsNotEvictedForAnotherSite() {
-        // One more site than the page cap, all at once, so the last page opens while the first waits to be ready.
-        val servers = List(WebViewFetcher.MAX_PAGES + 1) { LoopbackServer { _, _ -> LoopbackServer.ok("site") } }
+        // One more site than the page cap, all at once. The first sites hold their fetch's answer until the last
+        // site's fetch arrives, so every earlier page is still busy when the last one opens and needs a slot.
+        val lastFetched = CountDownLatch(1)
+        val servers = List(WebViewFetcher.MAX_PAGES + 1) { index ->
+            val last = index == WebViewFetcher.MAX_PAGES
+            LoopbackServer { line, _ ->
+                if (line.startsWith("GET /x ")) {
+                    if (last) lastFetched.countDown() else lastFetched.await(60, TimeUnit.SECONDS)
+                }
+                LoopbackServer.ok("site")
+            }
+        }
         val start = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(servers.size)
         val codes = servers.map { server ->
