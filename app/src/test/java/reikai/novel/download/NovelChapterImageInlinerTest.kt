@@ -99,6 +99,31 @@ class NovelChapterImageInlinerTest {
         fetched shouldBe listOf("https://site.example/a-1600.jpg")
     }
 
+    /** The widest candidate over the cap takes the same path as one that is gone. */
+    @Test
+    fun `an image whose widest candidate is gone is stored from its src`() = runTest {
+        val widestGone = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().url.encodedPath == "/a-1600.jpg") {
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("Gone")
+                        .body(ByteArray(0).toResponseBody()).build()
+                } else {
+                    chain.proceed(chain.request())
+                }
+            }
+            .addInterceptor(client.interceptors.single())
+            .build()
+
+        val stored = inlineChapterImages(
+            """<img src="/a.jpg" srcset="/a-1600.jpg 1600w">""",
+            "https://site.example/chapter/1",
+            NovelImageClient(widestGone, headersOf()),
+        )
+
+        (fetched to Jsoup.parse(stored).selectFirst("img")!!.attr("src")) shouldBe
+            (listOf("https://site.example/a.jpg") to "data:image/png;base64,AQID")
+    }
+
     /** Both readers show a srcset over src, and a lazy loader leaves its placeholder in src. */
     @ParameterizedTest
     @ValueSource(

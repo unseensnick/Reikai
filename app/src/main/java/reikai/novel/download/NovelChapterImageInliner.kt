@@ -34,33 +34,39 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
 
     for (img in document.select("img")) {
         // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Its
-        // widest candidate, because a stored copy is read at whatever width the device has.
+        // widest candidate, because a stored copy is read at whatever width the device has; src when that one
+        // is over the cap or gone, so a real src still beats leaving the picture remote.
         val given = img.attr("src").takeUnless { NovelChapterAddress.isDataAddress(it) }.orEmpty()
-        val src = NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE) ?: given
-        if (src.isBlank()) continue
-        val absolute = NovelChapterAddress.absolute(baseSite, src)
-        // Suspending, so a pause cancels the fetch in flight and ends the loop, rather than fetching
-        // every picture left for a result the cancelled drain throws away.
-        runCatchingCancellable {
-            images.newCall(absolute).await().use { response ->
-                if (!response.isSuccessful) return@use
-                val body = response.body
-                // Bound the read itself, not just the post-read size: a lying or unknown (-1)
-                // content-length would otherwise let body.bytes() pull an arbitrarily large image
-                // fully into memory before any size check could reject it.
-                if (body.contentLength() > MAX_INLINE_BYTES) return@use
-                val source = body.source()
-                source.request(MAX_INLINE_BYTES + 1)
-                if (source.buffer.size > MAX_INLINE_BYTES) return@use
-                val mime = response.header("Content-Type")?.substringBefore(';')?.takeIf { it.startsWith("image/") }
-                val address = inlinedImageAddress(source.readByteArray(), mime) ?: return@use
-                img.attr("src", address)
-                dropCandidates(img)
-            }
-        }
+        listOfNotNull(NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE), given)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .firstOrNull { inline(img, NovelChapterAddress.absolute(baseSite, it), images) }
     }
     return document.body().html()
 }
+
+/** Stores the picture at [address] in [img] as a `data:` address; false, leaving [img] as it was, when it cannot. */
+private suspend fun inline(img: Element, address: String, images: NovelImageClient): Boolean =
+    // Suspending, so a pause cancels the fetch in flight and ends the loop, rather than fetching
+    // every picture left for a result the cancelled drain throws away.
+    runCatchingCancellable {
+        images.newCall(address).await().use { response ->
+            if (!response.isSuccessful) return@use false
+            val body = response.body
+            // Bound the read itself, not just the post-read size: a lying or unknown (-1)
+            // content-length would otherwise let body.bytes() pull an arbitrarily large image
+            // fully into memory before any size check could reject it.
+            if (body.contentLength() > MAX_INLINE_BYTES) return@use false
+            val source = body.source()
+            source.request(MAX_INLINE_BYTES + 1)
+            if (source.buffer.size > MAX_INLINE_BYTES) return@use false
+            val mime = response.header("Content-Type")?.substringBefore(';')?.takeIf { it.startsWith("image/") }
+            val inlined = inlinedImageAddress(source.readByteArray(), mime) ?: return@use false
+            img.attr("src", inlined)
+            dropCandidates(img)
+            true
+        }
+    }.getOrDefault(false)
 
 /**
  * A picture as a `data:` address a chapter carries in itself, or null when it is empty or over the cap a
