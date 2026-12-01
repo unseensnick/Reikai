@@ -134,34 +134,19 @@ class NovelDownloadProvider(
     // Held while a folder is found or made, so a page save and a download making one at once never make "X (1)"
     private val folderLock = Any()
 
-    private fun novelDir(novel: Novel): UniFile? = novelDir(novel.source, novelDirName(novel))
-
     /**
-     * [source]'s series folder [dirName], found or made with its source folder under the one lock every folder made
-     * here takes. Null when the root's listing cannot be trusted, so a source never gets a second folder.
+     * The novel's series folder, found or made with its source folder under the one lock every folder made here
+     * takes. Null when the root's listing cannot be trusted, so a source never gets a second folder.
      */
-    fun novelDir(source: String, dirName: String): UniFile? = synchronized(folderLock) {
+    private fun novelDir(novel: Novel): UniFile? = synchronized(folderLock) {
         val root = downloadsDir ?: return null
         val folders = sourceFolders(root) ?: return null
-        val sourceDir = folders[sourceFolderKey(source)]
-            ?: root.createDirectory(sourceDirName(source)).also { dropFolderMap() }
-        val dir = sourceDir?.madeFolder(dirName)
+        val sourceDir = folders[sourceFolderKey(novel.source)]
+            ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
+        val dir = sourceDir?.madeFolder(novelDirName(novel))
         // A folder deleted outside the app since it was read makes nothing, so the root is read again next time
         if (dir == null) dropFolderMap()
         dir
-    }
-
-    /**
-     * Renames [folder] to [source]'s new folder name when a fresh trusted listing shows [source] has no folder yet,
-     * under the folder lock, so no write makes one meanwhile. False when it has one, the listing fails, or the
-     * rename did not produce exactly that name.
-     */
-    fun adoptAsSourceDir(folder: UniFile, source: String): Boolean = synchronized(folderLock) {
-        dropFolderMap()
-        val root = downloadsDir ?: return false
-        val folders = sourceFolders(root) ?: return false
-        if (sourceFolderKey(source) in folders) return false
-        folder.rename(sourceDirName(source)).also { dropFolderMap() }
     }
 
     /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */

@@ -75,23 +75,6 @@ class NovelPreferences(
         deserializer = { decodeSeenNovelSources(it) },
     )
 
-    /**
-     * How many times a novel download folder re-home was asked for since the last run settled them, 0 when none is
-     * owed. Device state. A count rather than a flag, so a mark made during a run outlives that run's settle.
-     */
-    fun novelDownloadRehomeMarks() =
-        preferenceStore.getInt(Preference.appStateKey("novel_download_rehome_marks"), 0)
-
-    /** Owes the novel download re-home one more run. */
-    fun markDownloadRehomeOwed() = synchronized(rehomeLock) {
-        novelDownloadRehomeMarks().let { it.set(it.get() + 1) }
-    }
-
-    /** Settles the re-home a run began at [marks], unless a mark was made since. */
-    fun settleDownloadRehome(marks: Int) = synchronized(rehomeLock) {
-        novelDownloadRehomeMarks().let { if (it.get() == marks) it.set(0) }
-    }
-
     /** Icons for a novel app whose own icon shows nothing, gathered from the store and repo listings. */
     fun novelIconHints() = preferenceStore.getObjectFromString(
         key = "novel_icon_hints",
@@ -781,9 +764,6 @@ class NovelPreferences(
     )
 
     companion object {
-        // Marks come from a restore, a newly seen source and the migration, each on its own thread
-        private val rehomeLock = Any()
-
         private val metadataMapSerializer =
             MapSerializer(String.serializer(), LnInstalledPluginMetadata.serializer())
         private val seenSourcesMapSerializer =

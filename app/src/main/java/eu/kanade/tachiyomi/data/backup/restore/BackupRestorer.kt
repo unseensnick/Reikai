@@ -80,7 +80,6 @@ import reikai.domain.merge.GatherGroupViewerFlags
 import reikai.domain.merge.MergeGroupReconstruction
 import reikai.domain.merge.PrefEraGrouping
 import reikai.domain.merge.ReconcileMergedChapters
-import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.withDisplayBitFromSort
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.font.NovelFontManager
@@ -121,7 +120,6 @@ class BackupRestorer(
     private val feedRestorer: FeedRestorer,
     private val reconcileMergedChapters: ReconcileMergedChapters,
     private val novelDownloadCache: NovelDownloadCache,
-    private val novelPreferences: NovelPreferences,
     private val adultContentChecker: AdultContentChecker,
     private val transactions: Transactions,
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
@@ -162,9 +160,6 @@ class BackupRestorer(
         // than waiting for the next library update, because a fresh install marks every migration done
         // without running it, so nothing else fills it in. A restore that fails or is cancelled midway
         // has already written groups and chapters, so it is stitched too.
-        // RK: restored novel rows can name folders a preview build labelled, so the next launch re-homes them; owed
-        // first, since a restore that fails midway has already written rows
-        if (options.libraryEntries) novelPreferences.markDownloadRehomeOwed()
         reconcileMergedChapters.afterPass { restoreFromFile(uri, options, trusted) } // RK: trusted
 
         // Invalidate download cache to ensure UI reflects any restored downloads

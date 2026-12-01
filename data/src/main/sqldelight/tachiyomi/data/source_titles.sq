@@ -12,8 +12,3 @@ SELECT title
 FROM novels
 WHERE source IN :sources
 AND _id != :novelId;
-
--- Every source a novel row names, library or not, so the download folder re-home knows the seen record is whole.
-novelSources:
-SELECT DISTINCT source
-FROM novels;

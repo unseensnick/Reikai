@@ -494,15 +494,6 @@ class PreferenceRestorerTest {
         )
     }
 
-    /** A reinstalled preview user's restored folders may still sit under labels, which only the re-home reads. */
-    @Test
-    @DisplayName("a restore of the seen sources owes the novel download re-home")
-    fun restoreOwesTheRehome() = runTest {
-        restoreString(novelPreferences.seenNovelSources().key(), """{"b":{"name":"B"}}""")
-
-        novelPreferences.novelDownloadRehomeMarks().get() shouldBe 1
-    }
-
     @Test
     @DisplayName("a live preference is still restored")
     fun aLivePreferenceIsRestored() = runTest {

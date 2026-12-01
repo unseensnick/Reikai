@@ -10,7 +10,4 @@ interface SourceTitlesRepository {
     suspend fun otherMangaTitles(sourceIds: Collection<Long>, mangaId: Long): List<String>
 
     suspend fun otherNovelTitles(sources: Collection<String>, novelId: Long): List<String>
-
-    /** Every source a novel row names, library or not. */
-    suspend fun novelSources(): Set<String>
 }
