@@ -93,8 +93,16 @@ class NovelDownloadProvider(
             val renamed = labels.keys.filter { onDisk[it] != labels[it] }
             val leaving = titlesLeavingSharedFolders(renamed, onDisk, labels)
             synchronized(folderLock) {
+                // A source the record holds at its bare id is one the upgrade could not merge into its taken label
                 val unfinished =
-                    renameSourceFolders(renamed, from = { onDisk[it] ?: it }, to = { labels.getValue(it) }, leaving)
+                    renameSourceFolders(renamed, from = { onDisk[it] ?: it }, to = { labels.getValue(it) }, leaving) +
+                        mergeSourceFolders(
+                            renamed.filter {
+                                onDisk[it] == it
+                            },
+                            from = { it },
+                            to = { labels.getValue(it) },
+                        )
                 folderLabels = labels
                 // A source whose titles are left to move keeps its old label on record, so the next launch moves them
                 val applied = labels - unfinished + unfinished.mapNotNull { s -> onDisk[s]?.let { s to it } }
@@ -123,7 +131,7 @@ class NovelDownloadProvider(
      * Moves each of [sources]' folders from its bare id to its label, merging it into a folder of that name already
      * taken, as an upgrade from id-named folders needs. Under [folderLock], so a label swap cannot land between
      * reading a source's label and moving its folder there. A source left unfinished is recorded at its bare id, since
-     * the migration never runs again and [sourceFolders] moves only what the record says is elsewhere.
+     * the migration never runs again: [sourceFolders] renames or merges it from there on a later launch.
      */
     fun moveIdFolders(sources: Collection<String>) = synchronized(folderLock) {
         val unfinished = renameSourceFolders(sources, from = { it }, to = ::sourceFolderLabel) +

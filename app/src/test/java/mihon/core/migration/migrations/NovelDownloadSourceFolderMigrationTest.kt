@@ -2,10 +2,17 @@ package mihon.core.migration.migrations
 
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.util.storage.DiskUtil
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import mihon.core.migration.MigrationContext
 import org.junit.jupiter.api.AfterEach
@@ -50,10 +57,13 @@ class NovelDownloadSourceFolderMigrationTest {
 
     private val migration by lazy { migration(UniFile.fromFile(root)) }
 
-    private fun migration(downloads: UniFile?): NovelDownloadSourceFolderMigration {
-        val provider = NovelDownloadProvider(
-            scope = testAppScope(),
-            context = mockk(),
+    private fun migration(downloads: UniFile?, scope: CoroutineScope = testAppScope()) =
+        NovelDownloadSourceFolderMigration(novelPreferences, provider(downloads, scope), cache = mockk(relaxed = true))
+
+    private fun provider(downloads: UniFile?, scope: CoroutineScope) =
+        NovelDownloadProvider(
+            scope = scope,
+            context = mockk(relaxed = true),
             storageManager = mockk<StorageManager> {
                 every { getNovelDownloadsDirectory() } returns downloads
                 every { changes } returns MutableSharedFlow()
@@ -63,7 +73,32 @@ class NovelDownloadSourceFolderMigrationTest {
             novelPreferences = novelPreferences,
             sourceTitles = mockk(relaxed = true),
         )
-        return NovelDownloadSourceFolderMigration(novelPreferences, provider, cache = mockk(relaxed = true))
+
+    /** The free-space floor stops the merge; the label is recorded only once a later launch has finished it. */
+    @Test
+    fun `a merge the upgrade left at the free-space floor finishes on the next launch`() = runTest {
+        File(root, "tachiyomi_1/A").mkdirs()
+        File(root, "tachiyomi_2/B").mkdirs()
+        File(root, "tachiyomi_2/B/Ch 1.html").writeText("<p>text</p>")
+        mockkObject(DiskUtil)
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
+        val upgrade = CoroutineScope(StandardTestDispatcher(testScheduler))
+        migration(UniFile.fromFile(root), upgrade)(MigrationContext(dryrun = false, previousVersion = 206))
+        advanceUntilIdle()
+        upgrade.cancel()
+        val afterUpgrade = novelPreferences.downloadFolderLabels().get()["tachiyomi:2"]
+
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
+        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)))
+        advanceUntilIdle()
+        unmockkObject(DiskUtil)
+
+        listOf(
+            afterUpgrade,
+            File(root, "Foo (EN)/B/Ch 1.html").isFile,
+            novelPreferences.downloadFolderLabels().get()["tachiyomi:2"],
+        ) shouldBe
+            listOf("tachiyomi:2", true, "Foo (EN)")
     }
 
     /** The migration never runs again, so a folder it could not read is left to the rename every launch runs. */
