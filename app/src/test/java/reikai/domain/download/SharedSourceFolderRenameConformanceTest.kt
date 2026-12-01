@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
@@ -91,15 +92,59 @@ class SharedSourceFolderRenameConformanceTest {
         MangaSharedFolderRenameHalf().rename(UniFile.fromFile(root)!!, ownTitles) shouldBe false
     }
 
+    /**
+     * A rename the move never finished is left unrecorded on both types, so the next launch tries it again: the
+     * manga stub keeps its old name, the novel source its old folder label.
+     */
+    @ParameterizedTest(name = "{0}, {1}")
+    @MethodSource("unfinishedRenames")
+    fun `a source rename whose folder cannot be read or renamed stays unrecorded`(
+        half: SharedFolderRenameHalf,
+        case: String,
+    ) = runTest {
+        val downloads = when (case) {
+            "no downloads folder" -> null
+            "an unreadable downloads folder" -> mockk<UniFile> { every { listFiles() } returns null }
+            else -> unrenameable()
+        }
+
+        with(half) { recordsLoneRename(downloads) } shouldBe false
+    }
+
+    /** A downloads folder holding source 1's "Foo (EN)", whose rename the provider refuses. */
+    private fun unrenameable(): UniFile {
+        val root = mockk<UniFile> {
+            every { uri } returns mockk()
+            every { findFile(any()) } returns null
+        }
+        val folder = mockk<UniFile> {
+            every { name } returns "Foo (EN)"
+            every { isDirectory } returns true
+            every { parentFile } returns root
+            every { renameTo(any()) } returns false
+        }
+        every { root.listFiles() } returns arrayOf(folder)
+        return root
+    }
+
     companion object {
         @JvmStatic
         fun halves() = listOf(MangaSharedFolderRenameHalf(), NovelSharedFolderRenameHalf())
+
+        @JvmStatic
+        fun unfinishedRenames() = halves().flatMap { half ->
+            listOf("no downloads folder", "an unreadable downloads folder", "a rename that fails")
+                .map { Arguments.of(half, it) }
+        }
     }
 }
 
 interface SharedFolderRenameHalf {
     /** Renames source 1 from "Foo" to "Foo2"; source 2, also "Foo" in English, keeps its name. */
     suspend fun TestScope.renameFooToFoo2(downloads: UniFile, ownTitles: SourceTitlesRepository)
+
+    /** Renames source 1, which shares its folder with no one, from "Foo" to "Foo2": whether the rename is recorded. */
+    suspend fun TestScope.recordsLoneRename(downloads: UniFile?): Boolean
 }
 
 class MangaSharedFolderRenameHalf : SharedFolderRenameHalf {
@@ -109,21 +154,25 @@ class MangaSharedFolderRenameHalf : SharedFolderRenameHalf {
         rename(downloads, ownTitles)
     }
 
+    override suspend fun TestScope.recordsLoneRename(downloads: UniFile?) =
+        rename(downloads, mockk(relaxed = true), shared = false)
+
     /** Whether the move finished, which decides whether the source manager records the new name. */
-    suspend fun rename(downloads: UniFile, ownTitles: SourceTitlesRepository): Boolean {
+    suspend fun rename(downloads: UniFile?, ownTitles: SourceTitlesRepository, shared: Boolean = true): Boolean {
         val old = StubSource(id = 1L, lang = "en", name = "Foo")
         val renamed = StubSource(id = 1L, lang = "en", name = "Foo2")
+        val other = StubSource(id = 2L, lang = "en", name = "Foo").takeIf { shared }
         val manager = DownloadManager(
             context = mockk(relaxed = true),
             provider = mockk {
-                coEvery { findSourceDir(old) } returns downloads.findFile("Foo (EN)")
+                every { downloadsDir } returns downloads
                 every { getSourceDirName(any()) } answers { firstArg<StubSource>().toString() }
                 every { getMangaDirName(any()) } answers { firstArg() }
             },
             cache = mockk(relaxed = true),
             getCategories = mockk(),
             sourceManager = mockk {
-                coEvery { getAll() } returns listOf(renamed, StubSource(id = 2L, lang = "en", name = "Foo"))
+                coEvery { getAll() } returns listOfNotNull(renamed, other)
                 coEvery { getStubSources() } returns emptyList()
             },
             downloadPreferences = mockk(),
@@ -168,5 +217,27 @@ class NovelSharedFolderRenameHalf : SharedFolderRenameHalf {
 
         seen("Foo2")
         advanceUntilIdle()
+    }
+
+    /** The label is what the next launch compares against, and a source left unfinished keeps its old one. */
+    override suspend fun TestScope.recordsLoneRename(downloads: UniFile?): Boolean {
+        val libraryPreferences = LibraryPreferences(EmittingPreferenceStore())
+        val novelPreferences = NovelPreferences(EmittingPreferenceStore()).apply {
+            seenNovelSources().set(mapOf("tachiyomi:1" to LnSourceIdentity(name = "Foo", lang = "en")))
+        }
+        val provider = NovelDownloadProvider(
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler)),
+            context = mockk(relaxed = true),
+            storageManager = mockk<StorageManager> {
+                every { getNovelDownloadsDirectory() } returns downloads
+                every { changes } returns MutableSharedFlow()
+            },
+            downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
+            libraryPreferences = libraryPreferences,
+            novelPreferences = novelPreferences,
+            sourceTitles = mockk(relaxed = true),
+        )
+
+        return "tachiyomi:1" !in provider.renameSourceFolders(listOf("tachiyomi:1"), { "Foo (EN)" }, { "Foo2 (EN)" })
     }
 }

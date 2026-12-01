@@ -133,8 +133,9 @@ class NovelDownloadProvider(
      * Moves each of [sources]' folders from the label [from] gives it to the one [to] gives it, where the old one
      * exists and the new one is free; a taken name leaves the folder where it is, its downloads unread but kept. A
      * source in [leavingShared] shares its folder with one that stays, so only its own titles move, those named.
-     * Returns the sources whose move is not done yet: every one when the downloads folder cannot be listed, since a
-     * failed lookup reads as no folder to move, and those in [leavingShared] whose titles are not all moved.
+     * Returns the sources whose move is not done yet, which keep their old label: every one when the downloads folder
+     * is missing or cannot be listed, since a failed lookup reads as no folder to move, a folder whose rename failed,
+     * and one in [leavingShared] whose titles are not all moved.
      */
     fun renameSourceFolders(
         sources: Collection<String>,
@@ -142,7 +143,7 @@ class NovelDownloadProvider(
         to: (String) -> String,
         leavingShared: Map<String, List<String>> = emptyMap(),
     ): Set<String> {
-        val root = downloadsDir ?: return emptySet()
+        val root = downloadsDir ?: return sources.toSet()
         val listed = root.listOrNull(context) ?: return sources.toSet()
         val unfinished = mutableSetOf<String>()
         sources.forEach { source ->
@@ -157,7 +158,7 @@ class NovelDownloadProvider(
             }
             // No other entry is named onto a source folder, so only a taken name keeps it in place
             if (!movesDownloadFolder(folder, target, emptyList())) return@forEach
-            folder.rename(target)
+            if (!folder.rename(target)) unfinished += source
         }
         return unfinished
     }
