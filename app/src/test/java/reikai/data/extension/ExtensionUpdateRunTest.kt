@@ -132,6 +132,32 @@ class ExtensionUpdateRunTest {
     }
 
     @Test
+    fun `a run cancelled before it suspends leaves the next Update all's updates to that run`() = runTest {
+        lateinit var run: ExtensionUpdateRun
+        var counted = false
+        // The first run is cancelled and replaced while it reads the counts, and carries on without suspending
+        // into the loop that picks the next update.
+        run = ExtensionUpdateRun(
+            this,
+            tasks,
+            {
+                if (!counted) {
+                    counted = true
+                    run.cancelAll()
+                    run.start(listOf(task("c")))
+                }
+                emptyMap()
+            },
+            testScheduler.timeSource,
+        )
+        run.start(listOf(task("a")))
+
+        advanceUntilIdle()
+
+        started shouldContainExactly listOf("c")
+    }
+
+    @Test
     fun `a single install clears the extension's error from an earlier run`() = runTest {
         val run = run()
         run.start(listOf(task("bad", fails = true)))

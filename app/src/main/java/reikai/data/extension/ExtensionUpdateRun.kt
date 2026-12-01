@@ -118,7 +118,7 @@ class ExtensionUpdateRun(
     private suspend fun run() = taskProgress.during(AppTask.EXTENSION_UPDATE) {
         val self = currentCoroutineContext()[Job]
         try {
-            runQueue()
+            runQueue(self)
         } finally {
             // Still marked running only if this run failed: an ordinary end and Cancel all clear it, and a newer
             // run holds a different job. A failed run must not leave every later Update all queued behind it.
@@ -132,7 +132,7 @@ class ExtensionUpdateRun(
         }
     }
 
-    private suspend fun runQueue() {
+    private suspend fun runQueue(self: Job?) {
         synchronized(lock) {
             // A child cancelled before it ran never reached its decrement; the last run's job has ended by now.
             inFlight = 0
@@ -152,7 +152,10 @@ class ExtensionUpdateRun(
             while (true) {
                 slots.acquire()
                 // Picked when a slot frees, so an update added mid-run still goes by its use.
+                // A cancelled run reaches here when nothing it ran suspended, and must not take a newer run's update:
+                // its launch would never run, leaving the update marked unfinished for good.
                 val next = synchronized(lock) {
+                    if (job !== self) return@synchronized null
                     pending.maxByOrNull { task -> task.sources.sumOf { uses[it] ?: 0L } }
                         ?.also { pending.remove(it) }
                         ?.also { inFlight++ }
