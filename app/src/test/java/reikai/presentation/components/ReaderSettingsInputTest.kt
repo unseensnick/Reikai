@@ -59,6 +59,14 @@ class ReaderSettingsInputTest {
         parseStepperInput(stepperInputText(text, scale = 10), scale = 10, range = first..last) shouldBe tenths
     }
 
+    /** An Arabic locale writes the row, and so the dialog's starting text, in its own digits and decimal mark. */
+    @Test
+    fun `a tenths value in Arabic digits keeps its decimal`() {
+        val text = stepperInputText("١٫٥", scale = 10)
+
+        parseStepperInput(text, scale = 10, range = 8..50) shouldBe 15
+    }
+
     @Test
     fun `a whole-number stepper keeps digits only`() {
         stepperInputText("1,5.", scale = 1) shouldBe "15"

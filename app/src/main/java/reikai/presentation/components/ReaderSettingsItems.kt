@@ -29,6 +29,8 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import reikai.presentation.icons.ReikaiIcons
 import reikai.presentation.icons.Remove
+import reikai.util.asciiDecimal
+import reikai.util.isDecimalMark
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.SettingsItemsPaddings
 import tachiyomi.presentation.core.i18n.stringResource
@@ -156,14 +158,14 @@ private fun StepperInputDialog(
     )
 }
 
-/** What the stepper's field keeps of [text]: digits, and a decimal point or comma where [scale] allows one,
- *  since a comma-decimal keyboard types the comma the locale-formatted row shows. */
+/** What the stepper's field keeps of [text]: digits, and a decimal mark where [scale] allows one,
+ *  since a keyboard types the mark the locale-formatted row shows. */
 internal fun stepperInputText(text: String, scale: Int): String =
-    text.filter { it.isDigit() || (scale > 1 && (it == '.' || it == ',')) }
+    text.filter { it.isDigit() || (scale > 1 && isDecimalMark(it)) }
 
 /** What a person types for a stepper holding [range] in units of 1/[scale], or null for anything outside it. */
 internal fun parseStepperInput(input: String, scale: Int, range: IntRange): Int? =
-    input.replace(',', '.').toFloatOrNull()?.let { (it * scale).roundToInt() }?.takeIf { it in range }
+    asciiDecimal(input).toFloatOrNull()?.let { (it * scale).roundToInt() }?.takeIf { it in range }
 
 /** [value] as the dialog writes it, in the default locale's decimal mark, as the row's label is. */
 internal fun unscaled(value: Int, scale: Int): String =

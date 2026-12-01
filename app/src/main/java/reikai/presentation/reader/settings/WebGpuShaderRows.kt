@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -325,7 +327,15 @@ internal fun ShaderParams(
                     .padding(start = SettingsItemsPaddings.Horizontal, top = SettingsItemsPaddings.Vertical)
                 // A bool or an enum has no bounds, and a number field would ask for 0, 1 or an option's index
                 if (param.type == ImageFilterWgsl.ParamType.Bool) {
-                    Row(modifier = itemModifier, verticalAlignment = Alignment.CenterVertically) {
+                    // The whole row toggles, so TalkBack reads the parameter's name with the switch's state.
+                    Row(
+                        modifier = itemModifier.toggleable(
+                            value = value != 0f,
+                            role = Role.Switch,
+                            onValueChange = { set(if (it) 1f else 0f) },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = title, style = MaterialTheme.typography.bodyMedium)
                             Text(
@@ -334,7 +344,7 @@ internal fun ShaderParams(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(checked = value != 0f, onCheckedChange = { set(if (it) 1f else 0f) })
+                        Switch(checked = value != 0f, onCheckedChange = null)
                     }
                 } else if (param.type == ImageFilterWgsl.ParamType.Enum) {
                     Column(modifier = Modifier.weight(1f)) {
