@@ -984,8 +984,8 @@ class MangaViewModel(
     }
 
     fun setFetchInterval(manga: Manga, interval: Int) {
+        // RK: outlives a details screen closed right after the dialog
         appScope.launch {
-            // RK: outlives a details screen closed right after the dialog
             updateManga.awaitUpdateFetchInterval(
                 // Custom intervals are negative
                 manga.copy(fetchInterval = -interval),
@@ -1029,8 +1029,8 @@ class MangaViewModel(
     // RK: the picker's confirm owes both writes the add deferred, in the shared order, so backing out
     // of the picker adds nothing and a failed favorite leaves no categories behind.
     fun moveMangaToCategoriesAndAddToLibrary(manga: Manga, categories: List<Long>) {
+        // RK: a picker's confirm the screen closing must not cut off
         appScope.launch {
-            // RK: a picker's confirm the screen closing must not cut off
             finishAdd(
                 categoryIds = categories,
                 favorite = { if (manga.favorite) manga.id else mangaLibraryAdder.favoriteForAdd(manga.id) },
@@ -1615,8 +1615,8 @@ class MangaViewModel(
      * @param chapters the list of chapters to bookmark.
      */
     fun bookmarkChapters(chapters: List<Chapter>, bookmarked: Boolean) {
+        // RK: outlives a details screen closed right after the tap
         appScope.launchIO {
-            // RK: outlives a details screen closed right after the tap
             // RK: bookmark the matching chapter in every grouped source too
             expandToGroup(chapters)
                 .filterNot { it.bookmark == bookmarked }
