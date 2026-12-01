@@ -24,6 +24,7 @@ import reikai.novel.download.NovelDownloadProvider
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
@@ -54,22 +55,34 @@ class NovelDownloadFolderIdMigrationTest {
             mapOf(
                 "tachiyomi:1" to LnSourceIdentity(name = "Foo", lang = "en"),
                 "tachiyomi:2" to LnSourceIdentity(name = "Foo", lang = "en"),
+                "tachiyomi:4" to LnSourceIdentity(name = "Bar", lang = "en"),
+                "tachiyomi:5" to LnSourceIdentity(name = "Qux", lang = "en"),
             ),
         )
+        // A preview build recorded this one under the label it had before its source was renamed
+        store.getString(Preference.appStateKey("novel_download_folder_labels"), "")
+            .set("""{"tachiyomi:5":"Old Name (EN)"}""")
     }
 
-    /** Each case puts chapter `c.html` of title `A` at [from]; [owners] are the sources whose rows hold `A`. */
+    /**
+     * Each case puts chapter `c.html` of title `A` at [from]; [owners] are the sources whose rows hold `A`.
+     * `Foo (EN)` is the label tachiyomi:1 and tachiyomi:2 shared, `Bar (EN)` tachiyomi:4's alone.
+     */
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         value = [
-            "one owner takes the title | Foo (EN) | tachiyomi:1 | tachiyomi_1 (Foo EN)",
-            "two owners leave it | Foo (EN) | tachiyomi:1;tachiyomi:2 | Foo (EN)",
-            "no owner leaves it | Foo (EN) | '' | Foo (EN)",
+            "a shared label title goes to the source of it owning it | Foo (EN) | tachiyomi:1 | tachiyomi_1 (Foo EN)",
+            "a shared label title two of its sources own stays | Foo (EN) | tachiyomi:1;tachiyomi:2 | Foo (EN)",
+            "a shared label title none of its sources own stays | Foo (EN) | tachiyomi:4 | Foo (EN)",
+            "a label one source carries goes to it, rows aside | Bar (EN) | tachiyomi:1 | tachiyomi_4 (Bar EN)",
+            "a recorded label goes to its source | Old Name (EN) | '' | tachiyomi_5 (Qux EN)",
+            "a label no source carries stays | Baz (EN) | tachiyomi:1 | Baz (EN)",
             "a second folder for one id goes into the bare one | tachiyomi_1 (Foo EN) | tachiyomi:1 | tachiyomi_1",
+            "a second folder goes to its id whatever the rows say | tachiyomi_1 (Foo EN) | tachiyomi:2 | tachiyomi_1",
         ],
     )
-    fun `a title is re-homed only into the one source that owns it`(
+    fun `a folder is re-homed by its own name, and a shared label by its sources' rows`(
         case: String,
         from: String,
         owners: String,
@@ -108,6 +121,19 @@ class NovelDownloadFolderIdMigrationTest {
     @Test
     fun `a root that cannot be listed stays owed`() = runTest {
         rehome(mockk { every { listFiles() } returns null }, emptyList())
+
+        novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
+    }
+
+    @Test
+    fun `a label folder that cannot be listed stays owed`() = runTest {
+        val unreadable = mockk<UniFile>(relaxed = true) {
+            every { name } returns "Bar (EN)"
+            every { isDirectory } returns true
+            every { listFiles() } returns null
+        }
+
+        rehome(mockk(relaxed = true) { every { listFiles() } returns arrayOf(unreadable) }, emptyList())
 
         novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
     }

@@ -80,6 +80,7 @@ import reikai.domain.merge.GatherGroupViewerFlags
 import reikai.domain.merge.MergeGroupReconstruction
 import reikai.domain.merge.PrefEraGrouping
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.withDisplayBitFromSort
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.font.NovelFontManager
@@ -120,6 +121,7 @@ class BackupRestorer(
     private val feedRestorer: FeedRestorer,
     private val reconcileMergedChapters: ReconcileMergedChapters,
     private val novelDownloadCache: NovelDownloadCache,
+    private val novelPreferences: NovelPreferences,
     private val adultContentChecker: AdultContentChecker,
     private val transactions: Transactions,
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
@@ -167,6 +169,8 @@ class BackupRestorer(
             try {
                 downloadCache.invalidateCache()
                 novelDownloadCache.invalidate() // RK
+                // RK: restored novel rows can own titles in folders a preview build named, so the next launch re-homes
+                novelPreferences.novelDownloadRehomeOwed().set(true)
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to invalidate download cache after restore" }
             }

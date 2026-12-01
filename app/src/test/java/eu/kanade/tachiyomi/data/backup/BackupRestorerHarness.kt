@@ -28,6 +28,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.AlignGroupCategories
 import reikai.domain.merge.GatherGroupViewerFlags
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.novel.NovelPreferences
 import reikai.novel.font.NovelFontManager
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -57,6 +58,7 @@ suspend fun restoreEncoded(
     restoreHiddenEntries: RestoreHiddenEntries = mockk(relaxed = true),
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
     transactions: Transactions = PassThroughTransactions,
+    novelPreferences: NovelPreferences = NovelPreferences(InMemoryPreferenceStore()),
 ) = restoreFile(
     ProtoBuf.encodeToByteArray(Backup.serializer(), backup), options, categoriesRestorer, mangaRestorer,
     novelRestorer, sourceManager, stubSourceRepository, novelSourceManager, alignGroupCategories, manualOrder,
@@ -64,6 +66,7 @@ suspend fun restoreEncoded(
     restoreHiddenEntries = restoreHiddenEntries,
     restoreCategoryOrder = restoreCategoryOrder,
     transactions = transactions,
+    novelPreferences = novelPreferences,
 )
 
 /** Runs the real [BackupRestorer] over the backup file [file], as another app may have written it. */
@@ -92,6 +95,7 @@ suspend fun restoreFile(
     // None writes this run's report to a temporary folder deleted once it ends.
     restoreReport: RestoreReportStore? = null,
     restoreReviewRows: RestoreReviewRows = mockk(relaxed = true),
+    novelPreferences: NovelPreferences = NovelPreferences(InMemoryPreferenceStore()),
 ) {
     val reportFolder = if (restoreReport == null) createTempDirectory("restore-report").toFile() else null
     val uri = mockk<Uri>()
@@ -120,6 +124,7 @@ suspend fun restoreFile(
                 coEvery { afterPass<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
             },
             novelDownloadCache = mockk(relaxed = true),
+            novelPreferences = novelPreferences,
             adultContentChecker = mockk {
                 coEvery { adultIdsAmong(any()) } returns emptySet()
                 coEvery { adultNovelIdsAmong(any()) } returns emptySet()
