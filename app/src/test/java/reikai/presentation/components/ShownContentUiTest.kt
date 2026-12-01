@@ -84,10 +84,16 @@ class ShownContentUiTest {
     }
 
     @Test
-    fun `the Recents category picker lists and labels both types while both show`() {
+    fun `the Recents category picker lists both types' categories while both show`() {
         showCategoryPicker(ContentType.ALL)
 
         compose.onNodeWithText("Book").assertExists()
+    }
+
+    @Test
+    fun `the Recents category picker labels each category's type while both show`() {
+        showCategoryPicker(ContentType.ALL)
+
         compose.onNodeWithText("Manga only").assertExists()
     }
 

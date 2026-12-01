@@ -95,7 +95,7 @@ class StagedRestoreFilesTest {
 
     // The Restore screen queues the restore only after keeping them, so a throw here meant no restore at all.
     @Test
-    fun `repos that cannot be kept do not stop the restore being queued`() = runTest {
+    fun `keeping repos where they cannot be written does not throw`() = runTest {
         val copy = staged.stage(folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }.toUri())
         // A folder where the file goes, so the write fails.
         File(copy.toFile().path + ".trusted.json").mkdirs()

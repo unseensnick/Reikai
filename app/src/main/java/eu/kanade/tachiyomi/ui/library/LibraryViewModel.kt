@@ -17,6 +17,7 @@ import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import exh.pref.DelegateSourcePreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,7 @@ import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.mangaStitchSources
 import reikai.domain.merge.reconcileOnStitchInputChanges
 import reikai.domain.source.isInstalled
 import reikai.presentation.library.GallerySearchIndex
@@ -139,6 +141,7 @@ class LibraryViewModel(
     private val mangaPreferences: MangaPreferences,
     private val adultContentChecker: AdultContentChecker,
     private val mangaLibraryRows: MangaLibraryRows,
+    private val delegateSourcePreferences: DelegateSourcePreferences,
     // RK <--
 ) : ViewModel() {
 
@@ -283,8 +286,7 @@ class LibraryViewModel(
                 ContentType.MANGA,
                 mergeGroupRepository,
                 reikaiLibraryPreferences,
-                // Installing or dropping a gallery source changes which chapters pair
-                sourceManager.sources.map { sources -> sources.mapTo(HashSet()) { it.id } },
+                mangaStitchSources(sourceManager, delegateSourcePreferences),
             )
         }
     }
