@@ -313,7 +313,10 @@ class NovelWebViewport(
             }
             touchHeld
         }
-        setOnGenericMotionListener { _, _ -> resumeVeil.isUp }
+        setOnGenericMotionListener { _, event ->
+            if (novelWheelScrolls(event, paged, veiled = resumeVeil.isUp)) callbacks.onReaderTurned()
+            resumeVeil.isUp
+        }
         setOnScrollChangeListener { _, _, y, _, oldY ->
             if (fingerDown && y != oldY) callbacks.onReaderTurned()
             callbacks.onScrolled(y - oldY, fingerDown)

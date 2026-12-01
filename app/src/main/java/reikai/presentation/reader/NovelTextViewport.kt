@@ -511,7 +511,10 @@ class NovelTextViewport(
         // A mouse wheel scrolls without a drag state; returning false leaves the scroll to the recycler.
         setOnGenericMotionListener { _, event ->
             if (event.actionMasked != MotionEvent.ACTION_SCROLL) return@setOnGenericMotionListener false
-            if (!resumeVeil.isUp) readerMoved()
+            if (novelWheelScrolls(event, paged, veiled = resumeVeil.isUp)) {
+                callbacks.onReaderTurned()
+                readerMoved()
+            }
             resumeVeil.isUp
         }
         if (textSelectable) addOnAttachStateChangeListener(focusableWhileAttached)
