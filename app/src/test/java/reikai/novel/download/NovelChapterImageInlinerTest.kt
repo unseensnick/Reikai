@@ -129,6 +129,14 @@ class NovelChapterImageInlinerTest {
         (asked to img.attr("src").startsWith("data:")) shouldBe (listOf("/a-1600.jpg", "/a-800.jpg") to true)
     }
 
+    /** A loader that fills only src leaves its placeholder in the srcset, which is no picture to prefer. */
+    @Test
+    fun `a srcset of placeholders beside a real src is stored from src`() = runTest {
+        val img = storedWith("""<img data-src="/real.jpg" srcset="data:image/gif;base64,R0lGOD">""")
+
+        (asked to img.attr("src").startsWith("data:image/png")) shouldBe (listOf("/real.jpg") to true)
+    }
+
     /** A loader that fills only the srcset leaves a spinner in src, which must never replace the picture. */
     @Test
     fun `an image none of whose candidates store keeps its srcset and is never stored from src`() = runTest {

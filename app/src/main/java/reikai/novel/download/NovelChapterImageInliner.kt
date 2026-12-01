@@ -36,11 +36,14 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
         // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Widest
         // first, because a stored copy is read at whatever width the device has, then narrower when one is over the
         // cap or gone. Never src beside a srcset, which can be a spinner: a picture nothing stores stays remote.
-        val given = img.attr("src").takeUnless { NovelChapterAddress.isDataAddress(it) }.orEmpty()
-        NovelImageSources.srcsetWidestFirst(img).ifEmpty { listOf(given) }
-            .filter { it.isNotBlank() }
+        // A srcset of placeholders alone (a data: entry, an address no web request can reach) counts as none.
+        val reachable = { address: String ->
+            NovelChapterAddress.absolute(baseSite, address).takeIf(NovelChapterAddress::isWebAddress)
+        }
+        NovelImageSources.srcsetWidestFirst(img).mapNotNull(reachable)
+            .ifEmpty { listOfNotNull(reachable(img.attr("src"))) }
             .distinct()
-            .firstOrNull { inline(img, NovelChapterAddress.absolute(baseSite, it), images) }
+            .firstOrNull { inline(img, it, images) }
     }
     return document.body().html()
 }
