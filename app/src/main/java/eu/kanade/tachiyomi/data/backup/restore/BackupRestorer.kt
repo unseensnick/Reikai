@@ -166,11 +166,11 @@ class BackupRestorer(
 
         // Invalidate download cache to ensure UI reflects any restored downloads
         if (options.libraryEntries) {
+            // RK: restored novel rows can own titles in folders a preview build named, so the next launch re-homes
+            novelPreferences.novelDownloadRehomeOwed().set(true)
             try {
                 downloadCache.invalidateCache()
                 novelDownloadCache.invalidate() // RK
-                // RK: restored novel rows can own titles in folders a preview build named, so the next launch re-homes
-                novelPreferences.novelDownloadRehomeOwed().set(true)
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to invalidate download cache after restore" }
             }
