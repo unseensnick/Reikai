@@ -1,5 +1,6 @@
 package reikai.presentation.novel.details
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -110,14 +111,9 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     }
     val settings = remember(viewModel) { viewModel.detailsSettings(context.appGraph) }
     val neutralState by adapter.state.collectAsStateWithLifecycle()
-    // Registered before the page loads and with the choice saved, since the process can die behind the system
-    // picker and the answer then reaches a rebuilt page whose Export dialog is gone. Pictures, from, to.
-    var exportChoice by rememberSaveable { mutableStateOf(intArrayOf()) }
-    val saveEpub = remember { ActivityResultContracts.CreateDocument(LocalImport.EPUB_TYPE) }
-    val epubSaver = rememberLauncherForActivityResult(saveEpub) { uri ->
-        val choice = exportChoice
-        if (uri != null && choice.size == 3) viewModel.exportEpub(uri, choice[0] == 1, choice[1], choice[2])
-    }
+    // Registered before the page loads, since the process can die behind the system picker and the answer then
+    // reaches a rebuilt page that has not loaded yet.
+    val exportEpub = rememberEpubExport(viewModel::exportEpub)
 
     // Decided by the neutral state alone, as on manga's page: it is mapped from the model's, so a loaded one means
     // the model's is Loaded too.
@@ -203,9 +199,29 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             viewModel::dismissDialog,
         )
         NovelDetailsDialogs(s, viewModel) { pictures, from, to ->
-            exportChoice = intArrayOf(if (pictures) 1 else 0, from, to)
-            epubSaver.launch(epubFileName(s.novel.title))
+            exportEpub(pictures, from, to, epubFileName(s.novel.title))
         }
+    }
+}
+
+/**
+ * Opens the system picker for an EPUB and hands its answer to [export] with the choice made before it opened.
+ * The choice is saved, so an answer reaching a page rebuilt after the process died still names its range.
+ */
+@Composable
+internal fun rememberEpubExport(
+    export: (target: Uri, includePictures: Boolean, from: Int, to: Int) -> Unit,
+): (includePictures: Boolean, from: Int, to: Int, fileName: String) -> Unit {
+    // Pictures, from, to.
+    var exportChoice by rememberSaveable { mutableStateOf(intArrayOf()) }
+    val saveEpub = remember { ActivityResultContracts.CreateDocument(LocalImport.EPUB_TYPE) }
+    val epubSaver = rememberLauncherForActivityResult(saveEpub) { uri ->
+        val choice = exportChoice
+        if (uri != null && choice.size == 3) export(uri, choice[0] == 1, choice[1], choice[2])
+    }
+    return { pictures, from, to, fileName ->
+        exportChoice = intArrayOf(if (pictures) 1 else 0, from, to)
+        epubSaver.launch(fileName)
     }
 }
 
