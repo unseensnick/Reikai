@@ -1368,7 +1368,9 @@ class NovelTextViewport(
         }
     }
 
+    /** A tap zone's scroll, said before it moves as the WebView's is: no finger travels, so nothing else says it. */
     private fun scrollByReader(dy: Int) {
+        callbacks.onReaderTurned()
         readerMoved()
         recycler.smoothScrollBy(0, dy)
     }
