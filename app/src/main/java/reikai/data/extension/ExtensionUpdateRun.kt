@@ -20,6 +20,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
 import reikai.domain.source.SourceKey
+import reikai.novel.host.loggableUrl
 import tachiyomi.core.common.util.system.logcat
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -206,7 +207,8 @@ class ExtensionUpdateRun(
         throw e
     } catch (e: Throwable) {
         // Throwable, as a single plugin install catches: an Error from the plugin host is one update failing.
-        logcat(LogPriority.ERROR, e) { "Extension update failed: ${task.key}" }
+        // A plugin's key is its URL, whose query can carry a token.
+        logcat(LogPriority.ERROR, e) { "Extension update failed: ${loggableUrl(task.key)}" }
         InstallStep.Error.from(e)
     }
 
