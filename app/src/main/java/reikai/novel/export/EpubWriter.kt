@@ -183,7 +183,8 @@ class EpubWriter(private val includePictures: Boolean = true) {
             "link",
         ).attr("rel", "stylesheet").attr("type", "text/css").attr("href", "../style.css")
         val section = document.body().appendElement("section").attr("epub:type", "chapter")
-        if (!startsWithHeading(body, chapter.title)) section.appendElement("h2").text(chapter.title)
+        val named = titleParagraph(body, chapter.title)?.tagName("h2") != null
+        if (!named && !startsWithHeading(body, chapter.title)) section.appendElement("h2").text(chapter.title)
         section.insertChildren(section.childNodeSize(), body.childNodes().toList())
         return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml()
     }
@@ -284,6 +285,20 @@ $points
 """
     }
 
+    /**
+     * The paragraph the chapter opens with when it is only the chapter's name, ignoring punctuation and case, as an
+     * IReader source's first text is; that paragraph is the chapter's heading, so it is not written twice.
+     */
+    private fun titleParagraph(body: Element, title: String): Element? {
+        val first = body.selectFirst("p") ?: return null
+        val text = first.text().trim()
+        if (!body.text().trim().startsWith(text)) return null
+        val key = title.alphanumericKey()
+        return first.takeIf { key.isNotEmpty() && text.alphanumericKey() == key }
+    }
+
+    private fun String.alphanumericKey() = replace(NOT_ALPHANUMERIC, "").lowercase()
+
     /** The chapter opens with a heading naming it, however deep the book's markup puts the heading. */
     private fun startsWithHeading(body: Element, title: String): Boolean {
         val heading = body.selectFirst("h1, h2, h3, h4")?.text()?.trim()?.ifEmpty { null } ?: return false
@@ -348,6 +363,7 @@ $points
 
         private const val BASE64_MARKER = ";base64,"
         private const val FILE_HASH_LENGTH = 12
+        private val NOT_ALPHANUMERIC = Regex("""[^\p{L}\p{N}]""")
         private val PICTURE_TYPES =
             setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml")
 

@@ -255,6 +255,39 @@ class EpubWriterTest {
         Regex("<h2[^>]*>I</h2>").findAll(chapter).count() shouldBe 1
     }
 
+    // IReader's source factory hands the chapter's name over as its first text, which arrives as a paragraph.
+    @Test
+    fun `a first paragraph that is the chapter's name becomes its one heading`() = runTest {
+        val chapter = writtenChapter("Chapter 12: The Fight", "<p>Chapter 12 - The Fight</p><p>Kai ran.</p>")
+
+        Regex("The Fight").findAll(chapter).count() shouldBe 2 // the <title> and the heading
+        chapter shouldContain "<h2>Chapter 12 - The Fight</h2>"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "<p>Chapter 12 begins with rain.</p>",
+            "<div>Foreword</div><p>Chapter 12</p>",
+        ],
+    )
+    fun `a paragraph that is not the chapter opening on its name stays a paragraph under the heading`(html: String) =
+        runTest {
+            val chapter = writtenChapter("Chapter 12", html)
+
+            chapter shouldContain "<h2>Chapter 12</h2>"
+            chapter shouldContain html.substringAfter("</div>")
+        }
+
+    private suspend fun writtenChapter(title: String, html: String): String {
+        val out = ByteArrayOutputStream()
+        EpubWriter().write(book.copy(chapters = listOf(ExportChapter(title, "c") { html })), out)
+        return ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
+            generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
+            zip.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+
     @Test
     fun `a script address and foreign markup do not survive`() = runTest {
         val scripted = book.copy(
