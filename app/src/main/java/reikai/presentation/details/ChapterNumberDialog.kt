@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.util.formatChapterNumber
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.util.asciiDecimal
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -96,9 +97,9 @@ fun ChapterNumberDialog(
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
 }
 
-/** The number [text] names, a comma read as the decimal point, or null when it names none a chapter can have. */
+/** The number [text] names in any locale's digits and decimal mark, or null when it names none a chapter can have. */
 internal fun parsedChapterNumber(text: String): Double? =
-    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && isRecognizedChapterNumber(it) }
+    asciiDecimal(text.trim()).toDoubleOrNull()?.takeIf { it.isFinite() && isRecognizedChapterNumber(it) }
 
 /** The text the field opens on: the hint's suggestion when the chapter has one, else its number. */
 internal fun ChapterNumberEdit.startingText(): String = formatChapterNumber(suggestion ?: number)
