@@ -72,8 +72,15 @@ data class RestoreFailure(val section: RestoreSection, val message: String, val 
 
 const val MAX_LISTED_FAILURES = 500
 
-/** A failure's text is cut to this, since an error message can carry a whole page and the report is shared whole. */
+/** A failure's text and a run's error are cut to this, since an error message can carry a whole page and the report is shared whole. */
 const val MAX_FAILURE_LENGTH = 300
+
+/** Cut to [MAX_FAILURE_LENGTH], one short rather than splitting a surrogate pair into a lone half. */
+private fun String.cutForReport(): String = when {
+    length <= MAX_FAILURE_LENGTH -> this
+    this[MAX_FAILURE_LENGTH - 1].isHighSurrogate() -> take(MAX_FAILURE_LENGTH - 1)
+    else -> take(MAX_FAILURE_LENGTH)
+}
 
 /**
  * The last restore's report: held in memory for the screen while a run updates it, and written to a file at each
@@ -112,7 +119,7 @@ class RestoreReportStore(context: Context) {
     fun fail(section: RestoreSection, message: String, now: Long = System.currentTimeMillis()) = edit { report ->
         report.copy(
             failures = if (report.failures.size < MAX_LISTED_FAILURES) {
-                report.failures + RestoreFailure(section, message.take(MAX_FAILURE_LENGTH), now)
+                report.failures + RestoreFailure(section, message.cutForReport(), now)
             } else {
                 report.failures
             },
@@ -136,7 +143,7 @@ class RestoreReportStore(context: Context) {
     /** Non-cancellable, since a cancelled run is finished from its worker's finally. */
     suspend fun finish(status: RestoreReport.Status, error: String? = null, now: Long = System.currentTimeMillis()) =
         withContext(NonCancellable) {
-            edit { it.copy(status = status, finishedAt = now, error = error) }
+            edit { it.copy(status = status, finishedAt = now, error = error?.cutForReport()) }
             save()
         }
 
