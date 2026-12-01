@@ -17,6 +17,9 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** What the last restore did, section by section, kept after the app closes so it can be read again. */
 @Serializable
@@ -58,7 +61,7 @@ data class RestoreSectionOutcome(
     val idsBefore: Long? = null,
     val idsAfter: Long? = null,
 ) {
-    /** The row ids this section inserted, since ids only grow and an existing series is updated in place. */
+    /** The row ids this section inserted: a new row took the next id, and an existing series is updated in place. */
     val addedIds: LongRange
         get() = if (idsBefore != null && idsAfter != null) idsBefore + 1..idsAfter else LongRange.EMPTY
 }
@@ -68,6 +71,9 @@ data class RestoreSectionOutcome(
 data class RestoreFailure(val section: RestoreSection, val message: String, val at: Long)
 
 const val MAX_LISTED_FAILURES = 500
+
+/** A failure's text is cut to this, since an error message can carry a whole page and the report is shared whole. */
+const val MAX_FAILURE_LENGTH = 300
 
 /**
  * The last restore's report: held in memory for the screen while a run updates it, and written to a file at each
@@ -106,7 +112,7 @@ class RestoreReportStore(context: Context) {
     fun fail(section: RestoreSection, message: String, now: Long = System.currentTimeMillis()) = edit { report ->
         report.copy(
             failures = if (report.failures.size < MAX_LISTED_FAILURES) {
-                report.failures + RestoreFailure(section, message, now)
+                report.failures + RestoreFailure(section, message.take(MAX_FAILURE_LENGTH), now)
             } else {
                 report.failures
             },
@@ -135,16 +141,15 @@ class RestoreReportStore(context: Context) {
         }
 
     suspend fun save() {
-        val current = report.value ?: return
         withIOContext {
             writing.withLock {
+                // Read under the lock: sections save side by side, and the last to write must write the newest.
+                val current = report.value ?: return@withLock
                 try {
                     val part = File(file.parentFile, "${file.name}.part")
                     part.writeText(json.encodeToString(RestoreReport.serializer(), current))
-                    if (!part.renameTo(file)) {
-                        file.delete()
-                        part.renameTo(file)
-                    }
+                    // Replaces the old report in one step, so a failed or interrupted save keeps the last one.
+                    Files.move(part.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 } catch (e: Exception) {
                     // The report is a record of the run; failing to write it must not fail the restore.
                     logcat(LogPriority.ERROR, e) { "Could not save the restore report" }

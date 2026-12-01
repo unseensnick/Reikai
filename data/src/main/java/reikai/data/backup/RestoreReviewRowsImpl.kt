@@ -18,25 +18,27 @@ class RestoreReviewRowsImpl(private val database: Database) : RestoreReviewRows 
         when (type) {
             StoredType.MANGA ->
                 database.restore_review_rowsQueries
-                    .mangaRestoreReviewRows(maxTextBytes, limit) { id, source, title, author, blocked ->
+                    .mangaRestoreReviewRows(maxTextBytes, limit) { id, source, title, author, blocked, favoriteAt ->
                         RestoreReviewRow(
                             id,
                             SourceKey.Manga(source),
                             title.boundedText(),
                             author.boundedText(),
                             blocked,
+                            favoriteAt,
                         )
                     }
                     .awaitAsList()
             StoredType.NOVELS ->
                 database.restore_review_rowsQueries
-                    .novelRestoreReviewRows(maxTextBytes, limit) { id, source, title, author, blocked ->
+                    .novelRestoreReviewRows(maxTextBytes, limit) { id, source, title, author, blocked, favoriteAt ->
                         RestoreReviewRow(
                             id,
                             source.boundedText()?.let { SourceKey.Novel(it) },
                             title.boundedText(),
                             author.boundedText(),
                             blocked,
+                            favoriteAt,
                         )
                     }
                     .awaitAsList()

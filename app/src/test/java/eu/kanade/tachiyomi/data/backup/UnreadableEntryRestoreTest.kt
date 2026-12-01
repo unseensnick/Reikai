@@ -36,7 +36,7 @@ class UnreadableEntryRestoreTest(private val type: Type) {
     val cache = TemporaryFolder()
 
     private val restored = mutableListOf<String>()
-    private val report = restoreReportStore()
+    private val report by lazy { restoreReportStore(cache.newFolder("report")) }
 
     // The table's highest id before the entries restore, then after.
     private val reviewRows = mockk<RestoreReviewRows> {

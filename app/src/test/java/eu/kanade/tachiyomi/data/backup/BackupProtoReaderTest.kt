@@ -10,6 +10,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.AfterEach
@@ -158,6 +161,47 @@ class BackupProtoReaderTest {
 
         error.message shouldBe "Invalid backup"
     }
+
+    // The restore's streams each want one field; a field read past must leave the next one framed.
+    @Test
+    fun `only the fields the caller wants reach it, and those after a skipped one still read`() = runTest {
+        val context = mockk<Context> {
+            every { contentResolver.openInputStream(any()) } returns threeFields().inputStream()
+        }
+        val seen = mutableListOf<Pair<Int, List<Byte>>>()
+
+        BackupProtoReader(context).read(mockk<Uri>(), wants = { it != 2 }) { field, data ->
+            seen += field to data.toList()
+        }
+
+        seen shouldBe listOf(1 to listOf<Byte>(1), 3 to listOf<Byte>(3, 3, 3))
+    }
+
+    // A preview closed mid-read wants none of the rest, and its no-op fields never suspend to notice.
+    @Test
+    fun `a read stops at the next field once its coroutine is cancelled`() = runTest {
+        val context = mockk<Context> {
+            every { contentResolver.openInputStream(any()) } returns threeFields().inputStream()
+        }
+        val seen = mutableListOf<Int>()
+
+        shouldThrow<CancellationException> {
+            BackupProtoReader(context).read(mockk<Uri>()) { field, _ ->
+                seen += field
+                currentCoroutineContext().cancel()
+            }
+        }
+
+        seen shouldBe listOf(1)
+    }
+
+    private fun threeFields() = ByteArrayOutputStream().also { out ->
+        GZIPOutputStream(out).use {
+            BackupProtoWriter.writeField(it, 1, byteArrayOf(1))
+            BackupProtoWriter.writeField(it, 2, ByteArray(1000) { 2 })
+            BackupProtoWriter.writeField(it, 3, byteArrayOf(3, 3, 3))
+        }
+    }.toByteArray()
 
     /** Ten varint bytes can set the sign bit, which the byte read would reject in okio's own words. */
     @Test

@@ -8,19 +8,23 @@ import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import kotlin.time.Instant
 
 /** The duplicate review's two queries run different SQL per content type, so each is checked over both. */
 class RestoreReviewRowsTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `the review reads favourites only, marks the hidden and leaves text too long unread`(type: Type) = runTest {
+    fun `the review reads favourites with their library date, marks the hidden and leaves long text unread`(
+        type: Type,
+    ) = runTest {
         withRows(type) { rows ->
             val favorites = rows.favorites(type.stored, limit = 10, maxTextBytes = 5)
 
             favorites.map { it.id }.toSet() shouldBe setOf(1L, 2L)
             favorites.single { it.id == 2L }.blocked shouldBe true
             favorites.all { it.title == "Title" && it.author == null } shouldBe true
+            favorites.all { it.favoriteAt == Instant.fromEpochMilliseconds(1) } shouldBe true
         }
     }
 

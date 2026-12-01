@@ -72,4 +72,15 @@ class RestoreReportStoreTest {
         report.failures shouldHaveSize MAX_LISTED_FAILURES
         report.failureCount shouldBe MAX_LISTED_FAILURES + 1
     }
+
+    // The report is shared as one intent, which a few pages carried in error messages would overflow.
+    @Test
+    fun `a failure's text is cut to the kept length`() = runTest {
+        val store = restoreReportStore(folder)
+        store.begin(listOf(RestoreSection.MANGA))
+
+        store.fail(RestoreSection.MANGA, "x".repeat(MAX_FAILURE_LENGTH * 10))
+
+        store.report.value!!.failures.single().message.length shouldBe MAX_FAILURE_LENGTH
+    }
 }

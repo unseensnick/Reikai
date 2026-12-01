@@ -19,9 +19,9 @@ class RestoreHiddenEntries(
 
     suspend fun deviceHidden(type: StoredType): Set<Long> = repository.subscribe(type).first()
 
-    /** Hides [deviceHidden] again, for the batches a re-add cleared a group's hide in. */
+    /** Hides again what of [deviceHidden] a batch's re-add cleared; a batch that cleared none writes nothing. */
     suspend fun keep(type: StoredType, deviceHidden: Set<Long>) {
-        repository.hide(type, deviceHidden.toList())
+        repository.hide(type, (deviceHidden - repository.subscribe(type).first()).toList())
     }
 
     suspend fun <R> restore(type: StoredType, deviceHidden: Set<Long>, refs: List<R>, resolve: suspend (R) -> Long?) {

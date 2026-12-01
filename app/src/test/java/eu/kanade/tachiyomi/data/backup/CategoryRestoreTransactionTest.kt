@@ -20,11 +20,16 @@ import reikai.domain.db.Transactions
 class CategoryRestoreTransactionTest {
 
     private var depth = 0
-    private val inTransaction = mutableMapOf<String, Boolean>()
+    private var runs = 0
+
+    // Which outermost transaction each step ran in, null outside one, so four separate commits cannot pass.
+    private val runOf = mutableMapOf<String, Int?>()
+
+    private fun runNow() = runs.takeIf { depth > 0 }
 
     private val transactions = object : Transactions {
         override suspend fun <T> run(block: suspend () -> T): T {
-            depth++
+            if (depth++ == 0) runs++
             return try {
                 block()
             } finally {
@@ -39,21 +44,21 @@ class CategoryRestoreTransactionTest {
             Backup(emptyList(), backupCategories = listOf(BackupCategory(name = "Reading", order = 1))),
             RestoreOptions(libraryEntries = false, appSettings = false, sourceSettings = false),
             categoriesRestorer = mockk<CategoriesRestorer>(relaxed = true) {
-                coEvery { this@mockk.invoke(any(), any(), any(), any()) } answers { inTransaction["manga"] = depth > 0 }
+                coEvery { this@mockk.invoke(any(), any(), any(), any()) } answers { runOf["manga"] = runNow() }
             },
             novelRestorer = mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restoreCategories(any(), any()) } answers { inTransaction["novel"] = depth > 0 }
+                coEvery { restoreCategories(any(), any()) } answers { runOf["novel"] = runNow() }
             },
             restoreCategoryOrder = mockk<RestoreCategoryOrder>(relaxed = true) {
                 coEvery { existing() } answers {
-                    inTransaction["existing"] = depth > 0
+                    runOf["existing"] = runNow()
                     emptySet()
                 }
-                coEvery { restore(any(), any(), any()) } answers { inTransaction["order"] = depth > 0 }
+                coEvery { restore(any(), any(), any()) } answers { runOf["order"] = runNow() }
             },
             transactions = transactions,
         )
 
-        inTransaction shouldBe mapOf("existing" to true, "manga" to true, "novel" to true, "order" to true)
+        runOf shouldBe mapOf("existing" to 1, "manga" to 1, "novel" to 1, "order" to 1)
     }
 }
