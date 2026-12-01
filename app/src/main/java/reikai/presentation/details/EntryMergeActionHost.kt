@@ -5,10 +5,9 @@ import androidx.compose.material3.SnackbarHostState
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import reikai.data.local.CombineLocalVolumes
 import reikai.data.local.LocalMoveResult
 import reikai.domain.library.EntryLibraryRemoval
@@ -93,7 +92,7 @@ class EntryMergeActionHost(
         if (targetIds.isEmpty()) return
         dismissDialog()
         scope.launch {
-            val (snapshot, joined) = lasting {
+            val removed = appScope.async {
                 // Captured before the split, for the same reason as splitSources.
                 val snapshot = mergeManager.captureGroup(anchorId())
                 mergeManager.removeFromGroup(targetIds)
@@ -101,15 +100,25 @@ class EntryMergeActionHost(
                 // its own copy of the group's shared tracker binding, and that hand-out skips non-favorites.
                 snapshot to removal.takeOut(targetIds)
             }
-            // Re-read, for the same reason as splitSources: removing the anchor's own source leaves it
-            // ungrouped, and the survivors are the entries the user is NOT looking at.
-            withIOContext { group.refresh(anchorId()) }
             var undone = false
+            var finishing: Job? = null
             try {
+                removed.await()
+                // Re-read, for the same reason as splitSources: removing the anchor's own source leaves it
+                // ungrouped, and the survivors are the entries the user is NOT looking at.
+                withIOContext { group.refresh(anchorId()) }
                 undone = undoRequested(MR.strings.merge_sources_removed)
             } finally {
-                if (!undone) withContext(NonCancellable) { removal.finish(joined.keys.toList()) }
+                // Leaving the screen cancels these waits but not the removal, so its finish (covers, a local
+                // source's handback) waits for the removal on the app scope too.
+                if (!undone) {
+                    finishing = appScope.launch {
+                        runCatching { removed.await() }
+                            .onSuccess { (_, joined) -> removal.finish(joined.keys.toList()) }
+                    }
+                }
             }
+            val (snapshot, joined) = removed.await()
             if (undone) {
                 val restored = lasting {
                     mergeManager.restoreGroup(snapshot)
@@ -119,6 +128,7 @@ class EntryMergeActionHost(
                 withIOContext { group.refresh(anchorId()) }
                 if (!restored) context.toast(MR.strings.merge_sources_restore_failed)
             } else {
+                finishing?.join()
                 withIOContext { offerToDeleteDownloads(joined.keys.toList()) }
             }
         }
