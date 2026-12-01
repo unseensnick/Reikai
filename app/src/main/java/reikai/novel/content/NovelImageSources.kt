@@ -64,10 +64,7 @@ object NovelImageSources {
 
     /** [img]'s srcset candidate for [targetWidth]: the narrowest at least that wide, else the widest. */
     fun srcsetCandidate(img: Element, targetWidth: Int): String? {
-        val srcset = img.attr("srcset").takeIf { it.isNotBlank() } ?: return null
-        val candidates = parseSrcset(srcset).map { (url, descriptor) ->
-            url to widthDescriptor.find(descriptor)?.groupValues?.get(1)?.toIntOrNull()
-        }
+        val candidates = widths(img)
         if (candidates.isEmpty()) return null
         val withWidth = candidates.filter { it.second != null }
         val best = withWidth.filter { it.second!! >= targetWidth }.minByOrNull { it.second!! }
@@ -75,6 +72,15 @@ object NovelImageSources {
             ?: candidates.first()
         return best.first
     }
+
+    /** [img]'s srcset addresses widest first; those with no width descriptor follow in their own order. */
+    fun srcsetWidestFirst(img: Element): List<String> =
+        widths(img).sortedByDescending { it.second ?: -1 }.map { it.first }
+
+    private fun widths(img: Element): List<Pair<String, Int?>> =
+        parseSrcset(img.attr("srcset")).map { (url, descriptor) ->
+            url to widthDescriptor.find(descriptor)?.groupValues?.get(1)?.toIntOrNull()
+        }
 
     /**
      * A srcset's candidates as (address, descriptor), split as the HTML spec splits them: an address

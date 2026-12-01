@@ -86,11 +86,11 @@ class DownloadFolderMergeOnSafTest {
     }
 
     /**
-     * A renamed source's caller records the rename when this is true. A failed copy gets the same answer, or every
-     * launch would copy the title again; only the free-space floor, which the rename tests pin, holds it back.
+     * A renamed source's caller records the rename only when this is true, so a copy that failed, as a short
+     * listing does, keeps it unrecorded and the next launch tries the title again rather than hiding it for good.
      */
     @Test
-    fun `a title move whose copy failed counts as done and leaves the title in place`() {
+    fun `a title move whose copy failed reports the title left and keeps it in place`() {
         FakeSafProvider.faultedFolder = File(from, "Ch 1")
         FakeSafProvider.childListingFaults +=
             listOf(ChildListingFault.Healthy, ChildListingFault.Healthy, ChildListingFault.Short(1))
@@ -98,7 +98,7 @@ class DownloadFolderMergeOnSafTest {
 
         val done = DownloadFolderMerge.moveTitles(context, root, root.findFile("Reikai")!!, "Renamed", listOf("Old"))
 
-        (done to File(from, "Ch 1").list()!!.sorted()) shouldBe (true to listOf("001.jpg", "002.jpg"))
+        (done to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
     }
 
     /** An earlier run set its placed chapter aside in the folder; the retry that places the rest finishes the tidy. */

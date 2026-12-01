@@ -132,7 +132,23 @@ class SharedSourceFolderIndexTest {
         restarted.getDownloadCount(throughOlder) shouldBe 3
     }
 
-    /** A union of the two saved copies, or one copy per id, would count the deleted chapter for the newer id. */
+    /**
+     * A saved index written before the ids were linked, each id holding its own copy of the folder. Two saves made
+     * by the cache's own path are joined, since protobuf reads two messages back to back as one with both maps'
+     * entries. Read back under Manual, the copies disagree, so the index rescans rather than trust either.
+     */
+    @Test
+    fun `a saved index whose copies of one folder disagree is rescanned`() = runTest {
+        cache(installed = listOf(older))
+        val olderOnly = savedIndex.readBytes()
+        savedIndex.delete()
+        downloadThroughNewer(cache(installed = listOf(newer)), "Chapter 2")
+        savedIndex.writeBytes(olderOnly + savedIndex.readBytes())
+
+        cache(installed = listOf(older, newer)).getDownloadCount(throughOlder) shouldBe 2
+    }
+
+    /** One entry per id after the load would leave the deleted chapter counted for the newer id. */
     @Test
     fun `after a restart a chapter deleted through one id is gone for both and stays gone`() = runTest {
         downloadThroughNewer(cache(installed = listOf(older)), "Chapter 2")
