@@ -2,6 +2,7 @@ package reikai.domain.backup
 
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
+import kotlin.time.Instant
 
 /** What the restore's duplicate review reads, for either content type. */
 interface RestoreReviewRows {
@@ -19,4 +20,6 @@ data class RestoreReviewRow(
     val author: String?,
     /** Hidden from the library or already in a merged series. */
     val blocked: Boolean,
+    /** When it joined the library. */
+    val favoriteAt: Instant?,
 )

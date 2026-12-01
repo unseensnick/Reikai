@@ -61,7 +61,7 @@ data class RestoreSectionOutcome(
     val idsBefore: Long? = null,
     val idsAfter: Long? = null,
 ) {
-    /** The row ids this section inserted, since ids only grow and an existing series is updated in place. */
+    /** The row ids this section inserted: a new row took the next id, and an existing series is updated in place. */
     val addedIds: LongRange
         get() = if (idsBefore != null && idsAfter != null) idsBefore + 1..idsAfter else LongRange.EMPTY
 }

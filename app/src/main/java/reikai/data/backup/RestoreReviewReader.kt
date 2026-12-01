@@ -9,6 +9,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
 import tachiyomi.core.common.util.lang.withIOContext
+import kotlin.time.Instant
 
 /** A series a restore added, and one already in the library that may be the same series from another source. */
 data class RestoreReviewCandidate(
@@ -27,8 +28,15 @@ class RestoreReviewReader(
     private val rows: RestoreReviewRows,
     private val preferences: ReikaiLibraryPreferences,
 ) {
-    /** [added] is each type's range of row ids the restore inserted ([RestoreSectionOutcome.addedIds]). */
-    suspend fun review(added: Map<StoredType, LongRange>): List<RestoreReviewCandidate>? = withIOContext {
+    /**
+     * [added] is each type's range of row ids the restore inserted ([RestoreSectionOutcome.addedIds]), and [endedAt]
+     * when it ended, if known. A purge can free the top ids for a series added by hand later, so a row in the range
+     * that joined the library after the run ended is not one it restored.
+     */
+    suspend fun review(
+        added: Map<StoredType, LongRange>,
+        endedAt: Instant?,
+    ): List<RestoreReviewCandidate>? = withIOContext {
         if (added.values.all { it.isEmpty() } || !preferences.seriesMergingEnabled.get()) {
             return@withIOContext emptyList()
         }
@@ -43,7 +51,10 @@ class RestoreReviewReader(
                     val title = row.title ?: return@mapNotNull null
                     RestoreReviewEntry(EntryId.of(type, row.id), source, title, row.author)
                 }
-                val restored = entries.mapNotNullTo(HashSet()) { it.id.takeIf { id -> id.rawId in ids } }
+                val restored = favorites.mapNotNullTo(HashSet()) { row ->
+                    val addedLater = endedAt != null && row.favoriteAt?.let { it > endedAt } == true
+                    EntryId.of(type, row.id).takeIf { row.id in ids && !addedLater }
+                }
                 val blocked = favorites.filter { it.blocked }.mapTo(HashSet()) { it.id }
                 selectRestoreReviewCandidates(entries, restored, blocked)
                     .take(MAX_REVIEW_CANDIDATES - candidates.size)

@@ -53,6 +53,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import java.text.DateFormat
 import java.util.Date
+import kotlin.time.Instant
 
 @Serializable
 data object RestoreReportRoute : NavKey
@@ -229,9 +230,12 @@ class RestoreReportViewModel(
     fun cancel() = BackupRestoreWorker.stop(context.workManager)
 
     fun review() {
-        val added = store.report.value?.addedIds() ?: return
+        val report = store.report.value ?: return
+        val endedAt = report.finishedAt?.let { Instant.fromEpochMilliseconds(it) }
         viewModelScope.launchIO {
-            review.value = reviewReader.review(added)?.let { Review.Found(it) } ?: Review.Unavailable
+            review.value = reviewReader.review(report.addedIds(), endedAt)
+                ?.let { Review.Found(it) }
+                ?: Review.Unavailable
         }
     }
 
