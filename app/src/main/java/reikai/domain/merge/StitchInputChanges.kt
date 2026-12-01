@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import exh.pref.DelegateSourcePreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -7,6 +8,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.manga.GallerySources
+import tachiyomi.domain.source.service.SourceManager
 
 /**
  * Emits whenever something the stored stitch is built from changes while a library is open: a group
@@ -35,6 +38,16 @@ fun stitchInputChanges(
         .distinctUntilChanged()
         .map { }
 }
+
+/**
+ * Manga's [stitchInputChanges] `installedSources`: the installed source ids and the delegated-sources switch,
+ * since a delegated source answers [GallerySources.isGallerySource] only while that switch is on.
+ */
+fun mangaStitchSources(sourceManager: SourceManager, delegate: DelegateSourcePreferences): Flow<Any> = combine(
+    sourceManager.sources.map { sources -> sources.mapTo(HashSet()) { it.id } },
+    delegate.delegateSources().changes(),
+    ::Pair,
+)
 
 /**
  * Reconciles [contentType]'s merged groups each time [stitchInputChanges] emits, for as long as it is collected:
