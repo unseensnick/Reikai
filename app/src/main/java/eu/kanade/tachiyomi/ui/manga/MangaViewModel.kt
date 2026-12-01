@@ -984,7 +984,8 @@ class MangaViewModel(
     }
 
     fun setFetchInterval(manga: Manga, interval: Int) {
-        appScope.launch { // RK: outlives a details screen closed right after the dialog
+        appScope.launch {
+            // RK: outlives a details screen closed right after the dialog
             updateManga.awaitUpdateFetchInterval(
                 // Custom intervals are negative
                 manga.copy(fetchInterval = -interval),
@@ -1614,7 +1615,8 @@ class MangaViewModel(
      * @param chapters the list of chapters to bookmark.
      */
     fun bookmarkChapters(chapters: List<Chapter>, bookmarked: Boolean) {
-        appScope.launchIO { // RK: outlives a details screen closed right after the tap
+        appScope.launchIO {
+            // RK: outlives a details screen closed right after the tap
             // RK: bookmark the matching chapter in every grouped source too
             expandToGroup(chapters)
                 .filterNot { it.bookmark == bookmarked }

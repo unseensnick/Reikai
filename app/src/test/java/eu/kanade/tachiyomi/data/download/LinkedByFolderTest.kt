@@ -10,7 +10,10 @@ class LinkedByFolderTest {
 
     private class Entry(val folder: String?, var contents: Set<String> = emptySet())
 
-    private fun Map<Long, Entry>.linked() = linkedByFolder({ it.folder }) { kept, other -> kept.contents += other.contents }
+    private fun Map<Long, Entry>.linked() = linkedByFolder({ it.folder }) { kept, other ->
+        kept.contents +=
+            other.contents
+    }
 
     @Test
     fun `ids sharing a folder share one entry and the others keep their own`() {

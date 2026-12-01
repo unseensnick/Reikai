@@ -80,7 +80,7 @@ class SharedSourceFolderIndexTest {
             sourceManager = mockk {
                 coEvery { getOnlineSources() } returns installed
                 coEvery { getStubSources() } returns emptyList()
-                coEvery { get(any()) } answers { listOf(older, newer).find { it.id == firstArg<Long>() } }
+                coEvery { get(any<Long>()) } answers { listOf(older, newer).find { it.id == firstArg<Long>() } }
             },
             storageManager = storage,
             downloadPreferences = DownloadPreferences(preferences),
