@@ -341,14 +341,15 @@ class NovelLibraryViewModel(
         // The target is the group's deduplicated list, the one the details "All" view shows, with each
         // chapter fetched from the source that carries it.
         appScope.launch {
+            val downloadManager = novelDownloadManager()
+            // One snapshot for the whole selection, as manga takes: the queue dedups a chapter added twice anyway
+            val queuedIds = downloadManager.queueState.value.mapTo(HashSet()) { it.chapterId }
             ids.forEach { id ->
                 val group = getNextNovelChapter.groupChapters(id)
-                val downloadManager = novelDownloadManager()
                 // Probed over every member's chapters: a chapter downloaded on any of them is on disk,
                 // whichever copy the stitch shows.
                 val novelsById = novelRepository.ownersOf(group.pooledChapters)
                 val flags = group.groupFlags { novelDownloadCache.downloadedChapterIds(it, novelsById) }
-                val queuedIds = downloadManager.queueState.value.mapTo(HashSet()) { it.chapterId }
                 // A pick shown from a plugin that is gone fetches an installed one's copy, or nothing.
                 val copies = group.downloadTargets(novelsById) { sourceManager.isInstalled(it.source) }
                 // The interactor already hands them over in reading order.
