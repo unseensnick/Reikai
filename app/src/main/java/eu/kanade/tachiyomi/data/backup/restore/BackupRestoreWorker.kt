@@ -76,7 +76,7 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             appTaskProgress.during(AppTask.RESTORE) {
                 withIOContext {
                     // RK: the backup repos the user trusted on the Restore screen, kept beside the staged copy
-                    val trusted = stagedFiles.trustedFor(uri)
+                    val trusted = stagedFiles.trustedFor(uri, inputData.getString(QUEUED_TRUSTED_REPOS_KEY))
                     backupRestorerFactory.create(notifier = notifier, isSync = isSync).restore(uri, options, trusted)
                 }
             }
@@ -160,3 +160,4 @@ private const val TAG = "BackupRestore"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
 private const val OPTIONS_KEY = "options" // BooleanArray
+private const val QUEUED_TRUSTED_REPOS_KEY = "trusted_repos" // RK: read only, a restore 0.5.x queued carries it
