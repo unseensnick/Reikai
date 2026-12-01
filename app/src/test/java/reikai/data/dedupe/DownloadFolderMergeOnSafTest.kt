@@ -6,6 +6,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import org.junit.After
@@ -99,6 +100,71 @@ class DownloadFolderMergeOnSafTest {
         val done = DownloadFolderMerge.moveTitles(context, root, root.findFile("Reikai")!!, "Renamed", listOf("Old"))
 
         (done to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
+    /** A failed listing reads as empty, which would report every chapter in the title as moved. */
+    @Test
+    fun `a title whose listing fails is left to move with every chapter in place`() {
+        FakeSafProvider.faultedFolder = from
+        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
+
+        val carry = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
+
+        (carry.finished to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
+    /** The first listing sizes the copy; the second is the one that decides the chapter. */
+    @Test
+    fun `a chapter folder whose listing fails is left to move`() {
+        FakeSafProvider.faultedFolder = File(from, "Ch 1")
+        FakeSafProvider.childListingFaults += listOf(ChildListingFault.Healthy, ChildListingFault.Short(0))
+
+        val carry = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
+
+        (carry.finished to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
+    /** Nothing in it can be lost, and counting it as left would retry it on every launch. */
+    @Test
+    fun `a chapter folder that is truly empty counts as done`() {
+        File(from, "Ch 1").listFiles()!!.forEach(File::delete)
+
+        DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        ).finished shouldBe true
+    }
+
+    @Test
+    fun `a title move whose source folder cannot be made reports the titles left`() {
+        val root = mockk<UniFile> {
+            every { findFile(any()) } returns null
+            every { createDirectory(any()) } returns null
+        }
+
+        DownloadFolderMerge.moveTitles(context, root, mockk(), "Renamed", listOf("Old")) shouldBe false
+    }
+
+    @Test
+    fun `a title move whose title folder cannot be made reports the title left`() {
+        val into = mockk<UniFile> {
+            every { findFile(any()) } returns null
+            every { createDirectory(any()) } returns null
+        }
+        val root = mockk<UniFile> { every { findFile("Renamed") } returns into }
+        val title = mockk<UniFile> { every { isDirectory } returns true }
+        val source = mockk<UniFile> { every { findFile("Old") } returns title }
+
+        DownloadFolderMerge.moveTitles(context, root, source, "Renamed", listOf("Old")) shouldBe false
     }
 
     /** An earlier run set its placed chapter aside in the folder; the retry that places the rest finishes the tidy. */

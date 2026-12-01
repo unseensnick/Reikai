@@ -10,6 +10,7 @@ import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.copyVerified
 import reikai.storage.deleteTree
 import reikai.storage.findFolderRecovering
+import reikai.storage.listOrNull
 import reikai.storage.parkIfSpent
 import reikai.storage.rename
 import reikai.storage.retireMoved
@@ -35,8 +36,10 @@ internal object DownloadFolderMerge {
         // A copy an interrupted run left behind, whose source it never deleted
         into.listFiles().orEmpty().filter { it.name.orEmpty().endsWith(COPY_SUFFIX) }.forEach { it.deleteTree() }
         val kept = into.listFiles().orEmpty().mapNotNullTo(HashSet()) { it.name?.lowercase() }
+        // A failed listing reads as empty, which would count every chapter in it as moved
+        val listed = from.listOrNull(context) ?: return FolderCarry(finished = false, changed = false)
         // A half-written download is no chapter yet, and a name the survivor has is its own download of the chapter
-        val chapters = from.listFiles().orEmpty().filter { entry ->
+        val chapters = listed.filter { entry ->
             val name = entry.name ?: return@filter false
             DownloadIndexRules.isIndexed(name) && name.lowercase() !in kept
         }
@@ -83,8 +86,11 @@ internal object DownloadFolderMerge {
 
     private fun move(context: Context, chapter: UniFile, into: UniFile): Moved {
         val name = chapter.name ?: return Moved.FAILED
-        // A downloaded chapter folder always holds pages, so an empty listing is a failed read, not a chapter
-        if (chapter.isDirectory && chapter.listFiles().isNullOrEmpty()) return Moved.LEFT
+        if (chapter.isDirectory) {
+            // A listing that failed is tried again later; a folder truly empty has nothing to lose, so it is done
+            val pages = chapter.listOrNull(context) ?: return Moved.FAILED
+            if (pages.isEmpty()) return Moved.LEFT
+        }
         val tempName = name + COPY_SUFFIX
         val copy = runCatching { into.copyVerified(context, chapter, tempName) }
             .onFailure { logcat(LogPriority.WARN, it) { "Copying $name into ${into.name} failed" } }
