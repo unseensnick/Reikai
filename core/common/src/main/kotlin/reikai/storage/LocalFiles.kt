@@ -254,6 +254,17 @@ fun UniFile.findFolderRecovering(name: String): UniFile? {
 }
 
 /**
+ * The entry named [name] in this folder's trusted listing ([listOrNull]), in any letter case, recovered as
+ * [findFolderRecovering] does. Absent here means absent, where a picked folder's [UniFile.findFile] answers a failed
+ * query as absent too.
+ */
+fun List<UniFile>.folderRecovering(name: String): UniFile? {
+    fun named(wanted: String) = firstOrNull { it.name.equals(wanted, ignoreCase = true) }
+    if (named(name) == null && named(name + IN_FLIGHT_SUFFIX) != null) recoverInFlightRenames(this)
+    return named(name)
+}
+
+/**
  * Whether the provider lets this document be moved ([DocumentsContract.Document.FLAG_SUPPORTS_MOVE]) and renamed
  * ([DocumentsContract.Document.FLAG_SUPPORTS_RENAME]), read from its own flags. False off a picked folder (unifile
  * has no move) and when the query fails, so an operation that needs both is not offered rather than tried.

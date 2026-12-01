@@ -19,6 +19,8 @@ class CaseBlindSourceFolder(vararg names: String) {
         every { name } returns SOURCE
         every { findFile(any()) } answers
             { held.firstOrNull { it.equals(firstArg<String>(), ignoreCase = true) }?.let(::child) }
+        every { listFiles() } answers { held.map(::child).toTypedArray() }
+        every { uri } returns mockk()
     }
 
     /** A downloads root holding only [folder]. */
