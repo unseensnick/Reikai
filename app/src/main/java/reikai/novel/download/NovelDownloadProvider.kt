@@ -69,7 +69,10 @@ class NovelDownloadProvider(
     private var folderLabels = appliedLabels.takeIf { it.isSet() }?.get()
         ?: novelPreferences.seenNovelSources().get().let(::sourceFolderLabels)
 
-    /** The labels this launch started from, which the download index saved by the last one was built under. */
+    /**
+     * The labels this launch started from: where the last one left each folder. Its saved download index can be built
+     * under a newer label, for a source whose titles were left to move, which costs that index one rescan.
+     */
     val launchLabels: Map<String, String> = folderLabels
 
     // Held by a rename with its label swap and by a chapter write, so a write between the two never makes a
@@ -83,15 +86,17 @@ class NovelDownloadProvider(
     val sourceFolders: StateFlow<Map<String, String>> = novelPreferences.seenNovelSources().changes()
         .map(::sourceFolderLabels)
         .onEach { labels ->
-            val renamed = labels.keys.filter { folderLabels[it] != labels[it] }
-            val leaving = titlesLeavingSharedFolders(renamed, labels)
+            // Judged against the record, not the labels in use, so a later change this launch retries a source whose
+            // titles were left to move rather than recording it moved
+            val onDisk = appliedLabels.takeIf { it.isSet() }?.get() ?: folderLabels
+            val renamed = labels.keys.filter { onDisk[it] != labels[it] }
+            val leaving = titlesLeavingSharedFolders(renamed, onDisk, labels)
             synchronized(folderLock) {
-                val previous = folderLabels
                 val unfinished =
-                    renameSourceFolders(renamed, from = { previous[it] ?: it }, to = { labels.getValue(it) }, leaving)
+                    renameSourceFolders(renamed, from = { onDisk[it] ?: it }, to = { labels.getValue(it) }, leaving)
                 folderLabels = labels
                 // A source whose titles are left to move keeps its old label on record, so the next launch moves them
-                val applied = labels - unfinished + unfinished.mapNotNull { s -> previous[s]?.let { s to it } }
+                val applied = labels - unfinished + unfinished.mapNotNull { s -> onDisk[s]?.let { s to it } }
                 if (renamed.isNotEmpty() || !appliedLabels.isSet()) appliedLabels.set(applied)
             }
         }
@@ -162,12 +167,13 @@ class NovelDownloadProvider(
      */
     private suspend fun titlesLeavingSharedFolders(
         renamed: List<String>,
+        onDisk: Map<String, String>,
         labels: Map<String, String>,
     ): Map<String, List<String>> {
-        fun before(source: String) = folderName(folderLabels[source] ?: source)
+        fun before(source: String) = folderName(onDisk[source] ?: source)
         fun after(source: String) = folderName(labels[source] ?: source)
         return renamed.filter { source ->
-            folderLabels.keys.any {
+            onDisk.keys.any {
                 it != source && before(it).equals(before(source), true) && !after(it).equals(after(source), true)
             }
         }.associateWith { source -> sourceTitles.otherNovelTitles(listOf(source), NO_NOVEL).map(::novelDirName) }

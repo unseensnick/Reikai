@@ -15,8 +15,11 @@ import reikai.storage.rename
 import reikai.storage.retireMoved
 import tachiyomi.core.common.util.system.logcat
 
-/** What carrying one merged-away copy's folder did: whether a later run has anything left to try, and a change. */
-internal data class FolderCarry(val finished: Boolean, val changed: Boolean)
+/**
+ * What carrying one merged-away copy's folder did: whether a later run has anything left to try, a change, and
+ * whether it stopped at the free-space floor, the one shortfall freeing space can clear.
+ */
+internal data class FolderCarry(val finished: Boolean, val changed: Boolean, val outOfRoom: Boolean = false)
 
 /**
  * Merges a merged-away copy's download folder into the survivor's, one chapter at a time, by copy and delete, since
@@ -43,7 +46,7 @@ internal object DownloadFolderMerge {
         val bytes = chapters.sumOf(::sizeOf)
         if (!hasRoomToCopy(DiskUtil.getAvailableStorageSpace(into), bytes)) {
             logcat(LogPriority.WARN) { "No room to merge ${from.name} into ${into.name}: $bytes bytes" }
-            return FolderCarry(finished = false, changed = false)
+            return FolderCarry(finished = false, changed = false, outOfRoom = true)
         }
 
         val results = chapters.map { move(context, it, into) }
@@ -60,8 +63,9 @@ internal object DownloadFolderMerge {
     /**
      * Moves the title folders named [titles] from the source folder [from] into the one at [target] under [root],
      * each by [merge], and leaves every other title where it is: what a renamed source does with a folder another
-     * source still reads from, for both types. False while a title is left to move, as at the free-space floor, so
-     * the caller keeps the rename unrecorded and a later launch moves the rest.
+     * source still reads from, for both types. False while a title waits on the free-space floor, so the caller keeps
+     * the rename unrecorded and a later launch moves the rest. A title that failed to copy stays where it is, as a
+     * failed folder rename leaves its folder, rather than being tried again on every launch.
      */
     fun moveTitles(
         context: Context,
@@ -70,12 +74,12 @@ internal object DownloadFolderMerge {
         target: String,
         titles: Collection<String>,
     ): Boolean {
-        val into = root.findFolderRecovering(target) ?: root.createDirectory(target) ?: return false
+        val into = root.findFolderRecovering(target) ?: root.createDirectory(target) ?: return true
         return titles.distinct().map { name ->
-            val title = from.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@map true
+            val title = from.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@map false
             val twin = into.findFolderRecovering(name) ?: into.createDirectory(name) ?: return@map false
-            merge(context, from = title, into = twin).finished
-        }.all { it }
+            merge(context, from = title, into = twin).outOfRoom
+        }.none { it }
     }
 
     private enum class Moved { PLACED, LEFT, FAILED }

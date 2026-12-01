@@ -132,6 +132,28 @@ class NovelDownloadProviderTest {
         File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
     }
 
+    /** A later change the same launch would otherwise record the stranded source as moved, so no launch retries it. */
+    @Test
+    fun `a move stopped at the free-space floor is retried by a later change the same launch`() = runTest {
+        renameSeen("tachiyomi:456", "Novel Site")
+        File(root, "Novel Site (EN)/Mine/c1.html").apply { parentFile!!.mkdirs() }.writeText("1")
+        File(root, "Novel Site (EN)/Theirs/c2.html").apply { parentFile!!.mkdirs() }.writeText("2")
+        val ownTitles = mockk<SourceTitlesRepository> {
+            coEvery { otherNovelTitles(listOf("tachiyomi:123"), any()) } returns listOf("Mine")
+        }
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
+        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)), ownTitles)
+        advanceUntilIdle()
+        renameSeen("tachiyomi:123", "Renamed Site")
+        advanceUntilIdle()
+
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
+        renameSeen("plugin", "Other Site")
+        advanceUntilIdle()
+
+        File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
+    }
+
     @Test
     fun `an app catalogue's folder is named by its name and language, as manga's is`() {
         provider.sourceDirName("tachiyomi:123") shouldBe "Novel Site (EN)"
