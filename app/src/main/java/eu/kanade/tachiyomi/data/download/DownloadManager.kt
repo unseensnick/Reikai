@@ -408,11 +408,12 @@ class DownloadManager(
      * @param oldSource the old source.
      * @param newSource the new source.
      */
-    suspend fun renameSource(oldSource: Source, newSource: Source) = withIOContext {
-        val oldFolder = provider.findSourceDir(oldSource) ?: return@withIOContext
+    // RK: false only while a shared folder's titles are left to move, so the caller keeps the old name on record
+    suspend fun renameSource(oldSource: Source, newSource: Source): Boolean = withIOContext {
+        val oldFolder = provider.findSourceDir(oldSource) ?: return@withIOContext true // RK
         val newName = provider.getSourceDirName(newSource)
 
-        if (oldFolder.name == newName) return@withIOContext
+        if (oldFolder.name == newName) return@withIOContext true // RK
 
         // RK --> a folder another source of the same name and language still reads keeps it: this source's titles move
         val shared = (sourceManager.getAll() + sourceManager.getStubSources()).any {
@@ -421,8 +422,13 @@ class DownloadManager(
         val root = oldFolder.parentFile
         if (shared && root != null) {
             val titles = sourceTitles.otherMangaTitles(listOf(newSource.id), NO_MANGA).map(provider::getMangaDirName)
-            DownloadFolderMerge.moveTitles(context, root, from = oldFolder, target = newName, titles = titles)
-            return@withIOContext
+            return@withIOContext DownloadFolderMerge.moveTitles(
+                context,
+                root,
+                from = oldFolder,
+                target = newName,
+                titles = titles,
+            )
         }
         // RK <--
 
@@ -430,6 +436,7 @@ class DownloadManager(
         if (!oldFolder.rename(newName)) {
             logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
         }
+        true // RK: a failed rename is logged and recorded, as upstream does
     }
 
     /**

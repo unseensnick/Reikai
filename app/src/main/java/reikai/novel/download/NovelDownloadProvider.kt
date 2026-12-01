@@ -83,9 +83,13 @@ class NovelDownloadProvider(
             val renamed = labels.keys.filter { folderLabels[it] != labels[it] }
             val leaving = titlesLeavingSharedFolders(renamed, labels)
             synchronized(folderLock) {
-                renameSourceFolders(renamed, from = { folderLabels[it] ?: it }, to = { labels.getValue(it) }, leaving)
+                val previous = folderLabels
+                val unfinished =
+                    renameSourceFolders(renamed, from = { previous[it] ?: it }, to = { labels.getValue(it) }, leaving)
                 folderLabels = labels
-                if (renamed.isNotEmpty() || !appliedLabels.isSet()) appliedLabels.set(labels)
+                // A source whose titles are left to move keeps its old label on record, so the next launch moves them
+                val applied = labels - unfinished + unfinished.mapNotNull { s -> previous[s]?.let { s to it } }
+                if (renamed.isNotEmpty() || !appliedLabels.isSet()) appliedLabels.set(applied)
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, folderLabels)
@@ -120,27 +124,32 @@ class NovelDownloadProvider(
      * Moves each of [sources]' folders from the label [from] gives it to the one [to] gives it, where the old one
      * exists and the new one is free; a taken name leaves the folder where it is, its downloads unread but kept. A
      * source in [leavingShared] shares its folder with one that stays, so only its own titles move, those named.
+     * Returns the sources in [leavingShared] whose titles are not all moved yet.
      */
     fun renameSourceFolders(
         sources: Collection<String>,
         from: (String) -> String,
         to: (String) -> String,
         leavingShared: Map<String, List<String>> = emptyMap(),
-    ) {
-        val root = downloadsDir ?: return
+    ): Set<String> {
+        val root = downloadsDir ?: return emptySet()
+        val unfinished = mutableSetOf<String>()
         sources.forEach { source ->
             val target = folderName(to(source))
             val folder = root.findFolderRecovering(folderName(from(source)))?.takeIf { it.isDirectory }
                 ?: return@forEach
             if (folder.name == target) return@forEach
             leavingShared[source]?.let { titles ->
-                DownloadFolderMerge.moveTitles(context, root, from = folder, target = target, titles = titles)
+                if (!DownloadFolderMerge.moveTitles(context, root, from = folder, target = target, titles = titles)) {
+                    unfinished += source
+                }
                 return@forEach
             }
             // No other entry is named onto a source folder, so only a taken name keeps it in place
             if (!movesDownloadFolder(folder, target, emptyList())) return@forEach
             folder.rename(target)
         }
+        return unfinished
     }
 
     /**
