@@ -1201,11 +1201,12 @@ class NovelReaderViewModel(
     private suspend fun updateHistory(onlyRead: Boolean = false) {
         val chapter = this.chapter.value ?: return
         if (incognito.of(chapter.novelId)) return
-        // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
-        if (searchPreview) return
-        val id = chapter.chapterId
         val now = Clock.System.now()
         val duration = chapterReadSession.take(now)
+        // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
+        // Its time is taken all the same, or the clock ran on behind the app into the first save after a move.
+        if (searchPreview) return
+        val id = chapter.chapterId
         if (onlyRead && duration <= 0L) return
         upsertNovelHistory.await(NovelHistoryUpdate(id, now, duration))
         readingLog.record(ContentType.NOVELS, id, now, duration)
