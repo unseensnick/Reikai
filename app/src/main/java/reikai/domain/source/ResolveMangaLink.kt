@@ -1,6 +1,7 @@
 package reikai.domain.source
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import mihon.domain.manga.model.toDomainManga
@@ -18,6 +19,7 @@ class ResolveMangaLink(
     private val onlineSources: suspend () -> List<HttpSource>,
     private val storedManga: suspend (url: String, sourceId: Long) -> Manga?,
     private val networkToLocalManga: suspend (Manga) -> Manga,
+    private val isEnabled: (HttpSource) -> Boolean,
 ) {
 
     @Inject
@@ -25,23 +27,37 @@ class ResolveMangaLink(
         sourceManager: SourceManager,
         getMangaByUrlAndSourceId: GetMangaByUrlAndSourceId,
         networkToLocalManga: NetworkToLocalManga,
+        sourcePreferences: SourcePreferences,
     ) : this(
         { sourceManager.getOnlineSources() },
         { url, sourceId -> getMangaByUrlAndSourceId.await(url, sourceId) },
         { networkToLocalManga(it) },
+        // The global search's rule (SearchViewModel.searchableSources), which a tie falls through to.
+        { source ->
+            source.lang in sourcePreferences.enabledLanguages.get() &&
+                "${source.id}" !in sourcePreferences.disabledSources.get()
+        },
     )
 
-    /** The series in the link's site's own search for it, as the keiyoushi UrlActivity asks for it. */
+    /**
+     * The series in the link's site's own search for it, as the keiyoushi UrlActivity asks for it. Two enabled
+     * sources finding it (one extension's languages) is a tie the app does not break: the user picks in the global
+     * search the link then falls through to.
+     */
     suspend fun bySearch(text: String): Manga? {
         val link = SharedLink.parse(text) ?: return null
-        for (source in onlineSources().filter { link.relativeTo(it.baseUrl) != null }) {
+        var found: Pair<HttpSource, SManga>? = null
+        for (source in onlineSources().filter { isEnabled(it) && link.relativeTo(it.baseUrl) != null }) {
             val results = runCatchingCancellable {
                 source.getSearchManga(1, text.trim(), source.getFilterList()).mangas
             }.getOrNull() ?: continue
-            val found = link.soleResult(results) { webUrl(source, it.url) } ?: continue
-            return networkToLocalManga(found.toDomainManga(source.id))
+            val result =
+                link.soleResult(results) { listOfNotNull(source.mangaUrlOrNull(it), source.mangaUrlAt(it.url)) }
+                    ?: continue
+            if (found != null) return null
+            found = source to result
         }
-        return null
+        return found?.let { (source, result) -> networkToLocalManga(result.toDomainManga(source.id)) }
     }
 
     suspend fun byStoredRow(text: String): Manga? = single(text)?.stored
@@ -70,8 +86,7 @@ class ResolveMangaLink(
         ).also { matches[text] = it }
     }
 
-    private fun webUrl(source: HttpSource, path: String) =
-        source.mangaUrlOrNull(SManga.create().apply { url = path }).orEmpty()
+    private fun webUrl(source: HttpSource, path: String) = source.mangaUrlAt(path).orEmpty()
 
     /**
      * The series at [path] and the chapter paths its page gives, or null when the page is not one: no title

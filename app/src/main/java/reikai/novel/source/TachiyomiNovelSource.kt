@@ -16,6 +16,8 @@ import reikai.data.coil.extensionIconUrl
 import reikai.data.novel.NovelStatusCode
 import reikai.domain.source.CatalogueEnd
 import reikai.domain.source.SharedLink
+import reikai.domain.source.mangaUrlAt
+import reikai.domain.source.mangaUrlOrNull
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.NovelTextSanitizer
@@ -122,7 +124,7 @@ class TachiyomiNovelSource(
     private fun appUrl(path: String, isNovel: Boolean): String? {
         val http = source as? HttpSource ?: return null
         return if (isNovel) {
-            http.getMangaUrl(SManga.create().apply { url = path })
+            http.mangaUrlAt(path)
         } else {
             http.getChapterUrl(SChapter.create().apply { url = path })
         }
@@ -143,7 +145,9 @@ class TachiyomiNovelSource(
     private suspend fun linkBySearch(url: String): NovelLink? {
         val link = SharedLink.parse(url)?.takeIf { it.relativeTo(site) != null } ?: return null
         val results = source.getSearchManga(1, url, source.getFilterList()).mangas
-        return link.soleResult(results) { webUrl(it.url, isNovel = true) }?.let { NovelLink.Novel(it.url) }
+        val http = source as? HttpSource
+        return link.soleResult(results) { listOfNotNull(webUrl(it.url, isNovel = true), http?.mangaUrlOrNull(it)) }
+            ?.let { NovelLink.Novel(it.url) }
     }
 
     private fun MangasPage.toPage() = NovelItemsPage(

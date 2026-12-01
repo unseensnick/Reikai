@@ -13,6 +13,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import tachiyomi.domain.manga.model.Manga
 
 /** The manga tiers over the shared-link kernel, with the extensions faked and the library a map. */
@@ -21,8 +23,9 @@ class ResolveMangaLinkTest {
     private val stored = mutableMapOf<Pair<String, Long>, Manga>()
     private var lookups = 0
 
-    private fun resolver(vararg sources: HttpSource) = ResolveMangaLink(
+    private fun resolver(vararg sources: HttpSource, enabled: (HttpSource) -> Boolean = { true }) = ResolveMangaLink(
         onlineSources = { sources.toList() },
+        isEnabled = enabled,
         storedManga = { url, id ->
             lookups++
             stored[url to id]
@@ -169,6 +172,41 @@ class ResolveMangaLinkTest {
         val found = resolver(source(1L), source(2L, search = { listOf("/series/1") })).bySearch(LINK)
 
         found!!.source shouldBe 2L
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["https://example.com/title/1/series-one", "https://example.com/title/1"])
+    fun `an extension that puts the title in its address opens the series its search found`(link: String) = runTest {
+        // MangaDex's shape: its address reads the title, which a bare path never has.
+        val titled = source(1L)
+        every { titled.getMangaUrl(any()) } answers {
+            val manga = firstArg<SManga>()
+            "https://example.com" + manga.url.replace("/manga/", "/title/") + "/" + manga.title.slug()
+        }
+        coEvery { titled.getSearchManga(1, any(), any()) } returns MangasPage(
+            listOf(manga("/manga/1").apply { title = "Series One" }),
+            hasNextPage = false,
+        )
+
+        resolver(titled).bySearch(link)!!.url shouldBe "/manga/1"
+    }
+
+    private fun String.slug() = lowercase().replace(' ', '-')
+
+    @Test
+    fun `two sources on the site finding the series open nothing`() = runTest {
+        // One extension's language sources, so the user picks in the global search rather than the app at random.
+        val found = { _: String -> listOf("/series/1") }
+
+        resolver(source(1L, search = found), source(2L, search = found)).bySearch(LINK) shouldBe null
+    }
+
+    @Test
+    fun `a source the user turned off is not searched`() = runTest {
+        val found = { _: String -> listOf("/series/1") }
+        val off = source(1L, search = found)
+
+        resolver(off, source(2L, search = found), enabled = { it !== off }).bySearch(LINK)!!.source shouldBe 2L
     }
 
     @Test

@@ -180,17 +180,25 @@ class SharedLinkTest {
 
     @Test
     fun `a search's one result whose address names the link is taken`() = runTest {
-        link.soleResult(listOf("/novel/1")) { "https://example.com$it" } shouldBe "/novel/1"
+        link.soleResult(listOf("/novel/1")) { listOf("https://example.com$it") } shouldBe "/novel/1"
     }
 
     @Test
     fun `a search with more than one result takes none`() = runTest {
-        link.soleResult(listOf("/novel/1", "/novel/2")) { "https://example.com$it" } shouldBe null
+        link.soleResult(listOf("/novel/1", "/novel/2")) { listOf("https://example.com$it") } shouldBe null
     }
 
     @Test
     fun `a search's one result elsewhere on the site is not taken`() = runTest {
-        link.soleResult(listOf("/novel/2")) { "https://example.com$it" } shouldBe null
+        link.soleResult(listOf("/novel/2")) { listOf("https://example.com$it") } shouldBe null
+    }
+
+    @Test
+    fun `a search's one result is taken when any of its addresses names the link`() = runTest {
+        link.soleResult(listOf("/novel/1")) {
+            listOf("https://example.com$it/its-title", "https://example.com$it")
+        } shouldBe
+            "/novel/1"
     }
 
     @Test

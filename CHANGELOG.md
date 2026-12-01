@@ -462,6 +462,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Serbian and Serbo-Croatian sources now show the Serbian flag instead of the Croatian one.**
 - **Failed light-novel plugin requests are no longer logged with their search terms or tokens.**
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
+- **A shared link from a manga extension whose addresses carry the series title now opens the series instead of a global search.** When several of your enabled sources find it, such as one extension's languages, you still pick in the global search.
 - **Leaving Browse, search, the feed or follows during a multi-select add to library no longer stops the add partway.** Every selected entry is added and filed.
 - **Batch add no longer crashes partway through some imports.**
 - **Light-novel plugins that exchange binary data with their site load novels and chapters again.**

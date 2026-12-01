@@ -44,9 +44,12 @@ class SharedLink private constructor(
     suspend fun named(candidates: List<String>, webUrl: suspend (String) -> String): List<String> =
         candidates.filter { isNamedBy(webUrl(it)) }
 
-    /** The one result a source's search found for this link, when its address names the link. */
-    suspend fun <T> soleResult(results: List<T>, webUrl: suspend (T) -> String): T? =
-        results.singleOrNull()?.takeIf { isNamedBy(webUrl(it)) }
+    /**
+     * The one result a source's search found for this link, when one of its [addresses] names the link: an
+     * extension may put the title in its address, and a shared link may carry it or not.
+     */
+    suspend fun <T> soleResult(results: List<T>, addresses: suspend (T) -> List<String>): T? =
+        results.singleOrNull()?.takeIf { addresses(it).any(::isNamedBy) }
 
     /** A source that names this link: [stored] as its row, or else [named] by its own address rule. */
     class Match<S, R>(val source: S, val stored: R?, val named: List<String>)

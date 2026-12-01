@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.RateLimited
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
@@ -65,6 +66,22 @@ class TachiyomiNovelSourceTest {
     }
 
     @Test
+    fun `a link to a novel opens the one result the app's search finds, read with its title`() = runTest {
+        val app = webSource(titled = true)
+        coEvery { app.source.getSearchManga(1, any(), any()) } returns MangasPage(
+            listOf(
+                SManga.create().apply {
+                    url = "slug"
+                    title = "Novel"
+                },
+            ),
+            hasNextPage = false,
+        )
+
+        app.links.resolve("https://site.example/series/slug/novel") shouldBe NovelLink.Novel("slug")
+    }
+
+    @Test
     fun `a chapter an app names only as its picture address is fetched from that address`() = runTest {
         textSource(Page(0, imageUrl = "https://site.example/read/c")).parseChapter("c") shouldBe
             "text of https://site.example/read/c"
@@ -91,7 +108,7 @@ class TachiyomiNovelSourceTest {
     )
 
     /** An app whose novel path is a bare slug, which only its own url rule turns into a page. */
-    private fun webSource(fails: Boolean = false) = TachiyomiNovelSource(
+    private fun webSource(fails: Boolean = false, titled: Boolean = false) = TachiyomiNovelSource(
         mockk<HttpSource>().apply {
             every { id } returns 7L
             every { name } returns "App"
@@ -101,7 +118,9 @@ class TachiyomiNovelSourceTest {
             every { getFilterList() } returns FilterList()
             every { getMangaUrl(any()) } answers {
                 if (fails) error("broken")
-                "https://site.example/series/" + firstArg<SManga>().url
+                val manga = firstArg<SManga>()
+                // A titled app appends the title, as MangaDex's address does, so a bare path cannot build it.
+                "https://site.example/series/" + manga.url + if (titled) "/" + manga.title.lowercase() else ""
             }
             every { getChapterUrl(any()) } answers { "https://site.example/read/" + firstArg<SChapter>().url }
         },
