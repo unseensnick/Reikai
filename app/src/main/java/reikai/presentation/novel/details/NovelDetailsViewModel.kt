@@ -1031,14 +1031,17 @@ class NovelDetailsViewModel(
         viewModelScope.launchIO {
             val loaded = state.value as? NovelDetailsState.Loaded ?: return@launchIO
             if (loaded.mergeSources.size <= 1) return@launchIO
+            val chapterLists = loaded.mergeSources.associate { it.id to chapterRepo.getByNovelId(it.id) }
             val withCounts = loaded.mergeSources.associateBy({ it.id }) {
                 val isLocal = LocalNovelSource.isLocal(memberSources[it.id])
-                EntryManageSourceInfo(it.id, it.sourceName, chapterRepo.getByNovelId(it.id).size, isLocal)
+                EntryManageSourceInfo(it.id, it.sourceName, chapterLists.getValue(it.id).size, isLocal)
             }
             // Order the rows by the same ranking aggregation uses, so the primary source opens on top even
             // under the global order (no override). memberRanking non-empty == override on.
             val memberRanking = mergeManager.overrideRankingMemberIds(anchorNovelId)
-            val ranked = mergedChapterProvider.rankedMemberIds(withCounts.keys.toList(), memberRanking)
+            val ranked = mergedChapterProvider.rankedMemberIds(withCounts.keys.toList(), memberRanking) {
+                chapterLists.getValue(it)
+            }
             val orderedSources = ranked.mapNotNull { withCounts[it] }
             showDialog(NovelDetailsDialog.ManageSources(orderedSources, memberRanking.isNotEmpty()))
         }
