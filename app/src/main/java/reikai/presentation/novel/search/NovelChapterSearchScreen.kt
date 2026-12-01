@@ -255,6 +255,7 @@ fun NovelChapterSearchScreen(novelId: Long, sourceScoped: Boolean) {
                     chapter.id,
                     sourceScoped,
                     startPosition = startPosition,
+                    searchPreview = true,
                 ),
             )
         },

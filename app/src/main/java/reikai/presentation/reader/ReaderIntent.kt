@@ -29,6 +29,9 @@ internal const val EXTRA_SOURCE_SCOPED = "source_scoped"
 internal const val EXTRA_LAUNCH_PAGE = "launch_page"
 internal const val EXTRA_NOVEL_START_POSITION = "novel_start_position"
 
+/** The start position is a chapter search's match, which the reader opens as a preview. */
+internal const val EXTRA_NOVEL_SEARCH_PREVIEW = "novel_search_preview"
+
 /**
  * Every novel launch's action. A PendingIntent is matched by its request code and its intent less the extras, so
  * without it a novel's would equal the manga entry's whose id shares its code, and one tap would open the other.
