@@ -143,6 +143,40 @@ class NovelDownloadProviderTest {
             setOf("plugin")
     }
 
+    @Test
+    fun `a merge whose downloads folder cannot be listed is left unfinished`() {
+        val unreadable = mockk<UniFile> { every { listFiles() } returns null }
+
+        provider(unreadable).mergeSourceFolders(listOf("plugin"), from = { it }, to = { "Plugin Site" }) shouldBe
+            setOf("plugin")
+    }
+
+    /** The first listing of the old folder is the merge's own; the second, of its titles, is the one that fails. */
+    @Test
+    fun `a merge whose titles cannot be listed is left unfinished`() {
+        val old = mockk<UniFile> {
+            every { name } returns "tachiyomi_123"
+            every { isDirectory } returns true
+            every { uri } returns mockk()
+            every { listFiles() } returnsMany listOf(emptyArray(), null)
+        }
+        val taken = mockk<UniFile> {
+            every { name } returns "Novel Site (EN)"
+            every { isDirectory } returns true
+            every { uri } returns mockk()
+            every { listFiles() } returns emptyArray()
+        }
+        val downloads = mockk<UniFile> {
+            every { uri } returns mockk()
+            every { listFiles() } returns arrayOf(old, taken)
+        }
+
+        provider(downloads).mergeSourceFolders(listOf("tachiyomi:123"), from = {
+            it
+        }, to = { "Novel Site (EN)" }) shouldBe
+            setOf("tachiyomi:123")
+    }
+
     /** A later change the same launch would otherwise record the stranded source as moved, so no launch retries it. */
     @Test
     fun `a move stopped at the free-space floor is retried by a later change the same launch`() = runTest {

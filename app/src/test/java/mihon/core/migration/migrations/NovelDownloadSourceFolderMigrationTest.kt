@@ -48,12 +48,14 @@ class NovelDownloadSourceFolderMigrationTest {
         )
     }
 
-    private val migration by lazy {
+    private val migration by lazy { migration(UniFile.fromFile(root)) }
+
+    private fun migration(downloads: UniFile?): NovelDownloadSourceFolderMigration {
         val provider = NovelDownloadProvider(
             scope = testAppScope(),
             context = mockk(),
             storageManager = mockk<StorageManager> {
-                every { getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
+                every { getNovelDownloadsDirectory() } returns downloads
                 every { changes } returns MutableSharedFlow()
             },
             downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
@@ -61,7 +63,16 @@ class NovelDownloadSourceFolderMigrationTest {
             novelPreferences = novelPreferences,
             sourceTitles = mockk(relaxed = true),
         )
-        NovelDownloadSourceFolderMigration(novelPreferences, provider, cache = mockk(relaxed = true))
+        return NovelDownloadSourceFolderMigration(novelPreferences, provider, cache = mockk(relaxed = true))
+    }
+
+    /** The migration never runs again, so a folder it could not read is left to the rename every launch runs. */
+    @Test
+    fun `a source whose folder cannot be read is recorded at its bare id`() = runTest {
+        migration(mockk { every { listFiles() } returns null })(MigrationContext(dryrun = false, previousVersion = 206))
+
+        novelPreferences.downloadFolderLabels().get() shouldBe
+            mapOf("tachiyomi:1" to "tachiyomi:1", "tachiyomi:2" to "tachiyomi:2")
     }
 
     @Test
