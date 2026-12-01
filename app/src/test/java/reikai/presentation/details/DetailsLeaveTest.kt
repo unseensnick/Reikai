@@ -79,6 +79,8 @@ class DetailsLeaveTest(private val case: Case) {
         } else {
             started shouldBe null
             backElsewhere shouldBe !case.byArrow
+            // The arrow leaves the page all the same; Back left to the app moves nothing here.
+            navigator.routes shouldBe if (case.byArrow) listOf(TestRootRoute) else stack
         }
     }
 
