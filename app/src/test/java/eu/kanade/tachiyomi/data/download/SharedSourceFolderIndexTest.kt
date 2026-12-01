@@ -25,6 +25,7 @@ import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -32,8 +33,8 @@ import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 
 /**
- * Two source ids of one name share one download folder. A chapter downloaded through an id installed after the scan
- * counts for the other, before a restart and after the saved index is read back under Manual, which never rescans.
+ * Two source ids of one name share one download folder. A change through either id counts for the other, before a
+ * restart and after the saved index is read back under Manual, which never rescans.
  * Under Robolectric for a real AtomicFile and Uri, since the index is saved and keyed by folder uri.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -48,12 +49,13 @@ class SharedSourceFolderIndexTest {
     private val newer = source(2L)
     private val throughOlder = Manga.create().copy(id = 1L, source = 1L, title = "Series")
     private val throughNewer = Manga.create().copy(id = 2L, source = 2L, title = "Series")
+    private val savedIndex get() = File(context.cacheDir, "dl_index_cache_v3")
     private lateinit var root: File
 
     @Before
     fun setUp() {
         virtualDispatchers()
-        File(context.cacheDir, "dl_index_cache_v3").delete()
+        savedIndex.delete()
         root = tmp.newFolder("downloads")
         File(root, "src/Series/Chapter 1").mkdirs()
         DownloadPreferences(preferences).downloadIndexRenewHours.set(DownloadIndexRules.MANUAL)
@@ -93,10 +95,21 @@ class SharedSourceFolderIndexTest {
         return cache
     }
 
+    /**
+     * Lets the pending save land. The old copy goes first because Robolectric's AtomicFile renames its new copy over
+     * the old one, which a Windows host refuses, keeping the old; a device replaces it. The check rules out a restart
+     * that passes only because a missing index was rescanned.
+     */
+    private fun TestScope.saved() {
+        savedIndex.delete()
+        advanceUntilIdle()
+        savedIndex.exists() shouldBe true
+    }
+
     private suspend fun TestScope.downloadThroughNewer(cache: DownloadCache, chapter: String) {
         File(root, "src/Series/$chapter").mkdirs()
         cache.addChapter(chapter, UniFile.fromFile(File(root, "src/Series"))!!, throughNewer)
-        advanceUntilIdle()
+        saved()
     }
 
     @Test
@@ -108,7 +121,7 @@ class SharedSourceFolderIndexTest {
         cache.getDownloadCount(throughOlder) shouldBe 2
     }
 
-    /** Fails if the saved index is read back without its ids linked, or with one id's downloads dropped. */
+    /** Fails if the saved index is read back without its ids linked. */
     @Test
     fun `after a restart a chapter downloaded through either id counts for both`() = runTest {
         downloadThroughNewer(cache(installed = listOf(older)), "Chapter 2")
@@ -117,5 +130,21 @@ class SharedSourceFolderIndexTest {
         downloadThroughNewer(restarted, "Chapter 3")
 
         restarted.getDownloadCount(throughOlder) shouldBe 3
+    }
+
+    /** A union of the two saved copies, or one copy per id, would count the deleted chapter for the newer id. */
+    @Test
+    fun `after a restart a chapter deleted through one id is gone for both and stays gone`() = runTest {
+        downloadThroughNewer(cache(installed = listOf(older)), "Chapter 2")
+        val restarted = cache(installed = listOf(older, newer))
+
+        File(root, "src/Series/Chapter 2").delete()
+        restarted.removeChapter(Chapter.create().copy(name = "Chapter 2", url = "/2"), throughOlder)
+        saved()
+        val counts = listOf(restarted, cache(installed = listOf(older, newer))).map {
+            it.getDownloadCount(throughNewer)
+        }
+
+        counts shouldBe listOf(1, 1)
     }
 }

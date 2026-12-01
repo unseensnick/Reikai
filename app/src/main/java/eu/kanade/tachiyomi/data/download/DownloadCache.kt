@@ -121,17 +121,21 @@ class DownloadCache(
                         val diskCache = diskCacheFile.openRead().use {
                             protoBuf.decodeFromByteArray<RootDirectory>(it.readBytes())
                         }
-                        // RK: the index saves a folder several source ids share once per id, so they are linked
-                        //     to one entry again, as renewCache links them, or a change through one id misses the other
-                        diskCache.sourceDirs =
-                            diskCache.sourceDirs.linkedByFolder({ it.dir?.uri }, SourceDirectory::absorb)
-                        rootDownloadsDir = diskCache
-                        // RK --> take the persisted scan time rather than treating a restore as a
-                        // fresh scan. Upstream sets this to now, which restarts the renew window on
-                        // every launch, so an app opened more often than the renew interval never
-                        // re-scans and never notices folders deleted outside it. An index written
-                        // before this field existed decodes as 0, which renews once on first launch.
-                        lastRenew = diskCache.lastRenew
+                        // RK --> the index saves a folder several source ids share once per id, so they are linked
+                        // to one entry again, as renewCache links them, or a change through one id misses the other.
+                        // Copies that disagree were saved before addChapter linked them; neither can be trusted (a
+                        // union would bring back a chapter deleted through the other id), so the index is rescanned.
+                        val linked = diskCache.sourceDirs.linkedByFolder({ it.dir?.uri }, SourceDirectory::sameAs)
+                        if (linked != null) {
+                            diskCache.sourceDirs = linked
+                            rootDownloadsDir = diskCache
+                            // Take the persisted scan time rather than treating a restore as a
+                            // fresh scan. Upstream sets this to now, which restarts the renew window on
+                            // every launch, so an app opened more often than the renew interval never
+                            // re-scans and never notices folders deleted outside it. An index written
+                            // before this field existed decodes as 0, which renews once on first launch.
+                            lastRenew = diskCache.lastRenew
+                        }
                         // RK <--
                     }
                 } catch (e: Throwable) {
@@ -514,22 +518,21 @@ class DownloadCache(
 }
 
 // RK -->
-// Entries naming one folder become its first entry's instance, which [absorb]s the others' contents, since an
-// index saved before addChapter linked them holds each id's downloads apart. One naming no folder stays as it is.
-internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?, absorb: (V, V) -> Unit): Map<K, V> {
+// Entries naming one folder become its first entry's instance; one naming no folder stays as it is. Null when two
+// entries for one folder hold different contents, since only a rescan can tell which copy is current.
+internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?, sameContents: (V, V) -> Boolean): Map<K, V>? {
     val first = HashMap<Any, V>()
     return mapValues { (_, value) ->
         val folder = folderOf(value) ?: return@mapValues value
-        first.getOrPut(folder) { value }.also { kept -> if (kept !== value) absorb(kept, value) }
+        val kept = first.getOrPut(folder) { value }
+        if (kept !== value && !sameContents(kept, value)) return null
+        kept
     }
 }
 
-private fun SourceDirectory.absorb(other: SourceDirectory) {
-    other.mangaDirs.forEach { (name, theirs) ->
-        val ours = mangaDirs[name]
-        if (ours == null) mangaDirs += name to theirs else ours.chapterDirs += theirs.chapterDirs
-    }
-}
+private fun SourceDirectory.sameAs(other: SourceDirectory) =
+    mangaDirs.keys == other.mangaDirs.keys &&
+        mangaDirs.all { (name, ours) -> other.mangaDirs[name]?.chapterDirs == ours.chapterDirs }
 // RK <--
 
 /**

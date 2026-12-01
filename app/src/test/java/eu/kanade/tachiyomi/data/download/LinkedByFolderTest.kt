@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
-import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import org.junit.jupiter.api.Test
@@ -8,10 +9,10 @@ import org.junit.jupiter.api.Test
 /** The download index read back from disk links the source ids that share one folder to one entry. */
 class LinkedByFolderTest {
 
-    private class Entry(val folder: String?, var contents: Set<String> = emptySet())
+    private class Entry(val folder: String?, val contents: Set<String> = emptySet())
 
     private fun Map<Long, Entry>.linked() = linkedByFolder({ it.folder }) { kept, other ->
-        kept.contents +=
+        kept.contents ==
             other.contents
     }
 
@@ -21,18 +22,17 @@ class LinkedByFolderTest {
         val other = Entry("b")
         val noFolder = Entry(null)
 
-        val linked = mapOf(1L to shared, 2L to Entry("a"), 3L to other, 4L to noFolder, 5L to Entry(null)).linked()
+        val linked = mapOf(1L to shared, 2L to Entry("a"), 3L to other, 4L to noFolder, 5L to Entry(null))
+            .linked().shouldNotBeNull()
 
         linked.getValue(2L) shouldBeSameInstanceAs shared
         linked.getValue(3L) shouldBeSameInstanceAs other
         linked.getValue(5L) shouldNotBeSameInstanceAs noFolder
     }
 
-    /** A chapter downloaded through the second id was saved under that id's entry alone. */
+    /** An index saved before the ids were linked holds each id's copy apart, and either may be the stale one. */
     @Test
-    fun `the shared entry keeps what each id's saved entry held`() {
-        val linked = mapOf(1L to Entry("a", setOf("one")), 2L to Entry("a", setOf("two"))).linked()
-
-        linked.getValue(1L).contents shouldBe setOf("one", "two")
+    fun `copies of one folder that disagree leave nothing to link`() {
+        mapOf(1L to Entry("a", setOf("one")), 2L to Entry("a", setOf("one", "two"))).linked().shouldBeNull()
     }
 }
