@@ -119,6 +119,7 @@ class RestoreReviewReaderTest {
         @JvmStatic
         fun restoredCopies() = listOf(
             Arguments.of("no end known", null, null, true),
+            Arguments.of("no library date known", null, 1_000L, true),
             Arguments.of("favourited before the run ended", 999L, 1_000L, true),
             Arguments.of("favourited as the run ended", 1_000L, 1_000L, true),
             Arguments.of("favourited after the run ended", 1_001L, 1_000L, false),

@@ -72,7 +72,10 @@ data class RestoreFailure(val section: RestoreSection, val message: String, val 
 
 const val MAX_LISTED_FAILURES = 500
 
-/** A failure's text and a run's error are cut to this, since an error message can carry a whole page and the report is shared whole. */
+/**
+ * A failure's text and a run's error are cut to this, since an error message can carry a whole page and the
+ * report is shared whole.
+ */
 const val MAX_FAILURE_LENGTH = 300
 
 /** Cut to [MAX_FAILURE_LENGTH], one short rather than splitting a surrogate pair into a lone half. */
