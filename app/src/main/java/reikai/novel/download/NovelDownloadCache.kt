@@ -267,7 +267,7 @@ class NovelDownloadCache(
 
     private suspend fun restoreIndex() {
         // v1 keyed each source by its folder's full name, which no lookup asks by any more
-        File(context.cacheDir, OLD_INDEX_FILE).delete()
+        File(context.cacheDir, OLD_INDEX_FILE).takeIf { it.exists() }?.delete()
         val saved = try {
             indexFile.takeIf { it.exists() }?.readText()?.let { json.decodeFromString<SavedIndex>(it) }
         } catch (e: Exception) {

@@ -25,7 +25,6 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Resolves on-disk locations for downloaded novel chapter text, mirroring the manga [DownloadProvider]:
@@ -105,12 +104,13 @@ class NovelDownloadProvider(
     @Volatile
     private var folderMap: Pair<String, Map<String, UniFile>>? = null
 
-    // Bumped by every drop, so a listing taken before one is never stored after it
-    private val folderMapGeneration = AtomicInteger()
+    // Bumped by every drop, so a listing taken before one is never stored after it; both under mapLock
+    private var folderMapGeneration = 0
+    private val mapLock = Any()
 
     /** Forgets the source folders read, for the download index's rescan, which may follow a change made elsewhere. */
-    fun dropFolderMap() {
-        folderMapGeneration.incrementAndGet()
+    fun dropFolderMap() = synchronized(mapLock) {
+        folderMapGeneration++
         folderMap = null
     }
 
@@ -121,10 +121,10 @@ class NovelDownloadProvider(
     private fun sourceFolders(root: UniFile): Map<String, UniFile>? {
         val rootKey = root.uri.toString()
         folderMap?.takeIf { it.first == rootKey }?.let { return it.second }
-        val generation = folderMapGeneration.get()
+        val generation = synchronized(mapLock) { folderMapGeneration }
         val listed = root.listOrNull(context) ?: return null
         val folders = sourceFoldersById(recoverInFlightRenames(listed))
-        if (folderMapGeneration.get() == generation) folderMap = rootKey to folders
+        synchronized(mapLock) { if (folderMapGeneration == generation) folderMap = rootKey to folders }
         return folders
     }
 
@@ -177,9 +177,10 @@ class NovelDownloadProvider(
         chapter: NovelChapter,
         html: String,
         finalName: String = chapterFileName(chapter),
-    ): Boolean {
+    ): Boolean = synchronized(folderLock) {
+        // Under the folder lock, so a delete of a folder found empty can never land between making it and the write
         val dir = novelDir(novel) ?: return false
-        return runCatchingCancellable {
+        runCatchingCancellable {
             dir.replace(context, finalName) { it.bufferedWriter().use { writer -> writer.write(html) } }
         }
             .onFailure { logcat(LogPriority.WARN, it) { "Could not write ${novel.title} / $finalName" } }
@@ -195,7 +196,20 @@ class NovelDownloadProvider(
     /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
     fun deleteNovel(novel: Novel) {
         findNovelDir(novel)?.deleteTree()
-        if (downloadsDir?.let { findSourceDir(it, novel.source) }?.deleteIfEmpty(context) == true) dropFolderMap()
+        // Under the folder lock: a picked folder's delete takes everything in it, so a write must not land between
+        synchronized(folderLock) {
+            if (downloadsDir?.let { findSourceDir(it, novel.source) }?.deleteIfEmpty(context) == true) dropFolderMap()
+        }
+    }
+
+    /**
+     * Deletes the novel's folder, as [deleteNovel], when a trusted listing shows nothing left in it, checked and
+     * deleted under the folder lock so a chapter written meanwhile keeps it. True when it went.
+     */
+    fun deleteNovelIfEmpty(novel: Novel): Boolean = synchronized(folderLock) {
+        if (findNovelDir(novel)?.listOrNull(context)?.isEmpty() != true) return false
+        deleteNovel(novel)
+        true
     }
 
     /**
@@ -211,9 +225,6 @@ class NovelDownloadProvider(
 
     /** Free bytes on the volume novel downloads go to, or -1 when it cannot be read. */
     fun availableSpace(): Long = downloadsDir?.let(DiskUtil::getAvailableStorageSpace) ?: -1L
-
-    /** Whether nothing is left in the novel's folder, by a trusted listing, since a failed one reads as empty too. */
-    fun isNovelDirEmpty(novel: Novel): Boolean = findNovelDir(novel)?.listOrNull(context)?.isEmpty() == true
 
     /**
      * Rename a downloaded chapter's file when its title changes, so the stable-name path follows the new

@@ -442,10 +442,7 @@ class NovelDownloadManager(
         provider.deleteChapters(novel, chapters)
         cache.removeChapters(novel, chapters)
         // A novel left with nothing downloaded loses its folder, as a manga does.
-        if (provider.isNovelDirEmpty(novel)) {
-            provider.deleteNovel(novel)
-            cache.removeNovel(novel)
-        }
+        if (provider.deleteNovelIfEmpty(novel)) cache.removeNovel(novel)
     }
 
     /**
