@@ -233,7 +233,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Show time left in chapter, in either reader's settings, estimates how long the rest of a chapter takes at your own reading speed.** It shows after a few pages of your first chapter, and counts down at the voice's speed while a novel is read aloud.
 - **Either reader's Appearance settings can draw the progress and time left under the page up to 2.5× larger, on a strip that hides what is behind them.**
 - **A mouse wheel now turns pages in paged novels.**
-- **The high quality renderer can crop borders instead of zooming, tune shader settings, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242.
+- **The high quality renderer can crop borders instead of zooming, tune shader settings, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242, mihonapp/mihon#4380.
 - **Both readers' Filters settings now have Contrast, from 50% to 200%, for crisper pages on e-ink and other black-and-white screens.**
 - **The manga reader's high quality renderer now supports Grayscale, inverted colors, Split and Rotate wide pages, Smart fit and Stretch.** A page that Split or Rotate changes shows once it has downloaded.
 - **Settings -> Manga reader now shows the high quality renderer's own options while it is on, and hides the ones it ignores.** Dual page view, Transition animation, Display cutout mode, Crop instead of zoom and Disable double tap gestures were only in the reader menu.
@@ -444,6 +444,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Sites in WebView that need third-party cookies, such as embedded logins or captchas, now work as they do in Chrome (from Mihon).** Upstream: mihonapp/mihon#4372.
+- **Fewer sites tell WebView apart from Chrome and block it or show extra checks (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).**
 - **On a device without a working WebView, site checks now go to your FlareSolverr server when one is set up.**
 - **Novel plugin sources that ask their servers for compressed replies now load.**

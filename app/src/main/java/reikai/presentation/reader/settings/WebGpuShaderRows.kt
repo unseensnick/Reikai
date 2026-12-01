@@ -150,6 +150,10 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
     val context = LocalContext.current
     val shader = pref.collectAsState().value.firstOrNull()
     val pick = rememberShaderPicker(pref, sampler = true)
+    val params by produceState(emptyList<ImageFilterWgsl.Param>(), shader?.file) {
+        value = shader?.let { WebGpuShaders.params(context, it, sampler = true) }.orEmpty()
+    }
+    var expanded by rememberSaveable(shader?.file) { mutableStateOf(false) }
 
     HeadingItem(labelRes)
     Row(
@@ -167,6 +171,18 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
         TextButton(onClick = pick) {
             Text(stringResource(MR.strings.action_choose_shader))
         }
+        if (params.isNotEmpty()) {
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(
+                    imageVector = if (expanded) {
+                        MaterialSymbols.Rounded.KeyboardArrowUp
+                    } else {
+                        MaterialSymbols.Rounded.KeyboardArrowDown
+                    },
+                    contentDescription = stringResource(MR.strings.shader_parameters),
+                )
+            }
+        }
         shader?.let {
             IconButton(onClick = { WebGpuShaders.remove(context, pref, it) }) {
                 Icon(
@@ -176,6 +192,7 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
             }
         }
     }
+    if (shader != null && expanded) ShaderParams(pref, shader, params)
 }
 
 @Composable
@@ -289,7 +306,7 @@ internal fun ShaderParams(
 
             val min = param.minimum
             val max = param.maximum
-            val title = "${param.name} (${param.type.name.lowercase()})"
+            val title = param.name
             val meta = if (min != null && max != null) {
                 stringResource(
                     MR.strings.shader_param_range,
