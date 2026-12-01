@@ -18,6 +18,7 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
@@ -204,7 +205,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
         )
         NovelDetailsDialogs(s, viewModel) { pictures, from, to ->
             exportChoice = intArrayOf(if (pictures) 1 else 0, from, to)
-            epubSaver.launch(epubFileName(s.novel.title))
+            epubSaver.launchOrToast(context, epubFileName(s.novel.title))
         }
     }
 }

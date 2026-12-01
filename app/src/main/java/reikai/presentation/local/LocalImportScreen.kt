@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.CategoryRoute
@@ -109,7 +111,8 @@ fun LocalImportScreen(initialUris: List<String>) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         viewModel.add(uris)
     }
-    val pick = { picker.launch(LocalImport.MIME_TYPES) }
+    val context = LocalContext.current
+    val pick = { picker.launchOrToast(context, LocalImport.MIME_TYPES) }
     ResultEffect<ImportFilesEvent> { viewModel.add(it.uris) }
     var renaming by remember { mutableStateOf<ImportGroup?>(null) }
     var adding by remember { mutableStateOf<ImportGroup?>(null) }
