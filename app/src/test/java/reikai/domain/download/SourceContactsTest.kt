@@ -2,6 +2,9 @@ package reikai.domain.download
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.source.SourceKey
 import java.io.IOException
 
@@ -11,7 +14,6 @@ class SourceContactsTest {
     private val contacts = SourceContacts { now }
 
     private val siteA = SourceKey.Novel("a")
-    private val siteB = SourceKey.Novel("b")
 
     @Test
     fun `a source never reached does not wait`() {
@@ -34,11 +36,13 @@ class SourceContactsTest {
         contacts.waitBefore(siteA, floorMs = 10_000L) shouldBe 0L
     }
 
-    @Test
-    fun `reaching one source holds back no other`() {
-        contacts.record(siteA)
+    /** A manga source and a novel source can share a bare id, as 1 and "1" do. */
+    @ParameterizedTest(name = "{0} then {1}")
+    @MethodSource("otherSources")
+    fun `reaching one source holds back no other`(reached: SourceKey, other: SourceKey) {
+        contacts.record(reached)
 
-        contacts.waitBefore(siteB, floorMs = 10_000L) shouldBe 0L
+        contacts.waitBefore(other, floorMs = 10_000L) shouldBe 0L
     }
 
     @Test
@@ -69,5 +73,13 @@ class SourceContactsTest {
         contacts.record(siteA)
 
         contacts.waitBefore(siteA, floorMs = 0L) shouldBe 0L
+    }
+
+    companion object {
+        @JvmStatic
+        fun otherSources() = listOf(
+            Arguments.of(SourceKey.Novel("a"), SourceKey.Novel("b")),
+            Arguments.of(SourceKey.Manga(1L), SourceKey.Novel("1")),
+        )
     }
 }
