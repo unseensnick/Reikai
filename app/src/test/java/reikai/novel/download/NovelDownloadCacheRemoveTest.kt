@@ -93,6 +93,19 @@ class NovelDownloadCacheRemoveTest {
         downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
     )
 
+    /** The provider keeps the source folders it read, so a folder made outside the app waits for an invalidate. */
+    @Test
+    fun `a source folder made outside the app is found once the index is invalidated`() = runTest {
+        val cache = cache()
+        advanceUntilIdle()
+        provider.findNovelDir(novel)
+        File(root, "src/Novel").mkdirs()
+
+        cache.invalidate()
+
+        (provider.findNovelDir(novel) != null) shouldBe true
+    }
+
     /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
     @Test
     fun `a chapter in a source folder named after its id and name is indexed`() = runTest {

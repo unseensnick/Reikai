@@ -99,20 +99,44 @@ class NovelDownloadProvider(
     fun validChapterFileNames(chapter: NovelChapter): List<String> =
         validChapterFileNames(chapter.name, chapter.url)
 
-    /**
-     * [source]'s folder in a trusted listing of [root], since a picked folder's failed listing reads as no folder
-     * and the write would make a second one beside it. Null when there is none or the listing cannot be trusted.
-     */
-    private fun findSourceDir(root: UniFile, source: String): UniFile? =
-        root.listOrNull(context)?.let { sourceFoldersById(recoverInFlightRenames(it))[sourceFolderKey(source)] }
+    // The root's source folders by id, kept until the root changes or a folder is made or deleted here, since a
+    // listing is two queries on a picked folder and a chapter read or write asks for it each time
+    @Volatile
+    private var folderMap: Pair<String, Map<String, UniFile>>? = null
 
-    private fun novelDir(novel: Novel): UniFile? {
+    /** Forgets the source folders read, for the download index's rescan, which may follow a change made elsewhere. */
+    fun dropFolderMap() {
+        folderMap = null
+    }
+
+    /**
+     * The source folders of [root] from a trusted listing, since a picked folder's failed listing reads as no folder
+     * and a write would make a second one beside it. Null when the listing cannot be trusted.
+     */
+    private fun sourceFolders(root: UniFile): Map<String, UniFile>? {
+        val rootKey = root.uri.toString()
+        folderMap?.takeIf { it.first == rootKey }?.let { return it.second }
+        val listed = root.listOrNull(context) ?: return null
+        return sourceFoldersById(recoverInFlightRenames(listed)).also { folderMap = rootKey to it }
+    }
+
+    private fun findSourceDir(root: UniFile, source: String): UniFile? = sourceFolders(
+        root,
+    )?.get(sourceFolderKey(source))
+
+    // Held while a folder is found or made, so a page save and a download making one at once never make "X (1)"
+    private val folderLock = Any()
+
+    private fun novelDir(novel: Novel): UniFile? = synchronized(folderLock) {
         val root = downloadsDir ?: return null
         // A listing that cannot be trusted makes nothing, so a source never gets a second folder
-        val listed = root.listOrNull(context) ?: return null
-        val sourceDir = sourceFoldersById(recoverInFlightRenames(listed))[sourceFolderKey(novel.source)]
-            ?: root.createDirectory(sourceDirName(novel.source))
-        return sourceDir?.madeFolder(novelDirName(novel))
+        val folders = sourceFolders(root) ?: return null
+        val sourceDir = folders[sourceFolderKey(novel.source)]
+            ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
+        val dir = sourceDir?.madeFolder(novelDirName(novel))
+        // A folder deleted outside the app since it was read makes nothing, so the root is read again next time
+        if (dir == null) dropFolderMap()
+        dir
     }
 
     /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */
@@ -159,7 +183,7 @@ class NovelDownloadProvider(
     /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
     fun deleteNovel(novel: Novel) {
         findNovelDir(novel)?.deleteTree()
-        downloadsDir?.let { findSourceDir(it, novel.source) }?.deleteIfEmpty(context)
+        if (downloadsDir?.let { findSourceDir(it, novel.source) }?.deleteIfEmpty(context) == true) dropFolderMap()
     }
 
     /**

@@ -2,7 +2,9 @@ package reikai.novel.download
 
 import com.hippo.unifile.UniFile
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +59,7 @@ class NovelDownloadCacheRenewTest {
     private val provider = mockk<NovelDownloadProvider> {
         every { novelDirName(any<Novel>()) } returns "Novel"
         every { sourceFolderKey(any()) } returns "src"
+        every { dropFolderMap() } just Runs
         every { novelDirName(any<String>()) } returns "Novel"
         every { chapterFileName(any<NovelChapter>()) } answers { "${firstArg<NovelChapter>().name}.html" }
         every { validChapterFileNames(any<String>(), any()) } answers { listOf("${firstArg<String>()}.html") }

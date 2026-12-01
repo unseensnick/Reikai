@@ -101,6 +101,7 @@ class NovelDownloadCache(
     /** Throw the index away and rescan, for a restore or the Settings action that asks for it. */
     fun invalidate() {
         invalidations.incrementAndGet()
+        provider.dropFolderMap()
         lastRenew = 0L
         // Deleted on the scope, as the manga cache does, so a caller on the main thread never touches the disk
         scope.launch {
