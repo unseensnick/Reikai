@@ -25,6 +25,7 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Resolves on-disk locations for downloaded novel chapter text, mirroring the manga [DownloadProvider]:
@@ -70,7 +71,7 @@ class NovelDownloadProvider(
     }
 
     /** [label] made a valid file name under the current non-ASCII setting. */
-    fun folderName(label: String): String =
+    private fun folderName(label: String): String =
         DiskUtil.buildValidFilename(label, disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames.get())
 
     fun novelDirName(title: String): String = downloadProvider.getMangaDirName(title)
@@ -104,8 +105,12 @@ class NovelDownloadProvider(
     @Volatile
     private var folderMap: Pair<String, Map<String, UniFile>>? = null
 
+    // Bumped by every drop, so a listing taken before one is never stored after it
+    private val folderMapGeneration = AtomicInteger()
+
     /** Forgets the source folders read, for the download index's rescan, which may follow a change made elsewhere. */
     fun dropFolderMap() {
+        folderMapGeneration.incrementAndGet()
         folderMap = null
     }
 
@@ -116,24 +121,31 @@ class NovelDownloadProvider(
     private fun sourceFolders(root: UniFile): Map<String, UniFile>? {
         val rootKey = root.uri.toString()
         folderMap?.takeIf { it.first == rootKey }?.let { return it.second }
+        val generation = folderMapGeneration.get()
         val listed = root.listOrNull(context) ?: return null
-        return sourceFoldersById(recoverInFlightRenames(listed)).also { folderMap = rootKey to it }
+        val folders = sourceFoldersById(recoverInFlightRenames(listed))
+        if (folderMapGeneration.get() == generation) folderMap = rootKey to folders
+        return folders
     }
 
-    private fun findSourceDir(root: UniFile, source: String): UniFile? = sourceFolders(
-        root,
-    )?.get(sourceFolderKey(source))
+    private fun findSourceDir(root: UniFile, source: String): UniFile? =
+        sourceFolders(root)?.get(sourceFolderKey(source))
 
     // Held while a folder is found or made, so a page save and a download making one at once never make "X (1)"
     private val folderLock = Any()
 
-    private fun novelDir(novel: Novel): UniFile? = synchronized(folderLock) {
+    private fun novelDir(novel: Novel): UniFile? = novelDir(novel.source, novelDirName(novel))
+
+    /**
+     * [source]'s series folder [dirName], found or made with its source folder under the one lock every folder made
+     * here takes. Null when the root's listing cannot be trusted, so a source never gets a second folder.
+     */
+    fun novelDir(source: String, dirName: String): UniFile? = synchronized(folderLock) {
         val root = downloadsDir ?: return null
-        // A listing that cannot be trusted makes nothing, so a source never gets a second folder
         val folders = sourceFolders(root) ?: return null
-        val sourceDir = folders[sourceFolderKey(novel.source)]
-            ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
-        val dir = sourceDir?.madeFolder(novelDirName(novel))
+        val sourceDir = folders[sourceFolderKey(source)]
+            ?: root.createDirectory(sourceDirName(source)).also { dropFolderMap() }
+        val dir = sourceDir?.madeFolder(dirName)
         // A folder deleted outside the app since it was read makes nothing, so the root is read again next time
         if (dir == null) dropFolderMap()
         dir

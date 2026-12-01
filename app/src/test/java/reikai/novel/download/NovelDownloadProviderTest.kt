@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -76,6 +77,34 @@ class NovelDownloadProviderTest {
         File(root, "$folder/Old Title/${provider.chapterFileName(chapter)}").writeText("<p>text</p>")
 
         (provider.readChapter(novel.copy(source = source), chapter) != null) shouldBe found
+    }
+
+    /** Every reader has to pick the same one of two folders for one id, or a write lands where reads never look. */
+    @Test
+    fun `a bare id folder wins over a named one for the same id`() {
+        listOf("tachiyomi_123" to "bare", "tachiyomi_123 (Novel Site EN)" to "named").forEach { (folder, text) ->
+            File(root, "$folder/Old Title").mkdirs()
+            File(root, "$folder/Old Title/${provider.chapterFileName(chapter)}").writeText(text)
+        }
+
+        provider.readChapter(novel.copy(source = "tachiyomi:123"), chapter) shouldBe "bare"
+    }
+
+    /** A picked folder's failed listing reads as empty, and making a folder on it would twin the source's own. */
+    @Test
+    fun `a write whose downloads folder cannot be listed makes no folder`() {
+        val unreadable = mockk<UniFile>(relaxed = true) { every { listFiles() } returns null }
+        val provider = NovelDownloadProvider(
+            context = mockk(relaxed = true),
+            storageManager = mockk<StorageManager> { every { getNovelDownloadsDirectory() } returns unreadable },
+            downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
+            libraryPreferences = libraryPreferences,
+            novelPreferences = novelPreferences,
+        )
+
+        provider.writeChapter(novel, chapter, "<p>text</p>")
+
+        verify(exactly = 0) { unreadable.createDirectory(any()) }
     }
 
     /** The folder is named once, when it is made, so a source renamed later writes into the one it has. */

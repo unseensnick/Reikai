@@ -222,6 +222,8 @@ class NovelDownloadCache(
     private suspend fun renew() {
         // A scan already running rescans on its own if an invalidate lands meanwhile.
         if (!renewing.compareAndSet(false, true)) return
+        // The provider's source folders are read again too, so a folder added or deleted outside the app is seen
+        provider.dropFolderMap()
         val scannedAt = invalidations.get()
         try {
             if (lastRenew == 0L) _isInitializing.value = true
@@ -264,6 +266,8 @@ class NovelDownloadCache(
     }
 
     private suspend fun restoreIndex() {
+        // v1 keyed each source by its folder's full name, which no lookup asks by any more
+        File(context.cacheDir, OLD_INDEX_FILE).delete()
         val saved = try {
             indexFile.takeIf { it.exists() }?.readText()?.let { json.decodeFromString<SavedIndex>(it) }
         } catch (e: Exception) {
@@ -334,7 +338,8 @@ class NovelDownloadCache(
     )
 
     private companion object {
-        const val INDEX_FILE = "novel_dl_index_v1.json"
+        const val INDEX_FILE = "novel_dl_index_v2.json"
+        const val OLD_INDEX_FILE = "novel_dl_index_v1.json"
         val json = Json { ignoreUnknownKeys = true }
     }
 }

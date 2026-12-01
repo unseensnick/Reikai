@@ -106,6 +106,19 @@ class NovelDownloadCacheRemoveTest {
         (provider.findNovelDir(novel) != null) shouldBe true
     }
 
+    /** The first saved index keyed a source by its folder's full name, which would read as fresh and wrong. */
+    @Test
+    fun `an index saved under folder names is not read`() = runTest {
+        val tree = """{"src":{"Novel":["${provider.chapterFileName(kept)}"]}}"""
+        File(cacheDir, "novel_dl_index_v1.json")
+            .writeText("""{"sources":$tree,"lastRenew":${System.currentTimeMillis()}}""")
+
+        val cache = cache()
+        advanceUntilIdle()
+
+        cache.isOnDevice(novel, kept) shouldBe false
+    }
+
     /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
     @Test
     fun `a chapter in a source folder named after its id and name is indexed`() = runTest {
