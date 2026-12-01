@@ -5,7 +5,11 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
+import okhttp3.Call
+import okio.Buffer
 import okio.Path.Companion.toOkioPath
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -59,6 +63,18 @@ class NovelImageFetchTest {
         } finally {
             cache.shutdown()
         }
+    }
+
+    /** A read blocked on the socket sees neither a cancelled coroutine nor a close, so the reader closing cancels the call. */
+    @Test
+    fun `the owner ending before a picture's body is closed cancels its call`() {
+        val call = mockk<Call>(relaxed = true)
+        val owner = Job()
+        boundBody(call, Buffer().writeUtf8("picture"), owner)
+
+        owner.cancel()
+
+        verify { call.cancel() }
     }
 
     /** The renderer reads Coil's memory cache before any fetch, so a picture decoded for the book must not answer there. */

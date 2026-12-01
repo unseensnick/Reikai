@@ -12,7 +12,8 @@ import java.util.concurrent.Executor
 /**
  * A picture's body as the WebView reads it, closed when [job] ends, so closing the reader stops a read in
  * progress. An okio source is not thread-safe and an HTTP/1 body's close reads the socket, so a close that
- * arrives mid-read is left to that read's own thread, and the next read fails.
+ * arrives mid-read is left to that read's own thread, and the next read fails. A read stalled on the network is
+ * ended by the fetch cancelling its call on the same job (the `owner` of `fetchNovelImage`).
  */
 internal class ScopedImageStream(
     private val picture: ImageSource,
