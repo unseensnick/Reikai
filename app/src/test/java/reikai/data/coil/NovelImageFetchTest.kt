@@ -65,7 +65,7 @@ class NovelImageFetchTest {
         }
     }
 
-    /** A read blocked on the socket sees neither a cancelled coroutine nor a close, so the reader closing cancels the call. */
+    /** A read blocked on a socket sees no cancelled coroutine and no close, so closing the reader cancels the call. */
     @Test
     fun `the owner ending before a picture's body is closed cancels its call`() {
         val call = mockk<Call>(relaxed = true)
