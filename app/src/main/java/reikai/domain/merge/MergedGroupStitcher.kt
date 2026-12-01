@@ -20,6 +20,10 @@ interface MergedGroupStitcher {
     /** The ranking stamp every group of [contentType] would be stitched under now, keyed by group; a
      *  group with no library member is absent. See [rankingStamps]. */
     suspend fun rankings(): Map<Long, String>
+
+    /** [rankings] for [groupId] alone, for a screen checking one group; null when it has no library member.
+     *  A type whose stamp reads more than the member rows narrows before that read. */
+    suspend fun ranking(groupId: Long): String? = rankings()[groupId]
 }
 
 /**

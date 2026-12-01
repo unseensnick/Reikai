@@ -182,6 +182,8 @@ suspend fun refreshNovelFromSource(
     val parsed = sourceNovel.toNovel(sourceId = source.id, favorite = current.favorite)
     // A parse reporting 0 pages sent no count, and the stored one is only how far walks got: neither drops a page.
     val sentPages = parsed.totalPages.takeIf { it > 0L }
+    // A disproved count holds only while the source keeps sending it, or a later real shrink to it keeps its rows.
+    sentPages?.let { novelRepository.clearDisprovedPageCountUnless(current.id, it) }
     // Rows on a page past the source's last, which a shrink to that page deletes.
     val rowsPastLast = sentPages != null &&
         novelChapterRepository.getDistinctPages(current.id).any { (it.toLongOrNull() ?: 0L) > sentPages }

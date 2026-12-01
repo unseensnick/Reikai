@@ -15,3 +15,6 @@ setReportedPages:
 INSERT INTO novel_disproved_page_count(novel_id, reported_pages)
 VALUES (:novelId, :reportedPages)
 ON CONFLICT(novel_id) DO UPDATE SET reported_pages = excluded.reported_pages;
+
+clearUnlessReported:
+DELETE FROM novel_disproved_page_count WHERE novel_id = :novelId AND reported_pages != :reportedPages;

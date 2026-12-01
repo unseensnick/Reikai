@@ -100,6 +100,13 @@ class TagFilterTest {
         tagChoices(listOf(listOf(tag))).single().label shouldBe label
     }
 
+    /** An alias is stored by its label, so a label keys as its tag does, though ı, ſ and ς capitalise oddly. */
+    @ParameterizedTest
+    @ValueSource(strings = ["ışık", "ſtar", "ςigma", "MARTIAL ARTS"])
+    fun `a tag's label keys as the tag does`(tag: String) {
+        tagKey(tagLabel(tag)) shouldBe tagKey(tag)
+    }
+
     @Test
     fun `a tap cycles a tag from shown to hidden to cleared`() {
         val preferences = ReikaiLibraryPreferences(InMemoryPreferenceStore())

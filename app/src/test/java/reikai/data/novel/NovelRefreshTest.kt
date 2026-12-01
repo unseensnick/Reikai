@@ -590,6 +590,17 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `a disproved count the source stopped sending does not hide a later real shrink`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        refresh(novel, listing(3, reported = 2))
+        refresh(novels.getById(novel.id)!!, listing(3, reported = 3))
+
+        refresh(novels.getById(novel.id)!!, listing(2, reported = 2))
+
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2")
+    }
+
+    @Test
     fun `the page a probe fetched is synced without fetching it again`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
         val source = listing(3, reported = 2)

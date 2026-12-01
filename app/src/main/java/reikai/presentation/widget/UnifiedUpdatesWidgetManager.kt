@@ -53,19 +53,23 @@ class UnifiedUpdatesWidgetManager(
     // Seeded at process start, then kept by the receiver's enabled and disabled broadcasts.
     private val placed = MutableStateFlow(false)
 
-    fun setPlaced(placed: Boolean) {
+    // Guarded by [placed]: once a broadcast has answered, the start-up probe's older sample never overwrites it.
+    private var broadcastSeen = false
+
+    fun setPlaced(placed: Boolean) = synchronized(this.placed) {
+        broadcastSeen = true
         this.placed.value = placed
     }
 
     context(context: Context)
     fun init(scope: CoroutineScope) {
-        // A call into the system server, so off the first frame. It only raises the flag, so an enable
-        // broadcast that lands first is not undone.
+        // A call into the system server, so off the first frame. Only raises the flag, and only before any
+        // broadcast, so an enable or a last-widget removal that lands meanwhile is not undone.
         scope.launch(Dispatchers.Default) {
             val receiver = ComponentName(context, UnifiedUpdatesGlanceReceiver::class.java)
             // Null where the device has no widget host at all.
             val seen = AppWidgetManager.getInstance(context)?.getAppWidgetIds(receiver)?.isNotEmpty() == true
-            if (seen) placed.value = true
+            synchronized(placed) { if (seen && !broadcastSeen) placed.value = true }
         }
         unifiedWidgetRefreshes(
             placed = placed,

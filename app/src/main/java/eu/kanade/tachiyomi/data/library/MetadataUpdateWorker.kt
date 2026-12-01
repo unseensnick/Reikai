@@ -135,9 +135,10 @@ class MetadataUpdateWorker(context: Context, workerParams: WorkerParameters) :
             }
         }
 
-        // RK: the one Settings action covers both content types
-        novelMetadataRefresh.run { titles, done, _ ->
-            notifier.showProgressTitles(titles, mangaToUpdate.size + done, progressTotal)
+        // RK: the one Settings action covers both content types. Totalled over the novels the pass itself
+        // read, since the library can change after the count above and a total of 0 would divide by zero.
+        novelMetadataRefresh.run { titles, done, total ->
+            notifier.showProgressTitles(titles, mangaToUpdate.size + done, mangaToUpdate.size + total)
         }
 
         notifier.cancelProgressNotification()

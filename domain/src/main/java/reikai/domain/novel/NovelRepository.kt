@@ -125,4 +125,7 @@ interface NovelRepository {
     suspend fun getDisprovedPageCount(novelId: Long): Long?
 
     suspend fun setDisprovedPageCount(novelId: Long, reportedPages: Long)
+
+    /** Forget the disproved count once the source sends another, so a later real shrink to it is probed again. */
+    suspend fun clearDisprovedPageCountUnless(novelId: Long, reportedPages: Long)
 }

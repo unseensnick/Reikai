@@ -169,9 +169,12 @@ fun tagLabel(tag: String): String = tag.trim().split(' ').withIndex().joinToStri
     when {
         isAllCaps && word.length <= 3 && lower !in MINOR_WORDS -> word
         index > 0 && lower in MINOR_WORDS -> lower
-        else -> (if (isAllCaps) lower else word).replaceFirstChar(Char::uppercaseChar)
+        else -> (if (isAllCaps) lower else word).replaceFirstChar(::keySafeUppercase)
     }
 }
+
+// An alias stores a label and keys it again, so a first letter whose capital lower-cases elsewhere (ı, I, i) stays.
+private fun keySafeUppercase(char: Char): Char = char.uppercaseChar().takeIf { it.lowercaseChar() == char } ?: char
 
 private val MINOR_WORDS = setOf(
     "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "per", "the", "to", "vs", "via",
