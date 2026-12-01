@@ -69,6 +69,9 @@ class NovelDownloadProvider(
     private var folderLabels = appliedLabels.takeIf { it.isSet() }?.get()
         ?: novelPreferences.seenNovelSources().get().let(::sourceFolderLabels)
 
+    /** The labels this launch started from, which the download index saved by the last one was built under. */
+    val launchLabels: Map<String, String> = folderLabels
+
     // Held by a rename with its label swap and by a chapter write, so a write between the two never makes a
     // folder under the old label the cache no longer reads.
     private val folderLock = Any()
