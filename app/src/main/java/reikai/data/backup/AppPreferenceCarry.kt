@@ -103,7 +103,7 @@ class AppPreferenceCarry(
             // A reinstalled preview user's restored folders may still sit under labels, so the next launch re-homes them.
             novelPreferences.seenNovelSources().key() -> (value as? StringPreferenceValue)?.let {
                 novelSourceManager.rememberBackedUp(NovelPreferences.decodeSeenNovelSources(it.value))
-                novelPreferences.novelDownloadRehomeOwed().set(true)
+                novelPreferences.markDownloadRehomeOwed()
             }
             // An older backup saved its collapsed groups under their labels, read back in this app's language.
             libraryPreferences.collapsedDynamicCategories.key() -> (value as? StringSetPreferenceValue)?.let {

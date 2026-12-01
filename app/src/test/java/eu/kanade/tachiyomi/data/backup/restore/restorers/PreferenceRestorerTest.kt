@@ -500,7 +500,7 @@ class PreferenceRestorerTest {
     fun restoreOwesTheRehome() = runTest {
         restoreString(novelPreferences.seenNovelSources().key(), """{"b":{"name":"B"}}""")
 
-        novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
+        novelPreferences.novelDownloadRehomeMarks().get() shouldBe 1
     }
 
     @Test

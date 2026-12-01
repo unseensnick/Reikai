@@ -13,7 +13,7 @@ FROM novels
 WHERE source IN :sources
 AND _id != :novelId;
 
--- Every novel row's source and title, library or not, which name who owns a novel download folder.
-novelSourceTitles:
-SELECT source, title
+-- Every source a novel row names, library or not, so the download folder re-home knows the seen record is whole.
+novelSources:
+SELECT DISTINCT source
 FROM novels;

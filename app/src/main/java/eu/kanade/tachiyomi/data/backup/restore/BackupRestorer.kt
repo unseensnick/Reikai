@@ -162,12 +162,13 @@ class BackupRestorer(
         // than waiting for the next library update, because a fresh install marks every migration done
         // without running it, so nothing else fills it in. A restore that fails or is cancelled midway
         // has already written groups and chapters, so it is stitched too.
+        // RK: restored novel rows can name folders a preview build labelled, so the next launch re-homes them; owed
+        // first, since a restore that fails midway has already written rows
+        if (options.libraryEntries) novelPreferences.markDownloadRehomeOwed()
         reconcileMergedChapters.afterPass { restoreFromFile(uri, options, trusted) } // RK: trusted
 
         // Invalidate download cache to ensure UI reflects any restored downloads
         if (options.libraryEntries) {
-            // RK: restored novel rows can own titles in folders a preview build named, so the next launch re-homes
-            novelPreferences.novelDownloadRehomeOwed().set(true)
             try {
                 downloadCache.invalidateCache()
                 novelDownloadCache.invalidate() // RK

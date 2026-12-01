@@ -11,6 +11,6 @@ interface SourceTitlesRepository {
 
     suspend fun otherNovelTitles(sources: Collection<String>, novelId: Long): List<String>
 
-    /** Every novel row's title, library or not, by its source. */
-    suspend fun novelTitlesBySource(): Map<String, List<String>>
+    /** Every source a novel row names, library or not. */
+    suspend fun novelSources(): Set<String>
 }

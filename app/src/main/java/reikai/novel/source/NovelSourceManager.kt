@@ -188,6 +188,8 @@ class NovelSourceManager(
             val current = prefs.seenNovelSources().get()
             val updated = current + identities
             if (updated != current) prefs.seenNovelSources().set(updated)
+            // A source the record lacked may name download folders the re-home left until it was known
+            if (identities.keys.any { it !in current }) prefs.markDownloadRehomeOwed()
         }
     }
 

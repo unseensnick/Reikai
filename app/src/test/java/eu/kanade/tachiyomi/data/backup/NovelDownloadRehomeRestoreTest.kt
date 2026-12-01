@@ -22,6 +22,6 @@ class NovelDownloadRehomeRestoreTest {
             novelPreferences = novelPreferences,
         )
 
-        novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
+        novelPreferences.novelDownloadRehomeMarks().get() shouldBe 1
     }
 }
