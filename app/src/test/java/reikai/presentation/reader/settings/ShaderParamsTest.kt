@@ -2,9 +2,11 @@ package reikai.presentation.reader.settings
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import ca.mpreg.webgpuviewer.renderer.ImageFilterWgsl
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -42,11 +44,29 @@ class ShaderParamsTest {
         pref.get().single().values["flip"] shouldBe 1f
     }
 
+    /** The switch alone carried no text, so TalkBack read its state with no parameter to name it. */
+    @Test
+    fun `a bool parameter's switch is named by its parameter`() {
+        show()
+
+        compose.onNode(isToggleable() and hasText("flip")).assertExists()
+    }
+
     @Test
     fun `an enum parameter shows its option by name`() {
         show()
 
         compose.onNodeWithText("soft").assertIsDisplayed()
+    }
+
+    @Test
+    fun `picking an enum parameter's option saves its index`() {
+        show()
+
+        compose.onNodeWithText("soft").performClick()
+        compose.onNodeWithText("sharp").performClick()
+
+        pref.get().single().values["edge"] shouldBe 0f
     }
 
     private companion object {
