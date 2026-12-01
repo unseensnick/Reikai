@@ -72,6 +72,9 @@ data class RestoreFailure(val section: RestoreSection, val message: String, val 
 
 const val MAX_LISTED_FAILURES = 500
 
+/** A failure's text is cut to this, since an error message can carry a whole page and the report is shared whole. */
+const val MAX_FAILURE_LENGTH = 300
+
 /**
  * The last restore's report: held in memory for the screen while a run updates it, and written to a file at each
  * batch and section, so a run the process loses still leaves its report, and a run WorkManager starts again
@@ -109,7 +112,7 @@ class RestoreReportStore(context: Context) {
     fun fail(section: RestoreSection, message: String, now: Long = System.currentTimeMillis()) = edit { report ->
         report.copy(
             failures = if (report.failures.size < MAX_LISTED_FAILURES) {
-                report.failures + RestoreFailure(section, message, now)
+                report.failures + RestoreFailure(section, message.take(MAX_FAILURE_LENGTH), now)
             } else {
                 report.failures
             },
