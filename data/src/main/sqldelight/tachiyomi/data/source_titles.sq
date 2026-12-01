@@ -12,3 +12,8 @@ SELECT title
 FROM novels
 WHERE source IN :sources
 AND _id != :novelId;
+
+-- Every novel row's source and title, library or not, which name who owns a novel download folder.
+novelSourceTitles:
+SELECT source, title
+FROM novels;

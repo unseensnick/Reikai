@@ -22,4 +22,7 @@ class SourceTitlesRepositoryImpl(
 
     override suspend fun otherNovelTitles(sources: Collection<String>, novelId: Long): List<String> =
         queries.otherNovelTitles(sources, novelId).awaitAsList()
+
+    override suspend fun novelTitlesBySource(): Map<String, List<String>> =
+        queries.novelSourceTitles().awaitAsList().groupBy({ it.source }, { it.title })
 }

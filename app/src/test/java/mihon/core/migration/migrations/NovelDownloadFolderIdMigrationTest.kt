@@ -83,13 +83,26 @@ class NovelDownloadFolderIdMigrationTest {
         File(root, "$to/A/c.html").isFile shouldBe true
     }
 
+    /** A bare 0.5.1 folder of a source the seen record lacks is that source's by its novel rows, so it stays home. */
     @Test
-    fun `a run that finishes clears the owed mark`() = runTest {
+    fun `a folder of a source known only by its novel rows is not taken for another source`() = runTest {
+        File(root, "tachiyomi_3/A/c.html").apply { parentFile!!.mkdirs() }.writeText("text")
+
+        rehome(UniFile.fromFile(root)!!, listOf("tachiyomi:1"), mapOf("tachiyomi:3" to listOf("B")))
+
+        File(root, "tachiyomi_3/A/c.html").isFile shouldBe true
+    }
+
+    /** A title the free-space floor holds back stays where it is, logged, so no launch repeats the run. */
+    @Test
+    fun `a run on a readable root clears the owed mark, a title left behind included`() = runTest {
         File(root, "Foo (EN)/A/c.html").apply { parentFile!!.mkdirs() }.writeText("text")
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
 
         rehome(UniFile.fromFile(root)!!, listOf("tachiyomi:1"))
 
-        novelPreferences.novelDownloadRehomeOwed().get() shouldBe false
+        (novelPreferences.novelDownloadRehomeOwed().get() to File(root, "Foo (EN)/A/c.html").isFile) shouldBe
+            (false to true)
     }
 
     @Test
@@ -99,12 +112,14 @@ class NovelDownloadFolderIdMigrationTest {
         novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
     }
 
-    private suspend fun rehome(downloads: UniFile, owners: List<String>) {
+    private suspend fun rehome(
+        downloads: UniFile,
+        owners: List<String>,
+        otherRows: Map<String, List<String>> = emptyMap(),
+    ) {
         val storageManager = mockk<StorageManager> { every { getNovelDownloadsDirectory() } returns downloads }
         val sourceTitles = mockk<SourceTitlesRepository> {
-            coEvery { otherNovelTitles(any(), any()) } answers {
-                if (firstArg<Collection<String>>().single() in owners) listOf("A") else emptyList()
-            }
+            coEvery { novelTitlesBySource() } returns owners.associateWith { listOf("A") } + otherRows
         }
         val migration = NovelDownloadFolderIdMigration(
             context = mockk(relaxed = true),
