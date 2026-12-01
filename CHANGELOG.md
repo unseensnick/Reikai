@@ -180,6 +180,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga downloads can now wait between chapters, globally or per source, from Settings -> Downloads -> Download speed.** Off by default; the per-source list has a search, a type filter and a reset.
 - **Settings -> Downloads -> Recheck downloads folder sets how often the app notices chapters added or removed outside it, from hourly to daily or only on Reindex downloads (from Komikku).** Covers manga and novels; hourly stays the default.
 
+#### Changed
+
+- **New novel download folders now carry the source's name after its id, where extension sources showed only a long number.** Existing folders keep their names and are still read.
+
 #### Fixed
 
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
@@ -192,7 +196,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
-- **New novel download folders now carry the source's name after its id, where extension sources showed only a long number.** Existing folders keep their names and are still read.
 - **A queued novel chapter whose source was uninstalled now fails at once with the reason, and is gone after a restart.**
 - **A queued novel chapter removed from its series now fails at once with a reason, instead of after three retries with none.**
 - **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**
