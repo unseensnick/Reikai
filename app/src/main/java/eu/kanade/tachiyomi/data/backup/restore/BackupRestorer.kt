@@ -781,8 +781,8 @@ class BackupRestorer(
         }
 
         var read = 0
-        BackupProtoReader(context).read(uri) { field, data ->
-            if (field != fieldNumber) return@read
+        // The other type's entries and the fonts are skipped unbuffered, since the three streams run at once.
+        BackupProtoReader(context).read(uri, wants = { it == fieldNumber }) { _, data ->
             currentCoroutineContext().ensureActive()
             read++
             // The summary pass reads only a few fields of each entry, so one unreadable elsewhere shows up here,
@@ -805,8 +805,7 @@ class BackupRestorer(
     // An unreadable one is skipped as an unreadable entry is, so the fonts after it still restore.
     private suspend fun restoreNovelFonts(uri: Uri) {
         var read = 0
-        BackupProtoReader(context).read(uri) { field, data ->
-            if (field != BackupFields.NOVEL_FONTS) return@read
+        BackupProtoReader(context).read(uri, wants = { it == BackupFields.NOVEL_FONTS }) { _, data ->
             read++
             val font = try {
                 parser.decodeFromByteArray(BackupNovelFont.serializer(), data)
