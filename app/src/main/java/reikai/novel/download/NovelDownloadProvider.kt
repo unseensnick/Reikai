@@ -151,6 +151,19 @@ class NovelDownloadProvider(
         dir
     }
 
+    /**
+     * Renames [folder] to [source]'s new folder name when a fresh trusted listing shows [source] has no folder yet,
+     * under the folder lock, so no write makes one meanwhile. False when it has one, the listing fails, or the
+     * rename did not produce exactly that name.
+     */
+    fun adoptAsSourceDir(folder: UniFile, source: String): Boolean = synchronized(folderLock) {
+        dropFolderMap()
+        val root = downloadsDir ?: return false
+        val folders = sourceFolders(root) ?: return false
+        if (sourceFolderKey(source) in folders) return false
+        folder.rename(sourceDirName(source)).also { dropFolderMap() }
+    }
+
     /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */
     private fun UniFile.madeFolder(name: String): UniFile? = findFolderRecovering(name) ?: createDirectory(name)
 

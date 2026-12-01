@@ -20,6 +20,7 @@ import reikai.novel.download.sourceFoldersById
 import reikai.novel.source.isNovelAppSourceId
 import reikai.storage.listOrNull
 import reikai.storage.parkIfSpent
+import reikai.storage.recoverInFlightRenames
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
@@ -30,8 +31,8 @@ import tachiyomi.domain.storage.service.StorageManager
  * Re-homes novel downloads into the id-first folders [NovelDownloadProvider] reads, from what preview builds left:
  * a second folder for one id, and source folders named by label. Each goes by its own identity: a second folder
  * to its id's source, a label folder to the seen source whose old label (or recorded label) it carries. A label
- * several sources shared is split by which of those sources' novel rows own each title; nothing is ever guessed
- * from rows across all sources. What cannot be placed stays where it is, logged. The migration only marks the run
+ * several sources shared goes, title by title, to every one of them whose novel rows own it; nothing is guessed
+ * from rows across all sources, and what no rule places stays, logged. The migration only marks the run
  * owed; App runs [resumeRehome] after the chain at every launch while a listing the run needed failed.
  */
 @Inject
@@ -68,68 +69,92 @@ class NovelDownloadFolderIdMigration(
     }
 
     private suspend fun rehome(run: Run) {
-        val listed = storageManager.getNovelDownloadsDirectory()?.listOrNull(context)
+        val listed = storageManager.getNovelDownloadsDirectory()?.listOrNull(context)?.let(::recoverInFlightRenames)
         if (listed == null) {
             run.unreadable = true
             return
         }
-        val titlesBySource = sourceTitles.novelTitlesBySource()
         val seen = novelPreferences.seenNovelSources().get()
-        val sourceByKey = (titlesBySource.keys + seen.keys).associateBy(provider::sourceFolderKey)
+        val seenByKey = seen.keys.associateBy(provider::sourceFolderKey)
+        // Read only when a folder needs them, since most installs hold nothing but id folders of seen sources
+        var rows: Map<String, List<String>>? = null
+        suspend fun rows() = rows ?: sourceTitles.novelTitlesBySource().also { rows = it }
         val homes = sourceFoldersById(listed)
         val recorded = runCatching { Json.decodeFromString<Map<String, String>>(recordedLabels.get()) }
             .getOrDefault(emptyMap())
         listed.filter { it.isDirectory && !it.name.isNullOrBlank() && !it.name!!.startsWith('.') }.forEach { folder ->
             val name = folder.name!!
             val key = name.substringBefore(" (")
-            val idSource = sourceByKey[key]
-            if (idSource != null) {
-                // A second folder for a known id, whatever its rows say
-                if (homes[key]?.name != name) moveAll(run, folder, idSource)
-                return@forEach
-            }
+            val isHome = homes[key]?.name == name
+            // A label first: an app catalogue's `Name (LANG)` can start with a plugin's id
             val candidates = seen.keys.filter { source ->
                 labelFolderNames(source, seen.getValue(source), recorded[source]).any { it.equals(name, true) }
             }
-            when (candidates.size) {
-                0 -> logcat(LogPriority.WARN) { "Novel download folder $name stays: no source's label names it" }
-                1 -> moveAll(run, folder, candidates.single())
-                else -> splitByRows(run, folder, candidates.associateWith { titlesBySource[it].orEmpty() })
+            when {
+                // A plugin's own `id (Name)` folder carries its label too
+                candidates.size == 1 && isHome && seenByKey[key] == candidates.single() -> Unit
+                candidates.size == 1 -> moveAll(run, folder, candidates.single())
+                candidates.size > 1 -> splitByRows(run, folder, candidates.associateWith { rows()[it].orEmpty() })
+                // A bare name is a home whoever's it is, since the bare folder of an id wins
+                " (" !in name -> Unit
+                else -> {
+                    val idSource = seenByKey[key] ?: rows().keys.find { provider.sourceFolderKey(it) == key }
+                    when {
+                        // A second folder for a known id, whatever its rows say
+                        idSource != null -> if (!isHome) moveAll(run, folder, idSource)
+                        else -> logcat(LogPriority.WARN) { "Novel download folder $name stays: no label names it" }
+                    }
+                }
             }
         }
     }
 
+    /** Every title of [folder] to [source]: by renaming the folder when [source] has none yet, else by merging. */
     private fun moveAll(run: Run, folder: UniFile, source: String) {
+        if (provider.adoptAsSourceDir(folder, source)) {
+            run.changed = true
+            return
+        }
         val titles = run.titlesOf(folder) ?: return
-        titles.forEach { title -> moveTitle(run, title, source, title.name!!) }
+        titles.forEach { title -> moveTitle(run, title, listOf(source to title.name!!)) }
         folder.parkIfSpent(context)
     }
 
-    /** A label two or more sources shared: each title goes to the one of them whose novel rows own it. */
+    /**
+     * A label two or more sources shared: each title goes to every one of them whose novel rows own it, as the
+     * shared folder showed it under each, and stays, logged, when none does.
+     */
     private fun splitByRows(run: Run, folder: UniFile, candidates: Map<String, List<String>>) {
         val titles = run.titlesOf(folder) ?: return
         titles.forEach { title ->
-            val owned = candidates.mapNotNull { (source, rows) ->
+            val owners = candidates.mapNotNull { (source, rows) ->
                 rows.map(provider::novelDirName).find { it.equals(title.name, ignoreCase = true) }?.let { source to it }
-            }.singleOrNull()
-            if (owned == null) {
-                logcat(LogPriority.WARN) { "Novel download ${folder.name}/${title.name} stays: no single owner" }
+            }
+            if (owners.isEmpty()) {
+                logcat(LogPriority.WARN) {
+                    "Novel download ${folder.name}/${title.name} stays: none of its sources own it"
+                }
                 return@forEach
             }
-            moveTitle(run, title, owned.first, owned.second)
+            moveTitle(run, title, owners)
         }
         folder.parkIfSpent(context)
     }
 
-    private fun moveTitle(run: Run, title: UniFile, source: String, dirName: String) {
-        val twin = provider.novelDir(source, dirName)
-        if (twin == null || twin.listOrNull(context) == null || title.listOrNull(context) == null) {
-            run.unreadable = true
-            return
+    /** [title] copied into each of [owners]' folders but the last, then moved into the last. */
+    private fun moveTitle(run: Run, title: UniFile, owners: List<Pair<String, String>>) {
+        owners.forEachIndexed { index, (source, dirName) ->
+            val twin = provider.novelDir(source, dirName)
+            if (twin == null || twin.listOrNull(context) == null || title.listOrNull(context) == null) {
+                run.unreadable = true
+                return
+            }
+            // Copied into every owner but the last, which takes the chapters themselves
+            val copyOnly = index < owners.lastIndex
+            val carry = DownloadFolderMerge.merge(context, from = title, into = twin, keepFrom = copyOnly)
+            if (carry.changed) run.changed = true
+            if (!carry.finished) logcat(LogPriority.WARN) { "Novel download ${title.name} was not all moved" }
         }
-        val carry = DownloadFolderMerge.merge(context, from = title, into = twin)
-        if (carry.changed) run.changed = true
-        if (!carry.finished) logcat(LogPriority.WARN) { "Novel download ${title.name} was not all moved" }
     }
 
     /** The names a folder preview builds labelled for [source] can have, under either non-ASCII setting. */

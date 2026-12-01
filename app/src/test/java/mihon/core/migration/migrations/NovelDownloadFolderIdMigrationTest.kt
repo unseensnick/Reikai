@@ -57,6 +57,7 @@ class NovelDownloadFolderIdMigrationTest {
                 "tachiyomi:2" to LnSourceIdentity(name = "Foo", lang = "en"),
                 "tachiyomi:4" to LnSourceIdentity(name = "Bar", lang = "en"),
                 "tachiyomi:5" to LnSourceIdentity(name = "Qux", lang = "en"),
+                "tachiyomi:6" to LnSourceIdentity(name = "Café", lang = "en"),
             ),
         )
         // A preview build recorded this one under the label it had before its source was renamed
@@ -65,15 +66,19 @@ class NovelDownloadFolderIdMigrationTest {
     }
 
     /**
-     * Each case puts chapter `c.html` of title `A` at [from]; [owners] are the sources whose rows hold `A`.
-     * `Foo (EN)` is the label tachiyomi:1 and tachiyomi:2 shared, `Bar (EN)` tachiyomi:4's alone.
+     * Each case puts chapter `c.html` of title `A` at [from]; [owners] are the sources whose rows hold `A`, and [to]
+     * the folders it is read from after. `Foo (EN)` is the label tachiyomi:1 and tachiyomi:2 shared, `Bar (EN)`
+     * tachiyomi:4's alone, and `Cafc3a9 (EN)` tachiyomi:6's made with non-ASCII names disallowed.
      */
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         value = [
             "a shared label title goes to the source of it owning it | Foo (EN) | tachiyomi:1 | tachiyomi_1 (Foo EN)",
-            "a shared label title two of its sources own stays | Foo (EN) | tachiyomi:1;tachiyomi:2 | Foo (EN)",
+            "a shared label title goes to every source of it owning it | Foo (EN) | tachiyomi:1;tachiyomi:2 | " +
+                "tachiyomi_1 (Foo EN);tachiyomi_2 (Foo EN)",
+            "a label made with non-ASCII names disallowed goes to its source | Cafc3a9 (EN) | '' | " +
+                "tachiyomi_6 (Café EN)",
             "a shared label title none of its sources own stays | Foo (EN) | tachiyomi:4 | Foo (EN)",
             "a label one source carries goes to it, rows aside | Bar (EN) | tachiyomi:1 | tachiyomi_4 (Bar EN)",
             "a recorded label goes to its source | Old Name (EN) | '' | tachiyomi_5 (Qux EN)",
@@ -93,7 +98,30 @@ class NovelDownloadFolderIdMigrationTest {
 
         rehome(UniFile.fromFile(root)!!, owners.split(';').filter { it.isNotEmpty() })
 
-        File(root, "$to/A/c.html").isFile shouldBe true
+        to.split(';').filter { !File(root, "$it/A/c.html").isFile } shouldBe emptyList()
+    }
+
+    /** A source with no folder yet takes the label folder whole, by a rename, so nothing is copied or set aside. */
+    @Test
+    fun `a label folder its one source has no folder for is renamed, not copied`() = runTest {
+        File(root, "Bar (EN)/A/c.html").apply { parentFile!!.mkdirs() }.writeText("text")
+
+        rehome(UniFile.fromFile(root)!!, emptyList())
+
+        root.list()!!.toList() shouldBe listOf("tachiyomi_4 (Bar EN)")
+    }
+
+    /** The id's folder already holds the title, and the chapter both hold stays its own, as a merge leaves it. */
+    @Test
+    fun `a second folder merges into an id folder that already holds the title`() = runTest {
+        File(root, "tachiyomi_1/A/c.html").apply { parentFile!!.mkdirs() }.writeText("kept")
+        File(root, "tachiyomi_1 (Foo EN)/A/c.html").apply { parentFile!!.mkdirs() }.writeText("other")
+        File(root, "tachiyomi_1 (Foo EN)/A/d.html").writeText("moved")
+
+        rehome(UniFile.fromFile(root)!!, emptyList())
+
+        (File(root, "tachiyomi_1/A/c.html").readText() to File(root, "tachiyomi_1/A/d.html").readText()) shouldBe
+            ("kept" to "moved")
     }
 
     /** A bare 0.5.1 folder of a source the seen record lacks is that source's by its novel rows, so it stays home. */
@@ -134,6 +162,28 @@ class NovelDownloadFolderIdMigrationTest {
         }
 
         rehome(mockk(relaxed = true) { every { listFiles() } returns arrayOf(unreadable) }, emptyList())
+
+        novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
+    }
+
+    /** The provider reads the root again to find the owner's folder, and that listing fails. */
+    @Test
+    fun `a title whose new folder cannot be found or made stays owed`() = runTest {
+        val title = mockk<UniFile>(relaxed = true) {
+            every { name } returns "A"
+            every { isDirectory } returns true
+            every { listFiles() } returns emptyArray()
+        }
+        val shared = mockk<UniFile>(relaxed = true) {
+            every { name } returns "Foo (EN)"
+            every { isDirectory } returns true
+            every { listFiles() } returns arrayOf(title)
+        }
+
+        rehome(
+            mockk(relaxed = true) { every { listFiles() } returnsMany listOf(arrayOf(shared), null) },
+            listOf("tachiyomi:1"),
+        )
 
         novelPreferences.novelDownloadRehomeOwed().get() shouldBe true
     }

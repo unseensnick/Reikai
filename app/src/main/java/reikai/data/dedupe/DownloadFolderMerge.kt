@@ -31,7 +31,8 @@ internal object DownloadFolderMerge {
     /** Ends in the downloaders' suffix, so neither index lists a copy in progress; no download name ends this way. */
     const val COPY_SUFFIX = "_merge$IN_FLIGHT_SUFFIX"
 
-    fun merge(context: Context, from: UniFile, into: UniFile): FolderCarry {
+    /** With [keepFrom], each chapter is only copied, and [from] keeps it: a title more than one source must read. */
+    fun merge(context: Context, from: UniFile, into: UniFile, keepFrom: Boolean = false): FolderCarry {
         // A failed listing reads as empty, so the survivor's chapters would all look missing
         val intoListed = into.listOrNull(context) ?: return FolderCarry(finished = false, changed = false)
         // A copy an interrupted run left behind, whose source it never deleted
@@ -50,11 +51,11 @@ internal object DownloadFolderMerge {
             return FolderCarry(finished = false, changed = false)
         }
 
-        val results = chapters.map { move(context, it, into) }
+        val results = chapters.map { move(context, it, into, keepFrom) }
         val placed = results.count { it == Moved.PLACED }
         // Only a folder this run took chapters from is set aside, and only once a trusted listing shows it spent: what
         // an earlier run set aside in it counts as spent, anything else still listed keeps it
-        val parked = placed > 0 && from.parkIfSpent(context)
+        val parked = !keepFrom && placed > 0 && from.parkIfSpent(context)
         if (!parked && Moved.LEFT in results) {
             logcat { "Merged ${from.name} into ${into.name}; the chapters the survivor already had stay in it" }
         }
@@ -65,7 +66,7 @@ internal object DownloadFolderMerge {
 
     private enum class Moved { PLACED, LEFT, EMPTY, FAILED }
 
-    private fun move(context: Context, chapter: UniFile, into: UniFile): Moved {
+    private fun move(context: Context, chapter: UniFile, into: UniFile, keepFrom: Boolean): Moved {
         val name = chapter.name ?: return Moved.FAILED
         if (chapter.isDirectory) {
             // A listing that failed is tried again later; a folder truly empty has nothing to lose, so it is done
@@ -85,7 +86,11 @@ internal object DownloadFolderMerge {
             copy.deleteTree()
             return Moved.FAILED
         }
-        if (!chapter.retireMoved(copy)) logcat(LogPriority.WARN) { "Merged $name, but its old copy still stands" }
+        if (!keepFrom &&
+            !chapter.retireMoved(copy)
+        ) {
+            logcat(LogPriority.WARN) { "Merged $name, but its old copy still stands" }
+        }
         return Moved.PLACED
     }
 
