@@ -187,6 +187,7 @@ class DownloaderQueueRestoreTest {
         pendingDeleter = mockk(),
         sourceTitles = mockk(),
         getChaptersByMangaId = mockk(),
+        stubSources = mockk(),
     )
 
     private fun TestScope.downloader(): Downloader {

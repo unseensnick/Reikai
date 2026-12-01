@@ -215,6 +215,7 @@ class MangaEmptiedQueueHalf : EmptiedQueueHalf {
             pendingDeleter = mockk(),
             sourceTitles = mockk { coEvery { otherMangaTitles(any(), any()) } returns emptyList() },
             getChaptersByMangaId = mockk(),
+            stubSources = mockk(),
         )
 
         val first = downloads.first()

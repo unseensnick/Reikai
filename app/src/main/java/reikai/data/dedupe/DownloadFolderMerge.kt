@@ -60,11 +60,8 @@ internal object DownloadFolderMerge {
         if (!parked && Moved.LEFT in results) {
             logcat { "Merged ${from.name} into ${into.name}; the chapters the survivor already had stay in it" }
         }
-        if (Moved.EMPTY in
-            results
-        ) {
-            logcat { "Left ${results.count { it == Moved.EMPTY }} empty chapter folders in ${from.name}" }
-        }
+        val empty = results.count { it == Moved.EMPTY }
+        if (empty > 0) logcat { "Left $empty empty chapter folders in ${from.name}" }
         return FolderCarry(finished = Moved.FAILED !in results, changed = placed > 0)
     }
 
@@ -73,8 +70,8 @@ internal object DownloadFolderMerge {
      * each by [merge], and leaves every other title where it is: what a renamed source does with a folder another
      * source still reads from, for both types. False while any title is left to move (a listing that failed, a
      * failed copy, a folder it could not make, the free-space floor), so the caller keeps the rename unrecorded and a
-     * later launch moves the rest: a recorded rename would hide what is left from the renamed source for good. Every
-     * lookup reads a trusted listing, since a picked folder answers a failed query as absent.
+     * later launch moves the rest. Folders and titles come from trusted listings, since a picked folder answers a
+     * failed query as absent; [move]'s check for a name taken meanwhile is plain, as a miss ends in a refused rename.
      */
     fun moveTitles(
         context: Context,

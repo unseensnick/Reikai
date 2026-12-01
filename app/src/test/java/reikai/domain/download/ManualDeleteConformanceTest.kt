@@ -134,6 +134,7 @@ class MangaManualDeleteHalf : ManualDeleteHalf {
             pendingDeleter = mockk(),
             sourceTitles = mockk(),
             getChaptersByMangaId = mockk(),
+            stubSources = mockk(),
         )
 
         restubDefaultDispatcher()

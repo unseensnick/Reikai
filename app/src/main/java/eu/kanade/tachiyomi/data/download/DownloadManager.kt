@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first // RK
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -25,6 +26,7 @@ import reikai.domain.download.removableDownloads // RK
 import reikai.domain.download.sharesDownloadFolder // RK
 import reikai.domain.source.SourceTitlesRepository // RK
 import reikai.storage.deleteIfEmpty // RK
+import reikai.storage.folderRecovering // RK
 import reikai.storage.listOrNull // RK
 import reikai.storage.rename // RK
 import reikai.util.inOrderOf // RK
@@ -40,6 +42,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.repository.StubSourceRepository // RK
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 
@@ -63,6 +66,7 @@ class DownloadManager(
     private val pendingDeleter: DownloadPendingDeleter,
     private val sourceTitles: SourceTitlesRepository, // RK
     private val getChaptersByMangaId: GetChaptersByMangaId, // RK
+    private val stubSources: StubSourceRepository, // RK
 ) {
 
     val queueState
@@ -408,19 +412,26 @@ class DownloadManager(
      * @param oldSource the old source.
      * @param newSource the new source.
      */
-    // RK: false only while a shared folder's titles are left to move, so the caller keeps the old name on record
+    // RK: false while the move is not done (a folder it cannot read, titles left to move, a failed rename), so the
+    //     caller keeps the old name on record and the next launch tries again
     suspend fun renameSource(oldSource: Source, newSource: Source): Boolean = withIOContext {
-        val oldFolder = provider.findSourceDir(oldSource) ?: return@withIOContext true // RK
+        // RK --> read from a trusted listing, since a picked folder answers a failed lookup as no folder to move
+        val root = provider.downloadsDir ?: return@withIOContext false
+        val listed = root.listOrNull(context) ?: return@withIOContext false
+        val oldFolder = listed.folderRecovering(provider.getSourceDirName(oldSource))?.takeIf { it.isDirectory }
+            ?: return@withIOContext true
+        // RK <--
         val newName = provider.getSourceDirName(newSource)
 
         if (oldFolder.name == newName) return@withIOContext true // RK
 
         // RK --> a folder another source of the same name and language still reads keeps it: this source's titles move
-        val shared = (sourceManager.getAll() + sourceManager.getStubSources()).any {
+        // Every recorded name, installed sources' too: getStubSources leaves those out, so a source renamed in the
+        // same pass would read as gone from the folder it still shares
+        val shared = (sourceManager.getAll() + stubSources.subscribeAll().first()).any {
             it.id != newSource.id && provider.getSourceDirName(it).equals(oldFolder.name, ignoreCase = true)
         }
-        val root = oldFolder.parentFile
-        if (shared && root != null) {
+        if (shared) {
             val titles = sourceTitles.otherMangaTitles(listOf(newSource.id), NO_MANGA).map(provider::getMangaDirName)
             return@withIOContext DownloadFolderMerge.moveTitles(
                 context,
@@ -432,11 +443,14 @@ class DownloadManager(
         }
         // RK <--
 
-        // RK: the shared rename, judged by the name it produced, as the novel source folders' is
+        // RK --> the shared rename, judged by the name it produced, as the novel source folders' is. A failed one
+        // stays unrecorded, where upstream records it and leaves the downloads under a name nothing reads
         if (!oldFolder.rename(newName)) {
             logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
+            return@withIOContext false
         }
-        true // RK: a failed rename is logged and recorded, as upstream does
+        true
+        // RK <--
     }
 
     /**

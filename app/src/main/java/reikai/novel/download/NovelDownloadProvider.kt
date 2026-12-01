@@ -122,19 +122,25 @@ class NovelDownloadProvider(
     /**
      * Moves each of [sources]' folders from its bare id to its label, merging it into a folder of that name already
      * taken, as an upgrade from id-named folders needs. Under [folderLock], so a label swap cannot land between
-     * reading a source's label and moving its folder there.
+     * reading a source's label and moving its folder there. A source left unfinished is recorded at its bare id, since
+     * the migration never runs again and [sourceFolders] moves only what the record says is elsewhere.
      */
     fun moveIdFolders(sources: Collection<String>) = synchronized(folderLock) {
-        renameSourceFolders(sources, from = { it }, to = ::sourceFolderLabel)
-        mergeSourceFolders(sources, from = { it }, to = ::sourceFolderLabel)
+        val unfinished = renameSourceFolders(sources, from = { it }, to = ::sourceFolderLabel) +
+            mergeSourceFolders(sources, from = { it }, to = ::sourceFolderLabel)
+        if (unfinished.isNotEmpty()) {
+            val record = appliedLabels.takeIf { it.isSet() }?.get() ?: folderLabels
+            appliedLabels.set(record + unfinished.associateWith { it })
+        }
     }
 
     /**
      * Moves each of [sources]' folders from the label [from] gives it to the one [to] gives it, where the old one
      * exists and the new one is free; a taken name leaves the folder where it is, its downloads unread but kept. A
      * source in [leavingShared] shares its folder with one that stays, so only its own titles move, those named.
-     * Returns the sources whose move is not done yet: every one when the downloads folder cannot be listed, since a
-     * failed lookup reads as no folder to move, and those in [leavingShared] whose titles are not all moved.
+     * Returns the sources whose move is not done yet, which keep their old label: every one when the downloads folder
+     * is missing or cannot be listed, since a failed lookup reads as no folder to move, a folder whose rename failed,
+     * and one in [leavingShared] whose titles are not all moved.
      */
     fun renameSourceFolders(
         sources: Collection<String>,
@@ -142,7 +148,7 @@ class NovelDownloadProvider(
         to: (String) -> String,
         leavingShared: Map<String, List<String>> = emptyMap(),
     ): Set<String> {
-        val root = downloadsDir ?: return emptySet()
+        val root = downloadsDir ?: return sources.toSet()
         val listed = root.listOrNull(context) ?: return sources.toSet()
         val unfinished = mutableSetOf<String>()
         sources.forEach { source ->
@@ -157,7 +163,7 @@ class NovelDownloadProvider(
             }
             // No other entry is named onto a source folder, so only a taken name keeps it in place
             if (!movesDownloadFolder(folder, target, emptyList())) return@forEach
-            folder.rename(target)
+            if (!folder.rename(target)) unfinished += source
         }
         return unfinished
     }
@@ -185,25 +191,37 @@ class NovelDownloadProvider(
      * Merges each of [sources]' folders at [from]'s label into the folder at [to]'s, where [renameSourceFolders] left
      * it because that name was taken: two catalogues of one name and language share one folder, as manga's do. A
      * title both hold gets the chapters it lacks, and a chapter both hold stays in both. The old folder is set aside,
-     * never deleted, once nothing in it is left visible.
+     * never deleted, once nothing in it is left visible. Returns the sources not merged yet: every one when the
+     * downloads folder is missing or cannot be listed, and one whose folders cannot be listed or were not all merged.
      */
-    fun mergeSourceFolders(sources: Collection<String>, from: (String) -> String, to: (String) -> String) {
-        val root = downloadsDir ?: return
+    fun mergeSourceFolders(sources: Collection<String>, from: (String) -> String, to: (String) -> String): Set<String> {
+        val root = downloadsDir ?: return sources.toSet()
+        val listed = root.listOrNull(context) ?: return sources.toSet()
+        val unfinished = mutableSetOf<String>()
         sources.forEach { source ->
             val target = folderName(to(source))
             val name = folderName(from(source))
             if (name.equals(target, ignoreCase = true)) return@forEach
-            val folder = root.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@forEach
-            val into = root.findFolderRecovering(target)?.takeIf { it.isDirectory } ?: return@forEach
-            DownloadFolderMerge.merge(context, from = folder, into = into)
+            val folder = listed.folderRecovering(name)?.takeIf { it.isDirectory } ?: return@forEach
+            val into = listed.folderRecovering(target)?.takeIf { it.isDirectory } ?: return@forEach
+            if (!DownloadFolderMerge.merge(context, from = folder, into = into).finished) unfinished += source
             // The titles both hold, which the merge above leaves; one it set aside is no title any more
-            val merged = folder.listFiles().orEmpty().filter { it.isDirectory }.map { title ->
+            val titles = folder.listOrNull(context)
+            val intoTitles = into.listOrNull(context)
+            if (titles == null || intoTitles == null) {
+                unfinished += source
+                return@forEach
+            }
+            val merged = titles.filter { it.isDirectory }.map { title ->
                 val titleName = title.name?.takeIf(DownloadIndexRules::isIndexed) ?: return@map false
-                val twin = into.findFile(titleName)?.takeIf { it.isDirectory } ?: return@map false
-                DownloadFolderMerge.merge(context, from = title, into = twin).changed
+                val twin = intoTitles.folderRecovering(titleName)?.takeIf { it.isDirectory } ?: return@map false
+                val carry = DownloadFolderMerge.merge(context, from = title, into = twin)
+                if (!carry.finished) unfinished += source
+                carry.changed
             }
             if (merged.any { it }) folder.parkIfSpent(context)
         }
+        return unfinished
     }
 
     private fun folderName(label: String): String =

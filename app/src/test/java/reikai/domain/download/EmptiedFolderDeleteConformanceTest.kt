@@ -227,6 +227,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                         { firstArg<Collection<Long>>().flatMap { titles[it].orEmpty() } }
                 },
                 getChaptersByMangaId = mockk { coEvery { await(1L, any()) } returns listOf(chapterRow("Ch 1")) },
+                stubSources = mockk(),
             )
         }
     }

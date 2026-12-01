@@ -75,6 +75,16 @@ class LocalFilesPrimitivesTest {
         (names() to File(series, "c.txt").readText()) shouldBe (listOf("a.cbz", "b.cbz", "c.txt") to "theirs")
     }
 
+    /** A folder has no extension, so a dot in its name must not read the dodge as the same name. */
+    @Test
+    fun `createNew deletes a dodged numbered folder whose name has a dot and fails`() {
+        FakeSafProvider.beforeCreate = { File(series, "Dr. Stone").mkdirs() }
+
+        shouldThrow<FileExistsException> { picked().createNew(context, "Dr. Stone", directory = true) }
+
+        names() shouldBe listOf("Dr. Stone", "a.cbz", "b.cbz")
+    }
+
     /** The same race on a provider that answers a taken name with the existing document. */
     @Test
     fun `createNew refuses a document the provider handed back with bytes in it`() {

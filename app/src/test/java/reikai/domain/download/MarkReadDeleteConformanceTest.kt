@@ -121,6 +121,7 @@ class MangaMarkReadHalf : MarkReadHalf {
                 pendingDeleter = mockk(),
                 sourceTitles = mockk(),
                 getChaptersByMangaId = mockk(),
+                stubSources = mockk(),
             ),
         ).also { spy ->
             coEvery { spy.deleteChapters(any(), any(), any()) } answers { handed += firstArg<List<Chapter>>() }
