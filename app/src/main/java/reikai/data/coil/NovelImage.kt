@@ -98,8 +98,8 @@ suspend fun fetchNovelImage(
 
 /**
  * [body], whose [call] is cancelled if [owner] ends before the body is closed. A read blocked on the socket
- * sees neither a cancelled coroutine nor a close from another thread, which is unsafe on an okio source, so
- * closing the reader would leave it until the network timed out. Cancelling the call is the thread-safe way.
+ * does not see a cancelled coroutine, and closing an okio source from another thread is unsafe, so neither
+ * could end it before the network timed out. Cancelling the call is the thread-safe way.
  */
 internal fun boundBody(call: Call, body: BufferedSource, owner: Job): BufferedSource {
     // A child job, so the owner's cancellation reaches it at once, and a close lets it go without cancelling.
