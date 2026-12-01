@@ -428,6 +428,39 @@ class NovelReaderViewModelTest {
         reopened.chapter.value?.chapterId shouldBe first.id
     }
 
+    /** A search preview is a peek at a match, so leaving it without moving reads nothing into History. */
+    @Test
+    fun `a search preview left without moving puts nothing in History`() = readTimeTest { harness, clock ->
+        val novel = harness.novel(harness.source("src"))
+        val previewed = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, previewed.id, startPosition = ChapterProgress.Percent.ofWhole(40))
+        model.awaitIdleOn(previewed)
+        clock.advance(10.minutes)
+
+        model.saveHistory()
+        advanceUntilIdle()
+
+        harness.historyOf(novel) shouldBe emptyList()
+    }
+
+    @Test
+    fun `a search preview the reader moves in is put in History`() = readTimeTest { harness, clock ->
+        val novel = harness.novel(harness.source("src"))
+        val previewed = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, previewed.id, startPosition = ChapterProgress.Percent.ofWhole(40))
+        model.awaitIdleOn(previewed)
+        model.rendererLanded(model.window.value.generation)
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
+        model.readerMoved()
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(45))
+        clock.advance(10.minutes)
+
+        model.saveHistory()
+        advanceUntilIdle()
+
+        harness.historyOf(novel) shouldBe listOf(previewed.id)
+    }
+
     /** The chapter and its position are one saved value, so neither can come from another moment than the other. */
     @Test
     fun `an incognito place saved as one value reopens on its chapter at its position`() = readerTest { harness ->

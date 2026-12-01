@@ -91,6 +91,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.reader.ChapterIncognito
+import reikai.domain.reader.ChapterProgress
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.source.SourceKey
@@ -648,12 +649,14 @@ class NovelReaderViewModelHarness private constructor(
         sourceScoped: Boolean = false,
         savedState: SavedStateHandle = SavedStateHandle(),
         followSession: Boolean = false,
+        startPosition: ChapterProgress.Percent? = null,
     ): NovelReaderViewModel {
         val context = mockk<Context>(relaxed = true)
         return NovelReaderViewModel(
             appScope = appScope,
             launchNovelId = novelId,
             initialChapterId = chapterId,
+            startPosition = startPosition,
             launchSourceScoped = sourceScoped,
             savedState = savedState,
             followSession = followSession,
