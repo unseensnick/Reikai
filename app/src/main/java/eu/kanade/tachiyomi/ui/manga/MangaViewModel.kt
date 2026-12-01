@@ -1803,6 +1803,9 @@ class MangaViewModel(
     // Read from the selection, as the state catches up with a selection only after it's been made
     private fun State.Success.selectedRows(): List<ChapterList.Item> =
         chapterSelection.value.let { held -> processedChapters.filter { it.id in held } }
+
+    /** The selected rows, for the shared details adapter's verbs. */
+    fun selectedChapterRows(): List<ChapterList.Item> = successState?.selectedRows().orEmpty()
     // RK <--
 
     // Chapters list - end
