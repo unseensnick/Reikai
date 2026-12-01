@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import io.kotest.matchers.shouldBe
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,8 @@ class LibraryCategoryHeaderTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private var sorts = 0
+
     private fun show() = compose.setContent {
         ComposeTestHost {
             var collapsed by remember { mutableStateOf(false) }
@@ -38,16 +41,19 @@ class LibraryCategoryHeaderTest {
                 onClick = { collapsed = !collapsed },
                 sortLabel = MR.strings.unread,
                 sortAscending = true,
-                onClickSort = {},
+                onClickSort = { sorts++ },
             )
         }
     }
 
     @Test
-    fun `the sort control is a full tap target`() {
+    fun `the sort control is a full tap target that opens the sort`() {
         show()
-
         compose.onNodeWithText("Unread").assertHeightIsAtLeast(40.dp)
+
+        compose.onNodeWithText("Unread").performClick()
+
+        sorts shouldBe 1
     }
 
     @Test

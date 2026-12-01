@@ -55,14 +55,16 @@ class CategoryViewModelTest {
     private val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
     private val upcomingPreferences = UpcomingPreferences(store)
     private val novelPreferences = NovelPreferences(store)
+    private val downloadPreferences = DownloadPreferences(store)
+    private val sourcePreferences = ReikaiSourcePreferences(store)
     private val actions = CategoryActions(
         categoryRepository = repository,
         categoryIdPreferences = CategoryIdPreferences(
             libraryPreferences,
-            DownloadPreferences(store),
+            downloadPreferences,
             novelPreferences,
             reikaiLibraryPreferences,
-            ReikaiSourcePreferences(store),
+            sourcePreferences,
             upcomingPreferences,
         ),
         libraryPreferences = libraryPreferences,
@@ -295,21 +297,52 @@ class CategoryViewModelTest {
         preferencesHolding(row.id) shouldBe emptySet()
     }
 
+    // Every preference that stores a category id, named here rather than read from CategoryIdPreferences, so one
+    // dropped from that registry fails this test instead of shrinking it.
+    private val idSets
+        get() = mapOf(
+            "manga update categories" to libraryPreferences.updateCategories,
+            "manga update exclusions" to libraryPreferences.updateCategoriesExclude,
+            "manga delete exclusions" to downloadPreferences.removeExcludeCategories,
+            "manga auto-download categories" to downloadPreferences.downloadNewChapterCategories,
+            "manga auto-download exclusions" to downloadPreferences.downloadNewChapterCategoriesExclude,
+            "novel delete exclusions" to novelPreferences.removeExcludeCategories(),
+            "novel auto-download categories" to novelPreferences.downloadNewChapterCategories(),
+            "novel auto-download exclusions" to novelPreferences.downloadNewChapterCategoriesExclude(),
+            "novel update categories" to novelPreferences.novelUpdateCategories(),
+            "novel update exclusions" to novelPreferences.novelUpdateCategoriesExclude(),
+            "library filter includes" to reikaiLibraryPreferences.filterCategoriesInclude,
+            "library filter excludes" to reikaiLibraryPreferences.filterCategoriesExclude,
+            "updates filter includes" to sourcePreferences.updatesFilterCategoriesInclude,
+            "updates filter excludes" to sourcePreferences.updatesFilterCategoriesExclude,
+            "history filter includes" to sourcePreferences.historyFilterCategoriesInclude,
+            "history filter excludes" to sourcePreferences.historyFilterCategoriesExclude,
+            "recents filter includes" to sourcePreferences.recentsFilterCategoriesInclude,
+            "recents filter excludes" to sourcePreferences.recentsFilterCategoriesExclude,
+            "collapsed categories" to reikaiLibraryPreferences.collapsedCategories,
+        )
+
+    private val idLists
+        get() = mapOf(
+            "upcoming includes" to upcomingPreferences.filterIncludedCategories,
+            "upcoming excludes" to upcomingPreferences.filterExcludedCategories,
+        )
+
+    private val idDefaults
+        get() = mapOf(
+            "manga default category" to libraryPreferences.defaultCategory,
+            "novel default category" to novelPreferences.defaultNovelCategory(),
+        )
+
     private fun referenceEverywhere(id: Long) {
-        libraryPreferences.updateCategories.set(setOf(id.toString()))
-        libraryPreferences.defaultCategory.set(id.toInt())
-        novelPreferences.novelUpdateCategories().set(setOf(id.toString()))
-        novelPreferences.defaultNovelCategory().set(id.toInt())
-        reikaiLibraryPreferences.collapsedCategories.set(setOf(id.toString()))
+        idSets.values.forEach { it.set(setOf(id.toString())) }
+        idLists.values.forEach { it.set(listOf(id)) }
+        idDefaults.values.forEach { it.set(id.toInt()) }
     }
 
-    private fun preferencesHolding(id: Long) = mapOf(
-        MANGA_SET to (id.toString() in libraryPreferences.updateCategories.get()),
-        MANGA_DEFAULT to (libraryPreferences.defaultCategory.get() == id.toInt()),
-        NOVEL_SET to (id.toString() in novelPreferences.novelUpdateCategories().get()),
-        NOVEL_DEFAULT to (novelPreferences.defaultNovelCategory().get() == id.toInt()),
-        SHARED_SET to (id.toString() in reikaiLibraryPreferences.collapsedCategories.get()),
-    ).filterValues { it }.keys
+    private fun preferencesHolding(id: Long) = idSets.filterValues { id.toString() in it.get() }.keys +
+        idLists.filterValues { id in it.get() }.keys +
+        idDefaults.filterValues { it.get() == id.toInt() }.keys
 
     private val universal =
         Category(id = 5L, name = "U", order = 1L, flags = 0L, contentType = CategoryContentType.UNIVERSAL)
@@ -365,12 +398,6 @@ class CategoryViewModelTest {
         (state.value as CategoryScreenState.Success).undoableDeletes.map { it.batch }
 
     private companion object {
-        const val MANGA_SET = "manga update categories"
-        const val MANGA_DEFAULT = "manga default category"
-        const val NOVEL_SET = "novel update categories"
-        const val NOVEL_DEFAULT = "novel default category"
-        const val SHARED_SET = "collapsed categories"
-
         @JvmStatic
         fun contentTypes() = listOf(CategoryContentType.MANGA, CategoryContentType.NOVEL, CategoryContentType.UNIVERSAL)
     }

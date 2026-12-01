@@ -23,7 +23,7 @@ import eu.kanade.presentation.more.settings.screen.novel.NovelRegexRulesRoute
 import eu.kanade.tachiyomi.ui.home.RecentsTabRoute
 import eu.kanade.tachiyomi.ui.home.StatsTabRoute
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
-import eu.kanade.tachiyomi.ui.home.reikaiTabEntries
+import eu.kanade.tachiyomi.ui.home.homeTabEntries
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import exh.debug.SettingsDebugRoute
@@ -116,14 +116,14 @@ import java.io.File
 
 /**
  * Every route the app module declares survives a save and restore, and is registered on the navigator that
- * draws it and on no other: the main display, Reikai's tabs or the track sheet. Upstream's five tabs are
- * drawn by Home's own provider, left inline as upstream has it. [RouteListGuardTest] fails on a declared
- * route this list does not name, so none is left untested.
+ * draws it and on no other: the main display, Home's tabs (upstream's and Reikai's, read from the provider
+ * Home itself draws with) or the track sheet. [RouteListGuardTest] fails on a declared route this list does
+ * not name, so none is left untested.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class ReikaiRoutesTest(private val name: String, private val route: NavKey, private val drawnBy: DrawnBy) {
 
-    enum class DrawnBy { MAIN, UPSTREAM_TABS, TABS, TRACK_SHEET }
+    enum class DrawnBy { MAIN, TABS, TRACK_SHEET }
 
     @Test
     fun `the route survives a save and restore`() {
@@ -134,7 +134,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
     fun `a route is registered on the navigator that draws it and no other`() {
         val registeredOn = navigators.filterValues { runCatching { it(route) }.isSuccess }.keys
 
-        registeredOn shouldBe setOfNotNull(drawnBy.takeIf { it != DrawnBy.UPSTREAM_TABS })
+        registeredOn shouldBe setOf(drawnBy)
     }
 
     companion object {
@@ -143,7 +143,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
                 appEntries()
                 reikaiEntries()
             },
-            DrawnBy.TABS to entryProvider<NavKey> { reikaiTabEntries() },
+            DrawnBy.TABS to entryProvider<NavKey> { homeTabEntries() },
             DrawnBy.TRACK_SHEET to entryProvider<NavKey> { trackSheetEntries() },
         )
 
@@ -230,11 +230,11 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             RestoreBackupRoute("content://backup") to DrawnBy.MAIN,
             SettingsSearchRoute to DrawnBy.MAIN,
             WorkerInfoRoute to DrawnBy.MAIN,
-            TopLevelRoute.Library to DrawnBy.UPSTREAM_TABS,
-            TopLevelRoute.Updates to DrawnBy.UPSTREAM_TABS,
-            TopLevelRoute.History to DrawnBy.UPSTREAM_TABS,
-            TopLevelRoute.Browse to DrawnBy.UPSTREAM_TABS,
-            TopLevelRoute.More to DrawnBy.UPSTREAM_TABS,
+            TopLevelRoute.Library to DrawnBy.TABS,
+            TopLevelRoute.Updates to DrawnBy.TABS,
+            TopLevelRoute.History to DrawnBy.TABS,
+            TopLevelRoute.Browse to DrawnBy.TABS,
+            TopLevelRoute.More to DrawnBy.TABS,
             RecentsTabRoute to DrawnBy.TABS,
             StatsTabRoute to DrawnBy.TABS,
             EntryTrackInfoDialogHomeRoute(EntryId.Novel(1L)) to DrawnBy.TRACK_SHEET,

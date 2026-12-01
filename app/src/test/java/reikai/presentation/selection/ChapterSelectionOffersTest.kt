@@ -103,6 +103,17 @@ class ChapterSelectionOffersTest {
                 listOf(chapterState(true, bookmark = true, unopened), chapterState(false, bookmark = false, unopened)),
                 Marks(bookmark = true, removeBookmark = false, markRead = true, markUnread = true),
             ),
+            // Read and bookmark disagree in these two, so a guard reading the wrong mark fails one of them.
+            Arguments.of(
+                "every row unread and bookmarked",
+                listOf(chapterState(false, bookmark = true, unopened), chapterState(false, bookmark = true, unopened)),
+                Marks(bookmark = false, removeBookmark = true, markRead = true, markUnread = false),
+            ),
+            Arguments.of(
+                "every row read, none bookmarked",
+                listOf(chapterState(true, bookmark = false, unopened), chapterState(true, bookmark = false, unopened)),
+                Marks(bookmark = true, removeBookmark = false, markRead = false, markUnread = true),
+            ),
         )
 
         @JvmStatic

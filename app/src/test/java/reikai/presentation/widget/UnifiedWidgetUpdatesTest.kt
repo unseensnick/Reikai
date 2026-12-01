@@ -19,10 +19,12 @@ import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.TestMergeManagers
+import reikai.domain.novel.model.CustomNovelInfo
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.updates.UpdatesRepositoryImpl
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.updates.interactor.GetUpdates
 
 /**
@@ -85,11 +87,21 @@ internal class UnifiedWidgetUpdatesTest {
         updates(ContentType.NOVELS).shown shouldBe ContentType.NOVELS
     }
 
-    private suspend fun updates(shown: ContentType): UnifiedWidgetUpdates {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `an edited cover shows on the widget on either content type`(probe: WidgetUpdatesProbe) = runTest {
+        probe.seed(driver, System.currentTimeMillis())
+
+        probe.covers(updates(ContentType.ALL, editedCovers = true)) shouldBe listOf(EDITED_COVER)
+    }
+
+    private suspend fun updates(shown: ContentType, editedCovers: Boolean = false): UnifiedWidgetUpdates {
         val merges = TestMergeManagers(emptyMap(), mergingOn = true)
+        val mangaCovers = if (editedCovers) listOf(CustomMangaInfo(1L, thumbnailUrl = EDITED_COVER)) else emptyList()
+        val novelCovers = if (editedCovers) listOf(CustomNovelInfo(1L, thumbnailUrl = EDITED_COVER)) else emptyList()
         val customInfo = GetEntryCustomInfo(
-            mockk { every { subscribeAll() } returns flowOf(emptyList()) },
-            mockk { every { subscribeAll() } returns flowOf(emptyList()) },
+            mockk { every { subscribeAll() } returns flowOf(mangaCovers) },
+            mockk { every { subscribeAll() } returns flowOf(novelCovers) },
         )
         return unifiedWidgetUpdates(
             GetUpdates(UpdatesRepositoryImpl(database)),
@@ -103,6 +115,8 @@ internal class UnifiedWidgetUpdatesTest {
     }
 
     companion object {
+        private const val EDITED_COVER = "https://covers/edited.png"
+
         @JvmStatic
         fun sectionRowCases() = listOf(
             Arguments.of(ContentType.ALL, 4, 2),
@@ -139,6 +153,7 @@ internal class UnifiedWidgetUpdatesTest {
                     driver.execute(null, "UPDATE chapter SET user_read = 1 WHERE id = 1", 0).await()
                 },
                 chapterIds = { updates -> updates.manga.map { it.chapterId } },
+                covers = { updates -> updates.manga.map { it.coverData.url } },
             ),
             WidgetUpdatesProbe(
                 label = "novels",
@@ -162,6 +177,7 @@ internal class UnifiedWidgetUpdatesTest {
                     driver.execute(null, "UPDATE novel_chapters SET read = 1 WHERE _id = 1", 0).await()
                 },
                 chapterIds = { updates -> updates.novel.map { it.chapterId } },
+                covers = { updates -> updates.novel.map { it.coverData.url } },
             ),
         )
     }
@@ -174,6 +190,7 @@ internal class WidgetUpdatesProbe(
     val seed: suspend (JdbcSqliteDriver, Long) -> Unit,
     val markRead: suspend (JdbcSqliteDriver) -> Unit,
     val chapterIds: (UnifiedWidgetUpdates) -> List<Long>,
+    val covers: (UnifiedWidgetUpdates) -> List<String?>,
 ) {
     override fun toString() = label
 }

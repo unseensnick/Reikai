@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -211,29 +212,7 @@ fun HomeScreen() {
             transitionSpec = { spec },
             popTransitionSpec = { spec },
             predictivePopTransitionSpec = { spec },
-            entryProvider = entryProvider {
-                entry<TopLevelRoute.Library> {
-                    LibraryTab()
-                }
-
-                entry<TopLevelRoute.Updates> {
-                    UpdatesTab()
-                }
-
-                entry<TopLevelRoute.History> {
-                    HistoryTab()
-                }
-
-                entry<TopLevelRoute.Browse> {
-                    BrowseTab()
-                }
-
-                entry<TopLevelRoute.More> {
-                    MoreTab()
-                }
-
-                reikaiTabEntries() // RK
-            },
+            entryProvider = entryProvider { homeTabEntries() }, // RK: moved out, so a test reads what Home registers
         )
     }
 
@@ -243,6 +222,32 @@ fun HomeScreen() {
         pageFor(it)?.let(navigator::push) // RK: the page a tab event opens over its tab
     }
 }
+
+// RK --> upstream's inline tab provider, moved here unchanged so ReikaiRoutesTest checks Home's own registrations
+internal fun EntryProviderScope<NavKey>.homeTabEntries() {
+    entry<TopLevelRoute.Library> {
+        LibraryTab()
+    }
+
+    entry<TopLevelRoute.Updates> {
+        UpdatesTab()
+    }
+
+    entry<TopLevelRoute.History> {
+        HistoryTab()
+    }
+
+    entry<TopLevelRoute.Browse> {
+        BrowseTab()
+    }
+
+    entry<TopLevelRoute.More> {
+        MoreTab()
+    }
+
+    reikaiTabEntries()
+}
+// RK <--
 
 @Composable
 private fun NavigationSuiteItem(

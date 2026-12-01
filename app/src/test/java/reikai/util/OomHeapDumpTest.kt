@@ -2,6 +2,8 @@ package reikai.util
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 /** A dev build's crash handler keeps a heap dump of an out-of-memory death, then crashes as before. */
 class OomHeapDumpTest {
@@ -10,9 +12,12 @@ class OomHeapDumpTest {
     private var forwarded: Throwable? = null
     private val handler = heapDumpOnOom({ _, e -> forwarded = e }) { dumps++ }
 
-    @Test
-    fun `a crash caused by running out of memory dumps the heap`() {
-        handler.uncaughtException(Thread.currentThread(), OutOfMemoryError())
+    // Wrapped: an out-of-memory error thrown inside a coroutine or a callback reaches the handler as a cause.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(booleans = [false, true])
+    fun `a crash caused by running out of memory dumps the heap`(wrapped: Boolean) {
+        val crash = OutOfMemoryError().let { if (wrapped) RuntimeException(it) else it }
+        handler.uncaughtException(Thread.currentThread(), crash)
         dumps shouldBe 1
     }
 
