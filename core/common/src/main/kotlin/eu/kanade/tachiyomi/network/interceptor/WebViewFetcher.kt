@@ -233,16 +233,10 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
                     val reason = next["message"]?.jsonPrimitive?.content?.take(64) ?: "error"
                     return Answer.Error(reason, fromPage = true)
                 }
+                // A compressed body's length is its size on the wire, which the cap bounds too, as OkHttp's does.
                 "head" -> head = next.also {
-                    val headers = it.headerPairs()
-                    val encoded = headers.any { (n, v) ->
-                        n.equals("content-encoding", true) &&
-                            !v.equals("identity", true)
-                    }
-                    if (!repositoryIndex || !encoded) {
-                        val length = headers.firstOrNull { (n, _) -> n.equals("content-length", true) }
-                        checkSize(length?.second?.toLongOrNull() ?: 0L)
-                    }
+                    val length = it.headerPairs().firstOrNull { (n, _) -> n.equals("content-length", true) }
+                    checkSize(length?.second?.toLongOrNull() ?: 0L)
                 }
                 "chunk" -> {
                     body.write(Base64.getDecoder().decode(next["data"]?.jsonPrimitive?.content.orEmpty()))

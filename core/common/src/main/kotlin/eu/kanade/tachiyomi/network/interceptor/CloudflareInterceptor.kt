@@ -132,13 +132,16 @@ class CloudflareInterceptor(
                         response.close()
                         return@underHostLock false
                     }
-                    if (failedSince(challenged, since)) {
+                    // Only the WebView failed there: a solve the server could carry never records a failure
+                    val webViewFailed = failedSince(challenged, since)
+                    if (webViewFailed && !flareSolverr.handles(request)) {
                         response.close()
                         // Fails as the solve it queued behind did, with the same page to open
                         bypassing(request, response) { throw CloudflareBypassException() }
                     }
-                    if (!prepareWebView()) {
-                        // The server needs no WebView, so it is what a device without one is left with
+                    if (webViewFailed || !prepareWebView()) {
+                        // The server needs no WebView, so it is what a device without one, or a host whose
+                        // WebView solve just failed, is left with
                         if (!flareSolverr.handles(request)) return response
                         flareSolverr.markWebViewUnsolvable(request.url.host)
                         return bypassing(request, response) {
