@@ -31,6 +31,7 @@ fun rememberDetailsLeave(route: NavKey, readerReturn: ReaderReturn?): () -> Unit
                         back.chapterId,
                         back.sourceScoped,
                         startPosition = ChapterProgress.Percent(back.position),
+                        searchPreview = back.preview,
                     ),
                 )
             }

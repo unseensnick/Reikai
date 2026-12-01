@@ -186,6 +186,8 @@ class NovelReaderViewModel(
     // run the whole session on its own scheduler.
     @Assisted private val io: CoroutineDispatcher,
     @Assisted startPosition: ChapterProgress.Percent? = null,
+    /** Whether [startPosition] is a chapter search's match, a peek that leaves History and the saved place alone. */
+    @Assisted private val opensSearchPreview: Boolean = false,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -200,6 +202,7 @@ class NovelReaderViewModel(
             followSession: Boolean,
             io: CoroutineDispatcher,
             startPosition: ChapterProgress.Percent?,
+            opensSearchPreview: Boolean,
         ): NovelReaderViewModel
     }
 
@@ -305,6 +308,9 @@ class NovelReaderViewModel(
 
     @Volatile
     private var searchPreview = false
+
+    /** Whether the chapter open is still a search preview, which a return from a linked series carries back. */
+    val isPreviewing: Boolean get() = searchPreview
 
     /** Loading until the first chapter renders, so the host shows a spinner rather than a blank page.
      *  Declared above the init block that calls load(), which would otherwise write it before it exists. */
@@ -1147,7 +1153,8 @@ class NovelReaderViewModel(
         chapter.value = opened
         if (!reloading) {
             progress.value = opened.progress
-            searchPreview = match != null
+            // A position alone is only where to land: a return from a linked series carries one too.
+            searchPreview = match != null && opensSearchPreview
             keepPlace(row.id, saved.progress)
             latestTopLine = null
         }
@@ -1201,11 +1208,12 @@ class NovelReaderViewModel(
     private suspend fun updateHistory(onlyRead: Boolean = false) {
         val chapter = this.chapter.value ?: return
         if (incognito.of(chapter.novelId)) return
-        // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
-        if (searchPreview) return
-        val id = chapter.chapterId
         val now = Clock.System.now()
         val duration = chapterReadSession.take(now)
+        // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
+        // Its time is taken all the same, or the clock ran on behind the app into the first save after a move.
+        if (searchPreview) return
+        val id = chapter.chapterId
         if (onlyRead && duration <= 0L) return
         upsertNovelHistory.await(NovelHistoryUpdate(id, now, duration))
         readingLog.record(ContentType.NOVELS, id, now, duration)

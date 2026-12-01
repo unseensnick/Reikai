@@ -22,6 +22,7 @@ internal fun linkedDetailsIntent(context: Context, entry: EntryId, back: ReaderR
         .putExtra(EXTRA_RETURN_CHAPTER, back.chapterId)
         .putExtra(EXTRA_RETURN_SOURCE_SCOPED, back.sourceScoped)
         .putExtra(EXTRA_RETURN_POSITION, back.position)
+        .putExtra(EXTRA_RETURN_PREVIEW, back.preview)
         .toOwnTask()
 
 /** The reader a [linkedDetailsIntent] came from, or null when it names none. */
@@ -33,6 +34,7 @@ internal fun Intent.readerReturn(): ReaderReturn? {
         chapterId,
         getBooleanExtra(EXTRA_RETURN_SOURCE_SCOPED, false),
         getLongExtra(EXTRA_RETURN_POSITION, 0L),
+        getBooleanExtra(EXTRA_RETURN_PREVIEW, false),
     )
 }
 
@@ -40,6 +42,7 @@ private const val EXTRA_RETURN_NOVEL = "reikai.details.return_novel"
 private const val EXTRA_RETURN_CHAPTER = "reikai.details.return_chapter"
 private const val EXTRA_RETURN_SOURCE_SCOPED = "reikai.details.return_source_scoped"
 private const val EXTRA_RETURN_POSITION = "reikai.details.return_position"
+private const val EXTRA_RETURN_PREVIEW = "reikai.details.return_preview"
 
 fun mangaDetailsIntent(context: Context, mangaId: Long): Intent =
     Intent(context, MainActivityTarget::class.java)
