@@ -75,6 +75,10 @@ class NovelPreferences(
         deserializer = { decodeSeenNovelSources(it) },
     )
 
+    /** Whether novel download folders still owe a re-home into their sources' id folders. Device state. */
+    fun novelDownloadRehomeOwed() =
+        preferenceStore.getBoolean(Preference.appStateKey("novel_download_rehome_owed"), false)
+
     /** Icons for a novel app whose own icon shows nothing, gathered from the store and repo listings. */
     fun novelIconHints() = preferenceStore.getObjectFromString(
         key = "novel_icon_hints",

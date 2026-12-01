@@ -100,8 +100,10 @@ class AppPreferenceCarry(
                 if (mode != null && mode < secureScreen.get()) secureScreen.set(mode)
             }
             // The device's records win: a backup only names sources this device has never seen.
+            // A reinstalled preview user's restored folders may still sit under labels, so the next launch re-homes them.
             novelPreferences.seenNovelSources().key() -> (value as? StringPreferenceValue)?.let {
                 novelSourceManager.rememberBackedUp(NovelPreferences.decodeSeenNovelSources(it.value))
+                novelPreferences.novelDownloadRehomeOwed().set(true)
             }
             // An older backup saved its collapsed groups under their labels, read back in this app's language.
             libraryPreferences.collapsedDynamicCategories.key() -> (value as? StringSetPreferenceValue)?.let {

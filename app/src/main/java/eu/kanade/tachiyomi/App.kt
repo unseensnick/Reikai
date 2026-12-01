@@ -289,6 +289,7 @@ class App :
             graph.localFileJournalReplay.replay() // RK: every local listing waits for it, so it runs first
             graph.mergedDuplicateCarryMigration.carryFolders()
             graph.chapterNameFoldMigration.resumeBackfill() // RK: owed until it finishes, so a kill reruns it
+            graph.novelDownloadFolderIdMigration.resumeRehome() // RK: owed until a run finishes, as the fold is
         }
     }
 
