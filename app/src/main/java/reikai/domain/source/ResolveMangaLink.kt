@@ -32,11 +32,8 @@ class ResolveMangaLink(
         { sourceManager.getOnlineSources() },
         { url, sourceId -> getMangaByUrlAndSourceId.await(url, sourceId) },
         { networkToLocalManga(it) },
-        // The global search's rule (SearchViewModel.searchableSources), which a tie falls through to.
-        { source ->
-            source.lang in sourcePreferences.enabledLanguages.get() &&
-                "${source.id}" !in sourcePreferences.disabledSources.get()
-        },
+        // The global search's rule, which a tie falls through to.
+        { source -> EnabledMangaSources(sourcePreferences).isEnabled(source) },
     )
 
     /**
