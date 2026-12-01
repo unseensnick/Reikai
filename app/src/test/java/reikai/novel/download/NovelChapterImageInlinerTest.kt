@@ -18,6 +18,8 @@ import org.jsoup.Jsoup
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.content.RenderTarget
 import reikai.novel.network.NovelImageClient
@@ -97,9 +99,16 @@ class NovelChapterImageInlinerTest {
         fetched shouldBe listOf("https://site.example/a-1600.jpg")
     }
 
-    @Test
-    fun `a lazy-load placeholder in src is stored as the picture its srcset names`() = runTest {
-        inlined("""<img src="data:image/gif;base64,R0lGOD" srcset="/ill-800.jpg 800w">""")
+    /** Both readers show a srcset over src, and a lazy loader leaves its placeholder in src. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """<img src="data:image/gif;base64,R0lGOD" srcset="/ill-800.jpg 800w">""",
+            """<img src="/spinner.gif" data-srcset="/ill-800.jpg 800w">""",
+        ],
+    )
+    fun `a lazy-load placeholder in src is stored as the picture its srcset names`(html: String) = runTest {
+        inlined(html)
 
         fetched shouldBe listOf("https://site.example/ill-800.jpg")
     }

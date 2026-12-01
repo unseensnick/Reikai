@@ -123,7 +123,7 @@ class DownloadCache(
                         }
                         // RK: the index saves a folder several source ids share once per id, so they are linked
                         //     to one entry again, as renewCache links them, or a change through one id misses the other
-                        diskCache.sourceDirs = diskCache.sourceDirs.linkedByFolder { it.dir?.uri }
+                        diskCache.sourceDirs = diskCache.sourceDirs.linkedByFolder({ it.dir?.uri }, SourceDirectory::absorb)
                         rootDownloadsDir = diskCache
                         // RK --> take the persisted scan time rather than treating a restore as a
                         // fresh scan. Upstream sets this to now, which restarts the renew window on
@@ -265,7 +265,9 @@ class DownloadCache(
             if (sourceDir == null) {
                 val source = sourceManager.get(manga.source) ?: return
                 val sourceUniFile = provider.findSourceDir(source) ?: return
-                sourceDir = SourceDirectory(sourceUniFile)
+                // RK: a source sharing another's folder takes that one's entry, as renewCache links them
+                sourceDir = rootDownloadsDir.sourceDirs.values.firstOrNull { it.dir?.uri == sourceUniFile.uri }
+                    ?: SourceDirectory(sourceUniFile)
                 rootDownloadsDir.sourceDirs += manga.source to sourceDir
             }
 
@@ -510,11 +512,24 @@ class DownloadCache(
     }
 }
 
-// RK: entries naming one folder become its first entry's instance; one naming no folder stays as it is
-internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?): Map<K, V> {
+// RK -->
+// Entries naming one folder become its first entry's instance, which [absorb]s the others' contents, since an
+// index saved before addChapter linked them holds each id's downloads apart. One naming no folder stays as it is.
+internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?, absorb: (V, V) -> Unit): Map<K, V> {
     val first = HashMap<Any, V>()
-    return mapValues { (_, value) -> folderOf(value)?.let { first.getOrPut(it) { value } } ?: value }
+    return mapValues { (_, value) ->
+        val folder = folderOf(value) ?: return@mapValues value
+        first.getOrPut(folder) { value }.also { kept -> if (kept !== value) absorb(kept, value) }
+    }
 }
+
+private fun SourceDirectory.absorb(other: SourceDirectory) {
+    other.mangaDirs.forEach { (name, theirs) ->
+        val ours = mangaDirs[name]
+        if (ours == null) mangaDirs += name to theirs else ours.chapterDirs += theirs.chapterDirs
+    }
+}
+// RK <--
 
 /**
  * Class to store the files under the root downloads directory.

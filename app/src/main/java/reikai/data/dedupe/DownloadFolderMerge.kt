@@ -60,15 +60,22 @@ internal object DownloadFolderMerge {
     /**
      * Moves the title folders named [titles] from the source folder [from] into the one at [target] under [root],
      * each by [merge], and leaves every other title where it is: what a renamed source does with a folder another
-     * source still reads from, for both types.
+     * source still reads from, for both types. False while a title is left to move, as at the free-space floor, so
+     * the caller keeps the rename unrecorded and a later launch moves the rest.
      */
-    fun moveTitles(context: Context, root: UniFile, from: UniFile, target: String, titles: Collection<String>) {
-        val into = root.findFolderRecovering(target) ?: root.createDirectory(target) ?: return
-        titles.distinct().forEach { name ->
-            val title = from.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@forEach
-            val twin = into.findFolderRecovering(name) ?: into.createDirectory(name) ?: return@forEach
-            merge(context, from = title, into = twin)
-        }
+    fun moveTitles(
+        context: Context,
+        root: UniFile,
+        from: UniFile,
+        target: String,
+        titles: Collection<String>,
+    ): Boolean {
+        val into = root.findFolderRecovering(target) ?: root.createDirectory(target) ?: return false
+        return titles.distinct().map { name ->
+            val title = from.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@map true
+            val twin = into.findFolderRecovering(name) ?: into.createDirectory(name) ?: return@map false
+            merge(context, from = title, into = twin).finished
+        }.all { it }
     }
 
     private enum class Moved { PLACED, LEFT, FAILED }

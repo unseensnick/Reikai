@@ -1,13 +1,9 @@
 package reikai.presentation.novel.details
 
-import android.net.Uri
 import io.kotest.matchers.shouldBe
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -15,34 +11,27 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.novel.export.EpubRun
-import reikai.novel.export.NovelEpubExportWorker
 import reikai.presentation.reader.NovelReaderViewModelHarness
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
-/** Export as EPUB answered by the system picker after the process died, on a model that never counted. */
+/**
+ * Export as EPUB names its range by the ids of the chapters its dialog counted, as the range is picked: the page
+ * saves those across the system picker, where the process can die and a recount can shift every position.
+ */
 class NovelExportRestoreTest {
-
-    private val runs = mutableListOf<EpubRun?>()
 
     @BeforeEach
     fun setUp() {
         virtualDispatchers(UnconfinedTestDispatcher())
-        mockkObject(NovelEpubExportWorker.Companion)
-        every { NovelEpubExportWorker.start(any(), any(), any(), any(), any(), any()) } answers {
-            runs += arg<EpubRun?>(5)
-        }
     }
 
     @AfterEach
-    fun tearDown() {
-        unmockkObject(NovelEpubExportWorker.Companion)
-        resetVirtualDispatchers()
-    }
+    fun tearDown() = resetVirtualDispatchers()
 
-    @Test
-    fun `a range picked before the process died exports the chapters it named`() = runTest {
-        val expected = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+    /** The dialog counted three chapters on the device; returns their ids and what [pick] made of the range. */
+    private suspend fun TestScope.picked(pick: NovelDetailsViewModel.() -> EpubRun?): Pair<List<Long>, EpubRun?> =
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val novelId = harness.novel(harness.source("alpha"))
             val chapters = (1..3).map { harness.chapter(novelId, it.toDouble()) }
             chapters.forEach { harness.download(it, "text") }
@@ -50,10 +39,26 @@ class NovelExportRestoreTest {
             withTimeout(10_000) {
                 model.state.filterIsInstance<NovelDetailsState.Loaded>().first { it.chapters.size == 3 }
             }
-            harness.settleAppWrites { model.exportEpub(mockk<Uri>(), includePictures = false, from = 2, to = 3) }
-            EpubRun(2, chapters[1].id, chapters[2].id)
+            model.showExportDialog()
+            withTimeout(10_000) {
+                model.state.filterIsInstance<NovelDetailsState.Loaded>()
+                    .first { (it.dialog as? NovelDetailsDialog.ExportEpub)?.onDevice == 3 }
+            }
+            chapters.map { it.id } to model.pick()
         }
 
-        runs shouldBe listOf(expected)
+    @Test
+    fun `a picked range names its chapters by id`() = runTest {
+        val (ids, run) = picked { exportRun(from = 2, to = 3) }
+
+        run shouldBe EpubRun(2, ids[1], ids[2])
+    }
+
+    /** The page then exports nothing, so such a range is never widened to every chapter on the device. */
+    @Test
+    fun `a range past what the dialog counted names nothing`() = runTest {
+        val (_, run) = picked { exportRun(from = 4, to = 4) }
+
+        run shouldBe null
     }
 }

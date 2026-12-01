@@ -4,11 +4,13 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,6 +26,7 @@ import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.source.SourceTitlesRepository
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -65,9 +68,13 @@ class NovelDownloadProviderTest {
 
     private val provider by lazy { provider(UniFile.fromFile(root)) }
 
-    private fun provider(downloads: UniFile?, scope: CoroutineScope = testAppScope()) = NovelDownloadProvider(
+    private fun provider(
+        downloads: UniFile?,
+        scope: CoroutineScope = testAppScope(),
+        sourceTitles: SourceTitlesRepository = mockk(relaxed = true),
+    ) = NovelDownloadProvider(
         scope = scope,
-        context = mockk(),
+        context = mockk(relaxed = true),
         storageManager = mockk<StorageManager> {
             every { getNovelDownloadsDirectory() } returns downloads
             every { changes } returns MutableSharedFlow()
@@ -75,8 +82,55 @@ class NovelDownloadProviderTest {
         downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
         libraryPreferences = libraryPreferences,
         novelPreferences = novelPreferences,
-        sourceTitles = mockk(relaxed = true),
+        sourceTitles = sourceTitles,
     )
+
+    private fun renameSeen(source: String, name: String) = novelPreferences.seenNovelSources().set(
+        novelPreferences.seenNovelSources().get() + (source to LnSourceIdentity(name = name, lang = "en")),
+    )
+
+    /**
+     * The label an earlier launch recorded is what a later one compares the seen record against, so a rename
+     * recorded while no provider ran (the process died first) still moves the folder.
+     */
+    @Test
+    fun `a rename seen while the app was closed moves the folder the last launch recorded`() = runTest {
+        val first = CoroutineScope(StandardTestDispatcher(testScheduler))
+        provider(UniFile.fromFile(root), first)
+        advanceUntilIdle()
+        first.cancel()
+        File(root, "plugin (Plugin Site)/Title").mkdirs()
+        renameSeen("plugin", "New Site")
+
+        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)))
+        advanceUntilIdle()
+
+        File(root, "plugin (New Site)/Title").isDirectory shouldBe true
+    }
+
+    /** A move out of a folder another source keeps copies each title, and the free-space floor can stop it. */
+    @Test
+    fun `a move out of a shared folder stopped at the free-space floor finishes on the next launch`() = runTest {
+        renameSeen("tachiyomi:456", "Novel Site")
+        File(root, "Novel Site (EN)/Mine/c1.html").apply { parentFile!!.mkdirs() }.writeText("1")
+        File(root, "Novel Site (EN)/Theirs/c2.html").apply { parentFile!!.mkdirs() }.writeText("2")
+        val ownTitles = mockk<SourceTitlesRepository> {
+            coEvery { otherNovelTitles(listOf("tachiyomi:123"), any()) } returns listOf("Mine")
+        }
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
+        val full = CoroutineScope(StandardTestDispatcher(testScheduler))
+        provider(UniFile.fromFile(root), full, ownTitles)
+        advanceUntilIdle()
+        renameSeen("tachiyomi:123", "Renamed Site")
+        advanceUntilIdle()
+        full.cancel()
+
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
+        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)), ownTitles)
+        advanceUntilIdle()
+
+        File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
+    }
 
     @Test
     fun `an app catalogue's folder is named by its name and language, as manga's is`() {

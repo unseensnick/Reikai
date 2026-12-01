@@ -57,6 +57,7 @@ class NovelDownloadCacheRenewTest {
 
     private val provider = mockk<NovelDownloadProvider> {
         every { sourceFolders } returns MutableStateFlow(emptyMap())
+        every { launchLabels } returns emptyMap()
         every { sourceDirName(any<Novel>()) } returns "src"
         every { novelDirName(any<Novel>()) } returns "Novel"
         every { sourceDirName(any<String>()) } returns "src"

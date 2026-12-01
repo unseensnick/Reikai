@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -74,6 +75,22 @@ class SharedSourceFolderRenameConformanceTest {
             listOf("Foo2 (EN)/Mine/c1", "Foo (EN)/Theirs/c2").map { File(root, it).isFile } shouldBe listOf(true, true)
         }
 
+    /**
+     * The source manager keeps the old name on record while this is false, so the next launch moves the rest. The
+     * novel half keeps its old label instead, which NovelDownloadProviderTest drives through a restart.
+     */
+    @Test
+    fun `a manga move out of a shared folder stopped at the free-space floor reports titles left`() = runTest {
+        File(root, "Foo (EN)/Mine/c1").apply { parentFile!!.mkdirs() }.writeText("1")
+        File(root, "Foo (EN)/Theirs/c2").apply { parentFile!!.mkdirs() }.writeText("2")
+        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
+        val ownTitles = mockk<SourceTitlesRepository> {
+            coEvery { otherMangaTitles(any(), any()) } returns listOf("Mine")
+        }
+
+        MangaSharedFolderRenameHalf().rename(UniFile.fromFile(root)!!, ownTitles) shouldBe false
+    }
+
     companion object {
         @JvmStatic
         fun halves() = listOf(MangaSharedFolderRenameHalf(), NovelSharedFolderRenameHalf())
@@ -89,6 +106,11 @@ class MangaSharedFolderRenameHalf : SharedFolderRenameHalf {
     override fun toString() = "manga"
 
     override suspend fun TestScope.renameFooToFoo2(downloads: UniFile, ownTitles: SourceTitlesRepository) {
+        rename(downloads, ownTitles)
+    }
+
+    /** Whether the move finished, which decides whether the source manager records the new name. */
+    suspend fun rename(downloads: UniFile, ownTitles: SourceTitlesRepository): Boolean {
         val old = StubSource(id = 1L, lang = "en", name = "Foo")
         val renamed = StubSource(id = 1L, lang = "en", name = "Foo2")
         val manager = DownloadManager(
@@ -113,7 +135,7 @@ class MangaSharedFolderRenameHalf : SharedFolderRenameHalf {
             getChaptersByMangaId = mockk(),
         )
 
-        manager.renameSource(old, renamed)
+        return manager.renameSource(old, renamed)
     }
 }
 
