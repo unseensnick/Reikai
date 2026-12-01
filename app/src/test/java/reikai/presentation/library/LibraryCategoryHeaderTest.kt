@@ -47,9 +47,15 @@ class LibraryCategoryHeaderTest {
     }
 
     @Test
-    fun `the sort control is a full tap target that opens the sort`() {
+    fun `the sort control is a full tap target`() {
         show()
+
         compose.onNodeWithText("Unread").assertHeightIsAtLeast(40.dp)
+    }
+
+    @Test
+    fun `tapping the sort control opens the sort`() {
+        show()
 
         compose.onNodeWithText("Unread").performClick()
 
