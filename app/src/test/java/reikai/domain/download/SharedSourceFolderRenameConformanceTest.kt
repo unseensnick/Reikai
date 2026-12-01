@@ -132,6 +132,20 @@ class SharedSourceFolderRenameConformanceTest {
         with(half) { recordsLoneRename(downloads) } shouldBe false
     }
 
+    /** Recorded, so the next launch does not try the same rename the taken name refuses every time. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
+    fun `a source rename onto a name another folder holds is recorded and leaves the folder`(
+        half: SharedFolderRenameHalf,
+    ) = runTest {
+        File(root, "Foo (EN)/Mine/c1").apply { parentFile!!.mkdirs() }.writeText("1")
+        File(root, "Foo2 (EN)/Other/c2").apply { parentFile!!.mkdirs() }.writeText("2")
+
+        val recorded = with(half) { recordsLoneRename(UniFile.fromFile(root)) }
+
+        (recorded to File(root, "Foo (EN)/Mine/c1").isFile) shouldBe (true to true)
+    }
+
     /** A downloads folder holding source 1's "Foo (EN)", whose rename the provider refuses. */
     private fun unrenameable(): UniFile {
         val root = mockk<UniFile> {
