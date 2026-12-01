@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.FOREIGN_MERGED_SOURCE_ID
+import reikai.data.backup.ForeignMergeReader
 import reikai.data.backup.RestoreInstallPlan
 import reikai.data.backup.RestoreInstallSources
 import reikai.data.backup.scannedManga
@@ -118,7 +119,11 @@ class BackupFileValidator(
         try {
             BackupProtoReader(context).read(uri) { fieldNumber, data ->
                 when (fieldNumber) {
-                    BackupFields.MANGA -> scanned.trackerIds.addAll(parser.scannedManga(data).trackerIds)
+                    BackupFields.MANGA -> {
+                        scanned.trackerIds.addAll(parser.scannedManga(data).trackerIds)
+                        // Pass 1 reads a fork's merged entry as this does; nothing is kept, only a bad one refused.
+                        ForeignMergeReader().read(parser, data)
+                    }
                     BackupFields.SOURCES ->
                         scanned.backupSources.add(parser.decodeFromByteArray(BackupSource.serializer(), data))
                     BackupFields.NOVELS -> parser.scannedNovel(data).let {

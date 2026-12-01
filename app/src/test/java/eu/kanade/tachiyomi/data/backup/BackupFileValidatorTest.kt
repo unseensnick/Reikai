@@ -134,6 +134,18 @@ class BackupFileValidatorTest {
         }
     }
 
+    // Pass 1 reads a fork's merged entry's members, so one that does not decode must be refused here too.
+    @Test
+    fun `the check refuses a backup whose merged entry's members do not decode`() = runTest {
+        val row = ProtoBuf.encodeToByteArray(BackupManga.serializer(), BackupManga(source = 6969L, url = "m"))
+        // Field 600, the merged entry's members, holding one byte that starts a varint and never ends it.
+        val brokenMembers = byteArrayOf(0xC2.toByte(), 0x25, 0x01, 0xFF.toByte())
+
+        shouldThrow<IllegalStateException> {
+            validator(BackupFields.MANGA to row + brokenMembers).checkReadable(mockk<Uri>())
+        }
+    }
+
     @Test
     fun `the check after writing a backup rejects a malformed file`() = runTest {
         // A length-delimited field claiming more bytes than the file holds.
