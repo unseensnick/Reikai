@@ -89,9 +89,11 @@ suspend fun restoreFile(
     restoreHiddenEntries: RestoreHiddenEntries = mockk(relaxed = true),
     restoreCategoryOrder: RestoreCategoryOrder = mockk(relaxed = true),
     transactions: Transactions = PassThroughTransactions,
-    restoreReport: RestoreReportStore = restoreReportStore(),
+    // None writes this run's report to a temporary folder deleted once it ends.
+    restoreReport: RestoreReportStore? = null,
     restoreReviewRows: RestoreReviewRows = mockk(relaxed = true),
 ) {
+    val reportFolder = if (restoreReport == null) createTempDirectory("restore-report").toFile() else null
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
         if (cacheDir != null) every { externalCacheDir } returns cacheDir
@@ -99,44 +101,48 @@ suspend fun restoreFile(
             file.inputStream()
         }
     }
-    BackupRestorer(
-        notifier = mockk(relaxed = true),
-        isSync = false,
-        context = context,
-        downloadCache = mockk(relaxed = true),
-        categoriesRestorer = categoriesRestorer,
-        preferenceRestorer = preferenceRestorer,
-        mangaRestorer = mangaRestorer,
-        parser = ProtoBuf,
-        sourceManager = sourceManager,
-        stubSourceRepository = stubSourceRepository,
-        novelSourceManager = novelSourceManager,
-        novelRestorer = novelRestorer,
-        feedRestorer = mockk(relaxed = true),
-        reconcileMergedChapters = mockk<ReconcileMergedChapters> {
-            coEvery { afterPass<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
-        },
-        novelDownloadCache = mockk(relaxed = true),
-        adultContentChecker = mockk {
-            coEvery { adultIdsAmong(any()) } returns emptySet()
-            coEvery { adultNovelIdsAmong(any()) } returns emptySet()
-        },
-        transactions = transactions,
-        reikaiLibraryPreferences = ReikaiLibraryPreferences(InMemoryPreferenceStore()),
-        alignGroupCategories = alignGroupCategories,
-        gatherGroupViewerFlags = gatherGroupViewerFlags,
-        restoreExtensionInstaller = restoreExtensionInstaller,
-        restoreInstallSources = mockk(relaxed = true),
-        manualOrder = manualOrder,
-        novelFonts = novelFonts,
-        combineLocalVolumes = combineLocalVolumes,
-        restoreHiddenEntries = restoreHiddenEntries,
-        restoreCategoryOrder = restoreCategoryOrder,
-        restoreReport = restoreReport,
-        restoreReviewRows = restoreReviewRows,
-    ).restore(uri, options, trusted)
+    try {
+        BackupRestorer(
+            notifier = mockk(relaxed = true),
+            isSync = false,
+            context = context,
+            downloadCache = mockk(relaxed = true),
+            categoriesRestorer = categoriesRestorer,
+            preferenceRestorer = preferenceRestorer,
+            mangaRestorer = mangaRestorer,
+            parser = ProtoBuf,
+            sourceManager = sourceManager,
+            stubSourceRepository = stubSourceRepository,
+            novelSourceManager = novelSourceManager,
+            novelRestorer = novelRestorer,
+            feedRestorer = mockk(relaxed = true),
+            reconcileMergedChapters = mockk<ReconcileMergedChapters> {
+                coEvery { afterPass<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
+            },
+            novelDownloadCache = mockk(relaxed = true),
+            adultContentChecker = mockk {
+                coEvery { adultIdsAmong(any()) } returns emptySet()
+                coEvery { adultNovelIdsAmong(any()) } returns emptySet()
+            },
+            transactions = transactions,
+            reikaiLibraryPreferences = ReikaiLibraryPreferences(InMemoryPreferenceStore()),
+            alignGroupCategories = alignGroupCategories,
+            gatherGroupViewerFlags = gatherGroupViewerFlags,
+            restoreExtensionInstaller = restoreExtensionInstaller,
+            restoreInstallSources = mockk(relaxed = true),
+            manualOrder = manualOrder,
+            novelFonts = novelFonts,
+            combineLocalVolumes = combineLocalVolumes,
+            restoreHiddenEntries = restoreHiddenEntries,
+            restoreCategoryOrder = restoreCategoryOrder,
+            restoreReport = restoreReport ?: restoreReportStore(reportFolder!!),
+            restoreReviewRows = restoreReviewRows,
+        ).restore(uri, options, trusted)
+    } finally {
+        reportFolder?.deleteRecursively()
+    }
 }
 
-/** A report store writing under a fresh temporary folder, as a run's would under no-backup files. */
-fun restoreReportStore(folder: File = createTempDirectory("restore-report").toFile()) =
+/** A report store writing under [folder], as a run's would under no-backup files. */
+fun restoreReportStore(folder: File) =
     RestoreReportStore(mockk { every { noBackupFilesDir } returns folder })
