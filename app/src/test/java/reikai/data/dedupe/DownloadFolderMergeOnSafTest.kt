@@ -1,13 +1,11 @@
 package reikai.data.dedupe
 
 import android.content.Context
-import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import io.kotest.matchers.shouldBe
 import io.mockk.every
-import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import org.junit.After
@@ -87,22 +85,6 @@ class DownloadFolderMergeOnSafTest {
             (true to listOf("001.jpg", "002.jpg") to 0)
     }
 
-    /**
-     * A renamed source's caller records the rename only when this is true, so a copy that failed, as a short
-     * listing does, keeps it unrecorded and the next launch tries the title again rather than hiding it for good.
-     */
-    @Test
-    fun `a title move whose copy failed reports the title left and keeps it in place`() {
-        FakeSafProvider.faultedFolder = File(from, "Ch 1")
-        FakeSafProvider.childListingFaults +=
-            listOf(ChildListingFault.Healthy, ChildListingFault.Healthy, ChildListingFault.Short(1))
-        val root = FakeSafProvider.picked(context, tmp.root)
-
-        val done = DownloadFolderMerge.moveTitles(context, root, root.findFile("Reikai")!!, "Renamed", listOf("Old"))
-
-        (done to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
-    }
-
     /** A failed listing reads as empty, which would report every chapter in the title as moved. */
     @Test
     fun `a title whose listing fails is left to move with every chapter in place`() {
@@ -143,75 +125,6 @@ class DownloadFolderMergeOnSafTest {
             FakeSafProvider.picked(context, from),
             FakeSafProvider.picked(context, into),
         ).finished shouldBe true
-    }
-
-    /** A folder whose listing shows [children] and which refuses every create. */
-    private fun unmakeable(name: String, vararg children: UniFile) = mockk<UniFile> {
-        every { this@mockk.name } returns name
-        every { isDirectory } returns true
-        every { uri } returns Uri.fromFile(File(tmp.root, name))
-        every { listFiles() } returns arrayOf(*children)
-        every { findFile(any()) } returns null
-        every { createDirectory(any()) } returns null
-    }
-
-    @Test
-    fun `a title move whose source folder cannot be made reports the titles left`() {
-        DownloadFolderMerge.moveTitles(context, unmakeable("root"), mockk(), "Renamed", listOf("Old")) shouldBe false
-    }
-
-    @Test
-    fun `a title move whose title folder cannot be made reports the title left`() {
-        val source = unmakeable("Reikai", unmakeable("Old"))
-
-        DownloadFolderMerge.moveTitles(
-            context,
-            unmakeable("root", unmakeable("Renamed")),
-            source,
-            "Renamed",
-            listOf("Old"),
-        ) shouldBe
-            false
-    }
-
-    /** A lookup that failed on a folder already there would have the provider make "Renamed (1)" beside it. */
-    @Test
-    fun `a title move whose target lookup fails reports the titles left and makes no folder`() {
-        File(tmp.root, "Renamed").mkdirs()
-        val root = FakeSafProvider.picked(context, tmp.root)
-        val source = root.findFile("Reikai")!!
-        FakeSafProvider.faultedFolder = tmp.root
-        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
-
-        val done = DownloadFolderMerge.moveTitles(context, root, source, "Renamed", listOf("Old"))
-
-        (done to tmp.root.list()!!.sorted()) shouldBe (false to listOf("Reikai", "Renamed"))
-    }
-
-    /** A picked folder answers a failed lookup as absent, which would report the title as nothing to move. */
-    @Test
-    fun `a title move whose source listing fails reports the titles left`() {
-        val root = FakeSafProvider.picked(context, tmp.root)
-        val source = root.findFile("Reikai")!!
-        FakeSafProvider.faultedFolder = from.parentFile
-        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
-
-        val done = DownloadFolderMerge.moveTitles(context, root, source, "Renamed", listOf("Old"))
-
-        (done to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
-    }
-
-    @Test
-    fun `a title move whose title lookup in the target fails reports the title left`() {
-        File(tmp.root, "Renamed/Other").mkdirs()
-        val root = FakeSafProvider.picked(context, tmp.root)
-        val source = root.findFile("Reikai")!!
-        FakeSafProvider.faultedFolder = File(tmp.root, "Renamed")
-        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
-
-        val done = DownloadFolderMerge.moveTitles(context, root, source, "Renamed", listOf("Old"))
-
-        (done to File(tmp.root, "Renamed").list()!!.sorted()) shouldBe (false to listOf("Other"))
     }
 
     /** A failed listing of the survivor would read as no chapters of its own, so none count as already there. */

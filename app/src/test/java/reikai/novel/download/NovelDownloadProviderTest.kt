@@ -2,36 +2,22 @@ package reikai.novel.download
 
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.util.storage.DiskUtil
 import io.kotest.matchers.shouldBe
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import reikai.domain.download.CaseBlindSourceFolder
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.domain.source.SourceTitlesRepository
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.stubUniFileStatics
-import reikai.util.testAppScope
 import reikai.util.unstubUniFileStatics
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
@@ -44,17 +30,10 @@ class NovelDownloadProviderTest {
     lateinit var root: File
 
     @BeforeEach
-    fun stubStatics() {
-        stubUniFileStatics()
-        mockkObject(DiskUtil)
-        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
-    }
+    fun stubStatics() = stubUniFileStatics()
 
     @AfterEach
-    fun restoreStatics() {
-        unstubUniFileStatics()
-        unmockkObject(DiskUtil)
-    }
+    fun restoreStatics() = unstubUniFileStatics()
 
     private val libraryPreferences = LibraryPreferences(EmittingPreferenceStore())
     private val novelPreferences = NovelPreferences(EmittingPreferenceStore()).apply {
@@ -66,203 +45,49 @@ class NovelDownloadProviderTest {
         )
     }
 
-    private val provider by lazy { provider(UniFile.fromFile(root)) }
-
-    private fun provider(
-        downloads: UniFile?,
-        scope: CoroutineScope = testAppScope(),
-        sourceTitles: SourceTitlesRepository = mockk(relaxed = true),
-    ) = NovelDownloadProvider(
-        scope = scope,
-        context = mockk(relaxed = true),
-        storageManager = mockk<StorageManager> {
-            every { getNovelDownloadsDirectory() } returns downloads
-            every { changes } returns MutableSharedFlow()
-        },
-        downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
-        libraryPreferences = libraryPreferences,
-        novelPreferences = novelPreferences,
-        sourceTitles = sourceTitles,
-    )
-
-    private fun renameSeen(source: String, name: String) = novelPreferences.seenNovelSources().set(
-        novelPreferences.seenNovelSources().get() + (source to LnSourceIdentity(name = name, lang = "en")),
-    )
-
-    /**
-     * The label an earlier launch recorded is what a later one compares the seen record against, so a rename
-     * recorded while no provider ran (the process died first) still moves the folder.
-     */
-    @Test
-    fun `a rename seen while the app was closed moves the folder the last launch recorded`() = runTest {
-        val first = CoroutineScope(StandardTestDispatcher(testScheduler))
-        provider(UniFile.fromFile(root), first)
-        advanceUntilIdle()
-        first.cancel()
-        File(root, "plugin (Plugin Site)/Title").mkdirs()
-        renameSeen("plugin", "New Site")
-
-        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)))
-        advanceUntilIdle()
-
-        File(root, "plugin (New Site)/Title").isDirectory shouldBe true
-    }
-
-    /** A move out of a folder another source keeps copies each title, and the free-space floor can stop it. */
-    @Test
-    fun `a move out of a shared folder stopped at the free-space floor finishes on the next launch`() = runTest {
-        renameSeen("tachiyomi:456", "Novel Site")
-        File(root, "Novel Site (EN)/Mine/c1.html").apply { parentFile!!.mkdirs() }.writeText("1")
-        File(root, "Novel Site (EN)/Theirs/c2.html").apply { parentFile!!.mkdirs() }.writeText("2")
-        val ownTitles = mockk<SourceTitlesRepository> {
-            coEvery { otherNovelTitles(listOf("tachiyomi:123"), any()) } returns listOf("Mine")
-        }
-        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
-        val full = CoroutineScope(StandardTestDispatcher(testScheduler))
-        provider(UniFile.fromFile(root), full, ownTitles)
-        advanceUntilIdle()
-        renameSeen("tachiyomi:123", "Renamed Site")
-        advanceUntilIdle()
-        full.cancel()
-
-        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
-        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)), ownTitles)
-        advanceUntilIdle()
-
-        File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
-    }
-
-    /** A failed listing reads as no folder to move, which would record the rename over the folder it left. */
-    @Test
-    fun `a rename whose downloads folder cannot be listed is left unfinished`() {
-        val unreadable = mockk<UniFile> { every { listFiles() } returns null }
-
-        provider(unreadable).renameSourceFolders(listOf("plugin"), from = {
-            "Plugin Site"
-        }, to = { "New Site" }) shouldBe
-            setOf("plugin")
-    }
-
-    @Test
-    fun `a merge whose downloads folder cannot be listed is left unfinished`() {
-        val unreadable = mockk<UniFile> { every { listFiles() } returns null }
-
-        provider(unreadable).mergeSourceFolders(listOf("plugin"), from = { it }, to = { "Plugin Site" }) shouldBe
-            setOf("plugin")
-    }
-
-    /** The first listing of the old folder is the merge's own; the second, of its titles, is the one that fails. */
-    @Test
-    fun `a merge whose titles cannot be listed is left unfinished`() {
-        val old = mockk<UniFile> {
-            every { name } returns "tachiyomi_123"
-            every { isDirectory } returns true
-            every { uri } returns mockk()
-            every { listFiles() } returnsMany listOf(emptyArray(), null)
-        }
-        val taken = mockk<UniFile> {
-            every { name } returns "Novel Site (EN)"
-            every { isDirectory } returns true
-            every { uri } returns mockk()
-            every { listFiles() } returns emptyArray()
-        }
-        val downloads = mockk<UniFile> {
-            every { uri } returns mockk()
-            every { listFiles() } returns arrayOf(old, taken)
-        }
-
-        provider(downloads).mergeSourceFolders(listOf("tachiyomi:123"), from = {
-            it
-        }, to = { "Novel Site (EN)" }) shouldBe
-            setOf("tachiyomi:123")
-    }
-
-    /** A later change the same launch would otherwise record the stranded source as moved, so no launch retries it. */
-    @Test
-    fun `a move stopped at the free-space floor is retried by a later change the same launch`() = runTest {
-        renameSeen("tachiyomi:456", "Novel Site")
-        File(root, "Novel Site (EN)/Mine/c1.html").apply { parentFile!!.mkdirs() }.writeText("1")
-        File(root, "Novel Site (EN)/Theirs/c2.html").apply { parentFile!!.mkdirs() }.writeText("2")
-        val ownTitles = mockk<SourceTitlesRepository> {
-            coEvery { otherNovelTitles(listOf("tachiyomi:123"), any()) } returns listOf("Mine")
-        }
-        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns 0L
-        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)), ownTitles)
-        advanceUntilIdle()
-        renameSeen("tachiyomi:123", "Renamed Site")
-        advanceUntilIdle()
-
-        every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns Long.MAX_VALUE
-        renameSeen("plugin", "Other Site")
-        advanceUntilIdle()
-
-        File(root, "Renamed Site (EN)/Mine/c1.html").isFile shouldBe true
-    }
-
-    @Test
-    fun `an app catalogue's folder is named by its name and language, as manga's is`() {
-        provider.sourceDirName("tachiyomi:123") shouldBe "Novel Site (EN)"
-    }
-
-    /** The id is what a plugin update cannot change; the name beside it tells the folders apart. */
-    @Test
-    fun `a plugin's folder is its id with its name`() {
-        provider.sourceDirName("plugin") shouldBe "plugin (Plugin Site)"
-    }
-
-    @Test
-    fun `a source never recorded keeps its id`() {
-        provider.sourceDirName("unknown") shouldBe "unknown"
-    }
-
-    /** What the upgrade does: a folder named by id moves to the name the source has now, downloads and all. */
-    @Test
-    fun `renaming a source folder moves its downloads`() {
-        File(root, "plugin/Old Title").mkdirs()
-
-        provider.renameSourceFolders(listOf("plugin"), from = { it }, to = provider::sourceFolderLabel)
-
-        File(root, "plugin (Plugin Site)/Old Title").isDirectory shouldBe true
-    }
-
-    /** The seen record was written with the new name and the process died before the folder moved. */
-    @Test
-    fun `a source folder left at its old label by a killed rename moves on the next start`() = runTest {
-        novelPreferences.downloadFolderLabels().set(
-            mapOf("plugin" to "plugin (Old Site)", "tachiyomi:123" to "Novel Site (EN)"),
+    private val provider by lazy {
+        NovelDownloadProvider(
+            context = mockk(relaxed = true),
+            storageManager = mockk<StorageManager> {
+                every { getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
+            },
+            downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
+            libraryPreferences = libraryPreferences,
+            novelPreferences = novelPreferences,
         )
-        File(root, "plugin (Old Site)/Title").mkdirs()
-
-        provider(UniFile.fromFile(root), CoroutineScope(StandardTestDispatcher(testScheduler)))
-        advanceUntilIdle()
-
-        File(root, "plugin (Plugin Site)/Title").isDirectory shouldBe true
     }
 
-    /** A case-blind disk finds the folder itself at its new name, which is no reason to leave it. */
-    @Test
-    fun `a source folder whose label changes only in letter case is renamed`() {
-        val disk = CaseBlindSourceFolder("plugin (plugin site)")
-
-        provider(disk.folder).renameSourceFolders(
-            listOf("plugin"),
-            from = { "plugin (plugin site)" },
-            to = provider::sourceFolderLabel,
-        )
-
-        disk.names() shouldBe listOf("plugin (Plugin Site)")
+    /** The id leads, so the folder is found by it whatever follows; an app catalogue adds its language. */
+    @ParameterizedTest(name = "{0} names its new folder {1}")
+    @CsvSource("tachiyomi:123, tachiyomi_123 (Novel Site EN)", "plugin, plugin (Plugin Site)", "unknown, unknown")
+    fun `a new source folder is named by the id, then the source's name`(source: String, folder: String) {
+        provider.sourceDirName(source) shouldBe folder
     }
 
-    /** A title both folders hold is merged on its own; once every title is set aside, so is the old folder. */
+    /** A bare id is how 0.5.1 named every folder; a name after the id is whatever name the source had then. */
+    @ParameterizedTest(name = "{1} reads the folder {0}: {2}")
+    @CsvSource(
+        "tachiyomi_123, tachiyomi:123, true",
+        "tachiyomi_123 (Old Name EN), tachiyomi:123, true",
+        "tachiyomi_123 (Novel Site EN), tachiyomi:12, false",
+    )
+    fun `a source's folder is found by its id`(folder: String, source: String, found: Boolean) {
+        File(root, "$folder/Old Title").mkdirs()
+        File(root, "$folder/Old Title/${provider.chapterFileName(chapter)}").writeText("<p>text</p>")
+
+        (provider.readChapter(novel.copy(source = source), chapter) != null) shouldBe found
+    }
+
+    /** The folder is named once, when it is made, so a source renamed later writes into the one it has. */
     @Test
-    fun `merging a source folder that shares a title with its new one leaves no visible folder behind`() {
-        File(root, "tachiyomi_123/X/c1.html").apply { parentFile!!.mkdirs() }.writeText("x")
-        File(root, "tachiyomi_123/Y/c2.html").apply { parentFile!!.mkdirs() }.writeText("y")
-        File(root, "Novel Site (EN)/Y").mkdirs()
+    fun `a renamed source keeps writing into its folder`() {
+        val plugin = novel.copy(source = "plugin")
+        provider.writeChapter(plugin, chapter, "<p>one</p>")
+        novelPreferences.seenNovelSources().set(mapOf("plugin" to LnSourceIdentity(name = "New Site")))
 
-        provider.mergeSourceFolders(listOf("tachiyomi:123"), from = { it }, to = provider::sourceFolderLabel)
+        provider.writeChapter(plugin, chapter.copy(id = 8L, url = "/c/8", name = "Chapter 8"), "<p>two</p>")
 
-        root.list()!!.filterNot { it.startsWith('.') } shouldBe listOf("Novel Site (EN)")
+        root.list()!!.toList() shouldBe listOf("plugin (Plugin Site)")
     }
 
     private val novel = Novel.create().copy(id = 1L, source = "src", url = "/n", title = "Old Title")

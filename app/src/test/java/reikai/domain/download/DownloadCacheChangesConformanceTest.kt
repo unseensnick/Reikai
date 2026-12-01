@@ -124,13 +124,11 @@ class DownloadCacheChangesConformanceTest {
                 context = mockk<Context>(relaxed = true) { every { this@mockk.cacheDir } returns cacheDir },
                 storageManager = storageManager,
                 provider = NovelDownloadProvider(
-                    scope = testAppScope(),
                     context = mockk(),
                     storageManager = storageManager,
                     downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
                     libraryPreferences = libraryPreferences,
                     novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-                    sourceTitles = mockk(relaxed = true),
                 ),
                 downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
             )

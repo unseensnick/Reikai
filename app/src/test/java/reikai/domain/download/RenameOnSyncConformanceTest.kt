@@ -177,7 +177,6 @@ class RenameOnSyncConformanceTest {
             ): List<Pair<String, String>> {
                 val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
                 val provider = NovelDownloadProvider(
-                    scope = testAppScope(),
                     context = mockk(),
                     storageManager = mockk<StorageManager> {
                         every { getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
@@ -186,7 +185,6 @@ class RenameOnSyncConformanceTest {
                     downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
                     libraryPreferences = libraryPreferences,
                     novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-                    sourceTitles = mockk(relaxed = true),
                 )
                 val folder = File(root, "src/T").apply { mkdirs() }
                 val oldFile = File(folder, provider.chapterFileName("Chapter 5", URL))

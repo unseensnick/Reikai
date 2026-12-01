@@ -68,29 +68,41 @@ class NovelDownloadCacheRemoveTest {
     }
     private val provider by lazy {
         NovelDownloadProvider(
-            scope = testAppScope(),
             context = mockk(),
             storageManager = storageManager,
             downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
             libraryPreferences = libraryPreferences,
             novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-            sourceTitles = mockk(relaxed = true),
         )
     }
 
     /** A cache over four downloaded chapters, returned once its first scan has indexed them. */
     private suspend fun TestScope.scannedCache(): NovelDownloadCache {
         (removed + kept).forEach { provider.writeChapter(novel, it, "<p>${it.name}</p>") }
-        val cache = NovelDownloadCache(
-            scope = testAppScope(),
-            context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRemoveTest.cacheDir },
-            storageManager = storageManager,
-            provider = provider,
-            downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
-        )
+        val cache = cache()
         advanceUntilIdle()
         cache.getDownloadCount(novel) shouldBe 4
         return cache
+    }
+
+    private fun cache() = NovelDownloadCache(
+        scope = testAppScope(),
+        context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRemoveTest.cacheDir },
+        storageManager = storageManager,
+        provider = provider,
+        downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
+    )
+
+    /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
+    @Test
+    fun `a chapter in a source folder named after its id and name is indexed`() = runTest {
+        File(root, "src (Src Site)/Novel").mkdirs()
+        File(root, "src (Src Site)/Novel/${provider.chapterFileName(kept)}").writeText("<p>text</p>")
+
+        val cache = cache()
+        advanceUntilIdle()
+
+        cache.isOnDevice(novel, kept) shouldBe true
     }
 
     @Test

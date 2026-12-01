@@ -8,7 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -56,11 +55,8 @@ class NovelDownloadCacheRenewTest {
     }
 
     private val provider = mockk<NovelDownloadProvider> {
-        every { sourceFolders } returns MutableStateFlow(emptyMap())
-        every { launchLabels } returns emptyMap()
-        every { sourceDirName(any<Novel>()) } returns "src"
         every { novelDirName(any<Novel>()) } returns "Novel"
-        every { sourceDirName(any<String>()) } returns "src"
+        every { sourceFolderKey(any()) } returns "src"
         every { novelDirName(any<String>()) } returns "Novel"
         every { chapterFileName(any<NovelChapter>()) } answers { "${firstArg<NovelChapter>().name}.html" }
         every { validChapterFileNames(any<String>(), any()) } answers { listOf("${firstArg<String>()}.html") }

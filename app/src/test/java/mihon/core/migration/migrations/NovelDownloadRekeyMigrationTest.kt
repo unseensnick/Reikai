@@ -24,7 +24,6 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.download.NovelDownloadProvider
 import reikai.util.stubUniFileStatics
-import reikai.util.testAppScope
 import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -51,13 +50,11 @@ class NovelDownloadRekeyMigrationTest {
 
     private val provider by lazy {
         NovelDownloadProvider(
-            scope = testAppScope(),
             context = mockk(),
             storageManager = storageManager,
             downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
             libraryPreferences = libraryPreferences,
             novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-            sourceTitles = mockk(relaxed = true),
         )
     }
     private val storageManager by lazy {

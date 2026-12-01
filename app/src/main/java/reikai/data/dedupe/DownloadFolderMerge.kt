@@ -8,9 +8,7 @@ import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.hasRoomToCopy
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.copyVerified
-import reikai.storage.createNew
 import reikai.storage.deleteTree
-import reikai.storage.folderRecovering
 import reikai.storage.listOrNull
 import reikai.storage.parkIfSpent
 import reikai.storage.rename
@@ -63,42 +61,6 @@ internal object DownloadFolderMerge {
         val empty = results.count { it == Moved.EMPTY }
         if (empty > 0) logcat { "Left $empty empty chapter folders in ${from.name}" }
         return FolderCarry(finished = Moved.FAILED !in results, changed = placed > 0)
-    }
-
-    /**
-     * Moves the title folders named [titles] from the source folder [from] into the one at [target] under [root],
-     * each by [merge], and leaves every other title where it is: what a renamed source does with a folder another
-     * source still reads from, for both types. False while any title is left to move (a listing that failed, a
-     * failed copy, a folder it could not make, the free-space floor), so the caller keeps the rename unrecorded and a
-     * later launch moves the rest. Folders and titles come from trusted listings, since a picked folder answers a
-     * failed query as absent; [move]'s check for a name taken meanwhile is plain, as a miss ends in a refused rename.
-     */
-    fun moveTitles(
-        context: Context,
-        root: UniFile,
-        from: UniFile,
-        target: String,
-        titles: Collection<String>,
-    ): Boolean {
-        val into = root.folderMade(context, target) ?: return false
-        val listed = from.listOrNull(context) ?: return false
-        return titles.distinct().map { name ->
-            val title = listed.folderRecovering(name)?.takeIf { it.isDirectory } ?: return@map true
-            val twin = into.folderMade(context, name) ?: return@map false
-            merge(context, from = title, into = twin).finished
-        }.all { it }
-    }
-
-    /**
-     * This folder's subfolder [name], made by [createNew] when a trusted listing shows it absent, since a lenient
-     * lookup that failed would have the provider make "name (1)" beside it. Null when either cannot be trusted.
-     */
-    private fun UniFile.folderMade(context: Context, name: String): UniFile? {
-        val listed = listOrNull(context) ?: return null
-        listed.folderRecovering(name)?.let { return it.takeIf { it.isDirectory } }
-        return runCatching { createNew(context, name, directory = true) }
-            .onFailure { logcat(LogPriority.WARN, it) { "Could not make $name in ${this.name}" } }
-            .getOrNull()
     }
 
     private enum class Moved { PLACED, LEFT, EMPTY, FAILED }

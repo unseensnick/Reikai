@@ -17,6 +17,7 @@ class CaseBlindSourceFolder(vararg names: String) {
 
     val folder: UniFile = mockk {
         every { name } returns SOURCE
+        every { isDirectory } returns true
         every { findFile(any()) } answers
             { held.firstOrNull { it.equals(firstArg<String>(), ignoreCase = true) }?.let(::child) }
         every { listFiles() } answers { held.map(::child).toTypedArray() }
@@ -26,6 +27,8 @@ class CaseBlindSourceFolder(vararg names: String) {
     /** A downloads root holding only [folder]. */
     val root: UniFile = mockk {
         every { findFile(any()) } answers { folder.takeIf { firstArg<String>().equals(SOURCE, ignoreCase = true) } }
+        every { listFiles() } answers { arrayOf(folder) }
+        every { uri } returns mockk()
     }
 
     fun names(): List<String> = held.toList()

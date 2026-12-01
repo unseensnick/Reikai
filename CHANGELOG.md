@@ -188,11 +188,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
 - **Deleting a series' downloads no longer deletes those of another series on its source whose title differs only in capitals or symbols.** For manga and novels alike.
-- **Deleting or retitling a series no longer deletes or moves the downloads of a same-titled series on another source of the same name.** For manga and novels alike.
+- **Deleting or retitling a manga no longer deletes or moves the downloads of a same-titled manga on another source of the same name.**
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
-- **Novel download folders now carry each source's name, where extension sources showed only a long number.** Existing folders are renamed on update.
+- **New novel download folders now carry the source's name after its id, where extension sources showed only a long number.** Existing folders keep their names and are still read.
 - **A queued novel chapter whose source was uninstalled now fails at once with the reason, and is gone after a restart.**
 - **A queued novel chapter removed from its series now fails at once with a reason, instead of after three retries with none.**
 - **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**
