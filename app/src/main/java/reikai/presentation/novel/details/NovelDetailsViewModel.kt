@@ -1717,22 +1717,21 @@ class NovelDetailsViewModel(
     private var exportCounted: List<Long> = emptyList()
 
     /**
-     * Writes the novel to [target]; [from] and [to] pick chapters on the device by position, 0 for all. The
-     * picker's answer can reach a model rebuilt after the process died, before it loads and with nothing
-     * counted, so this reads neither the page nor the dialog and counts again when it must.
+     * The chapters the Export dialog's [from] and [to] positions name, by id, or null when [from] names none it
+     * counted (0 is all). Resolved as the range is picked, since a recount after the process dies can shift one.
      */
-    fun exportEpub(target: Uri, includePictures: Boolean, from: Int, to: Int) {
+    fun exportRun(from: Int, to: Int): EpubRun? {
+        val first = exportCounted.getOrNull(from - 1) ?: return null
+        return EpubRun(from, first, exportCounted.getOrNull(to - 1) ?: exportCounted.last())
+    }
+
+    /**
+     * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
+     * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
+     */
+    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?) {
         dismissDialog()
         appScope.launchIO {
-            val counted = if (from < 1) {
-                emptyList()
-            } else {
-                exportCounted.ifEmpty { downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk.map { it.id } }
-            }
-            // By id: the export can run much later, after a download or delete has moved what a position names.
-            val run = counted.getOrNull(from - 1)?.let { first ->
-                EpubRun(from, first, counted.getOrNull(to - 1) ?: counted.last())
-            }
             NovelEpubExportWorker.start(context, listOf(novelId), target, toFolder = false, includePictures, run)
         }
     }
