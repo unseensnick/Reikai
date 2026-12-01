@@ -96,6 +96,7 @@ Mihon is the base and is not credited in the README that way, but its **syncs ar
 - **`5d6ea9fbb8` (merged-chapter SQL sort).** Reikai has no `merged` join table; merging uses Reikai's own `merge_group` tables, not Komikku's merged join table, and the same symptom is already handled in `MergedChapterProvider`.
 - **`abc3cbbea1` (`customMangaInfo` `@Transient`).** Reikai's custom-info is an overlay applied at the ViewModel layer, not a field on the `Manga` model, so the serialization hazard does not exist here.
 - Similar-manga carousel, external-aggregator handlers, cover-quality niceties: dropped with the MD enhanced source, see [adult-sources.md](subsystems/adult-sources.md).
+- **TachiyomiSY's preview `cacheKey` (`90f9bfcb6`, "page preview improvements").** It keys a preview image on a stable string while its address changes per request, and adds a cache-clearing migration; Komikku did not take it. Checked 2026-12-01 against the built-in sources: Hitomi, NineHentai, HentaiNexus and Lanraragi build fixed addresses; NHentai picks a random thumbnail server per page-list fetch (`NHentaiApi.thumbServer`); EHentai's per-gallery sprite address held across refetches minutes apart. The page list is cached, so a changed address costs only a repeat download after the list is fetched again, which needs a `source-api` change to avoid. Revisit if preview refetches show up as real traffic or a visible reload.
 
 ## Tsundoku
 
