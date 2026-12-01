@@ -86,6 +86,8 @@ class SharedSourceFolderIndexTest {
             downloadPreferences = DownloadPreferences(preferences),
         )
         restubDefaultDispatcher()
+        // The saved index loads first: a query before it would find no scan time and rescan, linking every id anyway.
+        advanceUntilIdle()
         cache.getDownloadCount(throughOlder)
         advanceUntilIdle()
         return cache
