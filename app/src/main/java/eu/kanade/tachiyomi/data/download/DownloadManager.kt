@@ -444,7 +444,9 @@ class DownloadManager(
         // RK <--
 
         // RK --> the shared rename, judged by the name it produced, as the novel source folders' is. A failed one
-        // stays unrecorded, where upstream records it and leaves the downloads under a name nothing reads
+        // stays unrecorded, where upstream records it and leaves the downloads under a name nothing reads. A new name
+        // another folder holds leaves this one where it is, recorded, or the same dodged rename fails every launch
+        if (!movesDownloadFolder(oldFolder, newName, emptyList())) return@withIOContext true
         if (!oldFolder.rename(newName)) {
             logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
             return@withIOContext false
