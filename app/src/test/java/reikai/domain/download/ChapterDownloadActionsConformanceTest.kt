@@ -325,7 +325,6 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
                 pendingDeleter = mockk(),
                 sourceTitles = mockk(),
                 getChaptersByMangaId = mockk(),
-                stubSources = mockk(),
             ),
         ).also { spy ->
             coEvery { spy.deleteChapters(any(), any(), any()) } answers

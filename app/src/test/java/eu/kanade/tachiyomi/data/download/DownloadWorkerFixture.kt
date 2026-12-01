@@ -141,7 +141,6 @@ class DownloadWorkerFixture(
             pendingDeleter = mockk(),
             sourceTitles = mockk(),
             getChaptersByMangaId = mockk(),
-            stubSources = mockk(),
         )
     }
 

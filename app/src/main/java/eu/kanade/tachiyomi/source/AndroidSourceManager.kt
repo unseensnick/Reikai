@@ -190,10 +190,10 @@ class AndroidSourceManager(
         scope.launch {
             val dbSource = sourceRepository.getStubSource(source.id)
             if (dbSource == source) return@launch
-            // RK --> recorded once its download folder has moved, so a move stopped short resumes on the next launch
-            if (dbSource != null && !downloadManager.value.renameSource(dbSource, source)) return@launch
             sourceRepository.upsertStubSource(source.id, source.lang, source.name)
-            // RK <--
+            if (dbSource != null) {
+                downloadManager.value.renameSource(dbSource, source)
+            }
         }
     }
 

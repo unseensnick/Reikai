@@ -42,8 +42,7 @@ class DownloadProvider(
     private val libraryPreferences: LibraryPreferences,
 ) {
 
-    // RK: not private, for DownloadManager.renameSource, which reads the source folders from a trusted listing
-    val downloadsDir: UniFile?
+    private val downloadsDir: UniFile?
         get() = storageManager.getDownloadsDirectory()
 
     /**
