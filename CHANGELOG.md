@@ -619,7 +619,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Logging in to MyAnimeList, MangaBaka, the MDList tracker or the Comick tracker now completes when Android closes Reikai while you sign in (partly from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
 - **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).**
 - **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
-- **A Komga, Kavita or Suwayomi tracker's status and dates now show in Reikai as soon as it is bound or refreshed (from Mihon).**
 - **Refreshing trackers while a chapter's progress is being sent no longer puts the older progress back in the tracker sheet.**
 - **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
 - **Setting the first chapter read by hand in the tracker sheet now fills in the start date (from Mihon).** Upstream: mihonapp/mihon#3930.
