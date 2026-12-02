@@ -184,9 +184,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Deleting a series' downloads no longer deletes those of another series on its source whose title differs only in capitals or symbols.** For manga and novels alike.
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
-- **Deleting or retitling a manga no longer deletes or moves the downloads of a same-titled manga on another source of the same name.**
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
 - **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
@@ -235,7 +233,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Paged novels can show two pages side by side, from Dual page view on the reader settings' Reading tab.** Never, Always or When wide, as in the manga reader.
 - **Two-page spreads in novels, and in manga with the high quality renderer, can now have space between the pages, from Space between pages in the reader settings.** Up to 20% of a page's width, and a single page beside a spread stays the same size.
 - **Either reader's Appearance settings can draw the progress and time left under the page up to 2.5× larger, on a strip that hides what is behind them.**
-- **The high quality renderer can crop borders instead of zooming, tune shader settings, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242, mihonapp/mihon#4380.
 - **The high quality renderer can crop borders instead of zooming, tune shader settings with switches, lists and numbers, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242, mihonapp/mihon#4380.
 - **Settings -> Manga reader now shows the high quality renderer's own options while it is on, and hides the ones it ignores.** Dual page view, Transition animation, Display cutout mode, Crop instead of zoom and Disable double tap gestures were only in the reader menu.
 - **Either reader's bottom bar can now show a Grayscale button, added from Edit bottom bar.**
@@ -250,7 +247,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
-- **Image filter settings that are on or off, or a choice of named options, now show as a switch or a list on the high quality renderer.**
 - **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).** Upstream: mihonapp/mihon#4297.
 - **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Failed pages and chapter transitions now look the same in every manga reading mode (from Mihon).** Upstream: mihonapp/mihon#4193.
@@ -430,9 +426,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Update all in Browse -> Extensions now starts with the extensions with the most series in your library, keeps going when you leave the screen, says how many are left and about how long, and can be cancelled.** A banner shows its progress too, which Settings -> Browse and sources can hide.
 - **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first (partly from LNReader).** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter. Upstream: LNReader/lnreader#2128.
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
-- **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet (from LNReader).** A filter type the app does not know yet shows as unsupported instead of vanishing.
 - **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet and suggest tags as you type where the plugin offers them (from LNReader).** Upstream: LNReader/lnreader#2137, LNReader/lnreader#2098, LNReader/lnreader#2147.
-- **Tag filters on light-novel plugins that offer suggestions now suggest tags as you type (from LNReader).** Suggestions start from the third character.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
 - **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
 
@@ -451,7 +445,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **Batch add no longer crashes partway through some imports.**
 - **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.
-- **Sites in WebView that need third-party cookies, such as embedded logins or captchas, now work as they do in Chrome (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **WebView now accepts third-party cookies, so sites that need them, such as embedded logins or captchas, can load (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **Fewer sites tell WebView apart from Chrome and block it or show extra checks (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **On a device without a working WebView, site checks now go to your FlareSolverr server when one is set up.**
@@ -459,7 +452,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Sources from a few extensions that were missing from the language filter and migration now show there (from Mihon).** Upstream: mihon 1c8c1a932.
 - **Novel plugin sources that ask their servers for compressed replies now load.**
 - **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
-- **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB, as downloaded or after decompression.**
 - **Adding or refreshing an extension or novel plugin repo with an oversized index now fails with an error instead of running the app out of memory.**
 - **Extension repos whose certificate fingerprints use uppercase letters or separators now match the same signing certificate.**
 - **Adding or refreshing a repo whose index keeps pointing to another index, or back to itself, now fails with an error instead of fetching forever.**
@@ -470,7 +462,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A library manga refreshed while it shows in Browse no longer has its new status or details undone.**
 - **Serbian and Serbo-Croatian sources now show the Serbian flag instead of the Croatian one.**
 - **Failed light-novel plugin requests are no longer logged with their search terms or tokens.**
-- **A shared link from a manga extension whose addresses carry the series title now opens the series instead of a global search.** When several of your enabled sources find it, such as one extension's languages, you still pick in the global search.
 - **A shared link from an extension whose addresses carry the series title now opens the series when only one of your enabled sources finds it.**
 - **Leaving Browse, search, the feed or follows during a multi-select add to library no longer stops the add partway.** Every selected entry is added and filed.
 - **Light-novel plugins that exchange binary data with their site load novels and chapters again.**
