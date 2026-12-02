@@ -3,7 +3,9 @@ package reikai.presentation.novel.browse
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +50,7 @@ class NovelFilterItemTest {
         sent.toString() shouldBe """["isekai","magic"]"""
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun `suggestions that arrive after typing show, and picking one adds it to the list`() {
         var typed = ""
@@ -70,6 +73,8 @@ class NovelFilterItemTest {
         typed shouldBe "harr"
         // The plugin's answer, which need not contain the typed text.
         suggestions = listOf("Harry Potter - J. K. Rowling", "Hermione Granger")
+        // The field filters its list on Dispatchers.Default, which the test clock cannot wait for.
+        compose.waitUntilExactlyOneExists(hasText("Hermione Granger"))
         compose.onNodeWithText("Hermione Granger").performClick()
 
         sent.toString() shouldBe """["Hermione Granger"]"""
