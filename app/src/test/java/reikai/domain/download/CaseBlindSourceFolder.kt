@@ -18,6 +18,7 @@ class CaseBlindSourceFolder(vararg names: String) {
     val folder: UniFile = mockk {
         every { name } returns SOURCE
         every { isDirectory } returns true
+        every { isFile } returns false
         every { findFile(any()) } answers
             { held.firstOrNull { it.equals(firstArg<String>(), ignoreCase = true) }?.let(::child) }
         every { listFiles() } answers { held.map(::child).toTypedArray() }

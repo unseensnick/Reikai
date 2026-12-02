@@ -51,7 +51,7 @@ class NovelDownloadCacheRenewTest {
         }
     }
     private val sourceDir = mockk<UniFile> {
-        every { isDirectory } returns true
+        every { isFile } returns false
         every { name } returns "src"
         every { listFiles() } returns arrayOf(novelDir)
     }

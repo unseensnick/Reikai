@@ -3,6 +3,7 @@ package reikai.util
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.TextUtils
+import com.hippo.unifile.UniFile
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -21,3 +22,16 @@ fun stubUniFileStatics() {
 }
 
 fun unstubUniFileStatics() = unmockkStatic(TextUtils::class, Uri::class, DocumentsContract::class)
+
+/**
+ * A downloads folder for an engine test that never reads back what it writes: it stays empty, and a folder made in
+ * it is another such folder under the asked name, since findOrMakeFolder checks a made folder's name. Its listing
+ * asks DocumentsContract, so the test also calls [stubUniFileStatics].
+ */
+fun emptyFolderFake(name: String = "downloads"): UniFile = mockk(relaxed = true) {
+    every { this@mockk.name } returns name
+    every { isFile } returns false
+    every { findFile(any()) } returns null
+    every { listFiles() } returns emptyArray()
+    every { createDirectory(any()) } answers { emptyFolderFake(firstArg()) }
+}

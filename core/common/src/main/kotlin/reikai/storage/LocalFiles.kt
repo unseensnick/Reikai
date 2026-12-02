@@ -255,6 +255,27 @@ fun UniFile.findFolderRecovering(name: String): UniFile? {
 }
 
 /**
+ * This folder's subfolder [name], made only when a trusted listing ([listOrNull]) shows it missing: a picked folder
+ * answers a failed lookup as absent, and the device's provider then makes "name (1)" beside the real folder, which
+ * [createFresh] deletes again. A lookup that finds it is believed, so a present folder costs no listing. Read twice,
+ * since a listing that changed while read or a folder another caller made first both settle on the next read.
+ * Null when neither read settles, or when a file holds the name.
+ */
+fun UniFile.findOrMakeFolder(context: Context, name: String): UniFile? {
+    findFolderRecovering(name)?.let { return it.takeUnless(UniFile::isFile) }
+    repeat(2) {
+        val listed = listOrNull(context) ?: return@repeat
+        listed.folderRecovering(name)?.let { return it.takeUnless(UniFile::isFile) }
+        try {
+            return createFresh(context, listed, name, directory = true)
+        } catch (e: IOException) {
+            // Taken meanwhile, or dodged and deleted again: the next read finds whoever made it
+        }
+    }
+    return null
+}
+
+/**
  * The entry named [name] in this folder's trusted listing ([listOrNull]), in any letter case, recovered as
  * [findFolderRecovering] does. Absent here means absent, where a picked folder's [UniFile.findFile] answers a failed
  * query as absent too.

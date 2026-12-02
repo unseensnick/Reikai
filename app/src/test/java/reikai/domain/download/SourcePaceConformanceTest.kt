@@ -3,7 +3,6 @@ package reikai.domain.download
 import android.app.NotificationManager
 import android.content.Context
 import androidx.lifecycle.viewModelScope
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.DownloadStore
@@ -39,6 +38,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.library.updateBySource
@@ -60,9 +60,12 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.settings.download.SourceDelaysViewModel
 import reikai.util.byIdsFromById
+import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -90,8 +93,12 @@ class SourcePaceConformanceTest {
     // Each chapter's fetch, by chapter id, at the test clock's time.
     private val fetches = mutableListOf<Pair<Long, Long>>()
 
+    @BeforeEach
+    fun stubStatics() = stubUniFileStatics()
+
     @AfterEach
     fun tearDown() {
+        unstubUniFileStatics()
         Dispatchers.resetMain()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
@@ -281,11 +288,7 @@ class SourcePaceConformanceTest {
             fetches += firstArg<SChapter>().url.removePrefix("u").toLong() to testScheduler.currentTime
             throw IOException("gone")
         }
-        val folder = mockk<UniFile>(relaxed = true) {
-            every { createDirectory(any()) } returns this
-            every { findFile(any()) } returns null
-            every { listFiles() } returns emptyArray()
-        }
+        val folder = emptyFolderFake()
         val context = mockk<Context>(relaxed = true)
         val downloader = Downloader(
             scope = testAppScope(),

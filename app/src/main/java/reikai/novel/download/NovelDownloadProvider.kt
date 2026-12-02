@@ -17,6 +17,7 @@ import reikai.storage.deleteFile
 import reikai.storage.deleteIfEmpty
 import reikai.storage.deleteTree
 import reikai.storage.findFolderRecovering
+import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
 import reikai.storage.recoverInFlightRenames
 import reikai.storage.rename
@@ -150,15 +151,13 @@ class NovelDownloadProvider(
                 dropFolderMap()
                 return@repeat
             }
-            val sourceDir = known ?: root.createDirectory(sourceDirName(novel.source)).also { dropFolderMap() }
-            sourceDir?.madeFolder(novelDirName(novel))?.let { return it }
+            val sourceDir =
+                known ?: root.findOrMakeFolder(context, sourceDirName(novel.source)).also { dropFolderMap() }
+            sourceDir?.findOrMakeFolder(context, novelDirName(novel))?.let { return it }
             dropFolderMap()
         }
         null
     }
-
-    /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */
-    private fun UniFile.madeFolder(name: String): UniFile? = findFolderRecovering(name) ?: createDirectory(name)
 
     /** The novel's download directory, or null when nothing has been downloaded yet. */
     fun findNovelDir(novel: Novel): UniFile? =
@@ -258,10 +257,11 @@ class NovelDownloadProvider(
  * by ([NovelDownloadProvider.sourceFolderKey]): the bare id, as 0.5.1 named it, or the id followed by " [" and a
  * name. The key ends at the first " [", so `tachiyomi_12` never reads `tachiyomi_123 [Novel Site]`, and an id holding
  * " [" itself would never be found (no plugin or app id does). Where one id has two folders the bare one wins, then
- * the first by name, so every reader picks the same one.
+ * the first by name, so every reader picks the same one. Only a known file is left out: a folder whose own query
+ * fails answers false to isDirectory too, and leaving it out would make a second folder for its source.
  */
 internal fun sourceFoldersById(listed: List<UniFile>): Map<String, UniFile> =
-    listed.filter { it.isDirectory && !it.name.isNullOrBlank() }
+    listed.filter { !it.isFile && !it.name.isNullOrBlank() }
         .sortedBy { it.name }
         .groupBy { it.name!!.substringBefore(" [") }
         .mapValues { (_, folders) -> folders.first() }

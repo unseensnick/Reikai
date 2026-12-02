@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.kotest.matchers.shouldBe
@@ -20,13 +19,17 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.manga.MangaPreferences
 import reikai.novel.download.FakeSharedPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -47,11 +50,7 @@ class DownloaderQueueRestoreTest {
     private val source = mockk<HttpSource>(relaxed = true) { every { id } returns manga.source }
     private val chapterGate = CompletableDeferred<Unit>()
     private var gateChapterLoad = false
-    private val folder: UniFile = mockk(relaxed = true) {
-        every { createDirectory(any()) } returns this
-        every { findFile(any()) } returns null
-        every { listFiles() } returns emptyArray()
-    }
+    private val folder = emptyFolderFake()
     private val context = mockk<Context>(relaxed = true) {
         every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
     }
@@ -75,8 +74,12 @@ class DownloaderQueueRestoreTest {
         },
     )
 
+    @BeforeEach
+    fun stubStatics() = stubUniFileStatics()
+
     @AfterEach
     fun tearDown() {
+        unstubUniFileStatics()
         chapterGate.complete(Unit)
         Dispatchers.resetMain()
         unmockkStatic(Dispatchers::class)

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.storage.findOrMakeFolder
 import tachiyomi.core.common.util.system.logcat
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -52,18 +53,20 @@ class StorageManager(
             .onEach { uri ->
                 baseDirLazy = lazyOf(getBaseDir(uri))
                 baseDir?.let { parent ->
-                    parent.createDirectory(AUTOMATIC_BACKUPS_PATH)
-                    parent.createDirectory(LOCAL_SOURCE_PATH)
-                    parent.createDirectory(DOWNLOADS_PATH).also {
+                    // RK --> made only past a trusted listing, since a failed lookup would make "downloads (1)"
+                    parent.findOrMakeFolder(context, AUTOMATIC_BACKUPS_PATH)
+                    parent.findOrMakeFolder(context, LOCAL_SOURCE_PATH)
+                    parent.findOrMakeFolder(context, DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
+                    // RK <--
                     // RK --> light-novel chapter downloads, separate from manga downloads, the
                     // reader fonts the user imports or downloads, and the local novels
-                    parent.createDirectory(NOVEL_DOWNLOADS_PATH).also {
+                    parent.findOrMakeFolder(context, NOVEL_DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
-                    parent.createDirectory(FONTS_PATH)
-                    parent.createDirectory(LOCAL_NOVELS_PATH)
+                    parent.findOrMakeFolder(context, FONTS_PATH)
+                    parent.findOrMakeFolder(context, LOCAL_NOVELS_PATH)
                     // RK <--
                 }
                 _changes.send(Unit)
@@ -185,7 +188,7 @@ class StorageManager(
         childDirectories[name]
             ?.takeIf { (cachedParent, directory) -> cachedParent === parent && directory.exists() }
             ?.let { (_, directory) -> return directory }
-        return parent.createDirectory(name)?.also { childDirectories[name] = parent to it }
+        return parent.findOrMakeFolder(context, name)?.also { childDirectories[name] = parent to it } // RK: as init
     }
 
     // RK --> light-novel chapter downloads

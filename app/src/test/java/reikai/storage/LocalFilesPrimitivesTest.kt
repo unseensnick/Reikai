@@ -40,6 +40,35 @@ class LocalFilesPrimitivesTest {
 
     private fun names() = series.list()!!.sorted()
 
+    // findOrMakeFolder
+
+    /** The device's provider answers a failed lookup as absent; a folder made over it would land on "Sub (1)". */
+    @Test
+    fun `findOrMakeFolder finds a folder whose own lookup fails by the listing`() {
+        File(series, "Sub").mkdir()
+        FakeSafProvider.failingDocuments += File(series, "Sub")
+
+        picked().findOrMakeFolder(context, "Sub")?.name shouldBe "Sub"
+        names() shouldBe listOf("Sub", "a.cbz", "b.cbz")
+    }
+
+    /** Another caller makes the folder between the listing and the make, so the provider dodges this one. */
+    @Test
+    fun `findOrMakeFolder hands back the folder another caller made first`() {
+        FakeSafProvider.beforeCreate = { File(series, "Sub").mkdir() }
+
+        picked().findOrMakeFolder(context, "Sub")?.name shouldBe "Sub"
+        names() shouldBe listOf("Sub", "a.cbz", "b.cbz")
+    }
+
+    @Test
+    fun `findOrMakeFolder makes nothing past a listing it cannot trust`() {
+        FakeSafProvider.listingFault = { ChildListingFault.Throw }
+
+        picked().findOrMakeFolder(context, "Sub") shouldBe null
+        names() shouldBe listOf("a.cbz", "b.cbz")
+    }
+
     // createNew
 
     @Test

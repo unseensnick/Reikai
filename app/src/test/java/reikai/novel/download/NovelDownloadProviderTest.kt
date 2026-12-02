@@ -91,7 +91,7 @@ class NovelDownloadProviderTest {
         val folders = listOf("tachiyomi_123 [Novel Site EN]", "tachiyomi_123").map { folderName ->
             mockk<UniFile> {
                 every { name } returns folderName
-                every { isDirectory } returns true
+                every { isFile } returns false
             }
         }
 
