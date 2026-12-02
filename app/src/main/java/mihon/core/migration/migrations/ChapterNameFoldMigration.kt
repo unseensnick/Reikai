@@ -21,7 +21,7 @@ class ChapterNameFoldMigration(
     private val backfill: ChapterNameFoldBackfill,
     preferenceStore: PreferenceStore,
 ) : Migration {
-    override val version: Float = 212f
+    override val version: Float = 213f
 
     private val owed = preferenceStore.getBoolean(Preference.appStateKey("chapter_name_fold_owed"), false)
 
