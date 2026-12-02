@@ -19,7 +19,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Opening Reikai or leaving it no longer stalls on saved cover colors, which browsing used to grow without limit.**
+- **Saved cover colors no longer grow without limit as you browse.** They now load and save in the background when Reikai opens and closes.
 
 ### Local files
 
@@ -45,7 +45,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **A local manga whose folder can't be fully read, such as on a removed SD card, no longer loses chapters and read progress when the library updates.** The update fails for that series instead, as it does for local novels.
 - **Setting a smaller cover on a local manga no longer leaves part of the old picture's file behind.**
-- **A local series merged with an online one now shows volumes you import or remove in the library straight away.** It had kept the old chapter count until the next library update.
 - **Opening or sharing a book, comic, backup or link into Reikai from another app no longer leaves an extra Reikai card in Recents.** It opens in Reikai itself.
 
 ### Library
@@ -61,93 +60,89 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
+- **Library updates now check up to five novel sources at once, as they do for manga.**
 - **Edit categories now lets you drag categories to reorder them under the Manga and Novels chips too.** It also works when Show is set to one type; the other type's categories keep their places.
 - **Tags now read the same in title case on a series' page, in Group by tag, the tag filter and Statistics, as Slice of Life.** Short all-caps tags such as BL stay as they are.
 
 #### Fixed
 
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** Their read state, bookmarks and queued downloads now survive.
-- **Library updates no longer skip a paged novel's page that failed once, or count a newly added novel's back chapters as new.**
-- **A merged series with a local copy counts that copy's chapters as downloaded in the library badge and Downloaded filter.**
-- **Settings -> Advanced -> Refresh library covers now refreshes novels too, and Cancel on its notification stops it.**
-- **A novel keeps its real cover when its source page offers only a generic placeholder image.**
-- **In the library's List mode, a series' badges now sit together as one strip instead of two separately rounded ones.**
-- **A local series now shows one folder badge in the library instead of two.**
-- **Library search's score= now finds a series whose tracker scores average to the typed score at one decimal.** A mean of 7.67 is found by score=7.7.
-- **Stopping an adult-source series update now really stops it, with no false failure notice.**
-- **Library updates check several novel sources at once, as they do for manga.**
 - **The bottom bar comes back when a shortcut or notification switches tabs while you are selecting in the library, Updates, History or Recents.**
-- **Rotating or folding the phone on Edit categories no longer deletes a category before you can Undo it.** A delete confirmation stays open too, and Undo no longer lingers after a drag has already deleted it.
-- **A category deleted on Edit categories no longer comes back if Android closes Reikai while Undo is still showing.** Reopening the screen offers the Undo again.
+- **The library's Lewd filter no longer hides series tagged Young Adult or Adult Cast.** Adult notifications stop blanking them too.
+- **The library now shows your novels at once on a cold start, without waiting for every novel plugin to load.** Source badges fill in as each plugin finishes.
+- **Edit categories keeps a pending delete and its Undo when the phone rotates or folds, or when Android closes Reikai.** A delete confirmation stays open too, and Undo no longer lingers after a drag has already deleted the category.
+- **Library updates no longer skip a paged novel's page that failed once, or count a newly added novel's back chapters as new.**
+- **Settings -> Advanced -> Refresh library covers now refreshes novels too, and Cancel on its notification stops it.**
+- **A series whose chapter names hold a # no longer fails to refresh (from Mihon).** Upstream: mihonapp/mihon#4107.
+- **Categories picked in the library or Recents category filter are no longer lost when the phone rotates or folds before you tap OK.**
+- **A merged series with a local copy counts that copy's chapters as downloaded in the library badge and Downloaded filter.**
 - **Undoing a category delete on Edit categories can no longer leave two categories with the same name.**
 - **A drag, rename, hide or new category on Edit categories is no longer lost when you leave the screen straight away.**
-- **TalkBack now says which categories are selected on Edit categories.**
-- **Categories picked in the library or Recents category filter are no longer lost when the phone rotates or folds before you tap OK.**
-- **The library now shows your novels at once on a cold start, without waiting for every novel plugin to load.** Source badges fill in as each plugin finishes.
-- **A series whose chapter names hold a # no longer fails to refresh (from Mihon).** Upstream: mihonapp/mihon#4107.
-- **The library's Lewd filter no longer hides series tagged Young Adult or Adult Cast.** Adult notifications stop blanking them too.
+- **A library search for `chapter:` now matches % and _ literally and ignores letter case in every script, so chapter:глава finds Глава 1.**
+- **Library search's score= now finds a series whose tracker scores average to the typed score at one decimal.** A mean of 7.67 is found by score=7.7.
 - **Grouping novels by tracking status now follows a tracker login or logout at once.**
-- **A library search for `chapter:` now matches a % or _ you type literally instead of as a wildcard.**
-- **A library search for `chapter:` now ignores letter case in every script, as title search does, so chapter:глава finds Глава 1.**
-- **A library category header's sort control is easier to tap without collapsing the category, and TalkBack now says whether a category is collapsed.**
 - **Collapsed status, tracking status, Unknown, Not tracked and Ungrouped library groups now stay collapsed after a language change.** A backup restored on a phone in another language keeps them too.
+- **Stopping an adult-source series update now really stops it, with no false failure notice.**
+- **In the library's List mode, a series' badges now sit together as one strip instead of two separately rounded ones.**
+- **A local series now shows one folder badge in the library instead of two.**
+- **A novel keeps its real cover when its source page offers only a generic placeholder image.**
+- **A library category header's sort control is easier to tap without collapsing the category.**
+- **TalkBack now says which categories are selected on Edit categories.**
+- **TalkBack now says whether a library category is collapsed.**
 
 ### Details
 
 #### Added
 
 - **Series can carry alternative titles, added in Edit info and shown under the title on details.** Library search finds a series by any of them, and by a merged series' source titles.
+- **Settings -> Advanced -> Show duplicate chapters the reader skips marks each copy on a series' chapter list.** Tap the count under the chapter header to list only the copies.
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.
 - **The Start/Resume button on details can sit on the left (from Komikku).** Drag it sideways, or pick a side in Settings -> Appearance -> Resume button position.
 - **Edit info tags can be dragged into a new order (from TachiyomiSY).** Hold a tag near the top or bottom edge to scroll the form.
+- **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be marked Never skip, or grouped with its copies by hand.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 - **Edit info on a merged series can collate every source's tags (from TachiyomiSY).**
-- **Settings -> Advanced -> Show duplicate chapters the reader skips marks each copy on a series' chapter list.** Tap the count under the chapter header to list only the copies.
-- **A chapter the duplicate rule gets wrong can be marked Never skip, or grouped with its copies by hand, while duplicates are shown.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 
 #### Changed
 
-- **Novel word density now distinguishes longer chapters in 500-word steps.**
-- **A novel opened from Browse whose first load fails now shows its details page with the reason, and pulling down tries again, as manga does.** A shared novel link that cannot be loaded now goes to search instead of an error page.
+- **A novel opened from Browse now shows its details page while it loads, and if the first load fails it shows the reason and pulling down tries again, as manga does.**
+- **A shared novel link that cannot be loaded now goes to search instead of an error page.**
+- **Searching a novel's downloaded chapters again, or changing a search option, now answers straight away instead of re-reading every chapter.**
+- **Novel word density now distinguishes longer chapters in 500-word steps (from Tsundoku).**
 
 #### Fixed
 
-- **A novel chapter dated in capitals or with a time but no time zone now shows its upload date.** A relative date too far back to hold is left undated instead of reading as one far in the future.
-- **A novel genre its source lists twice now shows once.**
-- **Searching a novel's downloaded chapters again, or changing a search option, no longer reads every chapter from storage again.**
-- **TalkBack now says which page a paged novel's page picker is showing.**
+- **Share, Copy link and Open in WebView on a series page now open only web addresses, so a source can no longer hand another app one of Reikai's own files.**
+- **Removing a manga from the library, a novel's update interval or chapter bookmark, and a new or removed custom cover are now saved even if you leave the series page straight away.**
+- **Notes no longer lose your latest text when Android closes the app in the background while the notes are open.**
+- **Details and the reader take their tint from a series' new cover once its cover changes.**
+- **Related titles on a series from an enhanced source now include the ones its extension provides, and follow its opt-outs (from Komikku).** Upstream: komikku-app/komikku#1975.
+- **Downloading, swiping read or bookmarked, or marking a volume read on a novel's chapters now ends the chapter selection, as it does for manga.**
+- **A quick second tap on a selected novel chapter's bookmark or mark read no longer runs it twice.**
+- **Adding titles to your library from a Related "See all" list now finishes even if you leave the list first.**
+- **A novel whose plugin failed to load now gives the real reason when you refresh its details page, open a chapter or run a library update, instead of not installed.**
 - **Chapters a novel's page brings in from the in-app browser are now downloaded when Download new chapters is on.**
 - **Using a novel's page from the in-app browser after closing a pop-up tab now reads the page you are on.**
-- **Adding titles to your library from a Related "See all" list now finishes even if you leave the list first.**
+- **A novel page that fails to load in the page selector now says why, and picking it again retries it.**
+- **Two quick chapter sort or filter picks no longer undo each other.**
+- **A novel chapter dated in capitals or with a time but no time zone now shows its upload date.** A relative date too far back to hold is left undated instead of reading as one far in the future.
 - **A notification or widget for a manga you have since deleted now opens a not-found page.**
 - **A novel opened from a notification or widget now opens over the Library tab, as a manga does.**
-- **Notes no longer lose your latest text when Android closes the app in the background while the notes are open.**
-- **The fast scroll thumb on a series' chapter list now moves evenly past the tall header (from Mihon).**
-- **Tapping a cover in its full view now closes it with the high quality renderer on.**
-- **A tag typed in Edit info no longer doubles one that differs only in capitals.**
 - **Saving Edit info on a series whose source reports a status Reikai does not know no longer sets it to On hiatus.**
-- **Share and Open in WebView on a series page now open only web addresses, so a light-novel source can no longer hand another app one of Reikai's own files.**
-- **Downloading a novel chapter from its row or the Download menu now ends the chapter selection, as it does for manga, and a selected novel chapter can no longer be bookmarked or marked twice by a quick second tap.**
-- **A gallery's page previews now fill their loading ring as each thumbnail loads, instead of showing it full from the start.**
-- **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
-- **Removing a manga from the library on its page now finishes even when you leave the page right after confirming, as a novel's does.**
-- **A novel's update interval and a chapter bookmark set on its page are now saved even if you leave the page straight away.**
+- **A tag typed in Edit info no longer doubles one that differs only in capitals.**
+- **Searching a novel's downloaded chapters now finds a word written like a tag in plain-text chapters.** The word count counts it too.
+- **A page preview on a merged gallery's details page now opens the gallery's own chapter, as More previews does.**
+- **Tapping a cover in its full view now closes it with the high quality renderer on.**
+- **Edit info keeps the app's theme while Settings -> Appearance -> Theme based on cover is off.**
+- **A novel genre its source lists twice now shows once.**
 - **A paged novel's page picker now keeps its loading spinner while the page you switched to is still loading.**
 - **A series page no longer shifts down as it finishes loading, since its loading outline now lines up with the header.**
-- **Searching a novel's downloaded chapters now finds a word written like a tag in plain-text chapters.** The word count counts it too.
-- **Edit info keeps the app's theme while Settings -> Appearance -> Theme based on cover is off.**
-- **A novel whose plugin failed to load now gives the real reason when you refresh its details page, open a chapter or run a library update, instead of not installed.**
-- **Swiping a novel chapter read or bookmarked while selecting now ends the selection, as on manga.**
-- **A novel page that fails to load in the page selector now says why, and picking it again retries it.**
+- **The fast scroll thumb on a series' chapter list now moves evenly past the tall header (from Mihon).**
+- **A gallery's page previews now fill their loading ring as each thumbnail loads, instead of showing it full from the start.**
 - **A partly read novel chapter's percent now follows the app's language.**
-- **Two quick chapter sort or filter picks no longer undo each other.**
-- **Details and the reader take their tint from a series' new cover once its cover changes.**
-- **A new or removed custom cover is kept even if you leave the details screen at once.**
-- **A novel opened from Browse now shows it is loading while its chapters are fetched, and a pull to refresh then waits for that fetch.**
-- **A page preview on a merged gallery's details page now opens the gallery's own chapter, as More previews does.**
-- **A pull to refresh made just as a novel's first load stops spinning is no longer ignored.**
 - **A novel's word count and chapter search now read "1 of 1 chapter" rather than "1 of 1 chapters".**
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
-- **Related titles on a series from an enhanced source now include the ones its extension provides, and follow its opt-outs (from Komikku).**
+- **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
+- **TalkBack now says which page a paged novel's page picker is showing.**
 
 ### Merged series
 
@@ -158,26 +153,28 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
-- **Cancelling a merged manga chapter's download from its details page now cancels every queued copy of it, as it does for novels.**
-- **A merged series' details page now shows every source's tags under All, as the library does.** A source chip still shows that source's own tags.
 - **A merged series now keeps its reading mode, chapter display and rotation whichever source you open it through, and on upgrade takes the settings of the source you read most recently.** Opening it from History, Updates or another source used to drop what you had set.
-- **Manage sources now opens on the real primary source when you hide a scan group.**
-- **In a merged series, a chapter that one source supplies no longer shows as missing when a filter or hide takes its row away.** The reader's chapter warning follows the same rule.
-- **Local series in a merge are now named by their titles instead of all reading Local source.** It shows on the source chips, in Manage sources and on each chapter, in the details screen and the reader.
-- **A merged novel opened through a second source now shows a new sort or filter right away.**
-- **Downloading a merged series from the library or the reader no longer queues chapters from an uninstalled source.** Manga and novels alike; an installed source's chapters still download.
 - **One merged series whose chapter list fails to rebuild no longer keeps every other merged series from updating.**
-- **A merged series of adult galleries now shows every gallery again once its extension is back, instead of keeping one until the next new chapter.**
-- **Pulling to refresh a merged series now downloads one copy of each new chapter, as a library update does, instead of one per source.**
-- **Leaving a merged series' page right after changing its sources, their order or the scan group filter no longer leaves the change half done.** That covers an Undo in Manage sources too.
+- **Downloading a merged manga or novel from the library or the reader, before its combined chapter list is first built, no longer queues chapters from an uninstalled source.** An installed source's chapters still download.
 - **A merged novel whose sources spell chapter titles with and without accents now lists each chapter once.** Existing merged novels rebuild their chapter list once after the update.
+- **With Download new chapters on, pulling to refresh a merged series now queues one copy of each new chapter instead of one per source, as a library update does.**
+- **Leaving a merged series' page right after changing its sources, their order or the scan group filter no longer leaves the change half done.** That covers an Undo in Manage sources too.
 - **Removing a merged source from the library while merging is off now leaves the other sources their tracker.** Turning merging back on used to show the series with none.
+- **Adding a series to a merged series now says it failed when the database write fails, instead of showing success.**
+- **A merged manga from adult content sources now lists every entry again once its extension is back, instead of keeping one until the next new chapter.**
+- **In a merged series, a chapter that one source supplies no longer shows as missing when a filter or hide takes its row away.** The reader's chapter warning follows the same rule.
+- **A merged series' details page now shows every source's tags under All, as the library does.** A source chip still shows that source's own tags.
+- **Local series in a merge are now named by their titles instead of all reading Local source.** It shows on the source chips, in Manage sources and on each chapter, in the details screen and the reader.
+- **Cancelling a merged manga chapter's download from its details page now cancels every queued copy of it, as it does for novels.**
+- **A merged novel opened through a second source now shows a new sort or filter right away.**
+- **Manage sources now opens on the real primary source when you hide a scan group.**
+- **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
+
 ### Downloads
 
 #### Added
 
-- **Manga downloads can now wait between chapters, globally or per source, from Settings -> Downloads -> Download speed.** Off by default; the per-source list has a search, a type filter and a reset.
+- **Manga downloads can now wait between chapters, globally or per source, and the per-source delay list gains a search, a type filter and a reset, in Settings -> Downloads -> Download speed.** Off by default for manga.
 - **Settings -> Downloads -> Recheck downloads folder sets how often the app notices chapters added or removed outside it, from hourly to daily or only on Reindex downloads (from Komikku).** Covers manga and novels; hourly stays the default.
 
 #### Changed
@@ -187,25 +184,26 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Downloads from a few extensions no longer move to a new folder each time Reikai starts (from Mihon).** Upstream: mihon d16a3867f.
-- **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
-- **A novel chapter queued just as the previous downloads finished now downloads instead of waiting for Resume.**
-- **Changing the download queue's sort twice in quick succession now leaves the queue in the order the sort sheet shows.**
-- **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
-- **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
-- **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Deleting a series' downloads no longer deletes those of another series on its source whose title differs only in capitals or symbols.** For manga and novels alike.
 - **Deleting or retitling a manga no longer deletes or moves the downloads of a same-titled manga on another source of the same name.**
+- **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
+- **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
+- **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
+- **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**
+- **Downloads from a few extensions no longer move to a new folder each time Reikai starts (from Mihon).** Upstream: mihon d16a3867f.
+- **Novel downloads now run several sources at once, up to the same limit as manga, so one slow site holds up only itself.**
+- **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
+- **A novel chapter queued just as the previous downloads finished now downloads instead of waiting for Resume.**
+- **Quick successive sorts or drags of the download queue now leave it in the order shown.**
 - **A queued novel chapter whose source was uninstalled now fails at once with the reason, and is gone after a restart.**
 - **A queued novel chapter removed from its series now fails at once with a reason, instead of after three retries with none.**
-- **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**
 - **Pausing novel downloads now stops fetching the current chapter's pictures straight away.**
 - **Deleting a downloaded novel chapter whose file name differs only in capitals now removes the file.**
 - **A downloaded novel chapter with pictures keeps the styling its source sent.**
-- **The first chapter downloaded after a library update now waits out its site's download delay.** So does one queued just after other downloads from the same site finish.
+- **The first novel chapter downloaded after a library update now waits out its site's download delay.** So does one queued just after other downloads from the same site finish.
 - **Manga cards in the download queue now read Queued while the queue waits for a network, as novel cards do.**
 - **Manga downloads that lose the network just as the last chapter finishes no longer leave a Paused notice up.**
 - **A downloaded novel chapter stays readable offline when an update is cancelled just as its source renames it.**
@@ -213,10 +211,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The per-source delay count under Settings -> Downloads no longer counts sources you have uninstalled.** Their delay comes back if you reinstall them.
 - **A novel chapter whose read mark could not be saved keeps its download, and the failure is reported.**
 - **A manga parallel page limit below one, restored from a backup, no longer stops that source's downloads.**
-- **Novel downloads now run several sources at once, up to the same limit as manga, so one slow site holds up only itself.**
 - **The novel download notification offers Pause and Show entry, as manga's does, without a Cancel that cleared the whole queue.**
 - **Move to bottom on a series' only queued chapter no longer sends that series to the front of the download queue.**
-- **Dragging a download queue card back before its first move took effect now leaves the queue in the order shown.**
 - **Sorting the download queue no longer restarts the manga chapter downloading when the sort leaves manga in the same order.**
 - **Chapters downloaded as CBZ now store their pages in reading order inside the archive (from Mihon).** Upstream: mihonapp/mihon#4208.
 - **Re-reading a manga chapter now downloads ahead from the chapters after it instead of your earliest unread ones (from Komikku).**
@@ -226,71 +222,71 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
-- **Tap a novel search snippet to open the reader near that match.** It keeps your saved place, read status and History as they were until you scroll.
-- **Links inside novel chapters can open related novels in Reikai.** Going back from the novel you opened returns you to the chapter where you tapped the link.
 - **Novel read aloud keeps going after you leave the reader, and its notification reopens the reader where it is speaking.** With Continue to the next chapter on it reads on through the next chapters; left paused for half an hour with the reader closed, it stops.
+- **The manga reader's high quality renderer now supports Grayscale, inverted colors, Split and Rotate wide pages, Smart fit and Stretch.** A page that Split or Rotate changes shows once it has downloaded.
+- **Show time left in chapter, in either reader's settings, estimates how long the rest of a chapter takes at your own reading speed.** It shows after a few pages of your first chapter, and counts down at the voice's speed while a novel is read aloud.
+- **Both readers' Filters settings now have Contrast, from 50% to 200%, for crisper pages on e-ink and other black-and-white screens.**
+- **Links inside novel chapters can open related novels in Reikai.** Going back from the novel you opened returns you to the chapter where you tapped the link.
 - **Long-press a chapter in the reader's chapter list to select chapters and mark, bookmark, download or delete them, or mark everything before one as read.** The same bar as on the series screen.
 - **A novel can keep its own reading mode and chapter display, set from the reader settings sheet's For this series.** Settings -> Novel reader sets them for every other novel.
 - **Long-press a picture in a novel chapter to open it full screen, where you can zoom, rotate, share or save it.** In Long strip a tap opens it.
 - **Paged novels keep each picture whole on one page, shrinking a tall one to fit while it stays readable.** A very tall picture keeps its width and continues across pages.
 - **Paged novels can show two pages side by side, from Dual page view on the reader settings' Reading tab.** Never, Always or When wide, as in the manga reader.
 - **Two-page spreads in novels, and in manga with the high quality renderer, can now have space between the pages, from Space between pages in the reader settings.** Up to 20% of a page's width, and a single page beside a spread stays the same size.
-- **Show time left in chapter, in either reader's settings, estimates how long the rest of a chapter takes at your own reading speed.** It shows after a few pages of your first chapter, and counts down at the voice's speed while a novel is read aloud.
 - **Either reader's Appearance settings can draw the progress and time left under the page up to 2.5× larger, on a strip that hides what is behind them.**
-- **A mouse wheel now turns pages in paged novels.**
 - **The high quality renderer can crop borders instead of zooming, tune shader settings, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242, mihonapp/mihon#4380.
-- **Both readers' Filters settings now have Contrast, from 50% to 200%, for crisper pages on e-ink and other black-and-white screens.**
-- **The manga reader's high quality renderer now supports Grayscale, inverted colors, Split and Rotate wide pages, Smart fit and Stretch.** A page that Split or Rotate changes shows once it has downloaded.
 - **Settings -> Manga reader now shows the high quality renderer's own options while it is on, and hides the ones it ignores.** Dual page view, Transition animation, Display cutout mode, Crop instead of zoom and Disable double tap gestures were only in the reader menu.
 - **Either reader's bottom bar can now show a Grayscale button, added from Edit bottom bar.**
 - **Either reader's Edit bottom bar can fill the on/off buttons while they are on, so you can tell they are on with a black-and-white screen.**
 - **The manga reader's settings sheet now has Volume keys, Invert volume keys and the scroll amount.**
-- **Keyboards and page-turner remotes now turn novel pages and open the reader menu.**
 - **Holding a volume key or an arrow key now keeps a long strip scrolling until you let go, in manga and novels.** Auto scroll pauses while you hold it.
 - **Ctrl and the mouse wheel now zoom manga pages, and the wheel scrolls a long strip smoothly instead of jumping a page per notch (from Mihon).** Upstream: mihon 9668cbaf6.
 - **Novels can show their reading mode as they open, from Settings -> Novel reader -> Show reading mode, and add the Reading mode button to the reader's bottom bar, as manga can.**
+- **Tap a novel search snippet to open the reader near that match.** It keeps your saved place, read status and History as they were until you scroll.
+- **A mouse wheel now turns pages in paged novels.**
+- **Keyboards and page-turner remotes now turn novel pages and open the reader menu.**
 
 #### Changed
 
-- **The novel reader's Scrolling mode is now called Long strip, as in the manga reader.**
-- **Novel volume keys now move when you let go of them, as manga's do, so holding one in a paged novel no longer flips page after page.**
-- **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).**
-- **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Image filter settings that are on or off, or a choice of named options, now show as a switch or a list on the high quality renderer.**
-- **Back from a manga or novel reader opened straight from a notification now goes to the library instead of leaving the app.**
-- **Paged novels now count a chapter's pages from its first page of text, and the transition between chapters keeps you on your page, as in manga.** Opening a chapter lands on its text rather than on the transition.
+- **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).** Upstream: mihonapp/mihon#4297.
+- **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Failed pages and chapter transitions now look the same in every manga reading mode (from Mihon).** Upstream: mihonapp/mihon#4193.
+- **Paged novels now count a chapter's pages from its first page of text, and the transition between chapters keeps you on your page, as in manga.** Opening a chapter lands on its text rather than on the transition.
 - **Grayscale and inverted colors in the reader now change only the page, not what is drawn over it (from Mihon).** Upstream: mihonapp/mihon#4192.
-- **Flash duration in both readers' settings now goes down to 20 ms, in 20 ms steps, for e-readers that refresh quickly.**
-- **The chapter cache now clears itself: pages after a day (from Mihon), novel text after a week.**
+- **Novel volume keys now move when you let go of them, as manga's do, so holding one in a paged novel no longer flips page after page.**
+- **The novel reader's Scrolling mode is now called Long strip, as in the manga reader.**
+- **Back from a manga or novel reader opened straight from a notification now goes to the library instead of leaving the app.**
 - **Time with the reader's menu open no longer counts as reading time in Statistics.** Read aloud playing still counts.
+- **The chapter cache now clears itself: pages after a day (from Mihon), novel text after a week.**
+- **Flash duration in both readers' settings now goes down to 20 ms, in 20 ms steps, for e-readers that refresh quickly.**
 - **Long chapter titles in the reader's top bar scroll by faster (from Tsundoku).** Upstream: tsundoku-otaku/tsundoku#472.
-- **Every scrolling reader now hides its menu on a drag or fling past Sensitivity for hiding menu on scroll, and never for its own scrolls.**
 
 #### Fixed
 
+- **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
+- **In incognito, deleting chapters after reading no longer removes another source's unread copy in a merged series, for manga and novels.**
+- **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
+- **Turning onto a manga page that fails to load no longer loses your place.**
+- **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).** Upstream: mihonapp/mihon#4297.
+- **Long strip with the high quality renderer no longer runs out of memory when many pages are loading or have failed at once.**
+- **Reading time for a manga chapter you leave with Next, Previous or the chapter list now counts toward that chapter, and the chapter goes into History.**
 - **The screen no longer turns off while auto scroll runs.**
-- **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).**
 - **The high quality renderer shows fewer seams between the tiles of a large page.**
 - **Scrolling a long strip with the high quality renderer no longer jumps back or forward when a page just above finishes loading.**
 - **With the high quality renderer, a tap in the middle of the page now opens the manga reader menu while a chapter keeps failing to load.** A new failure on screen is still retried by that tap.
 - **With TalkBack, a keyboard or a D-pad, activating a novel paragraph now opens the reader menu instead of turning the page.**
 - **In incognito, changing the manga reader's reading mode or rotation no longer sends you back to the page you opened at.**
-- **Selecting text in a novel now offers your installed apps' text actions too, such as a dictionary or a translator, and Web search.** This needs Settings -> Novel reader -> Select text by long press.
+- **Selecting novel text in Native text mode, with Settings -> Novel reader -> Select text by long press on, now also offers your installed apps' text actions, such as a dictionary or a translator, and Web search.**
 - **On a busy phone, the manga reader no longer sometimes picks the wrong automatic reading mode as it opens.** It also no longer sends a merged chapter's web actions to the wrong source.
-- **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
-- **In incognito, deleting chapters after reading no longer removes another source's unread copy in a merged series, for manga and novels.**
-- **The native novel reader no longer drops a paragraph that follows an embedded script, and both reading modes now hide the same parts of a chapter.**
+- **The native novel reader no longer drops a paragraph that follows an embedded script.**
 - **The native novel reader now draws a chapter in your theme's colours, so a source's dark text no longer lands on a dark theme.**
 - **Novel chapter pictures that a site loads only as you scroll now show, in both reading modes and in downloaded chapters.**
 - **A novel chapter read aloud is now marked read and keeps your place, with Keep paragraph in view off too.** Reopening the chapter takes you to the paragraph being read.
-- **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
-- **Open in WebView now opens the page a Cloudflare check blocked, such as a failed chapter or a later listing page, so solving it lets Retry work.**
-- **Turning onto a manga page that fails to load no longer loses your place.**
-- **Reading time for a manga chapter you leave with Next, Previous or the chapter list now counts toward that chapter, and the chapter goes into History.**
+- **Open in WebView on a failed chapter now opens the page a Cloudflare check blocked, so solving it lets Retry work.**
 - **Reopening a chapter in the high quality renderer's long strip now returns to the page you left, also after a touch.** The saved page used to move a page or more on each reopen.
 - **Min width in the high quality renderer's long strip now starts at 10%, so a touch no longer snaps the strip wider.** Lower values used to snap back to 10% on the first touch.
-- **Remove blank lines between paragraphs and the other novel text cleanups now work on more sources' chapters, including the gaps around styled paragraphs (from LNReader).**
+- **Remove blank lines between paragraphs and the other novel text cleanups now work on more sources' chapters, including the gaps around styled paragraphs (partly from LNReader).** Upstream: LNReader/lnreader#2020.
 - **Changing a series' reading mode and rotation in quick succession no longer loses one of them.**
 - **A slow find-and-replace rule or chapter text search no longer stalls a novel chapter or the search.** A slow rule is skipped, and a slow search says so.
 - **Adding a reader font over one of the same name now replaces it whole, and keeps the old one if the copy fails or the folder cannot be read.**
@@ -314,23 +310,20 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The read-aloud sleep timer sheet now counts down while it stays open.**
 - **Scrolling back up a tall picture in Native text mode no longer shows it blurry first.**
 - **TalkBack now says whether the read-aloud controls are open and whether a sleep timer is running.**
-- **Long strip with the high quality renderer no longer runs out of memory when many pages are loading or have failed at once.**
 - **Open in WebView on a failed page of a merged series now opens the chapter's own source in every manga reading mode.**
 - **Auto-scroll in the high quality renderer's long strip now saves your reading progress and waits for pages that are still loading.**
-- **Reload chapter no longer jumps ahead and saves the wrong page in a chapter with split pages.**
+- **Reload chapter in the manga reader no longer jumps ahead and saves the wrong page in a chapter with split pages.**
 - **Retry on a manga page that failed to decode now shows the new copy.**
 - **A failed page in the high quality renderer now fills in by itself when the page downloads anyway.**
 - **Novel pages in inverted colors no longer flash the wrong colors during a page turn.**
 - **Novel text in WebView mode now moves with the screen cutout when the phone turns upside down.**
-- **The reader sheet now shows the right high quality renderer options in each mode, and updates them as soon as Dual page view changes.** It adds Dual page view in Paged (vertical), Disable double tap gestures and long strip Crop borders.
+- **The reader sheet now offers Dual page view in Paged (vertical), Disable double tap gestures and long strip Crop borders with the high quality renderer, and updates its rows as soon as Dual page view changes.**
 - **Failed manga pages now follow the cover color theme in every reading mode.**
-- **The download badge on a chapter page in the high quality renderer now shows at once.**
-- **Settings -> Advanced -> Reset per-series reader settings now resets novels too.**
+- **The download badge on the page between two chapters in the high quality renderer now shows at once.**
 - **Custom brightness in the reader stays off once you turn it off, in both readers (from Mihon).**
 - **A failed manga page only offers Open in WebView when the image came from the web (from Mihon).** Upstream: mihonapp/mihon#4193.
 - **More links inside novel chapters now reach their target in the WebView reading mode, as they already did in the native one.**
 - **A chapter that fails to load while offline now says there is no Internet connection, for manga and novels.**
-- **The novel reader no longer saves progress on every scroll frame near a chapter's end.**
 - **Retry on a novel picture that failed in WebView mode now loads it again from the site.**
 - **Picking a chapter from the list in the paged manga reader now opens it where you left it.**
 - **Download ahead no longer downloads merged manga chapters you marked read while reading.**
@@ -339,13 +332,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Next and Previous now stay in order after reopening a chapter from an excluded scan group.**
 - **A page preview in a merged manga now opens the page you tapped.**
 - **Reloading a manga chapter after a failed switch now keeps the page you were on.**
-- **A novel read in incognito now reopens where you were after Android closes Reikai in the background.**
 - **Turning chapters in a novel from an extension app no longer stutters.**
 - **Skipping a paragraph in read aloud while the next chapter opens no longer loads that chapter twice.**
 - **A read-aloud sleep timer that runs out during a phone call now stays stopped when the call ends.**
 - **Tapping a new-chapter notification for a merged series that is already open now shows that source's chapters.**
 - **Switching a novel to WebView mode no longer runs the scripts of a chapter fetched just before the switch.**
-- **Typing a novel find-and-replace rule no longer freezes the editor.**
 - **Bionic reading no longer stalls on a novel chapter with long runs of digits.**
 - **Your novel reader font is no longer lost when the fonts folder briefly fails to list.**
 - **Tapping during a text size change in a paged novel in Native text mode no longer jumps to the chapter's start.**
@@ -355,32 +346,30 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Tapping outside the Center, Large center or Bottom tap zone no longer opens the novel reader's menu in WebView mode.**
 - **Tapping text inside a link with no address now turns the page in the novel reader's WebView mode.**
 - **Novel chapters whose pictures load lazily no longer pause for three seconds on opening in WebView mode.**
-- **Read aloud now marks and follows every paragraph in WebView mode, including ones that hold a picture.**
-- **On an older Android System WebView, the Background read aloud highlight in novel WebView mode now shows at its full colour behind the text.** The highlight text colour still applies only on newer versions.
+- **Read aloud in novel WebView mode now marks and follows a paragraph that holds a picture.**
+- **On an older Android System WebView, read aloud's Background mark in novel WebView mode now shows at full strength behind the text, and its Underline mark takes the text colour.** The highlight text colour still applies only on newer versions.
 - **Bionic reading in WebView mode now bolds the same letters as Native text mode when a word contains emphasis.**
 - **Preformatted blocks in novel chapters now wrap in WebView mode instead of being cut off.**
 - **Novel progress in WebView mode is now saved at your exact position whenever a scroll stops.**
 - **The novel reader's WebView mode no longer tracks the wrong chapter after a rail drag or a chapter step.**
-- **Top and bottom now offers only the tap zone inversions that change it.**
-- **TalkBack now names the novel reader's theme swatches and says which one is in use.**
+- **Invert tap zones now offers only the inversions that change the Top and bottom or Right and Left layout, in both readers.**
+- **TalkBack now names the novel reader's theme swatches and says which one, or Follow system, is in use.**
 - **Rotating with a picture at the top of the screen, loaded or failed, now keeps your place in the novel reader's WebView mode.**
 - **Reload chapter from source now fetches a novel chapter's pictures again.**
 - **TalkBack now reads a novel picture that failed to load, and its Retry.**
 - **A merged manga reopens on the source you were reading after Android closes the app in the background.**
-- **With Mark duplicate read chapter as read on, picking the copy of a chapter you just finished opens it at its first page.**
-- **A novel reopened after Android closed the app in the background now opens on the chapter read aloud had reached.**
-- **Invert tap zones now offers only None and Horizontal for the Right and Left layout.**
-- **TalkBack now says whether Follow system is picked in the novel reader's theme sheet.**
+- **With Mark duplicate read chapter as read on, picking the copy of a chapter you just finished from the reader's chapter list now opens it at its first page.**
+- **A novel reopened after Android closes Reikai in the background now opens on the chapter and place read aloud had reached, in incognito too.**
 - **A novel picture that fails to load now looks the same in both reading modes.**
-- **Novel pictures embedded with a capitalised data address now show in every reading mode and in EPUB exports.**
+- **Novel pictures embedded with a capitalised data address now show in Native text mode, open in the picture viewer and are kept in EPUB exports.**
 - **Split wide pages and Rotate wide pages to fit, with the high quality renderer off, now catch pages made wide by their photo rotation and JPEG 2000 and JPEG XL pages (from Mihon).** Upstream: mihonapp/mihon#4289.
 - **With TalkBack, each row of the reader's Bottom bar buttons list now reads as one checkbox named for its button.**
-- **With the high quality renderer, a next or previous chapter that fails to load now explains why in the same words a novel uses.**
-- **Read aloud's Underline mark in the web view of a novel now follows the text colour on older Android System WebView versions too.**
+- **With the high quality renderer, a next or previous chapter that fails to load no longer shows a technical error name before the reason.**
 - **Read aloud no longer skips a paragraph when you tap Next just as one finishes.**
-- **Typing a novel reader setting's value now shows your locale's decimal mark in the dialog, as the setting does.** TalkBack also says the value opens that dialog.
+- **The dialog for typing a novel reader setting's value now uses your locale's decimal mark, as the setting's row does.** TalkBack also says the value opens that dialog.
 - **A custom novel reader colour you are picking now stays open through a rotation or unfold.** TalkBack also names each colour slider.
-- **In landscape with button navigation, the reader's chapter slider no longer sits under the navigation bar or a screen cutout (from Komikku).**
+- **In landscape with button navigation, the reader's chapter slider no longer sits under the navigation bar or a screen cutout (from Komikku).** Upstream: komikku-app/komikku#1660.
+- **The reader menu no longer hides while auto-scroll or a jump moves the page, and now also hides on a fling in novels.** Every scrolling reader uses Sensitivity for hiding menu on scroll the same way.
 
 ### Statistics
 
@@ -390,21 +379,21 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Statistics' Reading this week card shows your reading time today.**
 - **Statistics can open from the Library, Updates and History menus or its own tab, set in Settings -> Appearance -> Statistics shortcut.** As a tab, it leaves the More list.
 - **Statistics' cards, their groups and each At a glance figure can be rearranged or hidden with the pencil button in its top bar.**
-- **Statistics' Scores card shows a bar and count for each score you've given.**
 
 #### Changed
 
-- **Statistics' status charts list each status with its count and share, and its library figures sit in one grid of labelled icons.** A tablet or an unfolded foldable also keeps the pie chart above Publishing status.
+- **Statistics' Scores card now shows a bar and count for each score you've given, in place of the column chart.**
+- **Statistics' Publishing and Tracking status charts now list each status with its count and share.** A tablet or an unfolded foldable also keeps a pie chart above Publishing status.
+- **Statistics' library figures now sit in one At a glance grid of labelled icons.**
 
 #### Fixed
 
 - **Statistics and its detail screens now show your latest reading when you come back to them, such as after reading a series from one.**
 - **Statistics' Reading time period chips now wrap instead of squeezing at the largest text size.**
-- **Statistics' Reading time screen left open past midnight now reaches the new day.**
+- **Statistics' Reading time screen now moves to the new day when you come back to it after midnight.**
 - **Statistics' Reading time bars can be picked by dragging along the chart, since a month's bars are too thin to tap.**
 - **Statistics' Reading time month names follow your language's date order.**
 - **Statistics' Reading time and Most read lists open faster when they hold series you have since removed from the library.**
-- **Statistics no longer go back to older numbers when you return to the screen twice in quick succession.**
 
 ### Settings
 
@@ -420,71 +409,70 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Opening a link, share sheet, file picker or system setting with no app to handle it now says so instead of closing the app (from Mihon).**
-- **TalkBack now names the show and hide password button in sign-in dialogs.**
-- **Settings -> Advanced -> Clear cookies and Clear WebView data now also sign novel plugins out of their sites.**
-- **Settings -> Advanced -> Test FlareSolverr now says why the server could not fetch the page, and no longer shows a stale result after the address or sign-in changes.** A source that fails through the server reports the server's reason too.
-- **Settings -> Advanced -> Novel web page developer tools now takes effect at once on every web page in the app, after a restart too.** It used to wait until a novel was next opened.
-- **Novel find-and-replace rules and code snippets keep what you typed when the screen rotates while you edit them.**
-- **TalkBack now says which novel font is selected and whether a novel find-and-replace rule or code snippet is on.**
 - **Picking a storage folder the app can't write to now says so instead of saving it (from Mihon).** Upstream: mihonapp/mihon#3510.
+- **Novel find-and-replace rules and code snippets keep what you typed when the screen rotates while you edit them.**
+- **Typing a novel find-and-replace rule no longer freezes the editor.**
+- **Settings -> Advanced -> Clear cookies and Clear WebView data now also sign novel plugins out of their sites.**
+- **Settings -> Advanced -> Clear database now also clears the novel History entries you removed, with their reading time.**
+- **Settings -> Advanced -> Reset per-series reader settings now resets novels too.**
+- **Settings -> Advanced -> Test FlareSolverr now says why the server could not fetch the page, and no longer shows a stale result after the address or sign-in changes.** A source that fails through the server reports the server's reason too.
 - **The Incognito switch in the built-in adult source's settings now shows the state set from Browse.**
-- **Settings -> Advanced -> Clear database now also removes the novel chapters you removed from History, with their reading time.**
+- **Settings -> Advanced -> Novel web page developer tools now takes effect at once on source, sign-in and novel web pages, after a restart too.** It used to wait until a novel was next opened.
+- **TalkBack now says which novel font is selected and whether a novel find-and-replace rule or code snippet is on.**
+- **TalkBack now names the show and hide password button in sign-in dialogs.**
 
 ### Browse
 
 #### Added
 
-- **Update all in Browse -> Extensions now keeps going when you leave the screen, says how many are left and about how long, and can be cancelled.** A banner shows its progress too, which Settings -> Browse and sources can hide.
-- **Update all now updates the extensions with the most series in your library first.**
-- **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
-- **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first.** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter.
-- **A light-novel plugin's page now has Clear cookies in its ⋮ menu, as an extension's page does.**
+- **Update all in Browse -> Extensions now starts with the extensions with the most series in your library, keeps going when you leave the screen, says how many are left and about how long, and can be cancelled.** A banner shows its progress too, which Settings -> Browse and sources can hide.
+- **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first (partly from LNReader).** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter. Upstream: LNReader/lnreader#2128.
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
-- **A light-novel plugin's page now has its own Incognito mode switch, as an extension's page does.**
 - **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet (from LNReader).** A filter type the app does not know yet shows as unsupported instead of vanishing.
 - **Tag filters on light-novel plugins that offer suggestions now suggest tags as you type (from LNReader).** Suggestions start from the third character.
+- **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
+- **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
 
 #### Changed
 
 - **An extension you trusted by hand now stays trusted through its updates while the same key signs them.** A new signing key asks again.
-- **Extension settings now use the app's own look (from Mihon).**
-- **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (from Mihon).**
+- **Extension settings now use the app's own look (from Mihon).** Upstream: mihon ced89e3ae.
+- **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (partly from Mihon).** Upstream: mihon 994a09539.
 - **Browse -> Filter now lists manga and novel languages and sources in one order, switched-off ones last.**
 - **Novel screens open sooner after a restart when many novel plugins are installed.**
 
 #### Fixed
 
-- **Sources from a few extensions that were missing from the language filter and migration now show there (from Mihon).** Upstream: mihon 1c8c1a932.
+- **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
+- **A long-press add to library that hits an error now says it failed instead of closing the app.**
+- **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
+- **Batch add no longer crashes partway through some imports.**
+- **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.
 - **Sites in WebView that need third-party cookies, such as embedded logins or captchas, now work as they do in Chrome (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **Fewer sites tell WebView apart from Chrome and block it or show extra checks (from Mihon).** Upstream: mihonapp/mihon#4372.
-- **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).**
 - **On a device without a working WebView, site checks now go to your FlareSolverr server when one is set up.**
+- **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
+- **Sources from a few extensions that were missing from the language filter and migration now show there (from Mihon).** Upstream: mihon 1c8c1a932.
 - **Novel plugin sources that ask their servers for compressed replies now load.**
 - **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
-- **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
-- **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Extension and novel plugin repositories show a specific error when an index exceeds 32 MiB, as downloaded or after decompression.**
 - **Extension repos whose certificate fingerprints use uppercase letters or separators now match the same signing certificate.**
-- **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
 - **Adding or refreshing a repo whose index keeps pointing to another index, or back to itself, now fails with an error instead of fetching forever.**
 - **A repo whose index lists no extensions now says so on the Repos screen, instead of showing a null pointer error.**
-- **A search or a migration target pick in Browse now survives Android closing the app in the background.**
-- **A light-novel plugin can no longer read or change another plugin's settings or site sign-in.**
+- **A light-novel plugin can no longer reach another plugin's settings or site sign-in by loading code under that plugin's id.**
 - **A source's sign-in is no longer sent to another site when a request is redirected there and meets a Cloudflare check.**
 - **A page from a site behind a Cloudflare check no longer fails when its first try in the background web view drops but the retry gets through.**
 - **A library manga refreshed while it shows in Browse no longer has its new status or details undone.**
 - **Serbian and Serbo-Croatian sources now show the Serbian flag instead of the Croatian one.**
 - **Failed light-novel plugin requests are no longer logged with their search terms or tokens.**
-- **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **A shared link from a manga extension whose addresses carry the series title now opens the series instead of a global search.** When several of your enabled sources find it, such as one extension's languages, you still pick in the global search.
 - **Leaving Browse, search, the feed or follows during a multi-select add to library no longer stops the add partway.** Every selected entry is added and filed.
-- **Batch add no longer crashes partway through some imports.**
 - **Light-novel plugins that exchange binary data with their site load novels and chapters again.**
 - **Tracker updates, forms, searches and logins that FlareSolverr can't send now go through the app's own browser.** A tracker update is no longer reported saved when it was not, and forms no longer go out over plain http.
 - **A light-novel plugin novel split into pages now opens when one of its site's requests fails along the way.**
 - **A light-novel plugin's settings, saved or restored, now take effect on its next request without restarting the app.**
 - **Saving a light-novel plugin's settings no longer locks in its defaults, so a plugin update can change them.**
-- **While a light-novel plugin repo is down, Extensions keeps listing the plugin updates the Browse badge counts.** It uses what the repo last listed since the app opened.
+- **While a light-novel plugin repo is down, Extensions keeps listing the plugin updates that repo offered earlier since the app opened.**
 - **One broken item no longer fails a whole light-novel plugin listing or chapter list.** A nameless chapter is named by its place, as in LNReader.
 - **A novel chapter a plugin returns empty now shows the empty-chapter error, not the word "null".**
 - **Light-novel plugins that name their own text encoding show every character of titles and chapters.**
@@ -494,15 +482,13 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A light-novel plugin load cut off by a timeout or a closed screen no longer keeps running in the background.**
 - **Updating a light-novel plugin while plugins load no longer leaves the old version running.**
 - **The light-novel plugin update check is no longer skipped after restoring a backup from another device.**
-- **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.
 - **A FlareSolverr reply with an unusable browser identity no longer crashes the app on that site's later requests.**
-- **Requests to a site that sends you on to a Cloudflare-protected one no longer solve its check again one after another.**
-- **Passing a novel site's Cloudflare check in WebView, Extensions or the plugin's page now unblocks its plugin or source.**
+- **A site that redirects you to a Cloudflare-protected one is now checked once instead of again on each request, through WebView or FlareSolverr.**
+- **Passing a novel plugin's Cloudflare check from Extensions or the plugin's page now unblocks the plugin.**
 - **Novel sources on a widely used site theme now list their chapters through FlareSolverr when a strict Cloudflare check blocks them.**
 - **FlareSolverr keeps its session again after being unreachable when the app first used it.** It had stayed slower until the app restarted.
 - **A novel plugin's own cookies now reach FlareSolverr along with the ones the site set.**
 - **Cookies a FlareSolverr server hands back now keep the lifetime the site gave them.** They had been kept only as long as the cookie store keeps session cookies.
-- **A site that has moved to a new address behind Cloudflare is no longer challenged again on every request after FlareSolverr solves it.**
 - **A page FlareSolverr fetches that shows a block of JSON among its text is no longer replaced by that JSON.**
 - **Light-novel plugins now send the device's browser identity again after it fails to load once, instead of a generic one until the app restarts.**
 - **On older WebView versions, Solve interactive Cloudflare challenges now ticks a box Cloudflare shows again within seconds of the last tick.**
@@ -535,22 +521,23 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Global search results now show up to three lines of a title, as Mihon's do.**
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
 - **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
-- **The keyboard now closes after a search from a toolbar search box, in the library, Browse, global search and migration (from Komikku).**
+- **The keyboard now closes after a search from any toolbar search box (from Komikku).** Upstream: komikku-app/komikku#2011.
+- **Open in WebView on a source's listing now opens the later page a Cloudflare check blocked, so solving it lets the listing load.**
+- **Light-novel plugins that use LNReader's new error helpers load again instead of failing (from LNReader).** Upstream: LNReader/lnreader#2139.
 
 ### Updates & History
 
 #### Fixed
 
+- **Upcoming no longer closes the app when two of its rows look alike (from Mihon).** Upstream: mihon e373188ca.
 - **Bulk actions in Updates and History now close the selection as you tap them, so a second tap no longer runs them twice.**
-- **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
-- **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
+- **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**
 - **Adding a series to the library from Updates or History now says so when the add fails.**
 - **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.**
-- **The manga Updates widgets now show the cover set in Edit info, as the combined widget does.**
-- **Home-screen update widgets now show a new Edit info cover or a merge straight away, not at the next new chapter.**
+- **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
+- **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
+- **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**
 - **After a long press drops a collapsed group from a selection in Updates or History, the next long press selects only the row pressed.**
-- **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**
-- **Upcoming no longer closes the app when two of its rows look alike (from Mihon).**
 
 ### Migration
 
@@ -561,16 +548,15 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Stopping a migration just after an entry moves no longer marks it Failed or leaves the new entry out of its categories.**
-- **A migration that cannot read an entry's trackers now fails that entry instead of finishing without them.**
-- **Migration rows show a source's language when more than one language is enabled, for manga and novels.**
-- **The migrate search now lists the sources that found something above the ones that found nothing.**
-- **A migration or an add to a group whose database write fails now reports the failure instead of showing success.** Before, the change was quietly undone.
-- **A migration that fails to carry tracker links or reading history now shows as failed, so Retry can finish it.**
+- **A migration that cannot read or carry an entry's tracker links or reading history now shows that entry as failed, so Retry can finish it.**
+- **A migration whose database write fails now shows as failed instead of reporting success.**
 - **The Copy and Migrate buttons in the migration list no longer sit under the navigation bar.**
 - **Tapping a migration target twice while browsing a source no longer closes the migration list too.**
-- **Coming back to the migration favorites list from a series no longer shows the loading spinner again.**
-- **A novel migration target still being saved when the screen rotates now returns to the migration list.**
 - **The migration list now closes when a refused manual pick was the last row left to settle.**
+- **A novel migration target still being saved when the screen rotates now returns to the migration list.**
+- **Migration rows show a source's language when more than one language is enabled, for manga and novels.**
+- **The migrate search now lists the sources that found something above the ones that found nothing.**
+- **Coming back to the migration favorites list from a series no longer shows the loading spinner again.**
 
 ### Backup & restore
 
@@ -586,32 +572,30 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Restoring a backup onto a series already in your library now keeps your own edits.** Edited titles, covers and details, chapter number fixes, duplicate-chapter marks and local volume names, notes, order and Loose files setting stay as you set them; the backup only fills in what you left unset.
 - **Creating a backup makes fewer database reads, which helps most on a large library.**
-- **A restore with App settings starts on your library sooner, without first waiting for the reader fonts.**
 
 #### Fixed
 
-- **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, a manga with no source notes failed to restore, and the restore could stop partway.
+- **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, most of them failed to restore and the restore could stop partway.
+- **A restore now skips a damaged series in the backup and restores the rest, listing it in the error log.** Before, it stopped partway with no error log or completion notice.
+- **Restoring someone else's backup can no longer weaken your privacy or security settings.** Header redaction, verbose logging, crash reports, analytics, the app lock and hidden notifications only ever restore to the safer choice.
+- **Merged series in a TachiyomiSY or Komikku backup now restore as merged series in your library.** Before, each came back broken with its sources hidden, and their saved gallery details were lost.
+- **A backup with App settings now carries the reader fonts you imported or downloaded, so a restore finds them.** Before, the font setting came back and the reader fell back to the default face.
+- **A crafted backup file that unpacks to gigabytes is refused instead of closing the app.**
+- **Trusting dozens of a backup's extension repos no longer closes the app when you tap Restore.**
+- **A restore that runs out of memory now shows an error instead of stopping without a word.**
 - **Restoring a backup from a current Mihon or TachiyomiSY no longer doubles its Kitsu scores.**
-- **A restore that is cancelled or stopped partway no longer unhides your hidden merged series.**
-- **A restore stopped partway no longer leaves its new categories out of the backup's order when it runs again.**
 - **A restore now puts series back in a category shared by manga and novels, even beside a same-named category for one library.**
 - **A restore the system stops partway now finishes when it runs again, even if the backup file can no longer be opened.** The restore reads its own copy of the file you pick.
 - **Restoring a backup made before 0.4.0 no longer swaps a novel category's Downloaded and Tracker score sorts.**
 - **Restoring an older backup from Mihon or a fork now brings its extension repos back.**
 - **Restoring a backup with App settings no longer turns off Per-category sort while your categories keep their own sorts.**
-- **Merged series in a TachiyomiSY or Komikku backup now restore as merged series in your library.** Before, each came back broken with its sources hidden, and their saved gallery details were lost.
-- **Restoring someone else's backup can no longer weaken your privacy or security settings.** Header redaction, verbose logging, crash reports, analytics, the app lock and hidden notifications only ever restore to the safer choice.
 - **Restoring someone else's backup can no longer change where an extension repo you already have installs from.** The repos on your device keep their own address, name and signing key.
-- **A restore now skips a damaged series in the backup and restores the rest, listing it in the error log.** Before, it stopped partway with no error log or completion notice.
 - **A restore now puts novel categories back in their place among your manga categories.** Before, a novel category sat below every manga category it was above.
-- **A backup with App settings now carries the reader fonts you imported or downloaded, so a restore finds them.** Before, the font setting came back and the reader fell back to the default face.
 - **Unticking Extension stores on the Restore screen now keeps the backup's repos off your device.** The repos to trust are no longer offered then.
 - **Restoring App settings no longer forgets the names of novel sources you have uninstalled.** The device's own records are kept and the backup only adds ones it lacks.
 - **A Mihon backup's categories no longer restore with their own sorts wrong because of an old display setting.**
-- **A restore that runs out of memory now shows an error instead of stopping without a word.**
 - **A damaged backup file, even one of only zeros, now says it is invalid instead of showing a raw error or restoring nothing.**
 - **A backup with a damaged category, merged series or saved search is now refused before you tap Restore, not after.**
-- **A crafted backup file that unpacks to gigabytes is refused instead of closing the app.**
 - **A backup now records extensions that are installed but not trusted or hidden, so a restore can name them.**
 - **A backup made with Extension stores on and App settings off now carries your light-novel plugins and their repos.** They follow the same option as the extension apps.
 - **The missing-sources list before a restore names a novel source this device has seen, instead of showing its id.**
@@ -622,40 +606,38 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Restoring a backup now fills in a manga chapter's page count when the rest of that chapter already matches the device.** Before, it showed the page you reached without the total until the chapter was opened again.
 - **The restore error log no longer shows the private part of an extension repo's address it could not add.**
 - **After a restore, a decimal manga chapter such as 10.1 that its source lists again now keeps its read and bookmark state.**
-- **Trusting dozens of a backup's extension repos no longer closes the app when you tap Restore.**
 
 ### Tracking
 
 #### Changed
 
-- **Searching for a series in the tracker sheet now starts from the title the details page shows, Edit info included.**
+- **Searching a tracker for a series not yet tracked there now starts from the title the details page shows, Edit info included.**
 
 #### Fixed
 
-- **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
-- **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).**
-- **The tracker and update-interval number pickers no longer close the app when they have no rows to show (from Mihon).**
-- **Logging in to MyAnimeList or the MDList tracker now completes when Android closes Reikai while you sign in (from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
-- **Logging in to the Comick tracker or MangaBaka now completes when Android closes Reikai while you sign in.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
-- **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
-- **Tapping a self-hosted server tracker whose server can't be reached now says why instead of reporting no match.**
-- **The warning before a tracker replaces its list entry now stays up when the screen rotates.**
-- **A cover filled in from the MDList tracker now loads on a series from any source (from Komikku).**
-- **Finishing a chapter now updates each tracker once, even when you reach the last page twice before the first update lands (from Mihon).** Upstream: mihonapp/mihon#4306.
+- **Finishing a chapter now updates each tracker once, even when you reach the last page twice before the first update lands (partly from Mihon).** Upstream: mihonapp/mihon#4306.
+- **Logging in to MyAnimeList, MangaBaka, the MDList tracker or the Comick tracker now completes when Android closes Reikai while you sign in (partly from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
+- **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).**
+- **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
 - **Refreshing trackers while a chapter's progress is being sent no longer puts the older progress back in the tracker sheet.**
+- **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
 - **Setting the first chapter read by hand in the tracker sheet now fills in the start date (from Mihon).** Upstream: mihonapp/mihon#3930.
-- **Kavita tracking no longer fails on a series with a fractional rating (from Mihon).** Upstream: mihonapp/mihon#4200.
-- **Tapping beside the Track button in tracker search no longer picks the result underneath it (from Mihon).** Upstream: mihonapp/mihon#4042.
 - **Logging in to Kitsu now tries to pass its Cloudflare check first instead of failing on it (from Mihon).** Upstream: mihonapp/mihon#4054.
+- **Kavita tracking no longer fails on a series with a fractional rating (from Mihon).** Upstream: mihonapp/mihon#4200.
+- **A cover filled in from the MDList tracker now loads on a series from any source (from Komikku).**
+- **Tapping a self-hosted server tracker whose server can't be reached now says why instead of reporting no match.**
+- **The tracker and update-interval number pickers no longer close the app when they have no rows to show (from Mihon).**
+- **The warning before a tracker replaces its list entry now stays up when the screen rotates.**
+- **Tapping beside the Track button in tracker search no longer picks the result underneath it (from Mihon).** Upstream: mihonapp/mihon#4042.
 
 ### Other
 
-- Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, kotlinx.serialization, Lifecycle, Metro, Navigation 3 and the WebGPU manga viewer (from Mihon).
+- Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, kotlinx.serialization, Lifecycle, Metro and the WebGPU manga viewer (from Mihon).
 - The launcher icon is now drawn as vector shapes instead of a set of images per screen density.
-- Moved navigation to Navigation 3, the library Mihon now uses (from Mihon).
+- Moved navigation to Navigation 3, the library Mihon now uses (from Mihon). Upstream: mihonapp/mihon#3984.
 - The default user agent now follows the installed WebView's Chrome version (from Mihon). Upstream: mihonapp/mihon#4224.
-- Light-novel plugins can now use LNReader's error helpers, so a plugin that adopts them still loads (from LNReader).
+- The novel reader writes its reading position less often near the end of a chapter.
 
 ## [0.5.1]
 
