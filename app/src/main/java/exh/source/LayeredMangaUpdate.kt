@@ -28,7 +28,7 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
     val base = own.manga.also {
         it.url = manga.url
         try {
-            it.title
+            val _ = it.title
         } catch (_: UninitializedPropertyAccessException) {
             it.title = manga.title
         }

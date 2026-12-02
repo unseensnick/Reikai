@@ -174,12 +174,12 @@ class ManualOrderTest {
     fun `a drop keeps the moves made before the rows came again`() {
         val order = ManualOrder(mockk(relaxed = true))
         var current = rows
-        order.orderOf(PAGE_SECTION, current)
+        val _ = order.orderOf(PAGE_SECTION, current)
         order.pressed(Offset.Zero)
         order.longPressed()
         order.move(keyOf(current[0]), keyOf(current[1])) { current }
         current = current.toList()
-        order.orderOf(PAGE_SECTION, current)
+        val _ = order.orderOf(PAGE_SECTION, current)
         order.move(keyOf(current[2]), keyOf(current[0])) { current }
         order.dragged(Offset(100f, 0f))
 
@@ -194,8 +194,8 @@ class ManualOrderTest {
         val order = ManualOrder(mockk(relaxed = true))
         val other = listOf(row(4, "D"), row(5, "E"))
         val rowsOf = { section: Any -> if (section == PAGE_SECTION) rows else other }
-        order.orderOf(PAGE_SECTION, rows)
-        order.orderOf(OTHER, other)
+        val _ = order.orderOf(PAGE_SECTION, rows)
+        val _ = order.orderOf(OTHER, other)
         order.pressed(Offset.Zero)
         order.longPressed()
         order.move(keyOf(rows[0]), keyOf(rows[1]), rowsOf)

@@ -48,7 +48,7 @@ class EntryMigrationSearchViewModelTest {
     fun `the opening search carries the extra query`() = runTest(dispatcher.scheduler) {
         val adapter = FakeMigrationFlowAdapter(listOf(migrationEntry(1)))
 
-        model(adapter, extraQuery = "vol 2")
+        val _ = model(adapter, extraQuery = "vol 2")
         advanceUntilIdle()
 
         adapter.candidateQueries shouldBe listOf("Entry 1 vol 2")
@@ -92,7 +92,7 @@ class EntryMigrationSearchViewModelTest {
     fun `with no extra query the search is the query alone`() = runTest(dispatcher.scheduler) {
         val adapter = FakeMigrationFlowAdapter(listOf(migrationEntry(1)))
 
-        model(adapter, extraQuery = null)
+        val _ = model(adapter, extraQuery = null)
         advanceUntilIdle()
 
         adapter.candidateQueries shouldBe listOf("Entry 1")

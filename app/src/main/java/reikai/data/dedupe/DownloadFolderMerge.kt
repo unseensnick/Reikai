@@ -35,7 +35,7 @@ internal object DownloadFolderMerge {
         // A failed listing reads as empty, so the survivor's chapters would all look missing
         val intoListed = into.listOrNull(context) ?: return FolderCarry(finished = false, changed = false)
         // A copy an interrupted run left behind, whose source it never deleted
-        intoListed.filter { it.name.orEmpty().endsWith(COPY_SUFFIX) }.forEach { it.deleteTree() }
+        intoListed.filter { it.name.orEmpty().endsWith(COPY_SUFFIX) }.forEach { val _ = it.deleteTree() }
         val kept = intoListed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
         // A failed listing reads as empty, which would count every chapter in it as moved
         val listed = from.listOrNull(context) ?: return FolderCarry(finished = false, changed = false)
@@ -78,11 +78,11 @@ internal object DownloadFolderMerge {
             .getOrNull() ?: return Moved.FAILED
         // A download for the survivor may have written the name since the listing
         if (into.findFile(name) != null) {
-            copy.deleteTree()
+            val _ = copy.deleteTree()
             return Moved.LEFT
         }
         if (!copy.rename(name)) {
-            copy.deleteTree()
+            val _ = copy.deleteTree()
             return Moved.FAILED
         }
         if (!chapter.retireMoved(copy)) logcat(LogPriority.WARN) { "Merged $name, but its old copy still stands" }

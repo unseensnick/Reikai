@@ -189,7 +189,7 @@ class LnPluginInstaller(
             stale
         }
         rememberSeenSources(listOf(source))
-        staleUrls.forEach { loader.delete(it) }
+        staleUrls.forEach { val _ = loader.delete(it) }
 
         logcat(LogPriority.INFO) { "installed plugin ${info.id} from $canonical" }
         return source
@@ -425,7 +425,7 @@ class LnPluginInstaller(
                 manager.unregister(pluginId)
                 remove
             }
-            remove.forEach { loader.delete(it) }
+            remove.forEach { val _ = loader.delete(it) }
             remove
         }
         logcat(LogPriority.INFO) { "uninstalled plugin $pluginId (${urlsToRemove.size} url(s))" }

@@ -185,7 +185,7 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
         driver.exec(tombstone(id, lost))
         File(root, "Saga").renameTo(File(root, "Saga Renamed"))
 
-        relink.relink(type, id, "Saga Renamed")
+        val _ = relink.relink(type, id, "Saga Renamed")
 
         driver.rows(tombstoneUrls(id)) { it.getString(0)!! } shouldBe listOf(chapterUrls("Saga Renamed").last())
     }
@@ -199,7 +199,7 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
         var asked = 0
         FakeSafProvider.onCall = { call, target -> if (call == "queryDocument" && target.name == "Notes.txt") asked++ }
 
-        relink.candidates(type, id)
+        val _ = relink.candidates(type, id)
         FakeSafProvider.onCall = null
 
         asked shouldBe 0
@@ -226,7 +226,7 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
         val id = seeded("Saga")
         File(root, "Saga").renameTo(File(root, "Saga A"))
         File(root, "Saga A").copyRecursively(File(root, "Saga B"))
-        entry("Saga B")
+        val _ = entry("Saga B")
 
         relink.candidates(type, id) shouldBe listOf("Saga A")
     }
@@ -316,7 +316,7 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
         val urls = chapterUrls(folder)
         if (type == StoredType.NOVELS) {
             urls.forEach { url ->
-                NovelChapterRepositoryImpl(database).insert(
+                val _ = NovelChapterRepositoryImpl(database).insert(
                     NovelChapter(
                         id = -1L, novelId = id, url = url, name = url, read = false, bookmark = false,
                         lastTextProgress = 0L, chapterNumber = 1.0, sourceOrder = 0L,
@@ -325,7 +325,7 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
                 )
             }
         } else {
-            ChapterRepositoryImpl(database).updateFromRemote(
+            val _ = ChapterRepositoryImpl(database).updateFromRemote(
                 removedIds = emptyList(),
                 added = urls.map { Chapter.create().copy(mangaId = id, url = it, name = it) },
                 updated = emptyList(),

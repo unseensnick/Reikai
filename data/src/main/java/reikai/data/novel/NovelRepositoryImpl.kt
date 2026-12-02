@@ -132,7 +132,7 @@ class NovelRepositoryImpl(
         val listed = novel.copy(thumbnailUrl = keptCover(null, novel.thumbnailUrl))
         val stored = getByUrlAndSource(listed.url, listed.source) ?: run {
             // A writer that stored the same novel since the read above wins, and this insert stores nothing
-            insert(listed)
+            val _ = insert(listed)
             getByUrlAndSource(listed.url, listed.source)
         } ?: return null
         val cover = healedCover(stored.thumbnailUrl, listed.thumbnailUrl) ?: return stored

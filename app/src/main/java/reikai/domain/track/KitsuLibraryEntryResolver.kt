@@ -32,7 +32,9 @@ class KitsuLibraryEntryResolver(
 
     /** The manga id a metadata read asks for, healed first when the row carries no library id. */
     suspend fun mangaId(track: Track): Long {
-        if (!track.hasLibraryId()) find(track)
+        if (!track.hasLibraryId()) {
+            val _ = find(track)
+        }
         return track.remote_id
     }
 

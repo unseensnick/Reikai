@@ -205,7 +205,7 @@ interface CatalogueSource : Source {
         words.add(manga.title)
         manga.title.stripKeywordForRelatedMangas()
             .filterNot { word -> words.any { it.lowercase() == word } }
-            .onEach { words.add(it) }
+            .forEach { words.add(it) }
         if (words.isEmpty()) return
 
         coroutineScope {

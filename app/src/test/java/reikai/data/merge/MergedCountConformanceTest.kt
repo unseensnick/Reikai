@@ -122,7 +122,7 @@ class MergedCountConformanceTest {
     fun unstitchedGroupIsAbsent(type: ContentType) = runTest {
         insertEntry(type, 1)
         insertEntry(type, 2)
-        groups.createGroup(type, listOf(1, 2))!!
+        val _ = groups.createGroup(type, listOf(1, 2))!!
         insertEntryChapter(type, Row(id = 10, owner = 1, name = "Chapter 1: Anchor", number = 1.0))
 
         units.getGroupCounts(type).isEmpty() shouldBe true

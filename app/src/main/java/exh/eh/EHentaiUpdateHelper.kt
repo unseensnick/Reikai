@@ -113,8 +113,10 @@ class EHentaiUpdateHelper(
             // Through the library's own add and removal, so the source's account hears of both. The add
             // goes first: if it fails the discarded versions stay, and nothing else is changed. The
             // removal keeps covers, since a custom cover on a discarded version is not carried over.
-            libraryAdder.favoriteForAdd(accepted.manga.id) ?: return Triple(accepted, emptyList(), emptyList())
-            removeMangaFromLibrary.takeOut(toDiscard.map { it.manga.id })
+            if (libraryAdder.favoriteForAdd(accepted.manga.id) == null) {
+                return Triple(accepted, emptyList(), emptyList())
+            }
+            val _ = removeMangaFromLibrary.takeOut(toDiscard.map { it.manga.id })
 
             chapterRepository.updateAll(chapterUpdates)
             // The stored rows, not newChapters (still id -1), go back to the caller: the update
@@ -258,7 +260,7 @@ internal fun getChapterList(
             val updates = mutableListOf<ChapterUpdate>()
             val renames = mutableListOf<ChapterRemoteUpdate>()
             val newChapters = mutableListOf<Chapter>()
-            chapters.mapIndexed { index, chapter ->
+            chapters.forEachIndexed { index, chapter ->
                 val name = "v${index + 1}: " + chapter.name.substringAfter(" ")
                 val chapterNumber = index + 1.0
                 val sourceOrder = chapters.lastIndex - index.toLong()

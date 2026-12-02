@@ -54,7 +54,7 @@ class NovelVolumeKeysTest {
     fun `a volume key moves by its fraction on release`() {
         val moves = mutableListOf<Float>()
 
-        handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, held = false, moves = moves)
+        val _ = handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, held = false, moves = moves)
 
         moves shouldBe listOf(0.5f)
     }

@@ -47,7 +47,7 @@ internal class TtsMediaButtonClaim {
 
     fun release() {
         track?.let {
-            runCatching { it.stop() }
+            val _ = runCatching { it.stop() }
             it.release()
         }
         track = null

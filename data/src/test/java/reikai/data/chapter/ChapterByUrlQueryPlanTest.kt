@@ -30,7 +30,7 @@ class ChapterByUrlQueryPlanTest {
     fun `a chapter lookup by url alone reads no whole table`() = runTest {
         Database.Schema.create(driver).await()
         val issued = mutableListOf<String>()
-        ChapterRepositoryImpl(DatabaseBindings.providesDatabase(RecordingDriver(driver, issued)))
+        val _ = ChapterRepositoryImpl(DatabaseBindings.providesDatabase(RecordingDriver(driver, issued)))
             .getChapterByUrl("/g/1/abc/")
 
         val plan = driver.queryPlan(issued.single())

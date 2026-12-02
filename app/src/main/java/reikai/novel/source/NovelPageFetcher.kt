@@ -60,7 +60,7 @@ class NovelPageFetcher(
         val parsed = fetch.details(novel.url, url, html).toNovel(sourceId = source.id, favorite = novel.favorite)
         // A novel with no chapters yet has nothing to walk from, and its page selector needs the count.
         val details = if (chapterRepo.getByNovelId(novel.id).isEmpty()) parsed else parsed.withoutPageCount()
-        storeRefreshedNovel(novel, details, novelRepo, libraryPreferences, novelDownloadManager(), coverCache)
+        val _ = storeRefreshedNovel(novel, details, novelRepo, libraryPreferences, novelDownloadManager(), coverCache)
         true
     } ?: false
 

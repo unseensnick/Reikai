@@ -6,5 +6,6 @@ package reikai.domain.db
  * tests passing against an engine that writes nothing.
  */
 object PassThroughTransactions : Transactions {
+    @IgnorableReturnValue
     override suspend fun <T> run(block: suspend () -> T): T = block()
 }

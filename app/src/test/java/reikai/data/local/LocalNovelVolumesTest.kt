@@ -134,7 +134,7 @@ class LocalNovelVolumesTest {
         val novelSources = mockk<NovelSourceManager>()
         coEvery { novelSources.get(LocalNovelSource.ID) } returns source
         refresh = { id ->
-            refreshNovelFromSource(
+            val _ = refreshNovelFromSource(
                 novels.getById(id)!!,
                 source,
                 chapters,
@@ -256,7 +256,7 @@ class LocalNovelVolumesTest {
         book("Kept/Kept 2.epub")
         refresh(KEPT)
         markRead("Kept", "Kept 2.epub")
-        onApp { combine.splitOut(StoredType.NOVELS, series(KEPT), listOf("Kept 2.epub"), "Split") }
+        val _ = onApp { combine.splitOut(StoredType.NOVELS, series(KEPT), listOf("Kept 2.epub"), "Split") }
         val split = novels.getByUrlAndSource("Split", LocalNovelSource.ID)!!.id
 
         onApp { combine.handBack(StoredType.NOVELS, listOf(split)) }
@@ -333,7 +333,7 @@ class LocalNovelVolumesTest {
         book("Kept/Kept 2.epub")
         refresh(KEPT)
         markRead("Kept", "Kept 2.epub")
-        onApp { combine.deleteVolumes(StoredType.NOVELS, KEPT, listOf("Kept 2.epub")) }
+        val _ = onApp { combine.deleteVolumes(StoredType.NOVELS, KEPT, listOf("Kept 2.epub")) }
         book("Kept/Kept 2.epub")
 
         refresh(KEPT)
@@ -374,7 +374,7 @@ class LocalNovelVolumesTest {
             "Kept",
             listOf("Kept 1.epub" to "1", "Other/Other 1.epub" to "2"),
         )
-        onApp { combine.organizeFiles(StoredType.NOVELS, series(KEPT), names) }
+        val _ = onApp { combine.organizeFiles(StoredType.NOVELS, series(KEPT), names) }
 
         val undone = onApp { move.undo() }
 

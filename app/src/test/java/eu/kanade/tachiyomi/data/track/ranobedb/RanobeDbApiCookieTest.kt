@@ -56,7 +56,7 @@ class RanobeDbApiCookieTest {
             .build()
         val ranobeDb = mockk<RanobeDb> { every { restoreToken() } returns "token-of-this-account" }
 
-        runCatching {
+        val _ = runCatching {
             RanobeDbApi(RanobeDbInterceptor(ranobeDb), client, AppBindings.providesJson()).deleteSeriesListEntry(1L)
         }
         reached shouldBe listOf("host lookup")

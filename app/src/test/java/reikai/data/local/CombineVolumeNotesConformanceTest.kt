@@ -92,7 +92,7 @@ class CombineVolumeNotesConformanceTest(private val type: StoredType) {
     @Test
     fun `adding more volumes later does not refill a volume note emptied since`() = runTest {
         world.setSeriesNotes(KEPT, "Kept notes")
-        combined()
+        val _ = combined()
         world.volumes.setNotes(type, "Kept", keptVolume(1), "")
 
         world.onApp { world.combine.combine(type, world.series(KEPT), listOf(world.series(THIRD))) }

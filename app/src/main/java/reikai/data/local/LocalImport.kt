@@ -365,7 +365,9 @@ class LocalImport(
         }
         // Nothing copied, every file skipped or failed, so the series was not imported to.
         if (copied == 0) {
-            if (made) folder.deleteIfEmpty(context)
+            if (made) {
+                val _ = folder.deleteIfEmpty(context)
+            }
             return null
         }
         // Stored either way, since each type's details page opens by row id; a series with no row offers no Open.
@@ -442,7 +444,7 @@ class LocalImport(
                             title = path
                         }.toDomainManga(LocalSource.ID),
                     )
-                updateMangaFromRemote(stored, fetchDetails = true, fetchChapters = true, manualFetch = true)
+                val _ = updateMangaFromRemote(stored, fetchDetails = true, fetchChapters = true, manualFetch = true)
                     .getOrThrow()
                 if (favorite && mangaAdder.addToBatch(stored.id, categoryIds) == AddOutcome.Failed) {
                     throw NotAddedException()
@@ -479,7 +481,7 @@ class LocalImport(
         // A new file goes in by the gateway's replace, under an in-flight name until whole, so a kill mid-copy
         // leaves no cut-off book in the series and the next import of that name clears what it left.
         if (replacing == null) {
-            folder.replace(context, name, expected, write)
+            val _ = folder.replace(context, name, expected, write)
         } else {
             // A replacing one is written beside it the same way and named by the journaled swap below.
             val target = folder.writeInFlight(context, name, expected, write)
@@ -698,7 +700,7 @@ class LocalImport(
 internal fun ContentResolver.describe(uri: Uri): ImportFile {
     var name: String? = null
     var size = -1L
-    runCatching {
+    val _ = runCatching {
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 name = cursor.getString(0)

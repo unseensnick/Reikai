@@ -88,7 +88,7 @@ class NovelChapterRowWriteTest {
         val id = repository.insert(blank)!!
         val written = blank.copy(id = id).everyColumnChanged()
 
-        repository.update(written)
+        val _ = repository.update(written)
 
         repository.getById(id) shouldBe written
     }
@@ -98,7 +98,7 @@ class NovelChapterRowWriteTest {
         val id = repository.insert(blank)!!
         val written = blank.copy(id = id).everyColumnChanged()
 
-        repository.updateAll(listOf(written))
+        val _ = repository.updateAll(listOf(written))
 
         repository.getById(id) shouldBe written
     }

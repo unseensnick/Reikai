@@ -211,7 +211,7 @@ class FeedViewModel(
 
     fun add(source: BrowseSearchRow, savedSearch: SavedSearch?) {
         viewModelScope.launchIO {
-            feedRepository.insert(source.key, savedSearch?.id, global = true)
+            val _ = feedRepository.insert(source.key, savedSearch?.id, global = true)
             mutableState.update { it.copy(dialog = null) }
         }
     }

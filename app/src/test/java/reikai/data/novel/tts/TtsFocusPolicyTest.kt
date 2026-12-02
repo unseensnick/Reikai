@@ -15,24 +15,24 @@ class TtsFocusPolicyTest {
 
     /** Playing with focus granted. */
     private fun playing() = policy.also {
-        it.onPlayback(TtsPlayback.Playing)
-        it.onRequestResult(granted = true)
+        val _ = it.onPlayback(TtsPlayback.Playing)
+        val _ = it.onRequestResult(granted = true)
     }
 
     /** Paused by [change], as the service leaves it once the controller has paused. */
     private fun pausedBy(change: Change) = playing().also {
-        it.onFocusChange(change)
-        it.onPlayback(TtsPlayback.Paused)
+        val _ = it.onFocusChange(change)
+        val _ = it.onPlayback(TtsPlayback.Paused)
     }
 
     /** The service's tick can run late after the device slept, so a call can end before the timer's pause lands. */
     @Test
     fun `a gain after the sleep timer ran out does not resume`() {
         val policy = TtsFocusPolicy(sleepEnded = { true })
-        policy.onPlayback(TtsPlayback.Playing)
-        policy.onRequestResult(granted = true)
-        policy.onFocusChange(Change.LossTransient)
-        policy.onPlayback(TtsPlayback.Paused)
+        val _ = policy.onPlayback(TtsPlayback.Playing)
+        val _ = policy.onRequestResult(granted = true)
+        val _ = policy.onFocusChange(Change.LossTransient)
+        val _ = policy.onPlayback(TtsPlayback.Paused)
 
         policy.onFocusChange(Change.Gain) shouldBe Response.PauseAndAbandon
     }
@@ -49,15 +49,15 @@ class TtsFocusPolicyTest {
 
     @Test
     fun `a denied request pauses`() {
-        policy.onPlayback(TtsPlayback.Playing)
+        val _ = policy.onPlayback(TtsPlayback.Playing)
 
         policy.onRequestResult(granted = false) shouldBe Response.Pause
     }
 
     @Test
     fun `the pause after a denied request abandons nothing`() {
-        policy.onPlayback(TtsPlayback.Playing)
-        policy.onRequestResult(granted = false)
+        val _ = policy.onPlayback(TtsPlayback.Playing)
+        val _ = policy.onRequestResult(granted = false)
 
         policy.onPlayback(TtsPlayback.Paused) shouldBe Focus.Keep
     }
@@ -76,7 +76,7 @@ class TtsFocusPolicyTest {
     @ParameterizedTest
     @EnumSource(Change::class, names = ["LossTransient", "LossTransientCanDuck"])
     fun `a pause from a transient loss keeps focus`(change: Change) {
-        playing().onFocusChange(change)
+        val _ = playing().onFocusChange(change)
 
         policy.onPlayback(TtsPlayback.Paused) shouldBe Focus.Keep
     }
@@ -90,16 +90,16 @@ class TtsFocusPolicyTest {
     @Test
     fun `a transient loss seen before the pause is still resumed after`() {
         val policy = playing()
-        policy.onFocusChange(Change.LossTransient)
-        policy.onPlayback(TtsPlayback.Playing)
-        policy.onPlayback(TtsPlayback.Paused)
+        val _ = policy.onFocusChange(Change.LossTransient)
+        val _ = policy.onPlayback(TtsPlayback.Playing)
+        val _ = policy.onPlayback(TtsPlayback.Paused)
 
         policy.onFocusChange(Change.Gain) shouldBe Response.Resume
     }
 
     @Test
     fun `the gain resumes only once`() {
-        pausedBy(Change.LossTransient).onFocusChange(Change.Gain)
+        val _ = pausedBy(Change.LossTransient).onFocusChange(Change.Gain)
 
         policy.onFocusChange(Change.Gain) shouldBe Response.Nothing
     }
@@ -116,7 +116,7 @@ class TtsFocusPolicyTest {
 
     @Test
     fun `a user pause during a transient loss cancels the resume`() {
-        pausedBy(Change.LossTransient).onUserPause()
+        val _ = pausedBy(Change.LossTransient).onUserPause()
 
         policy.onFocusChange(Change.Gain) shouldBe Response.Nothing
     }
@@ -129,8 +129,8 @@ class TtsFocusPolicyTest {
     @Test
     fun `a user play and pause during a transient loss cancel the resume`() {
         val policy = pausedBy(Change.LossTransient)
-        policy.onPlayback(TtsPlayback.Playing)
-        policy.onPlayback(TtsPlayback.Paused)
+        val _ = policy.onPlayback(TtsPlayback.Playing)
+        val _ = policy.onPlayback(TtsPlayback.Paused)
 
         policy.onFocusChange(Change.Gain) shouldBe Response.Nothing
     }
@@ -144,7 +144,7 @@ class TtsFocusPolicyTest {
     @Test
     fun `resuming on the gain after a transient loss keeps the focus it has`() {
         val policy = pausedBy(Change.LossTransient)
-        policy.onFocusChange(Change.Gain)
+        val _ = policy.onFocusChange(Change.Gain)
 
         policy.onPlayback(TtsPlayback.Playing) shouldBe Focus.Keep
     }
@@ -156,14 +156,14 @@ class TtsFocusPolicyTest {
 
     @Test
     fun `a gain after a transient then a permanent loss does not resume`() {
-        pausedBy(Change.LossTransient).onFocusChange(Change.Loss)
+        val _ = pausedBy(Change.LossTransient).onFocusChange(Change.Loss)
 
         policy.onFocusChange(Change.Gain) shouldBe Response.Nothing
     }
 
     @Test
     fun `a user pause while playing gives focus back once paused`() {
-        playing().onUserPause()
+        val _ = playing().onUserPause()
 
         policy.onPlayback(TtsPlayback.Paused) shouldBe Focus.Abandon
     }
@@ -176,7 +176,7 @@ class TtsFocusPolicyTest {
     @Test
     fun `a transient loss while paused does not pause again`() {
         val policy = playing()
-        policy.onPlayback(TtsPlayback.Paused)
+        val _ = policy.onPlayback(TtsPlayback.Paused)
 
         policy.onFocusChange(Change.LossTransient) shouldBe Response.Nothing
     }

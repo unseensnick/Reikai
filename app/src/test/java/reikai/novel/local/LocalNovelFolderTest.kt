@@ -94,7 +94,7 @@ class LocalNovelFolderTest {
         )
         val waitedInside = CompletableDeferred<Boolean>()
 
-        source.locked("Saga") {
+        val _ = source.locked("Saga") {
             val other = backgroundScope.async { locks.withSeries(StoredType.NOVELS, "saga") { "moved" } }
             repeat(3) { yield() }
             waitedInside.complete(!other.isCompleted)

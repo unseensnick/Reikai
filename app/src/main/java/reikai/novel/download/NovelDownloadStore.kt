@@ -63,7 +63,7 @@ class NovelDownloadStore(
     suspend fun restore(): List<NovelDownload> {
         // MergedDuplicateDownloads re-points this queue in a migration, which can still be running as the manager
         // that calls this is built
-        Migrator.await()
+        val _ = Migrator.await()
         val objs = preferences.all.values
             .mapNotNull { it as? String }
             .mapNotNull { deserialize(it) }

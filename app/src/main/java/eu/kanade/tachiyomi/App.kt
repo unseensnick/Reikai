@@ -218,10 +218,10 @@ class App :
         // RK --> warm the expensive singletons off the critical path, as the old app module did. Posted,
         // so it runs after onCreate returns. The database opens with the first repository that needs it.
         ContextCompat.getMainExecutor(this).execute {
-            graph.networkHelper
-            graph.sourceManager
-            graph.downloadManager
-            graph.launcherIconState // reads the shown app icon, so a notification posted early wears its logo
+            val _ = graph.networkHelper
+            val _ = graph.sourceManager
+            val _ = graph.downloadManager
+            val _ = graph.launcherIconState // reads the shown app icon, so a notification posted early wears its logo
         }
         // RK <--
 
@@ -233,7 +233,7 @@ class App :
         // RK <--
 
         // RK: restore persisted cover colors for cover-based theming
-        graph.mangaCoverMetadata.load()
+        val _ = graph.mangaCoverMetadata.load()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
@@ -285,7 +285,7 @@ class App :
         initializeMigrator()
         // RK: the upgrade's dedupe leaves download folders to merge by copy, done after migrations, off the main thread
         scope.launchIO {
-            Migrator.await()
+            val _ = Migrator.await()
             graph.localFileJournalReplay.replay() // RK: every local listing waits for it, so it runs first
             graph.mergedDuplicateCarryMigration.carryFolders()
             graph.chapterNameFoldMigration.resumeBackfill() // RK: owed until it finishes, so a kill reruns it

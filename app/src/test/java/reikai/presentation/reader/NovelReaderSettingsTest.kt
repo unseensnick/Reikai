@@ -27,9 +27,9 @@ class NovelReaderSettingsTest {
         val read = EmittingPreferenceStore().also {
             val preferences = NovelPreferences(it)
             preferences.readerPageLayout().set(layout)
-            NovelReaderSettings.read(preferences, ReaderOrientation.DEFAULT.flagValue)
+            val _ = NovelReaderSettings.read(preferences, ReaderOrientation.DEFAULT.flagValue)
         }
-        val watched = EmittingPreferenceStore().also { NovelReaderSettings.watched(NovelPreferences(it)) }
+        val watched = EmittingPreferenceStore().also { val _ = NovelReaderSettings.watched(NovelPreferences(it)) }
 
         // A superset, not equal: the reader watches both modes' tap layouts and reads the one its page layout picks.
         watched.getAll().keys shouldContainAll read.getAll().keys

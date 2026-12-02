@@ -17,9 +17,10 @@ class ReaderKeysTest {
     fun `a reader key asks for its action on release`(code: Int, ctrl: Boolean, rtl: Boolean, expected: Action) {
         val asked = mutableListOf<Action>()
 
-        handleReaderKey(key(code, KeyEvent.ACTION_UP, if (ctrl) KeyEvent.META_CTRL_ON else 0), rtl, held = false) {
-            asked += it
-        }
+        val _ =
+            handleReaderKey(key(code, KeyEvent.ACTION_UP, if (ctrl) KeyEvent.META_CTRL_ON else 0), rtl, held = false) {
+                asked += it
+            }
 
         asked shouldBe listOf(expected)
     }
@@ -70,7 +71,10 @@ class ReaderKeysTest {
     fun `a fresh press ends a hold whose release never came`() {
         val held = HeldKeys()
         val releases = mutableListOf<Unit>()
-        held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) { releases += Unit }
+        val _ = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) {
+            releases +=
+                Unit
+        }
 
         val taken = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN), 1, {}) { releases += Unit }
 
@@ -82,7 +86,10 @@ class ReaderKeysTest {
     fun `the held key's release ends the hold whatever it reads by then`() {
         val held = HeldKeys()
         val releases = mutableListOf<Unit>()
-        held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) { releases += Unit }
+        val _ = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) {
+            releases +=
+                Unit
+        }
 
         val taken = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP), 0, {}) { releases += Unit }
 

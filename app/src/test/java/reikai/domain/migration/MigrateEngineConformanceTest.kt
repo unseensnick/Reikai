@@ -551,7 +551,7 @@ class MigrateEngineConformanceTest {
         val key = engine.entryId(SOURCE).signedKey()
         CoverColors.put(key, COLOR, inLibrary = true)
 
-        engine.migrate(Setup(), replace = true)
+        val _ = engine.migrate(Setup(), replace = true)
         (1L..CoverColors.CAP).forEach { CoverColors.put(BROWSE_BASE + it, COLOR, inLibrary = false) }
 
         CoverColors[key] shouldBe null
@@ -563,7 +563,7 @@ class MigrateEngineConformanceTest {
         val key = engine.entryId(TARGET).signedKey()
         CoverColors.put(key, COLOR, inLibrary = false)
 
-        engine.migrate(Setup(), replace = true)
+        val _ = engine.migrate(Setup(), replace = true)
         (1L..CoverColors.CAP).forEach { CoverColors.put(BROWSE_BASE + it, COLOR, inLibrary = false) }
 
         CoverColors[key] shouldBe COLOR

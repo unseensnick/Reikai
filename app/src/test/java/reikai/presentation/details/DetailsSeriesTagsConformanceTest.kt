@@ -116,7 +116,7 @@ class DetailsSeriesTagsConformanceTest {
     fun `a new alias shows on the open page under its target, keeping the source's spelling`(probe: Probe) = runTest {
         val series = Series()
         probe.opened(this, series) { opened ->
-            opened.settled(opened.anchor)
+            val _ = opened.settled(opened.anchor)
             series.aliases.value = TagAliases(listOf(TagAlias("comedy", "Humour")))
             opened.settled(opened.anchor) { "Humour" in it.labels.orEmpty() }.details.tags
         } shouldBe
@@ -134,7 +134,7 @@ class DetailsSeriesTagsConformanceTest {
     @MethodSource("probes")
     fun `a sibling's new tags reach All with no chapter change`(probe: Probe) = runTest {
         probe.opened(this, Series()) { opened ->
-            opened.settled(opened.anchor)
+            val _ = opened.settled(opened.anchor)
             opened.retagSibling(listOf("Horror"))
             opened.settled(opened.anchor) { "Horror" in it.labels.orEmpty() }.labels
         } shouldBe listOf("Action", "Drama", "Horror")
@@ -291,7 +291,7 @@ class DetailsSeriesTagsConformanceTest {
         /** Stores [tags] (and a [title]) as [id]'s source values, as a details refresh writes them. */
         private suspend fun MangaRepository.retag(id: Long, tags: List<String>, title: String? = null) {
             val manga = getMangaById(id)
-            updateRemote(
+            val _ = updateRemote(
                 MangaRemoteUpdate(
                     id = id,
                     title = title ?: manga.title,

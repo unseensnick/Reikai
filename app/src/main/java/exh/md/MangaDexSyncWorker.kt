@@ -110,7 +110,7 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
 
     override suspend fun doWork(): Result {
         // A WorkManager start has no MainActivity to wait for the migrations first
-        Migrator.await()
+        val _ = Migrator.await()
         val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: return Result.failure()
         return try {
             setForegroundSafely()

@@ -90,7 +90,9 @@ class MarkReadOnSkipConformanceTest {
                     failing = if (step.loads) emptySet() else setOf(target),
                     incognito = if (step.incognito) setOf(manga.source) else emptySet(),
                 ) { model, _ ->
-                    harness.settle(model) { if (step.forward) model.loadNextChapter() else model.loadPreviousChapter() }
+                    harness.settle(model) {
+                        val _ = if (step.forward) model.loadNextChapter() else model.loadPreviousChapter()
+                    }
                     harness.stored(left).read
                 }
             }
@@ -112,7 +114,7 @@ class MarkReadOnSkipConformanceTest {
                 val model = harness.open(novel, left.id)
                 scope.advanceUntilIdle()
 
-                if (step.forward) model.nextChapter() else model.previousChapter()
+                val _ = if (step.forward) model.nextChapter() else model.previousChapter()
                 scope.advanceUntilIdle()
 
                 harness.isRead(left)

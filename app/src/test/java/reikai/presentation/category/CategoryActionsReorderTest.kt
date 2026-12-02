@@ -46,42 +46,42 @@ class CategoryActionsReorderTest {
 
     @Test
     fun `a move to the top puts the category first`() = runTest {
-        actions.reorder(row(n2), 0, ContentType.ALL)
+        val _ = actions.reorder(row(n2), 0, ContentType.ALL)
 
         storedIds() shouldBe listOf(n2, m1, u1, n1, m2)
     }
 
     @Test
     fun `a move past the end puts the category last`() = runTest {
-        actions.reorder(row(m1), Int.MAX_VALUE, ContentType.ALL)
+        val _ = actions.reorder(row(m1), Int.MAX_VALUE, ContentType.ALL)
 
         storedIds() shouldBe listOf(u1, n1, m2, n2, m1)
     }
 
     @Test
     fun `a drag to the top under Novels takes the first shown row's slot`() = runTest {
-        actions.reorder(row(n2), 0, ContentType.NOVELS)
+        val _ = actions.reorder(row(n2), 0, ContentType.NOVELS)
 
         storedIds() shouldBe listOf(m1, n2, u1, m2, n1)
     }
 
     @Test
     fun `a drag under Novels shows the row where it was dropped`() = runTest {
-        actions.reorder(row(n2), 0, ContentType.NOVELS)
+        val _ = actions.reorder(row(n2), 0, ContentType.NOVELS)
 
         shownIds(ContentType.NOVELS) shouldBe listOf(n2, u1, n1)
     }
 
     @Test
     fun `a drag under Manga leaves every novel row in its slot`() = runTest {
-        actions.reorder(row(m1), 2, ContentType.MANGA)
+        val _ = actions.reorder(row(m1), 2, ContentType.MANGA)
 
         storedIds() shouldBe listOf(u1, m2, n1, m1, n2)
     }
 
     @Test
     fun `a universal row dragged under Novels moves only among the rows shown there`() = runTest {
-        actions.reorder(row(u1), Int.MAX_VALUE, ContentType.NOVELS)
+        val _ = actions.reorder(row(u1), Int.MAX_VALUE, ContentType.NOVELS)
 
         storedIds() shouldBe listOf(m1, n1, n2, m2, u1)
     }
@@ -89,16 +89,16 @@ class CategoryActionsReorderTest {
     /** The drag library reports one single-step swap per row crossed, each a separate reorder. */
     @Test
     fun `a step-by-step drag under Novels ends where it was dropped`() = runTest {
-        actions.reorder(row(n2), 1, ContentType.NOVELS)
-        actions.reorder(row(n2), 0, ContentType.NOVELS)
+        val _ = actions.reorder(row(n2), 1, ContentType.NOVELS)
+        val _ = actions.reorder(row(n2), 0, ContentType.NOVELS)
 
         storedIds() shouldBe listOf(m1, n2, u1, m2, n1)
     }
 
     @Test
     fun `a step-by-step drag under Manga ends where it was dropped`() = runTest {
-        actions.reorder(row(m2), 1, ContentType.MANGA)
-        actions.reorder(row(m2), 0, ContentType.MANGA)
+        val _ = actions.reorder(row(m2), 1, ContentType.MANGA)
+        val _ = actions.reorder(row(m2), 0, ContentType.MANGA)
 
         storedIds() shouldBe listOf(m2, m1, n1, u1, n2)
     }

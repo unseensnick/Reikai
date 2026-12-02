@@ -17,21 +17,21 @@ class GenreFilterTest {
     @Test
     fun `a genre in a group is included`() {
         val genres = Genres(listOf(Genre("Action"), Genre("Romance")))
-        FilterList(genres).selectGenre("romance")
+        val _ = FilterList(genres).selectGenre("romance")
         genres.state.map { it.state } shouldBe listOf(Filter.TriState.STATE_IGNORE, Filter.TriState.STATE_INCLUDE)
     }
 
     @Test
     fun `a checkbox of that name is ticked`() {
         val tags = Tags(listOf(Tag("Isekai")))
-        FilterList(tags).selectGenre("Isekai")
+        val _ = FilterList(tags).selectGenre("Isekai")
         tags.state.single().state shouldBe true
     }
 
     @Test
     fun `a select offering that name moves to it`() {
         val status = Status()
-        FilterList(status).selectGenre("completed")
+        val _ = FilterList(status).selectGenre("completed")
         status.state shouldBe 2
     }
 
@@ -51,7 +51,7 @@ class GenreFilterTest {
     fun `only the first filter of that name is turned on`() {
         val first = Genres(listOf(Genre("Drama")))
         val second = Tags(listOf(Tag("Drama")))
-        FilterList(first, second).selectGenre("Drama")
+        val _ = FilterList(first, second).selectGenre("Drama")
         second.state.single().state shouldBe false
     }
 }

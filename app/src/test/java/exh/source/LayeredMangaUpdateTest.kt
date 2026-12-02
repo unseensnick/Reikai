@@ -110,7 +110,7 @@ class LayeredMangaUpdateTest {
     fun `Lanraragi reads its metadata from the archive api`() = runTest {
         val requested = mutableListOf<String>()
 
-        refreshDetails({ Lanraragi(it, mockk(relaxed = true)) }, LANRARAGI_ARCHIVE, requested)
+        val _ = refreshDetails({ Lanraragi(it, mockk(relaxed = true)) }, LANRARAGI_ARCHIVE, requested)
 
         requested shouldContain "/api/archives/$ARCHIVE_ID/metadata"
     }

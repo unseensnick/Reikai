@@ -57,8 +57,8 @@ class NovelDownloadFolderMapOnSafTest {
     /** Nothing here drops the map, so only the retry on a folder that makes nothing gets the write through. */
     @Test
     fun `a write to a source whose folder was deleted outside the app goes through on the first try`() {
-        provider.writeChapter(first, chapter, "<p>one</p>")
-        provider.findNovelDir(first) // the map now holds the source folder
+        val _ = provider.writeChapter(first, chapter, "<p>one</p>")
+        val _ = provider.findNovelDir(first) // the map now holds the source folder
         File(downloads, "src").deleteRecursively()
 
         provider.writeChapter(first.copy(id = 2L, url = "/b", title = "Second"), chapter, "<p>two</p>") shouldBe true
@@ -67,13 +67,13 @@ class NovelDownloadFolderMapOnSafTest {
     /** A delete that took the source folder forgets it, so the next lookup reads the root again (a trusted read). */
     @Test
     fun `deleting a source's last series reads the root again at the next lookup`() {
-        provider.writeChapter(first, chapter, "<p>one</p>")
+        val _ = provider.writeChapter(first, chapter, "<p>one</p>")
         provider.deleteNovel(first)
         var rootListings = 0
         FakeSafProvider.onCall =
             { call, target -> if (call == "queryChildDocuments" && target == downloads) rootListings++ }
 
-        provider.findNovelDir(first)
+        val _ = provider.findNovelDir(first)
 
         (rootListings > 0) shouldBe true
     }

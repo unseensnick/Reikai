@@ -73,7 +73,7 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
                         logcat(LogPriority.ERROR, e) { "Nothing can confirm the install" }
                         // RK <--
                         activeSession?.let { (_, sessionId) ->
-                            runCatching { packageInstaller.abandonSession(sessionId) }
+                            val _ = runCatching { packageInstaller.abandonSession(sessionId) }
                         }
                         // RK: a plain message, as the other installer errors here; the dialog keeps the trace
                         continueQueue(

@@ -133,7 +133,7 @@ class NovelChapterTextLoader(
     private suspend fun retriedSource(sourceId: String): NovelSource? {
         if (!retryMissingPlugin) return null
         retryMissingPlugin = false
-        runCatchingCancellable { installer.retryLoad(sourceId) }
+        val _ = runCatchingCancellable { installer.retryLoad(sourceId) }
         return sourceManager.get(sourceId)
     }
 }

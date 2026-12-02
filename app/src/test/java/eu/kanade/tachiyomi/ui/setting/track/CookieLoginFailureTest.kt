@@ -50,14 +50,18 @@ class CookieLoginFailureTest {
 
     @Test
     fun `a refused sign-in signs the tracker back out`() = runTest {
-        context.cookieLoginFailure(tracker, failingWith(TrackerSignedOutException("Novel Updates")), "session=x")
+        val _ = context.cookieLoginFailure(
+            tracker,
+            failingWith(TrackerSignedOutException("Novel Updates")),
+            "session=x",
+        )
 
         verify { tracker.logout() }
     }
 
     @Test
     fun `a check that times out leaves the site session alone`() = runTest {
-        context.cookieLoginFailure(tracker, failingWith(SocketTimeoutException()), "session=x")
+        val _ = context.cookieLoginFailure(tracker, failingWith(SocketTimeoutException()), "session=x")
 
         verify(exactly = 0) { tracker.logout() }
     }
@@ -71,7 +75,7 @@ class CookieLoginFailureTest {
 
     @Test
     fun `a closed screen leaves the site session alone`() = runTest {
-        runCatching { context.cookieLoginFailure(tracker, failingWith(CancellationException()), "session=x") }
+        val _ = runCatching { context.cookieLoginFailure(tracker, failingWith(CancellationException()), "session=x") }
 
         verify(exactly = 0) { tracker.logout() }
     }

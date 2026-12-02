@@ -62,7 +62,8 @@ class LnPluginInstallerRaceTest {
         val pass = launch { installer.ensureLoaded() }
         passEntered.await()
 
-        val update = launch { installer.installFromUrl(URL, LnInstalledPluginMetadata(pluginId = ID, version = "2")) }
+        val update =
+            launch { val _ = installer.installFromUrl(URL, LnInstalledPluginMetadata(pluginId = ID, version = "2")) }
         advanceUntilIdle()
         release(pass, update)
 
@@ -83,7 +84,7 @@ class LnPluginInstallerRaceTest {
 
         passBehindAnUninstall()
 
-        coVerify(exactly = 1) { harness.loader.download(URL) }
+        coVerify(exactly = 1) { val _ = harness.loader.download(URL) }
     }
 
     /**
@@ -98,7 +99,7 @@ class LnPluginInstallerRaceTest {
         }
         holdThePass()
         passGate.complete(Unit)
-        val reinstall = launch { installer.installFromUrl(URL, LnInstalledPluginMetadata(pluginId = ID)) }
+        val reinstall = launch { val _ = installer.installFromUrl(URL, LnInstalledPluginMetadata(pluginId = ID)) }
         advanceUntilIdle()
         val uninstall = launch { installer.uninstall(ID) }
         advanceUntilIdle()
@@ -116,7 +117,7 @@ class LnPluginInstallerRaceTest {
         val pass = launch { installer.ensureLoaded() }
         passEntered.await()
 
-        val install = launch { installer.installFromUrl(OTHER_URL, LnInstalledPluginMetadata(pluginId = ID)) }
+        val install = launch { val _ = installer.installFromUrl(OTHER_URL, LnInstalledPluginMetadata(pluginId = ID)) }
         advanceUntilIdle()
         release(pass, install)
 
@@ -130,7 +131,7 @@ class LnPluginInstallerRaceTest {
         val pass = launch { installer.ensureLoaded() }
         passEntered.await()
 
-        val install = launch { installer.installFromUrl(OTHER_URL, LnInstalledPluginMetadata(pluginId = ID)) }
+        val install = launch { val _ = installer.installFromUrl(OTHER_URL, LnInstalledPluginMetadata(pluginId = ID)) }
         advanceUntilIdle()
         release(pass, install)
 

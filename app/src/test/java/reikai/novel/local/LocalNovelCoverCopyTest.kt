@@ -17,7 +17,7 @@ class LocalNovelCoverCopyTest {
         listOf(copyName("a.epub", 1), copyName("a.epub", 1) + "123.part", copyName("b.epub", 1))
             .forEach { File(dir, it).writeBytes(byteArrayOf(1)) }
 
-        LocalNovelSource.storeCoverCopy(dir, "S", "a.epub", copyName("a.epub", 2)) { byteArrayOf(2) }
+        val _ = LocalNovelSource.storeCoverCopy(dir, "S", "a.epub", copyName("a.epub", 2)) { byteArrayOf(2) }
 
         dir.list()!!.sorted() shouldBe listOf(copyName("a.epub", 2), copyName("b.epub", 1)).sorted()
     }

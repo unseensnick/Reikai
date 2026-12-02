@@ -32,7 +32,7 @@ class FeedListingConformanceTest {
     fun `a row on a source without Latest fills from Popular`(type: ContentType) = runTest {
         val (provider, row) = feed(type, supportsLatest = false)
 
-        provider.load(row, savedSearch = null)
+        val _ = provider.load(row, savedSearch = null)
 
         fetched shouldBe EntryBrowseListing.Popular
     }
@@ -42,7 +42,7 @@ class FeedListingConformanceTest {
     fun `a row on a source with Latest fills from Latest`(type: ContentType) = runTest {
         val (provider, row) = feed(type, supportsLatest = true)
 
-        provider.load(row, savedSearch = null)
+        val _ = provider.load(row, savedSearch = null)
 
         fetched shouldBe EntryBrowseListing.Latest
     }

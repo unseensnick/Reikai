@@ -142,7 +142,7 @@ class DeleteDuplicatesBehindReaderConformanceTest {
             }
 
         private suspend fun MangaReaderViewModelHarness.nextAndSettle(model: ReaderViewModel) =
-            settle(model) { model.loadNextChapter() }
+            settle(model) { val _ = model.loadNextChapter() }
     }
 
     class NovelProbe : Probe {
@@ -163,9 +163,9 @@ class DeleteDuplicatesBehindReaderConformanceTest {
                 val model = harness.open(novel, one.id)
                 scope.advanceUntilIdle()
 
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
 
                 harness.pendingDeletes.mapTo(mutableSetOf()) { labels.getValue(it.id) }
@@ -195,7 +195,7 @@ class DeleteDuplicatesBehindReaderConformanceTest {
                 val model = harness.open(public, opened.id)
                 scope.advanceUntilIdle()
 
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
 
                 harness.pendingDeletes.mapTo(mutableSetOf()) { labels.getValue(it.id) }

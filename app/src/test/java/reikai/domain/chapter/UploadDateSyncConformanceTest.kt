@@ -98,7 +98,7 @@ class UploadDateSyncConformanceTest {
 
             override suspend fun sync(database: Database, name: String, dated: Boolean, scanlator: String?) {
                 val preferences = LibraryPreferences(InMemoryPreferenceStore())
-                SyncChaptersWithSource(
+                val _ = SyncChaptersWithSource(
                     downloadManager = mockk(relaxed = true),
                     downloadProvider = DownloadProvider(mockk(), mockk(), preferences),
                     chapterRepository = ChapterRepositoryImpl(database),
@@ -146,7 +146,7 @@ class UploadDateSyncConformanceTest {
             }
 
             override suspend fun sync(database: Database, name: String, dated: Boolean, scanlator: String?) {
-                syncChaptersWithNovelSource(
+                val _ = syncChaptersWithNovelSource(
                     listOf(
                         ChapterItem(
                             name = name,

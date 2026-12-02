@@ -28,7 +28,7 @@ class ForwardOnlyPushConformanceTest {
     enum class Type {
         MANGA {
             override suspend fun push(h: Harness) {
-                TrackChapter(
+                val _ = TrackChapter(
                     getTracks = mockk {
                         coEvery { groupIds(any()) } answers { listOf(firstArg()) }
                         coEvery { await(ENTRY_ID) } returns listOf(mangaTrack())
@@ -43,7 +43,7 @@ class ForwardOnlyPushConformanceTest {
         },
         NOVEL {
             override suspend fun push(h: Harness) {
-                TrackNovelChapter(
+                val _ = TrackNovelChapter(
                     getNovelTracks = mockk {
                         coEvery { groupIds(any()) } answers { listOf(firstArg()) }
                         coEvery { awaitGroup(ENTRY_ID) } returns listOf(novelTrack())

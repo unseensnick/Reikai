@@ -212,7 +212,7 @@ class ChapterPushConformanceTest {
     fun `a push the tracker refuses is still queued for retry`(type: Type) = runTest {
         val h = Harness(RATE_LIMITED)
 
-        type.push(h)()
+        val _ = type.push(h)()
 
         verify { type.store(h).add(TRACK_ID, CHAPTER) }
     }
@@ -231,7 +231,7 @@ class ChapterPushConformanceTest {
     fun `a push that lands clears its queued retry`(type: Type) = runTest {
         val h = Harness(failure = null)
 
-        type.push(h)()
+        val _ = type.push(h)()
 
         verify { type.store(h).remove(TRACK_ID) }
     }
@@ -246,7 +246,7 @@ class ChapterPushConformanceTest {
     fun `a queued retry pushes only the row it queued`(type: Type) = runTest {
         val h = Harness(failure = null)
 
-        type.retry(h)()
+        val _ = type.retry(h)()
 
         h.pushedTrackIds shouldBe listOf(TRACK_ID)
     }

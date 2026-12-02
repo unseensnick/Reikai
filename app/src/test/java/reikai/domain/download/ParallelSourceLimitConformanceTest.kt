@@ -144,9 +144,9 @@ class ParallelSourceLimitConformanceTest {
                 url = "u${manga.id}",
                 name = "Ch",
             )
-            downloader.queueChapters(manga, listOf(chapter), autoStart = false)
+            val _ = downloader.queueChapters(manga, listOf(chapter), autoStart = false)
         }
-        downloader.start()
+        val _ = downloader.start()
         advanceUntilIdle()
         downloader.stop()
         advanceUntilIdle()

@@ -349,26 +349,34 @@ class GroupChapterSettingsConformanceTest {
         override suspend fun seed(id: Long, descending: Boolean) {
             driver.seedManga(id, chapterId = id * 10)
             val direction = if (descending) Manga.CHAPTER_SORT_DESC else Manga.CHAPTER_SORT_ASC
-            mangas.update(MangaUpdate(id) { chapterFlags = direction })
-            mangas.update(MangaUpdate(id) { viewerFlags = if (descending) OWNER_ROTATION else SIBLING_ROTATION })
+            val _ = mangas.update(MangaUpdate(id) { chapterFlags = direction })
+            val _ = mangas.update(
+                MangaUpdate(id) {
+                    viewerFlags = if (descending) OWNER_ROTATION else SIBLING_ROTATION
+                },
+            )
         }
 
         override suspend fun viewerFlagsOf(id: Long) = mangas.getMangaById(id).viewerFlags
 
         override suspend fun setRotation(id: Long, flag: Long) {
-            mangas.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
+            val _ = mangas.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
         }
 
         override suspend fun setInLibrary(id: Long, inLibrary: Boolean) {
-            mangas.update(MangaUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary } })
+            val _ = mangas.update(
+                MangaUpdate(id) {
+                    favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary }
+                },
+            )
         }
 
         override suspend fun addBack(id: Long) {
-            adder.confirmAddCategories(id, categoryIds = emptyList())
+            val _ = adder.confirmAddCategories(id, categoryIds = emptyList())
         }
 
         override suspend fun addBackIntoGroupOf(id: Long, pickedId: Long) {
-            adder.addToExistingGroup(mangas.getMangaById(id), listOf(pickedId))
+            val _ = adder.addToExistingGroup(mangas.getMangaById(id), listOf(pickedId))
         }
 
         override suspend fun addUnderTheDefault(id: Long) {
@@ -427,15 +435,19 @@ class GroupChapterSettingsConformanceTest {
         )
 
         override suspend fun setInLibrary(id: Long, inLibrary: Boolean) {
-            novels.update(NovelUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary } })
+            val _ = novels.update(
+                NovelUpdate(id) {
+                    favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary }
+                },
+            )
         }
 
         override suspend fun addBack(id: Long) {
-            adder.confirmAddCategories(id, categoryIds = emptyList())
+            val _ = adder.confirmAddCategories(id, categoryIds = emptyList())
         }
 
         override suspend fun addBackIntoGroupOf(id: Long, pickedId: Long) {
-            adder.addToExistingGroup(id, listOf(pickedId))
+            val _ = adder.addToExistingGroup(id, listOf(pickedId))
         }
 
         override suspend fun addUnderTheDefault(id: Long) {
@@ -464,7 +476,7 @@ class GroupChapterSettingsConformanceTest {
         override suspend fun viewerFlagsOf(id: Long) = novels.getById(id)!!.viewerFlags
 
         override suspend fun setRotation(id: Long, flag: Long) {
-            novels.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
+            val _ = novels.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
         }
 
         private suspend fun shown(openedId: Long, memberIds: List<Long>) =

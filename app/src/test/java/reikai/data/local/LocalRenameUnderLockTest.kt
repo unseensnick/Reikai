@@ -86,7 +86,7 @@ class LocalRenameUnderLockTest {
     fun `a refresh started between a rename's disk step and its row step waits and lists the new addresses`() =
         runTest {
             val rows = mutableListOf("Series/Vol 1/Ch 1")
-            listed("Series")
+            val _ = listed("Series")
             val diskDone = CompletableDeferred<Unit>()
             val rowsGo = CompletableDeferred<Unit>()
             val rename = launch {

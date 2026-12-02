@@ -50,7 +50,7 @@ class ExtensionStoreRefreshTest {
         val repository = ExtensionStoreRepositoryImpl(backgroundScope, service, database)
         repository.insertFromPreference(URL, "Store")
 
-        repository.refreshAll()
+        val _ = repository.refreshAll()
 
         database.extension_storeQueries.getAll().awaitAsList() shouldBe emptyList()
     }
@@ -68,7 +68,7 @@ class ExtensionStoreRefreshTest {
         repository.insertFromPreference(URL, "Store")
         repository.insertFromPreference(OTHER_URL, "Other")
 
-        repository.refreshAll()
+        val _ = repository.refreshAll()
 
         namesSeenWhileFetching shouldBe setOf("Store", "Other")
     }
@@ -83,7 +83,7 @@ class ExtensionStoreRefreshTest {
         repository.insertFromPreference(URL, "Store")
         repository.insertFromPreference(OTHER_URL, "Other")
 
-        repository.refreshAll()
+        val _ = repository.refreshAll()
 
         listOf(nameOf(URL), nameOf(OTHER_URL)) shouldBe listOf("Store", "Renamed")
     }

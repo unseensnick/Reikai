@@ -107,10 +107,11 @@ class CollapseNewChaptersTest {
     fun readsOnlyTouchedStitches() = runTest {
         val read = mutableListOf<Long>()
 
-        collapseNewChapters(mapOf(1L to listOf(Row(10))), mapOf(1L to 7L, 2L to 7L, 3L to 8L), { groupId: Long ->
-            read += groupId
-            stitch
-        }) { it.id }
+        val _ =
+            collapseNewChapters(mapOf(1L to listOf(Row(10))), mapOf(1L to 7L, 2L to 7L, 3L to 8L), { groupId: Long ->
+                read += groupId
+                stitch
+            }) { it.id }
 
         read shouldBe listOf(7L)
     }

@@ -53,7 +53,7 @@ class KitsuLibraryEntryResolverTest {
     fun `a row holding the user's entry id heals to the manga and entry ids`() = runTest {
         val track = row(remoteId = soloLevelingEntry, libraryId = 0L)
 
-        resolver.find(track)
+        val _ = resolver.find(track)
 
         (track.remote_id to track.library_id) shouldBe (soloLeveling to soloLevelingEntry)
     }
@@ -67,14 +67,14 @@ class KitsuLibraryEntryResolverTest {
     fun `a row with a null library id heals too`() = runTest {
         val track = row(remoteId = soloLevelingEntry, libraryId = null)
 
-        resolver.find(track)
+        val _ = resolver.find(track)
 
         track.remote_id shouldBe soloLeveling
     }
 
     @Test
     fun `the heal rewrites every stored copy of the bad record`() = runTest {
-        resolver.find(row(remoteId = soloLevelingEntry, libraryId = 0L))
+        val _ = resolver.find(row(remoteId = soloLevelingEntry, libraryId = 0L))
 
         rewrites shouldBe listOf(soloLevelingEntry to soloLeveling)
     }
@@ -83,14 +83,14 @@ class KitsuLibraryEntryResolverTest {
     fun `an entry owned by someone else leaves the row unchanged`() = runTest {
         val track = row(remoteId = strangersEntry, libraryId = 0L)
 
-        resolver.find(track)
+        val _ = resolver.find(track)
 
         (track.remote_id to track.library_id) shouldBe (strangersEntry to 0L)
     }
 
     @Test
     fun `an entry owned by someone else rewrites nothing`() = runTest {
-        resolver.find(row(remoteId = strangersEntry, libraryId = 0L))
+        val _ = resolver.find(row(remoteId = strangersEntry, libraryId = 0L))
 
         rewrites shouldBe emptyList()
     }
@@ -105,21 +105,21 @@ class KitsuLibraryEntryResolverTest {
         )
         val track = row(remoteId = anime, libraryId = 0L)
 
-        resolver.find(track)
+        val _ = resolver.find(track)
 
         track.remote_id shouldBe anime
     }
 
     @Test
     fun `a row with its library id never looks up an entry`() = runTest {
-        resolver.find(row(remoteId = soloLevelingEntry, libraryId = 555L))
+        val _ = resolver.find(row(remoteId = soloLevelingEntry, libraryId = 555L))
 
         entryLookups shouldBe emptyList()
     }
 
     @Test
     fun `a row whose manga is in the library never looks up an entry`() = runTest {
-        resolver.find(row(remoteId = soloLeveling, libraryId = 0L))
+        val _ = resolver.find(row(remoteId = soloLeveling, libraryId = 0L))
 
         entryLookups shouldBe emptyList()
     }
@@ -141,7 +141,7 @@ class KitsuLibraryEntryResolverTest {
 
     @Test
     fun `a metadata read of a row with its library id looks nothing up`() = runTest {
-        resolver.mangaId(row(remoteId = soloLeveling, libraryId = soloLevelingEntry))
+        val _ = resolver.mangaId(row(remoteId = soloLeveling, libraryId = soloLevelingEntry))
 
         entryLookups shouldBe emptyList()
     }

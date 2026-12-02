@@ -112,7 +112,7 @@ class NovelImageFailureTest {
         val a = PngServer(pngOf(10, 10)).also { servers += it }
         val b = PngServer(pngOf(10, 10), failFirst = Int.MAX_VALUE).also { servers += it }
         val (getter, view) = twoPictureGetter(a.url("a"), b.url("b", delayMs = 500))
-        instrumentation.runOnMainSync { getter.startLoading() }
+        instrumentation.runOnMainSync { val _ = getter.startLoading() }
         awaitWhile { !allLanded }
         assertEquals(listOf(2 to 3), retryRanges(view))
     }
@@ -123,7 +123,7 @@ class NovelImageFailureTest {
         val held = PngServer(pngOf(10, 10), held = true).also { servers += it }
         val flaky = PngServer(pngOf(10, 10), failFirst = 1).also { servers += it }
         val (getter, view) = twoPictureGetter(held.url("a"), flaky.url("b"))
-        instrumentation.runOnMainSync { getter.startLoading() }
+        instrumentation.runOnMainSync { val _ = getter.startLoading() }
         awaitWhile { !(retryRanges(view) == listOf(2 to 3) && settled.get() == 1) }
         held.release()
         awaitWhile { started.get() < 2 }
@@ -174,7 +174,7 @@ class NovelImageFailureTest {
                 setSpan(ImageSpan(wrapper), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             before = SpannableStringBuilder(view.text)
-            getter.startLoading()
+            val _ = getter.startLoading()
         }
         var marked = false
         awaitWhile {

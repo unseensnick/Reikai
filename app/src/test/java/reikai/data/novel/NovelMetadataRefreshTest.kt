@@ -111,7 +111,7 @@ class NovelMetadataRefreshTest {
     fun `a progress tick reads no titles unless the notice asks for them`() = runTest {
         refresh(novel(1))
 
-        coVerify(exactly = 0) { notifier.visibleTitles(any()) }
+        coVerify(exactly = 0) { val _ = notifier.visibleTitles(any()) }
     }
 
     @Test

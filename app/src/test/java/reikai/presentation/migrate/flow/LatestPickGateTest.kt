@@ -12,14 +12,14 @@ class LatestPickGateTest {
     @Test
     fun `a later pick for the same key supersedes one still in flight`() {
         val first = gate.begin(1L, "a")!!
-        gate.begin(1L, "b")
+        val _ = gate.begin(1L, "b")
 
         gate.isCurrent(first) shouldBe false
     }
 
     @Test
     fun `the same pick again while it is in flight is refused`() {
-        gate.begin(1L, "a")
+        val _ = gate.begin(1L, "a")
 
         gate.begin(1L, "a").shouldBeNull()
     }
@@ -27,7 +27,7 @@ class LatestPickGateTest {
     @Test
     fun `a pick for another key leaves the first current`() {
         val first = gate.begin(1L, "a")!!
-        gate.begin(2L, "b")
+        val _ = gate.begin(2L, "b")
 
         gate.isCurrent(first) shouldBe true
     }

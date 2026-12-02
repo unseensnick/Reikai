@@ -189,7 +189,7 @@ class MangaMigrationFlowAdapter(
         // Chapters, and only chapters: this source's match still has to be ranked against the other
         // sources' matches by chapter count, but a details fetch here would run for every probed
         // source. That top-up belongs to resolve, which runs once, on the target being committed.
-        runCatchingCancellable { updateMangaFromRemote(local, fetchChapters = true).getOrThrow() }
+        val _ = runCatchingCancellable { updateMangaFromRemote(local, fetchChapters = true).getOrThrow() }
         val chapters = getChaptersByMangaId.await(local.id)
         return local.toCandidate(sourceKey).withChapterCounts(chapters) { it.chapterNumber }
     }
@@ -215,11 +215,11 @@ class MangaMigrationFlowAdapter(
         var chapters = getChaptersByMangaId.await(manga.id)
         val fetched = chapters.isEmpty()
         if (fetched) {
-            runCatchingCancellable { updateMangaFromRemote(manga, fetchChapters = true) }
+            val _ = runCatchingCancellable { updateMangaFromRemote(manga, fetchChapters = true) }
             chapters = getChaptersByMangaId.await(manga.id)
         }
         if (manga.thumbnailUrl == null) {
-            runCatchingCancellable { updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true) }
+            val _ = runCatchingCancellable { updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true) }
         }
         val refreshed = getManga.await(manga.id) ?: manga
         return ResolvedTarget(

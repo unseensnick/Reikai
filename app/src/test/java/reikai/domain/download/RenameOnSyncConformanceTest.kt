@@ -133,7 +133,7 @@ class RenameOnSyncConformanceTest {
 
             private suspend fun sync(database: Database, name: String, downloads: DownloadManager) {
                 val preferences = LibraryPreferences(InMemoryPreferenceStore())
-                SyncChaptersWithSource(
+                val _ = SyncChaptersWithSource(
                     downloadManager = downloads,
                     downloadProvider = DownloadProvider(mockk(), mockk(), preferences),
                     chapterRepository = ChapterRepositoryImpl(database),
@@ -219,7 +219,7 @@ class RenameOnSyncConformanceTest {
             )
 
             private suspend fun sync(database: Database, name: String, downloads: NovelDownloadManager) {
-                syncChaptersWithNovelSource(
+                val _ = syncChaptersWithNovelSource(
                     listOf(ChapterItem(name = name, path = URL, chapterNumber = 5.0)),
                     NovelRepositoryImpl(database).getById(OWNER)!!,
                     NovelChapterRepositoryImpl(database),

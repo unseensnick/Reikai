@@ -90,12 +90,12 @@ internal suspend fun replayReplace(
             check(part.rename(freeName(plan.name, taken))) { "Could not keep ${plan.part}" }
         }
         name != null -> {
-            part?.deleteFile()
-            aside?.deleteFile()
+            val _ = part?.deleteFile()
+            val _ = aside?.deleteFile()
         }
         part != null -> {
             check(part.rename(plan.name)) { "Could not promote ${plan.part}" }
-            aside?.deleteFile()
+            val _ = aside?.deleteFile()
         }
         aside != null -> check(aside.rename(plan.name)) { "Could not put back ${plan.aside}" }
     }

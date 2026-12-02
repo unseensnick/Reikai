@@ -19,7 +19,7 @@ class NovelTapLayoutMigrationTest {
     fun `tap to scroll switched on becomes the top and bottom layout`() = runTest {
         store.getBoolean(DEAD_READER_TAP_TO_SCROLL_KEY, false).set(true)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
 
         novelPreferences.readerTapLayout(paged = false).get() shouldBe NovelTapLayout.THIRDS
     }
@@ -29,7 +29,7 @@ class NovelTapLayoutMigrationTest {
     fun `tap to scroll switched off becomes the disabled layout`() = runTest {
         store.getBoolean(DEAD_READER_TAP_TO_SCROLL_KEY, false).set(false)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
 
         novelPreferences.readerTapLayout(paged = false).get() shouldBe NovelTapLayout.DISABLED
     }
@@ -39,7 +39,7 @@ class NovelTapLayoutMigrationTest {
     fun `tap to scroll switched off is stored rather than left to the default`() = runTest {
         store.getBoolean(DEAD_READER_TAP_TO_SCROLL_KEY, false).set(false)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
 
         novelPreferences.readerTapLayout(paged = false).isSet() shouldBe true
     }
@@ -48,14 +48,14 @@ class NovelTapLayoutMigrationTest {
     fun `the retired switch is cleared once it has been carried over`() = runTest {
         store.getBoolean(DEAD_READER_TAP_TO_SCROLL_KEY, false).set(true)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
 
         store.getBoolean(DEAD_READER_TAP_TO_SCROLL_KEY, false).isSet() shouldBe false
     }
 
     @Test
     fun `an untouched switch leaves the layout at its default`() = runTest {
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 193))
 
         novelPreferences.readerTapLayout(paged = false).isSet() shouldBe false
     }

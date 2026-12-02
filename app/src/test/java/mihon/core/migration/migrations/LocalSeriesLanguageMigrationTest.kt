@@ -47,7 +47,7 @@ class LocalSeriesLanguageMigrationTest {
                 mockk()
             }
         }
-        LocalSeriesLanguageMigration(mangas, novels, update, localNovels, this)
+        val _ = LocalSeriesLanguageMigration(mangas, novels, update, localNovels, this)
             .invoke(MigrationContext(dryrun = false, previousVersion = 205))
         advanceUntilIdle()
     }

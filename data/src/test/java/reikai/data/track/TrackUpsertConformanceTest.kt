@@ -83,7 +83,7 @@ class TrackUpsertConformanceTest {
         ) {
             override suspend fun upsertAndReadIds(database: Database, lastChapterRead: Double): List<Long> {
                 val repository = NovelTrackRepositoryImpl(database)
-                repository.upsert(
+                val _ = repository.upsert(
                     NovelTrack(
                         id = 0, novelId = 1, trackerId = 2, remoteId = 3, libraryId = null, title = "T",
                         lastChapterRead = lastChapterRead, totalChapters = 0, status = 1, score = 0.0,

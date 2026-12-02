@@ -17,7 +17,7 @@ class RunSources(private val installer: LnPluginInstaller, private val sourceMan
 
     private suspend fun reloaded(sourceId: String): NovelSource? {
         if (installer.failures.value.values.none { it.pluginId == sourceId } || !retried.add(sourceId)) return null
-        runCatchingCancellable { installer.retryLoad(sourceId) }
+        val _ = runCatchingCancellable { installer.retryLoad(sourceId) }
         return sourceManager.get(sourceId)
     }
 }

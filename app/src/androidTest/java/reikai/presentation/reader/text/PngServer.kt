@@ -48,7 +48,7 @@ internal class PngServer(
         Thread {
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: continue
-                Thread { runCatching { answer(client) } }.apply { isDaemon = true }.start()
+                Thread { val _ = runCatching { answer(client) } }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
     }

@@ -62,17 +62,17 @@ class FeedSavedSearchRepositoryTest {
 
     @Test
     fun `global rows and a source's own rows do not see each other`() = runTest {
-        repository.insert(mangaSource, savedSearchId = null, global = true)
-        repository.insert(mangaSource, savedSearchId = null, global = false)
+        val _ = repository.insert(mangaSource, savedSearchId = null, global = true)
+        val _ = repository.insert(mangaSource, savedSearchId = null, global = false)
 
         repository.subscribeGlobal().first().map { it.global } shouldBe listOf(true)
     }
 
     @Test
     fun `each added row takes the next feed order`() = runTest {
-        repository.insert(novelSource, savedSearchId = null, global = true)
+        val _ = repository.insert(novelSource, savedSearchId = null, global = true)
 
-        repository.insert(mangaSource, savedSearchId = null, global = true)
+        val _ = repository.insert(mangaSource, savedSearchId = null, global = true)
 
         repository.getAll().map { it.feedOrder } shouldBe listOf(1L, 2L)
     }
@@ -81,7 +81,7 @@ class FeedSavedSearchRepositoryTest {
     fun `feed order decides the order, not the row id`() = runTest {
         // Written straight to the table, because the repository always appends. Without this the two
         // orderings agree and the ORDER BY is unpinned: rows would read the same either way.
-        repository.insert(novelSource, savedSearchId = null, global = true)
+        val _ = repository.insert(novelSource, savedSearchId = null, global = true)
         driver.execute(
             null,
             "INSERT INTO feed_saved_search(source_key, saved_search, global, feed_order) " +
@@ -94,8 +94,8 @@ class FeedSavedSearchRepositoryTest {
 
     @Test
     fun `counting a feed ignores the other scope`() = runTest {
-        repository.insert(mangaSource, savedSearchId = null, global = true)
-        repository.insert(mangaSource, savedSearchId = null, global = false)
+        val _ = repository.insert(mangaSource, savedSearchId = null, global = true)
+        val _ = repository.insert(mangaSource, savedSearchId = null, global = false)
 
         repository.countGlobal() shouldBe 1L
     }
@@ -127,7 +127,7 @@ class FeedSavedSearchRepositoryTest {
     @Test
     fun `deleting a saved search removes the feed row built on it`() = runTest {
         val searchId = savedSearches.insert(novelSource, "Completed", null, null)
-        repository.insert(novelSource, savedSearchId = searchId, global = true)
+        val _ = repository.insert(novelSource, savedSearchId = searchId, global = true)
 
         savedSearches.delete(searchId)
 
@@ -137,8 +137,8 @@ class FeedSavedSearchRepositoryTest {
     @Test
     fun `deleting a saved search leaves a plain listing row alone`() = runTest {
         val searchId = savedSearches.insert(novelSource, "Completed", null, null)
-        repository.insert(novelSource, savedSearchId = searchId, global = true)
-        repository.insert(novelSource, savedSearchId = null, global = true)
+        val _ = repository.insert(novelSource, savedSearchId = searchId, global = true)
+        val _ = repository.insert(novelSource, savedSearchId = null, global = true)
 
         savedSearches.delete(searchId)
 
@@ -173,8 +173,8 @@ class FeedSavedSearchRepositoryTest {
         val ongoing = savedSearches.insert(mangaSource, "Ongoing", null, null)
         val done = savedSearches.insert(mangaSource, "Done", null, null)
 
-        repository.insert(mangaSource, savedSearchId = ongoing, global = true)
-        repository.insert(mangaSource, savedSearchId = done, global = true)
+        val _ = repository.insert(mangaSource, savedSearchId = ongoing, global = true)
+        val _ = repository.insert(mangaSource, savedSearchId = done, global = true)
 
         repository.getAll() shouldHaveSize 2
     }

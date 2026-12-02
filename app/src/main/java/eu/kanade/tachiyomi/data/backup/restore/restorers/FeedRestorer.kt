@@ -29,7 +29,7 @@ class FeedRestorer(
     ) {
         if (backupSavedSearches.isEmpty() && backupFeedRows.isEmpty()) return
 
-        backupSavedSearches.forEach { resolve(it) }
+        backupSavedSearches.forEach { val _ = resolve(it) }
 
         // Restored in the order they were arranged in, since the row's own number cannot be kept:
         // insert assigns the next one, so the sequence is what carries the order across.
@@ -41,7 +41,7 @@ class FeedRestorer(
             val savedSearchId = row.savedSearch?.let { resolve(it) }
             // The repository returns the existing row rather than adding a second one like it, so a
             // file restored twice, or one carrying the same row twice, lands it once.
-            feedRepository.insert(sourceKey, savedSearchId, row.global)
+            val _ = feedRepository.insert(sourceKey, savedSearchId, row.global)
         }
     }
 

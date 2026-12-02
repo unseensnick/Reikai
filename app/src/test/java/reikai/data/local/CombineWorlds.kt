@@ -106,6 +106,7 @@ internal abstract class CombineWorld(val type: StoredType, protected val context
     lateinit var import: LocalImport
 
     /** Builds the world with series [ids] (id to folder), each with its first volume, listed. */
+    @IgnorableReturnValue
     abstract suspend fun open(tmp: TemporaryFolder, ids: Map<Long, String>)
 
     /** The key of volume [n] in [folder]'s own series. */
@@ -140,6 +141,7 @@ internal abstract class CombineWorld(val type: StoredType, protected val context
     suspend fun changeOwnersBehindUndo() = driver.exec("DELETE FROM local_volume_owner")
 
     /** [work] on the app, which runs on the test's virtual dispatchers; a stall fails by name. */
+    @IgnorableReturnValue
     suspend fun <T> onApp(work: suspend () -> T): T = withTimeout(20_000) { work() }
 
     protected suspend fun openDatabase() {
@@ -158,6 +160,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
     private lateinit var refresh: UpdateMangaFromRemote
     private lateinit var mangaRepository: MangaRepositoryImpl
 
+    @IgnorableReturnValue
     override suspend fun open(tmp: TemporaryFolder, ids: Map<Long, String>) {
         FakeSafProvider.install(context, tmp.root)
         local = tmp.newFolder("Reikai", "local")
@@ -308,7 +311,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
     }
 
     private suspend fun relist(id: Long) {
-        refresh(mangaRepository.getMangaById(id), fetchChapters = true).getOrThrow()
+        val _ = refresh(mangaRepository.getMangaById(id), fetchChapters = true).getOrThrow()
     }
 }
 
@@ -317,6 +320,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
     private lateinit var refresh: suspend (Long) -> Unit
     private lateinit var novels: NovelRepositoryImpl
 
+    @IgnorableReturnValue
     override suspend fun open(tmp: TemporaryFolder, ids: Map<Long, String>) {
         openBooksInMemory()
         FakeSafProvider.install(context, tmp.root)
@@ -341,7 +345,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
         val novelSources = mockk<NovelSourceManager>()
         coEvery { novelSources.get(LocalNovelSource.ID) } returns source
         refresh = { id ->
-            refreshNovelFromSource(
+            val _ = refreshNovelFromSource(
                 novels.getById(id)!!,
                 source,
                 chapters,
@@ -441,7 +445,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
     }
 
     override suspend fun setSeriesNotes(id: Long, text: String) {
-        novels.update(NovelUpdate(id) { notes = text })
+        val _ = novels.update(NovelUpdate(id) { notes = text })
     }
 
     override suspend fun seriesNotes(id: Long) = novels.getById(id)!!.notes

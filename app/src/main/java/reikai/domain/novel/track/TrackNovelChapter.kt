@@ -63,7 +63,7 @@ class TrackNovelChapter(
                         try {
                             val refreshed = service.refresh(track.toDbTrack()).toNovelTrack(idRequired = true)!!
                             val pushed = service.pushChapterProgress(refreshed.toDbTrack(), chapterNumber)
-                            upsertNovelTrack.await(pushed.toNovelTrack(idRequired = true)!!)
+                            val _ = upsertNovelTrack.await(pushed.toNovelTrack(idRequired = true)!!)
                             delayedTrackingStore.remove(track.id)
                         } catch (e: Exception) {
                             delayedTrackingStore.add(track.id, chapterNumber)

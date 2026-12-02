@@ -96,12 +96,12 @@ class DownloaderSourceJobTest {
     @Test
     fun `a restarted downloader waits for the canceled one before fetching again`() = runTest {
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         downloader.pause()
-        downloader.start()
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         mostFetchingAtOnce shouldBe 1
@@ -113,8 +113,8 @@ class DownloaderSourceJobTest {
     fun `a source's next chapter starts while the last pages of the current one download`() = runTest {
         fetch = { listOf(Page(0, imageUrl = "$it/0")) }
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first, second), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first, second), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         fetched shouldContain second.url
@@ -125,8 +125,8 @@ class DownloaderSourceJobTest {
         fetch = { listOf(Page(0, imageUrl = "$it/0")) }
         mangaPreferences.downloadChapterDelayMs().set(3_000L)
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first, second), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first, second), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         fetched shouldNotContain second.url
@@ -137,8 +137,8 @@ class DownloaderSourceJobTest {
         fetch = { throw IOException("$it gone") }
         mangaPreferences.downloadChapterDelayMs().set(3_000L)
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first, second), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first, second), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceTimeBy(5_999L)
 
         fetched shouldBe listOf(first.url)
@@ -149,8 +149,8 @@ class DownloaderSourceJobTest {
         fetch = { throw IOException("$it gone") }
         mangaPreferences.downloadChapterDelayMs().set(3_000L)
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first, second), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first, second), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         fetched shouldBe listOf(first.url, second.url)
@@ -160,8 +160,8 @@ class DownloaderSourceJobTest {
     fun `a page limit below one from a restored backup still downloads`() = runTest {
         downloadPreferences.parallelPageLimit.set(0)
         val downloader = downloader()
-        downloader.queueChapters(manga, listOf(first), autoStart = false)
-        downloader.start()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
         testScheduler.advanceUntilIdle()
 
         fetched shouldBe listOf(first.url)

@@ -53,7 +53,7 @@ class DownloadedUnitsTest {
         // downloads must not pay for one: that is what keeps this off every library emission.
         val probed = mutableListOf<Long>()
 
-        downloadedUnitsByGroup(mapOf(7L to rows), setOf(1L)) {
+        val _ = downloadedUnitsByGroup(mapOf(7L to rows), setOf(1L)) {
             probed += it.ownerId
             true
         }
@@ -68,7 +68,7 @@ class DownloadedUnitsTest {
         val library = listOf(1L to 4L, 2L to 0L, 3L to 2L)
         var read: Set<Long>? = null
 
-        downloadedUnitsByGroup(
+        val _ = downloadedUnitsByGroup(
             entries = library,
             membership = mapOf(1L to 7L, 2L to 7L),
             idOf = { it.first },

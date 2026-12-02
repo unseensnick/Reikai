@@ -220,7 +220,7 @@ class NovelImageGetter(
     private fun redraw(wrapper: DrawableWrapper) {
         if (lines[wrapper]?.redraw() == true) return
         lines.remove(wrapper)
-        markLine(wrapper)?.also { lines[wrapper] = it }?.redraw()
+        val _ = markLine(wrapper)?.also { lines[wrapper] = it }?.redraw()
     }
 
     private fun markLine(wrapper: DrawableWrapper): PulseLine? {
@@ -508,8 +508,8 @@ class NovelImageGetter(
                 // Now and once more after the batch that carries the picture sets its text, since a
                 // re-measure holding a copy would bring the span back.
                 val removeRetry = { ((widget as TextView).text as? Spannable)?.removeSpan(this@RetryImageSpan) }
-                removeRetry()
-                spanEdits += { removeRetry() }
+                val _ = removeRetry()
+                spanEdits += { val _ = removeRetry() }
                 queueSwap(wrapper, drawnFrom(landed, wrapper))
                 arrivals.trySend(Unit)
             }

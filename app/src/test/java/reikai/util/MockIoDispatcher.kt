@@ -19,14 +19,24 @@ import mihon.core.migration.Migrator
  */
 fun mockIoDispatcher(dispatcher: CoroutineDispatcher) {
     check(Migrator.scope.isActive)
+    // Every getter is stubbed, the rest with the values read before mocking: an unstubbed one runs mockk's
+    // original-call path, which looks up its Kotlin property, and kotlin-reflect 2.5.0 throws on that for
+    // Dispatchers' @JvmStatic properties (compiled by an older Kotlin).
+    val main = Dispatchers.Main
+    val default = Dispatchers.Default
+    val unconfined = Dispatchers.Unconfined
     mockkStatic(Dispatchers::class)
     every { Dispatchers.IO } returns dispatcher
+    every { Dispatchers.Main } returns main
+    every { Dispatchers.Default } returns default
+    every { Dispatchers.Unconfined } returns unconfined
 }
 
 /**
  * Puts Main on [main] and IO and Default on one dispatcher over its scheduler, so `runTest`, which takes
  * Main's scheduler, drives every launch in virtual time. Undone by [resetVirtualDispatchers].
  */
+@IgnorableReturnValue
 fun virtualDispatchers(main: TestDispatcher = StandardTestDispatcher()): TestDispatcher {
     Dispatchers.setMain(main)
     val background = StandardTestDispatcher(main.scheduler)

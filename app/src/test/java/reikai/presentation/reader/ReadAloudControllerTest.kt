@@ -75,28 +75,28 @@ class ReadAloudControllerTest {
 
     @Test
     fun `play from stopped speaks the first paragraph on screen`() = runTest {
-        playing()
+        val _ = playing()
 
         engine.spoken shouldBe listOf("b")
     }
 
     @Test
     fun `play from stopped highlights the paragraph it speaks`() = runTest {
-        playing()
+        val _ = playing()
 
         surface.highlights.last() shouldBe ReadAloudPosition(1L, 1)
     }
 
     @Test
     fun `paragraphs are spoken whole while sentence highlighting is off`() = runTest {
-        playing()
+        val _ = playing()
 
         engine.bySentence.last() shouldBe false
     }
 
     @Test
     fun `a piece starting does not narrow the mark while sentence highlighting is off`() = runTest {
-        playing()
+        val _ = playing()
 
         act { engine.pieceStarts.last()(0) }
 
@@ -106,7 +106,7 @@ class ReadAloudControllerTest {
     @Test
     fun `sentence highlighting speaks a paragraph one sentence at a time`() = runTest {
         preferences.readerTtsHighlightSentence().set(true)
-        playing()
+        val _ = playing()
 
         engine.bySentence.last() shouldBe true
     }
@@ -115,7 +115,7 @@ class ReadAloudControllerTest {
     fun `sentence highlighting needs the paragraph highlight on`() = runTest {
         preferences.readerTtsHighlightSentence().set(true)
         preferences.readerTtsHighlight().set(false)
-        playing()
+        val _ = playing()
 
         engine.bySentence.last() shouldBe false
     }
@@ -124,7 +124,7 @@ class ReadAloudControllerTest {
     @Test
     fun `a paragraph spoken by sentence is not marked whole before its first sentence starts`() = runTest {
         preferences.readerTtsHighlightSentence().set(true)
-        playing()
+        val _ = playing()
 
         surface.highlights shouldBe emptyList()
     }
@@ -132,7 +132,7 @@ class ReadAloudControllerTest {
     @Test
     fun `a sentence starting marks its range in the paragraph`() = runTest {
         preferences.readerTtsHighlightSentence().set(true)
-        playing()
+        val _ = playing()
 
         act { engine.pieceStarts.last()(0) }
 
@@ -256,21 +256,21 @@ class ReadAloudControllerTest {
 
     @Test
     fun `playing connects the notification controls`() = runTest {
-        playing()
+        val _ = playing()
 
         transport.connects shouldBe 1
     }
 
     @Test
     fun `playing publishes the paragraph and how many the chapter has`() = runTest {
-        playing()
+        val _ = playing()
 
         transport.paragraph shouldBe (1 to 3)
     }
 
     @Test
     fun `the notification's next steps a paragraph on`() = runTest {
-        playing()
+        val _ = playing()
 
         act { transport.onNext() }
 
@@ -308,7 +308,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `the notification's previous steps a paragraph back`() = runTest {
-        playing()
+        val _ = playing()
 
         act { transport.onPrevious() }
 
@@ -319,7 +319,7 @@ class ReadAloudControllerTest {
     @Test
     fun `the notification's seek speaks the paragraph sought`() = runTest {
         surface.firstVisible = ReadAloudPosition(1L, 0)
-        playing()
+        val _ = playing()
 
         act { transport.onSeek(2) }
 
@@ -390,7 +390,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `an engine that fails while being built speaks nothing`() = runTest {
-        playedOnEnginesStarting(false)
+        val _ = playedOnEnginesStarting(false)
 
         engines[0].spoken shouldBe emptyList()
     }
@@ -404,7 +404,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `an engine that fails while being built is shut down`() = runTest {
-        playedOnEnginesStarting(false)
+        val _ = playedOnEnginesStarting(false)
 
         engines[0].shutDown shouldBe true
     }
@@ -437,7 +437,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `finishing a paragraph speaks the next one`() = runTest {
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -446,7 +446,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `finishing a paragraph moves the highlight to the next one`() = runTest {
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -646,7 +646,7 @@ class ReadAloudControllerTest {
     @Test
     fun `a chapter spoken to its end is finished`() = runTest {
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -660,7 +660,7 @@ class ReadAloudControllerTest {
         navigation.after[1L] = 2L
         surface.chapters[2L] = listOf("x", "y")
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -672,7 +672,7 @@ class ReadAloudControllerTest {
         preferences.readerTtsAutoPageAdvance().set(true)
         navigation.after[1L] = 2L
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -681,7 +681,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `each paragraph is saved as speech reaches it`() = runTest {
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -702,7 +702,7 @@ class ReadAloudControllerTest {
     @Test
     fun `the chapter ending clears the highlight`() = runTest {
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -726,7 +726,7 @@ class ReadAloudControllerTest {
         navigation.after[1L] = 2L
         surface.chapters[2L] = listOf("x", "y")
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -752,7 +752,7 @@ class ReadAloudControllerTest {
         preferences.readerTtsAutoPageAdvance().set(true)
         navigation.after[1L] = 2L
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
         transport.stopAtChapterEnd = true
 
         act { engine.finishLast() }
@@ -770,14 +770,14 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a next chapter the renderer lacks is loaded for read aloud`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
 
         navigation.loaded shouldBe listOf(2L)
     }
 
     @Test
     fun `a chapter loaded for read aloud starts once it has loaded`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
 
         act { navigation.complete(2L, listOf("x", "y")) }
 
@@ -787,7 +787,7 @@ class ReadAloudControllerTest {
     /** The renderer's paragraphs are what it highlights, so a renderer holding the chapter by then is spoken from. */
     @Test
     fun `a chapter the renderer came to hold while it loaded is spoken as the renderer shows it`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
         surface.chapters[2L] = listOf("X", "y")
 
         act { navigation.complete(2L, listOf("x", "y")) }
@@ -797,7 +797,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `speech moving on to a loaded chapter tells the reader to follow`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
 
         act { navigation.complete(2L, listOf("x", "y")) }
 
@@ -810,7 +810,7 @@ class ReadAloudControllerTest {
         navigation.after[1L] = 2L
         surface.chapters[2L] = listOf("x", "y")
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -913,7 +913,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a chapter that fails to load says so as it stops`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
 
         meanwhile { navigation.fail(2L) }
 
@@ -922,7 +922,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a chapter that takes too long to load stops playback and says so`() = runTest {
-        endingOnAChapterToLoad()
+        val _ = endingOnAChapterToLoad()
 
         act { advanceTimeBy(91.seconds) }
 
@@ -934,7 +934,7 @@ class ReadAloudControllerTest {
     fun `three paragraphs the voice ends unsaid build the voice again`() = runTest {
         surface.chapters[1L] = listOf("a", "b", "c", "d", "e")
         surface.firstVisible = ReadAloudPosition(1L, 0)
-        playing()
+        val _ = playing()
 
         repeat(3) { act { engine.finishLast(said = false) } }
 
@@ -958,7 +958,7 @@ class ReadAloudControllerTest {
     @Test
     fun `a chapter the voice said none of is not finished`() = runTest {
         surface.firstVisible = ReadAloudPosition(1L, 1)
-        playing()
+        val _ = playing()
 
         repeat(2) { act { engine.finishLast(said = false) } }
 
@@ -969,7 +969,7 @@ class ReadAloudControllerTest {
     fun `a paragraph the voice says resets the count of unsaid ones`() = runTest {
         surface.chapters[1L] = listOf("a", "b", "c", "d", "e")
         surface.firstVisible = ReadAloudPosition(1L, 0)
-        playing()
+        val _ = playing()
 
         repeat(2) { act { engine.finishLast(said = false) } }
         act { engine.finishLast() }
@@ -986,7 +986,7 @@ class ReadAloudControllerTest {
         surface.chapters[2L] = emptyList()
         surface.chapters[3L] = listOf("z")
         surface.firstVisible = ReadAloudPosition(1L, 2)
-        playing()
+        val _ = playing()
 
         act { engine.finishLast() }
 
@@ -1160,7 +1160,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a rate change reaches the engine while speaking`() = runTest {
-        playing()
+        val _ = playing()
 
         act { preferences.readerTtsRate().set(1.5f) }
 
@@ -1169,7 +1169,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a pitch change reaches the engine while speaking`() = runTest {
-        playing()
+        val _ = playing()
 
         act { preferences.readerTtsPitch().set(0.5f) }
 
@@ -1178,7 +1178,7 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a voice change reaches the engine while speaking`() = runTest {
-        playing()
+        val _ = playing()
 
         act { preferences.readerTtsVoice().set("voice") }
 
@@ -1189,7 +1189,7 @@ class ReadAloudControllerTest {
     fun `a saved rate reaches the engine once it starts`() = runTest {
         preferences.readerTtsRate().set(1.5f)
 
-        playing()
+        val _ = playing()
 
         engine.lastRate shouldBe 1.5f
     }
@@ -1198,7 +1198,7 @@ class ReadAloudControllerTest {
     fun `a saved pitch reaches the engine once it starts`() = runTest {
         preferences.readerTtsPitch().set(0.5f)
 
-        playing()
+        val _ = playing()
 
         engine.lastPitch shouldBe 0.5f
     }
@@ -1207,7 +1207,7 @@ class ReadAloudControllerTest {
     fun `a saved voice reaches the engine once it starts`() = runTest {
         preferences.readerTtsVoice().set("voice")
 
-        playing()
+        val _ = playing()
 
         engine.lastVoice shouldBe "voice"
     }

@@ -414,7 +414,7 @@ class NovelTtsService : Service() {
             .setTimeoutAfter(STOPPED_NOTICE_MS)
             .build()
         // Without notification permission there is nowhere to say it, and nothing else to do.
-        runCatching { NotificationManagerCompat.from(this).notify(Notifications.ID_NOVEL_TTS, notice) }
+        val _ = runCatching { NotificationManagerCompat.from(this).notify(Notifications.ID_NOVEL_TTS, notice) }
     }
 
     /** The notification's and the lock screen's title, which name the novel only while content is shown. */

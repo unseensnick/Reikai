@@ -29,7 +29,7 @@ class NovelFontManagerTest {
         val context = mockk<Context> { every { filesDir } returns appFiles }
         val storage = mockk<StorageManager> { every { getFontsDirectory() } returns null }
 
-        NovelFontManager(context, storage, mockk(), mockk()).installed()
+        val _ = NovelFontManager(context, storage, mockk(), mockk()).installed()
 
         mirrored.exists() shouldBe true
     }
@@ -49,7 +49,7 @@ class NovelFontManagerTest {
         manager.warm("Gone.ttf")
         val warmed = lookups
 
-        manager.typeface("Gone.ttf")
+        val _ = manager.typeface("Gone.ttf")
 
         lookups shouldBe warmed
     }
@@ -68,7 +68,7 @@ class NovelFontManagerTest {
         val storage = mockk<StorageManager> { every { getFontsDirectory() } returns folder }
         val manager = NovelFontManager(context, storage, mockk(), mockk())
 
-        manager.localFile("Lora.ttf")
+        val _ = manager.localFile("Lora.ttf")
 
         visibleMidCopy shouldBe false
     }
@@ -93,7 +93,7 @@ class NovelFontManagerTest {
         val storage = mockk<StorageManager> { every { getFontsDirectory() } returns folder }
         val manager = NovelFontManager(context, storage, mockk(), mockk())
 
-        manager.localFile(longName)
+        val _ = manager.localFile(longName)
 
         (workingNames.isNotEmpty() && workingNames.all { it <= DiskUtil.MAX_FILE_NAME_BYTES }) shouldBe true
     }
@@ -116,7 +116,7 @@ class NovelFontManagerTest {
         val context = mockk<Context> { every { filesDir } returns appFiles }
         val storage = mockk<StorageManager> { every { getFontsDirectory() } returns folder }
 
-        NovelFontManager(context, storage, mockk(), mockk()).installed()
+        val _ = NovelFontManager(context, storage, mockk(), mockk()).installed()
 
         working.exists() shouldBe true
     }
@@ -135,7 +135,7 @@ class NovelFontManagerTest {
         val context = mockk<Context> { every { filesDir } returns appFiles }
         val storage = mockk<StorageManager> { every { getFontsDirectory() } returns folder }
 
-        NovelFontManager(context, storage, mockk(), mockk()).installed()
+        val _ = NovelFontManager(context, storage, mockk(), mockk()).installed()
 
         (kept.exists() to removed.exists()) shouldBe (true to false)
     }

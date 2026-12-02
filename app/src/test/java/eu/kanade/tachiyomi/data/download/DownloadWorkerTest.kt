@@ -95,7 +95,7 @@ class DownloadWorkerTest {
 
     @Test
     fun `a resume after a restart waits for the restored queue`() = workerTest { f ->
-        f.downloader.queueState
+        val _ = f.downloader.queueState
         f.startWorker()
         tick()
 

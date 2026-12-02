@@ -142,7 +142,7 @@ class DetailsNumberHintConformanceTest {
             }
 
         override suspend fun dialogSuggestion(scope: TestScope): Double? = open(listOf(NUMBERS)) { model ->
-            model.success { it.numberHints.isNotEmpty() }
+            val _ = model.success { it.numberHints.isNotEmpty() }
             model.showChapterNumberDialog(100L + STRAY)
             (
                 model.success {
@@ -261,7 +261,7 @@ class DetailsNumberHintConformanceTest {
                     harness.chapter(novelId, number, sourceOrder = i.toLong())
                 }[STRAY]
                 val model = harness.openDetails(novelId)
-                model.awaitLoaded { it.chapters.size == 5 }
+                val _ = model.awaitLoaded { it.chapters.size == 5 }
                 model.showChapterNumberDialog(stray.id)
                 val dialog = model.awaitLoaded { it.dialog is NovelDetailsDialog.ChapterNumber }.dialog
                 (dialog as NovelDetailsDialog.ChapterNumber).edit.suggestion

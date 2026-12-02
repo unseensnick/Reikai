@@ -23,7 +23,7 @@ class MigrationCustomInfoFlagMigrationTest {
     fun `a stored manga mask gains the custom info option and keeps the rest`() = runTest {
         sourcePreferences.migrationFlags.set(setOf(MigrationFlag.CHAPTER))
 
-        migrate()
+        val _ = migrate()
 
         sourcePreferences.migrationFlags.get() shouldBe setOf(MigrationFlag.CHAPTER, MigrationFlag.CUSTOM_INFO)
     }
@@ -32,7 +32,7 @@ class MigrationCustomInfoFlagMigrationTest {
     fun `a stored novel mask gains the custom info option and keeps the rest`() = runTest {
         novelPreferences.novelMigrationFlags().set(NovelMigrationFlag.CHAPTER.bit)
 
-        migrate()
+        val _ = migrate()
 
         novelPreferences.novelMigrationFlags().get() shouldBe
             (NovelMigrationFlag.CHAPTER.bit or NovelMigrationFlag.CUSTOM_INFO.bit)
@@ -40,7 +40,7 @@ class MigrationCustomInfoFlagMigrationTest {
 
     @Test
     fun `unstored masks stay unstored, since their defaults carry the option`() = runTest {
-        migrate()
+        val _ = migrate()
 
         listOf(sourcePreferences.migrationFlags.isSet(), novelPreferences.novelMigrationFlags().isSet()) shouldBe
             listOf(false, false)

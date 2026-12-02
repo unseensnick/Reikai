@@ -75,7 +75,7 @@ class MergedTrunkConformanceTest {
         // display choice the stitch does not see. Novels offer no scanlator filter, so theirs are all shown.
         side.entry(id = LARGER, source = 100L, chapters = 10, hidden = 8)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(type, listOf(LARGER, SMALLER))
+        val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
 
         side.libraryPrimary(preferred = emptyList()) shouldBe side.storedLead(preferred = emptyList())
     }
@@ -86,7 +86,7 @@ class MergedTrunkConformanceTest {
         val side = side(type)
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(type, listOf(LARGER, SMALLER))
+        val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
 
         side.libraryPrimary(preferred = listOf(200L)) shouldBe side.storedLead(preferred = listOf(200L))
     }
@@ -99,8 +99,8 @@ class MergedTrunkConformanceTest {
         val side = side(type)
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(type, listOf(LARGER, SMALLER))
-        side.storedLead(preferred = emptyList())
+        val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
+        val _ = side.storedLead(preferred = emptyList())
 
         exec("DELETE FROM ${side.chapterTable} WHERE ${side.ownerColumn} = $LARGER AND ${side.numberColumn} > 2")
 
@@ -117,7 +117,7 @@ class MergedTrunkConformanceTest {
         // make it lead on manga, where the stitch collapses the second copy.
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 6, listedTwice = 6)
-        groups.createGroup(type, listOf(LARGER, SMALLER))
+        val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
 
         val lead = side.storedLead(preferred = emptyList())
         side.libraryPrimary(preferred = emptyList()) shouldBe lead
@@ -130,8 +130,8 @@ class MergedTrunkConformanceTest {
             val side = side(type)
             side.entry(id = LARGER, source = 100L, chapters = 10)
             side.entry(id = SMALLER, source = 200L, chapters = 5)
-            groups.createGroup(type, listOf(LARGER, SMALLER))
-            side.storedLead(preferred = emptyList())
+            val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
+            val _ = side.storedLead(preferred = emptyList())
 
             side.addChapters(id = SMALLER, numbers = 6..15)
 
@@ -146,7 +146,7 @@ class MergedTrunkConformanceTest {
         // As above: a scanlator the user hides is a display choice the ranking does not see.
         side.entry(id = LARGER, source = 100L, chapters = 10, hidden = 8)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(type, listOf(LARGER, SMALLER))
+        val _ = groups.createGroup(type, listOf(LARGER, SMALLER))
 
         side.managedLead(listOf(LARGER, SMALLER)) shouldBe side.storedLead(preferred = emptyList())
     }
@@ -161,9 +161,9 @@ class MergedTrunkConformanceTest {
         side.entryWithNumbers(id = SMALLER, source = 100L, numbers = listOf(1.0, 1.0, 2.0, 3.0, -1.0))
         // 1.1 as a source reports it (a float widened to double) and as a parser reads it: one chapter.
         side.entryWithNumbers(id = LARGER, source = 200L, numbers = listOf(1.1f.toDouble(), 1.1, 2.0))
-        groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
+        val _ = groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
 
-        side.storedLead(preferred = emptyList())
+        val _ = side.storedLead(preferred = emptyList())
 
         savedCounts() shouldBe mapOf(SMALLER to 3L, LARGER to 2L)
     }
@@ -173,11 +173,11 @@ class MergedTrunkConformanceTest {
         val side = MangaSide()
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
-        side.storedLead(preferred = emptyList())
+        val _ = groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
+        val _ = side.storedLead(preferred = emptyList())
 
         side.addChapters(id = SMALLER, numbers = 6..15)
-        side.storedLead(preferred = emptyList())
+        val _ = side.storedLead(preferred = emptyList())
 
         savedCounts() shouldBe mapOf(LARGER to 10L, SMALLER to 15L)
     }
@@ -188,11 +188,11 @@ class MergedTrunkConformanceTest {
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
         side.entry(id = LEAVING, source = 300L, chapters = 3)
-        groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER, LEAVING))
-        side.storedLead(preferred = emptyList())
+        val _ = groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER, LEAVING))
+        val _ = side.storedLead(preferred = emptyList())
 
         exec("UPDATE manga SET user_favorite_at = NULL WHERE id = $LEAVING")
-        side.storedLead(preferred = emptyList())
+        val _ = side.storedLead(preferred = emptyList())
 
         savedCounts() shouldBe mapOf(LARGER to 10L, SMALLER to 5L)
     }
@@ -202,11 +202,11 @@ class MergedTrunkConformanceTest {
         val side = MangaSide()
         side.entry(id = LARGER, source = 100L, chapters = 10)
         side.entry(id = SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
-        side.storedLead(preferred = emptyList())
+        val _ = groups.createGroup(ContentType.MANGA, listOf(LARGER, SMALLER))
+        val _ = side.storedLead(preferred = emptyList())
         side.entry(id = UNSTITCHED_LARGER, source = 100L, chapters = 10)
         side.entry(id = UNSTITCHED_SMALLER, source = 200L, chapters = 5)
-        groups.createGroup(ContentType.MANGA, listOf(UNSTITCHED_LARGER, UNSTITCHED_SMALLER))
+        val _ = groups.createGroup(ContentType.MANGA, listOf(UNSTITCHED_LARGER, UNSTITCHED_SMALLER))
 
         side.libraryLeads(preferred = emptyList()) shouldBe setOf(LARGER, UNSTITCHED_LARGER)
     }

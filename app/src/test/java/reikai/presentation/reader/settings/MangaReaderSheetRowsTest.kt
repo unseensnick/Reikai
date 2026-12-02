@@ -76,7 +76,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `the view renderer offers grayscale`() {
         show(null)
-        openTab("Filters")
+        val _ = openTab("Filters")
 
         compose.onNodeWithText("Grayscale").assertExists()
     }
@@ -85,7 +85,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `the WebGPU renderer offers grayscale`() {
         show(webGpu())
-        openTab("Filters")
+        val _ = openTab("Filters")
 
         compose.onNodeWithText("Grayscale").assertExists()
     }
@@ -93,7 +93,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `the WebGPU renderer offers inverted colours`() {
         show(webGpu())
-        openTab("Filters")
+        val _ = openTab("Filters")
 
         compose.onNodeWithText("Inverted").assertExists()
     }
@@ -119,7 +119,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `WebGPU single page offers disabling double tap`() {
         show(webGpu())
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Disable double tap gestures").assertExists()
     }
@@ -129,7 +129,7 @@ class MangaReaderSheetRowsTest {
         preferences.dualPageView.set(ReaderPreferences.DualPageView.ALWAYS)
 
         show(webGpu())
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Disable double tap gestures").assertExists()
     }
@@ -137,7 +137,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `WebGPU long strip offers disabling double tap`() {
         show(webGpu(continuous = true))
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Disable double tap gestures").assertExists()
     }
@@ -156,7 +156,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `WebGPU paged leaves page transitions to its transition animation`() {
         show(webGpu())
-        openTab("Appearance")
+        val _ = openTab("Appearance")
 
         compose.onNodeWithText("Animate page transitions").assertDoesNotExist()
     }
@@ -164,7 +164,7 @@ class MangaReaderSheetRowsTest {
     @Test
     fun `WebGPU long strip offers page transitions`() {
         show(webGpu(continuous = true))
-        openTab("Appearance")
+        val _ = openTab("Appearance")
 
         compose.onNodeWithText("Animate page transitions").assertExists()
     }

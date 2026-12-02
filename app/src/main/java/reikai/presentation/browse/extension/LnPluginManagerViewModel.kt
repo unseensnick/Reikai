@@ -187,7 +187,7 @@ class LnPluginManagerViewModel(
         if (key in claimed.inProgress) return
         viewModelScope.launchIO {
             try {
-                installer.installFromUrl(url, metadata)
+                val _ = installer.installFromUrl(url, metadata)
             } catch (e: Throwable) {
                 installs.update { it.copy(errors = it.errors + (key to InstallStep.Error.from(e))) }
             } finally {
@@ -219,7 +219,7 @@ class LnPluginManagerViewModel(
                 if (key in claimed.inProgress) return@ExtensionUpdateTask InstallStep.Idle
                 try {
                     onStep(InstallStep.Installing)
-                    installer.installFromUrl(update.entry.url, update.entry.toMetadata())
+                    val _ = installer.installFromUrl(update.entry.url, update.entry.toMetadata())
                     InstallStep.Installed
                 } finally {
                     installs.update { it.copy(inProgress = it.inProgress - key) }

@@ -180,6 +180,6 @@ class NovelTitleRenameHalf : TitleRenameHalf {
             sourceContacts = realTimeSourceContacts(),
         )
 
-        manager.renameNovel(novel, newTitle) { true }
+        val _ = manager.renameNovel(novel, newTitle) { true }
     }
 }

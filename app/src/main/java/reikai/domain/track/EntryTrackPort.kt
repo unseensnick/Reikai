@@ -128,7 +128,7 @@ class EntryTrackPorts(
         override suspend fun search(tracker: Tracker, query: String) = tracker.searchNovel(query)
 
         override suspend fun bind(tracker: Tracker, item: TrackSearch) {
-            addNovelTrack.bind(tracker, item, novelId)
+            val _ = addNovelTrack.bind(tracker, item, novelId)
         }
 
         override suspend fun unbindInGroup(trackerId: Long) = deleteNovelTrack.awaitGroup(novelId, trackerId)

@@ -86,7 +86,7 @@ internal fun ColumnScope.ReaderFiltersPage(filters: ReaderDisplayFilters) {
 
         val colorFilterMode by filters.colorFilterMode.collectAsState()
         SettingsChipRow(MR.strings.pref_color_filter_mode) {
-            ColorFilterMode.mapIndexed { index, it ->
+            ColorFilterMode.forEachIndexed { index, it ->
                 FilterChip(
                     selected = colorFilterMode == index,
                     onClick = { filters.colorFilterMode.set(index) },

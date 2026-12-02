@@ -41,9 +41,9 @@ class ChapterIncognitoTest {
         val asked = mutableListOf<SourceKey?>()
         val incognito = incognito(sources, asked)
 
-        incognito.of(1L)
-        incognito.of(3L)
-        incognito.of(1L)
+        val _ = incognito.of(1L)
+        val _ = incognito.of(3L)
+        val _ = incognito.of(1L)
 
         asked shouldBe listOf(sources.private)
     }

@@ -64,7 +64,7 @@ class SyncChapterProgressWithTrackTest {
     fun `nothing read on either side pushes nothing to the server`() = runTest {
         sync().await(mangaId = 1L, remoteTrack = track(lastChapterRead = 0.0), tracker = server)
 
-        coVerify(exactly = 0) { server.update(any(), any()) }
+        coVerify(exactly = 0) { val _ = server.update(any(), any()) }
     }
 
     @Test
@@ -73,7 +73,7 @@ class SyncChapterProgressWithTrackTest {
             readLocally = setOf(0.0, 1.0),
         ).await(mangaId = 1L, remoteTrack = track(lastChapterRead = 0.0), tracker = server)
 
-        coVerify { server.update(match { it.last_chapter_read == 1.0 }, any()) }
+        coVerify { val _ = server.update(match { it.last_chapter_read == 1.0 }, any()) }
     }
 
     @Test

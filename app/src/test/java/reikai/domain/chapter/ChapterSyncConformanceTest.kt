@@ -68,7 +68,7 @@ class ChapterSyncConformanceTest {
     @EnumSource(Type::class)
     fun `a new chapter on a stored entry is a release`(type: Type) = runTest {
         type.seed(driver)
-        type.sync(database, Listed("/c1", 1.0))
+        val _ = type.sync(database, Listed("/c1", 1.0))
 
         type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0)).foundRelease shouldBe true
     }
@@ -77,7 +77,7 @@ class ChapterSyncConformanceTest {
     @EnumSource(Type::class)
     fun `a chapter re-listed under a removed number is not a release`(type: Type) = runTest {
         type.seed(driver)
-        type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
+        val _ = type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
 
         type.sync(database, Listed("/c2-new", 2.0), Listed("/c1", 1.0)).foundRelease shouldBe false
     }
@@ -87,7 +87,7 @@ class ChapterSyncConformanceTest {
     fun `a new chapter only from an excluded group is not a release`(type: Type) = runTest {
         assumeTrue(type.excludesGroups, "novels have no excluded groups")
         type.seed(driver)
-        type.sync(database, Listed("/c1", 1.0))
+        val _ = type.sync(database, Listed("/c1", 1.0))
 
         type.sync(database, Listed("/c2", 2.0, EXCLUDED), Listed("/c1", 1.0)).foundRelease shouldBe false
     }
@@ -96,7 +96,7 @@ class ChapterSyncConformanceTest {
     @EnumSource(Type::class)
     fun `a new chapter numbered like a read one arrives read and is not reported new`(type: Type) = runTest {
         type.seed(driver)
-        type.sync(database, Listed("/c5-a", 5.0))
+        val _ = type.sync(database, Listed("/c5-a", 5.0))
         type.markRead(driver, "/c5-a")
 
         val synced = type.sync(database, Listed("/c5-b", 5.0), Listed("/c5-a", 5.0))
@@ -109,12 +109,12 @@ class ChapterSyncConformanceTest {
     @EnumSource(Type::class)
     fun `a read chapter marked Never skip marks no new copy of it read`(type: Type) = runTest {
         type.seed(driver)
-        type.sync(database, Listed("/c5-a", 5.0))
+        val _ = type.sync(database, Listed("/c5-a", 5.0))
         type.markRead(driver, "/c5-a")
         val marks = InMemoryChapterCopyMarks()
         marks.set(type.contentType, listOf(ChapterCopyMark(OWNER, "/c5-a", CopyMark.NeverSkip)))
 
-        type.sync(database, Listed("/c5-b", 5.0), Listed("/c5-a", 5.0), copyMarks = marks)
+        val _ = type.sync(database, Listed("/c5-b", 5.0), Listed("/c5-a", 5.0), copyMarks = marks)
 
         type.isRead(database, "/c5-b") shouldBe false
     }
@@ -124,7 +124,7 @@ class ChapterSyncConformanceTest {
     fun `with duplicate marking off, a new chapter numbered like a read one is unread and new`(type: Type) =
         runTest {
             type.seed(driver)
-            type.sync(database, Listed("/c5-a", 5.0))
+            val _ = type.sync(database, Listed("/c5-a", 5.0))
             type.markRead(driver, "/c5-a")
 
             val synced = type.sync(database, Listed("/c5-b", 5.0), Listed("/c5-a", 5.0), markDuplicates = false)
@@ -137,7 +137,7 @@ class ChapterSyncConformanceTest {
     fun `a chapter re-listed under a removed number keeps its read state and is not reported new`(type: Type) =
         runTest {
             type.seed(driver)
-            type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
+            val _ = type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
             type.markRead(driver, "/c2")
 
             val synced = type.sync(database, Listed("/c2-new", 2.0), Listed("/c1", 1.0))

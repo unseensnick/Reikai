@@ -89,7 +89,9 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
                 delay(1.seconds)
                 val issue = networkIssue()
                 val pause = issue?.takeIf { downloader.isRunning || it != networkIssue }
-                if (issue == null && networkIssue != null && downloader.isPaused) downloader.start()
+                if (issue == null && networkIssue != null && downloader.isPaused) {
+                    val _ = downloader.start()
+                }
                 networkIssue = issue
                 pause?.let {
                     downloader.stop(it)

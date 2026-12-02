@@ -44,7 +44,7 @@ class NovelPageFetcherTest {
             every { id } returns "src"
             every { pageFetch } returns fetch
         }
-        NovelPageFetcher(
+        val _ = NovelPageFetcher(
             novelRepo = mockk<NovelRepository> {
                 coEvery { getById(1L) } returns novel
                 coEvery { update(any<NovelUpdate>()) } answers {
@@ -95,7 +95,7 @@ class NovelPageFetcherTest {
             coEvery { downloadChapters(any()) } answers { queued += firstArg<List<NovelChapter>>().map { it.url } }
         }
 
-        NovelPageFetcher(
+        val _ = NovelPageFetcher(
             novelRepo = novels,
             chapterRepo = NovelChapterRepositoryImpl(database),
             sourceManager = mockk<NovelSourceManager>().also {
@@ -148,7 +148,7 @@ class NovelPageFetcherTest {
         val fetcher = textFetcher({ "<p>Text</p>" })
         val announced = async(start = CoroutineStart.UNDISPATCHED) { fetcher.chapterSaved.first() }
 
-        fetcher.useForChapterText(7L, "https://src.example/1/7", "<html/>")
+        val _ = fetcher.useForChapterText(7L, "https://src.example/1/7", "<html/>")
 
         announced.await() shouldBe 7L
     }

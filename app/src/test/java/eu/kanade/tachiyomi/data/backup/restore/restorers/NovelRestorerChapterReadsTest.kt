@@ -63,8 +63,8 @@ class NovelRestorerChapterReadsTest {
     fun `the chapter list is read once`() = runTest {
         restore()
 
-        coVerify(exactly = 1) { chapters.getByNovelId(1L) }
-        coVerify(exactly = 0) { chapters.getByUrlAndNovelId(any(), any()) }
+        coVerify(exactly = 1) { val _ = chapters.getByNovelId(1L) }
+        coVerify(exactly = 0) { val _ = chapters.getByUrlAndNovelId(any(), any()) }
     }
 
     @Test

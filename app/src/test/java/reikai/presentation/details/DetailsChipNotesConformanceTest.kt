@@ -130,8 +130,8 @@ class DetailsChipNotesConformanceTest {
             val mangas = MangaRepositoryImpl(database)
             driver.seedManga(ANCHOR, chapterId = 10L, sourceId = ANCHOR_SOURCE)
             driver.seedManga(SIBLING, chapterId = 20L, sourceId = SIBLING_SOURCE)
-            mangas.update(MangaUpdate(ANCHOR) { notes = ANCHOR_NOTES })
-            mangas.update(MangaUpdate(SIBLING) { notes = SIBLING_NOTES })
+            val _ = mangas.update(MangaUpdate(ANCHOR) { notes = ANCHOR_NOTES })
+            val _ = mangas.update(MangaUpdate(SIBLING) { notes = SIBLING_NOTES })
             val sources = mockk<SourceManager>(relaxed = true) {
                 coEvery { getOrStub(any()) } answers { httpSource(firstArg<Long>()) }
             }
@@ -149,7 +149,7 @@ class DetailsChipNotesConformanceTest {
                         viewed = if (chip) SIBLING else ANCHOR,
                         select = { model.selectSource(SIBLING) }.takeIf { chip },
                         edit = edit,
-                    ) { mangas.update(MangaUpdate(SIBLING) { notes = it }) }
+                    ) { val _ = mangas.update(MangaUpdate(SIBLING) { notes = it }) }
             } finally {
                 // The model stops reading before the database closes.
                 val job = model.viewModelScope.coroutineContext.job

@@ -84,7 +84,7 @@ class GalleryAdderTest {
     fun `adding a gallery already in the library writes no favorite`() = runTest {
         library.put(1L, favorite = true, categories = listOf(5L))
 
-        addGallery()
+        val _ = addGallery()
 
         library.favoriteWrites shouldBe emptyList()
     }
@@ -93,7 +93,7 @@ class GalleryAdderTest {
     fun `a gallery already in the library keeps its categories`() = runTest {
         library.put(1L, favorite = true, categories = listOf(5L))
 
-        addGallery()
+        val _ = addGallery()
 
         library.filed[1L] shouldBe listOf(5L)
     }
@@ -102,7 +102,7 @@ class GalleryAdderTest {
     fun `a new gallery takes the default chapter settings`() = runTest {
         library.put(1L, favorite = false)
 
-        addGallery()
+        val _ = addGallery()
 
         library.chapterDefaultsStamped shouldBe setOf(1L)
     }
@@ -111,7 +111,7 @@ class GalleryAdderTest {
     fun `a new gallery files into the default category`() = runTest {
         library.put(1L, favorite = false)
 
-        addGallery()
+        val _ = addGallery()
 
         library.filed[1L] shouldBe listOf(3L)
     }

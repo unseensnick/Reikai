@@ -127,7 +127,7 @@ class ChapterNumberRecognitionConformanceTest {
             }
 
             override suspend fun sync(database: Database, vararg chapters: Pair<String, String>) {
-                SyncChaptersWithSource(
+                val _ = SyncChaptersWithSource(
                     downloadManager = mockk(relaxed = true),
                     downloadProvider = mockk(relaxed = true),
                     chapterRepository = ChapterRepositoryImpl(database),
@@ -172,7 +172,7 @@ class ChapterNumberRecognitionConformanceTest {
             }
 
             override suspend fun sync(database: Database, vararg chapters: Pair<String, String>) {
-                syncChaptersWithNovelSource(
+                val _ = syncChaptersWithNovelSource(
                     chapters.reversed().map { (url, name) -> ChapterItem(name = name, path = url) },
                     NovelRepositoryImpl(database).getById(OWNER)!!,
                     NovelChapterRepositoryImpl(database),
@@ -189,7 +189,7 @@ class ChapterNumberRecognitionConformanceTest {
 
             override suspend fun markRead(database: Database, url: String) {
                 val repository = NovelChapterRepositoryImpl(database)
-                repository.setReadBulk(listOf(repository.getByNovelId(OWNER).single { it.url == url }.id), true)
+                val _ = repository.setReadBulk(listOf(repository.getByNovelId(OWNER).single { it.url == url }.id), true)
             }
 
             override suspend fun state(database: Database, url: String) =

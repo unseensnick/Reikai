@@ -53,7 +53,7 @@ class DeleteNovelChaptersAfterReadTest {
 
     @Test
     fun `constructing the interactor never builds the download manager`() {
-        DeleteNovelChaptersAfterRead(
+        val _ = DeleteNovelChaptersAfterRead(
             novelPreferences = preferences,
             removableDownloads = removable,
             downloadManager = {

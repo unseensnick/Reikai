@@ -66,7 +66,7 @@ class CategorizedDisplayRestoreTest {
     /** The switch after restoring [backup] where it started as [from], so a case can only pass by moving it. */
     private suspend fun restoredSwitch(backup: Backup, from: Boolean): Boolean {
         libraryPreferences.categorizedDisplaySettings.set(from)
-        restore(backup)
+        val _ = restore(backup)
         return libraryPreferences.categorizedDisplaySettings.get()
     }
 

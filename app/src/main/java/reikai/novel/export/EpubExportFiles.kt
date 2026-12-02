@@ -51,7 +51,7 @@ internal suspend fun UniFile.writeBookOver(context: Context, write: suspend (Out
  * as the manga downloader names its pages, so a failed export again leaves the earlier one readable.
  */
 internal suspend fun UniFile.writeBookNamed(context: Context, name: String, write: suspend (OutputStream) -> Unit) {
-    replace(context, name) { write(it) }
+    val _ = replace(context, name) { write(it) }
 }
 
 /**

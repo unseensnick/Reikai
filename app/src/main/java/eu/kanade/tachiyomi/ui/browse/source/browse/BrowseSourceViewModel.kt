@@ -143,11 +143,11 @@ open class BrowseSourceViewModel(
         }
 
         // RK: shared with the novel catalogue, which owes the same invariant.
-        displayModePreference.trackDisplayMode(viewModelScope) { mode ->
+        val _ = displayModePreference.trackDisplayMode(viewModelScope) { mode ->
             state.update { it.copy(displayMode = mode) }
         }
         // RK: the library's column counts, which the shared catalogue grid follows for both types.
-        libraryPreferences.trackBrowseColumns(viewModelScope) { columns ->
+        val _ = libraryPreferences.trackBrowseColumns(viewModelScope) { columns ->
             state.update { it.copy(columns = columns) }
         }
     }

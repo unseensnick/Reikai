@@ -124,7 +124,7 @@ class DownloaderQueueRestoreTest {
         val downloader = downloader()
         testScheduler.advanceUntilIdle()
 
-        downloader.queueChapters(manga, listOf(chapter(4L)), autoStart = false)
+        val _ = downloader.queueChapters(manga, listOf(chapter(4L)), autoStart = false)
         chapterGate.complete(Unit)
         testScheduler.advanceUntilIdle()
 

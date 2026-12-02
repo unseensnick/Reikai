@@ -102,10 +102,10 @@ class NovelDownloadProviderTest {
     @Test
     fun `a write after a source folder appeared outside the app uses that folder`() {
         val plugin = novel.copy(source = "plugin")
-        provider.findNovelDir(plugin)
+        val _ = provider.findNovelDir(plugin)
         File(root, "plugin").mkdirs()
 
-        provider.writeChapter(plugin, chapter, "<p>text</p>")
+        val _ = provider.writeChapter(plugin, chapter, "<p>text</p>")
 
         root.list()!!.toList() shouldBe listOf("plugin")
     }
@@ -129,8 +129,8 @@ class NovelDownloadProviderTest {
             novelPreferences = novelPreferences,
         )
 
-        provider.findNovelDir(novel)
-        provider.findNovelDir(novel)
+        val _ = provider.findNovelDir(novel)
+        val _ = provider.findNovelDir(novel)
 
         listings shouldBe 2
     }
@@ -147,7 +147,7 @@ class NovelDownloadProviderTest {
             novelPreferences = novelPreferences,
         )
 
-        provider.writeChapter(novel, chapter, "<p>text</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
 
         verify(exactly = 0) { unreadable.createDirectory(any()) }
     }
@@ -156,10 +156,10 @@ class NovelDownloadProviderTest {
     @Test
     fun `a renamed source keeps writing into its folder`() {
         val plugin = novel.copy(source = "plugin")
-        provider.writeChapter(plugin, chapter, "<p>one</p>")
+        val _ = provider.writeChapter(plugin, chapter, "<p>one</p>")
         novelPreferences.seenNovelSources().set(mapOf("plugin" to LnSourceIdentity(name = "New Site")))
 
-        provider.writeChapter(plugin, chapter.copy(id = 8L, url = "/c/8", name = "Chapter 8"), "<p>two</p>")
+        val _ = provider.writeChapter(plugin, chapter.copy(id = 8L, url = "/c/8", name = "Chapter 8"), "<p>two</p>")
 
         root.list()!!.toList() shouldBe listOf("plugin [Plugin Site]")
     }
@@ -176,27 +176,27 @@ class NovelDownloadProviderTest {
 
     @Test
     fun `a chapter downloaded again replaces its earlier file and leaves nothing beside it`() {
-        provider.writeChapter(novel, chapter, "<p>old</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>old</p>")
 
-        provider.writeChapter(novel, chapter, "<p>new</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>new</p>")
 
         (provider.readChapter(novel, chapter) to File(root, "src/Old Title").list()!!.size) shouldBe ("<p>new</p>" to 1)
     }
 
     @Test
     fun `a renamed novel keeps its downloaded chapters`() {
-        provider.writeChapter(novel, chapter, "<p>text</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
 
-        provider.renameNovel(novel, "New Title")
+        val _ = provider.renameNovel(novel, "New Title")
 
         provider.readChapter(novel.copy(title = "New Title"), chapter) shouldBe "<p>text</p>"
     }
 
     @Test
     fun `a renamed novel leaves no folder under its old title`() {
-        provider.writeChapter(novel, chapter, "<p>text</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
 
-        provider.renameNovel(novel, "New Title")
+        val _ = provider.renameNovel(novel, "New Title")
 
         File(root, "src/Old Title").exists() shouldBe false
     }
@@ -204,7 +204,7 @@ class NovelDownloadProviderTest {
     @Test
     fun `deleting chapters removes each one's file`() {
         val chapters = (1L..3L).map { chapter.copy(id = it, url = "/c/$it", name = "Chapter $it") }
-        chapters.forEach { provider.writeChapter(novel, it, "<p>text</p>") }
+        chapters.forEach { val _ = provider.writeChapter(novel, it, "<p>text</p>") }
 
         provider.deleteChapters(novel, chapters)
 
@@ -214,8 +214,8 @@ class NovelDownloadProviderTest {
     @Test
     fun `deleting chapters leaves the novel's other chapters`() {
         val other = chapter.copy(id = 8L, url = "/c/8", name = "Chapter 8")
-        provider.writeChapter(novel, chapter, "<p>text</p>")
-        provider.writeChapter(novel, other, "<p>kept</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
+        val _ = provider.writeChapter(novel, other, "<p>kept</p>")
 
         provider.deleteChapters(novel, listOf(chapter))
 
@@ -225,7 +225,7 @@ class NovelDownloadProviderTest {
     @Test
     fun `deleting a chapter saved before the non-ASCII setting flipped removes it`() {
         val accented = chapter.copy(name = "Chapitre \u00e9t\u00e9")
-        provider.writeChapter(novel, accented, "<p>text</p>")
+        val _ = provider.writeChapter(novel, accented, "<p>text</p>")
         libraryPreferences.disallowNonAsciiFilenames.set(true)
 
         provider.deleteChapters(novel, listOf(accented))
@@ -240,7 +240,7 @@ class NovelDownloadProviderTest {
         libraryPreferences.disallowNonAsciiFilenames.set(disallowNonAscii)
         libraryPreferences.enableChapterNameHash.set(hash)
         val accented = chapter.copy(name = "Chapitre é 1")
-        provider.writeChapter(novel, accented, "<p>text</p>")
+        val _ = provider.writeChapter(novel, accented, "<p>text</p>")
 
         libraryPreferences.disallowNonAsciiFilenames.set(!disallowNonAscii)
         libraryPreferences.enableChapterNameHash.set(!hash)
@@ -251,10 +251,10 @@ class NovelDownloadProviderTest {
     /** The old copy stays on disk under the name it was written with, so the current name has to win. */
     @Test
     fun `a chapter downloaded again after a setting change reads the new copy`() {
-        provider.writeChapter(novel, chapter, "<p>old</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>old</p>")
         libraryPreferences.enableChapterNameHash.set(true)
 
-        provider.writeChapter(novel, chapter, "<p>new</p>")
+        val _ = provider.writeChapter(novel, chapter, "<p>new</p>")
 
         provider.readChapter(novel, chapter) shouldBe "<p>new</p>"
     }

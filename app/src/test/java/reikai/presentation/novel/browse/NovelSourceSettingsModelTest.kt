@@ -49,7 +49,7 @@ class NovelSourceSettingsModelTest {
     @Test
     fun `saving writes the changed value and leaves an untouched default unstored`() = runTest {
         model.load(settings)
-        model.loaded()
+        val _ = model.loaded()
         model.change("user", JsonPrimitive("me"))
 
         model.saved()
@@ -62,7 +62,7 @@ class NovelSourceSettingsModelTest {
     fun `saving a setting changed back to its stored value writes nothing`() = runTest {
         stored["user"] = JsonPrimitive("saved")
         model.load(settings)
-        model.loaded()
+        val _ = model.loaded()
         model.change("user", JsonPrimitive("other"))
         model.change("user", JsonPrimitive("saved"))
         stored.clear()
@@ -76,7 +76,7 @@ class NovelSourceSettingsModelTest {
     fun `reopening drops an unsaved change`() = runTest {
         stored["user"] = JsonPrimitive("saved")
         model.load(settings)
-        model.loaded()
+        val _ = model.loaded()
         model.change("user", JsonPrimitive("unsaved"))
 
         model.load(settings)

@@ -228,7 +228,7 @@ abstract class HideEngine(private val type: StoredType) {
     abstract suspend fun leave(id: Long)
 
     suspend fun group(vararg ids: Long) {
-        merges.createGroup(type.contentType, ids.toList())
+        val _ = merges.createGroup(type.contentType, ids.toList())
     }
 
     suspend fun hide(id: Long) = hiddenRepo.hide(type, listOf(id))
@@ -292,7 +292,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
     override suspend fun hidden() = database.library_hiddenQueries.selectAllManga().awaitAsList().sorted()
 
     override suspend fun leave(id: Long) {
-        MangaRepositoryImpl(database).update(MangaUpdate(id) { favoriteAt = null })
+        val _ = MangaRepositoryImpl(database).update(MangaUpdate(id) { favoriteAt = null })
     }
 }
 
@@ -350,6 +350,6 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
     override suspend fun hidden() = database.library_hiddenQueries.selectAllNovel().awaitAsList().sorted()
 
     override suspend fun leave(id: Long) {
-        novels.update(NovelUpdate(id) { favoriteAt = null })
+        val _ = novels.update(NovelUpdate(id) { favoriteAt = null })
     }
 }

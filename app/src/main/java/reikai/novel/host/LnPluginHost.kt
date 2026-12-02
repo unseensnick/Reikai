@@ -156,7 +156,7 @@ class LnPluginHost(
             setUp(q, scripts)
         } catch (e: Throwable) {
             // On the slot's thread already, so this retires the engine as closeLocked does.
-            runCatching { q.close() }
+            val _ = runCatching { q.close() }
             executor?.shutdown()
             executor = null
             dispatcher = null

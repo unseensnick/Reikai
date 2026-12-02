@@ -55,7 +55,7 @@ class FolderLookupFailureConformanceTest(private val half: Half, private val fai
         File(sourceFolder, "Title").mkdirs()
         FakeSafProvider.failingDocuments += if (failing == Level.SOURCE) sourceFolder else File(sourceFolder, "Title")
 
-        runCatching { half.makeSeriesFolder(context, FakeSafProvider.picked(context, downloads)) }
+        val _ = runCatching { half.makeSeriesFolder(context, FakeSafProvider.picked(context, downloads)) }
 
         (downloads.list()!!.toList() to sourceFolder.list()!!.toList()) shouldBe
             (listOf(half.sourceFolder) to listOf("Title"))
@@ -81,7 +81,7 @@ class FolderLookupFailureConformanceTest(private val half: Half, private val fai
 
         override suspend fun makeSeriesFolder(context: Context, downloads: UniFile) {
             val storage = mockk<StorageManager> { every { getDownloadsDirectory() } returns downloads }
-            DownloadProvider(context, storage, LibraryPreferences(InMemoryPreferenceStore()))
+            val _ = DownloadProvider(context, storage, LibraryPreferences(InMemoryPreferenceStore()))
                 .getMangaDir("Title", StubSource(id = 1L, lang = "en", name = "src"))
                 .getOrThrow()
         }
@@ -105,7 +105,7 @@ class FolderLookupFailureConformanceTest(private val half: Half, private val fai
                 },
             )
             val novel = Novel.create().copy(id = 1L, source = "tachiyomi:1", url = "/n", title = "Title")
-            provider.writeChapter(novel, chapter, "<p>text</p>")
+            val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
         }
 
         private val chapter = NovelChapter(

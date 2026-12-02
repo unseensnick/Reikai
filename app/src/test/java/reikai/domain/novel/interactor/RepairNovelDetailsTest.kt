@@ -181,8 +181,8 @@ class RepairNovelDetailsTest {
             description = "Donor synopsis",
             favoriteAt = Instant.fromEpochMilliseconds(0L).takeIf { donorInLibrary },
         )
-        novels.insert(donor)
-        novels.insert(donor.copy(url = VICTIM, favoriteAt = Instant.fromEpochMilliseconds(0L)))
+        val _ = novels.insert(donor)
+        val _ = novels.insert(donor.copy(url = VICTIM, favoriteAt = Instant.fromEpochMilliseconds(0L)))
         val source = mockk<NovelSource> {
             every { id } returns "src"
             coEvery { parseNovel(any()) } answers {
@@ -216,7 +216,7 @@ class RepairNovelDetailsTest {
             ),
         )
 
-        repair.await()
+        val _ = repair.await()
         return novels.getByUrlAndSource(url, "src")!!
     }
 

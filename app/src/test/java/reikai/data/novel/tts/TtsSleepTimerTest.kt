@@ -78,7 +78,7 @@ class TtsSleepTimerTest {
         sleepTimer.setMinutes(15)
         now += 15 * 60_000L
 
-        sleepTimer.expire()
+        val _ = sleepTimer.expire()
 
         sleepTimer.timer.value shouldBe SleepTimer.Off
     }
@@ -155,7 +155,7 @@ class TtsSleepTimerTest {
     @Test
     fun `the end of chapter timer is taken only once`() {
         sleepTimer.setEndOfChapter()
-        sleepTimer.takeEndOfChapter()
+        val _ = sleepTimer.takeEndOfChapter()
 
         sleepTimer.takeEndOfChapter() shouldBe false
     }

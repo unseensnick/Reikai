@@ -187,7 +187,7 @@ object LibraryDynamicGrouping {
             )
             for (name in names.distinctBy(::normalizeDynamicKey)) {
                 val key = normalizeDynamicKey(name)
-                encodedByKey.getOrPut(key) { name }
+                val _ = encodedByKey.getOrPut(key) { name }
                 idsByKey.getOrPut(key) { mutableListOf() }.add(item.id)
             }
         }

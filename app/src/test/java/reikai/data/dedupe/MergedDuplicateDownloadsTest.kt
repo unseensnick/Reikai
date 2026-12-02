@@ -134,7 +134,7 @@ class MergedDuplicateDownloadsTest {
         runTest {
             val chapter = sourceDir(type).dir(OLD).dir("Chapter 1")
 
-            downloads.carryFolders(listOf(duplicate(type, OLD)))
+            val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
             sourceDir(type).child(KEPT)?.findFile("Chapter 1") shouldBeSameInstanceAs chapter.file
         }
@@ -144,9 +144,9 @@ class MergedDuplicateDownloadsTest {
     fun `a copy titled apart only in letter case takes the survivor's title on a case-blind disk`(type: Type) =
         runTest {
             caseBlind = true
-            sourceDir(type).dir(KEPT.uppercase()).dir("Chapter 1")
+            val _ = sourceDir(type).dir(KEPT.uppercase()).dir("Chapter 1")
 
-            downloads.carryFolders(listOf(duplicate(type, KEPT.uppercase())))
+            val _ = downloads.carryFolders(listOf(duplicate(type, KEPT.uppercase())))
 
             sourceDir(type).names() shouldBe listOf(KEPT)
         }
@@ -155,10 +155,10 @@ class MergedDuplicateDownloadsTest {
     @EnumSource(Type::class)
     fun `a copy titled apart only in letter case merges into the survivor's own folder where both exist`(type: Type) =
         runTest {
-            type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-            type.chapter(sourceDir(type).dir(KEPT.uppercase()), CH2, "old")
+            val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+            val _ = type.chapter(sourceDir(type).dir(KEPT.uppercase()), CH2, "old")
 
-            downloads.carryFolders(listOf(duplicate(type, KEPT.uppercase())))
+            val _ = downloads.carryFolders(listOf(duplicate(type, KEPT.uppercase())))
 
             type.read(sourceDir(type).dir(KEPT), CH2) shouldBe "old"
         }
@@ -166,9 +166,9 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `copies that shared a title leave their one folder as it was`(type: Type) = runTest {
-        sourceDir(type).dir(KEPT).dir("Chapter 1")
+        val _ = sourceDir(type).dir(KEPT).dir("Chapter 1")
 
-        downloads.carryFolders(listOf(duplicate(type, KEPT)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, KEPT)))
 
         sourceDir(type).names() shouldBe listOf(KEPT)
     }
@@ -177,9 +177,9 @@ class MergedDuplicateDownloadsTest {
     @EnumSource(Type::class)
     fun `the survivor's own downloads are kept when a merged-away copy has a folder too`(type: Type) = runTest {
         val kept = sourceDir(type).dir(KEPT).dir("Chapter 1")
-        sourceDir(type).dir(OLD).dir("Chapter 1")
+        val _ = sourceDir(type).dir(OLD).dir("Chapter 1")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         sourceDir(type).child(KEPT)?.findFile("Chapter 1") shouldBeSameInstanceAs kept.file
     }
@@ -187,10 +187,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter only the merged-away copy has moves into the survivor's folder`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(KEPT), CH2) shouldBe "old"
     }
@@ -198,10 +198,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter both copies have keeps the survivor's download`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH1, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(KEPT), CH1) shouldBe "kept"
     }
@@ -209,10 +209,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter both copies have stays in the merged-away folder`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH1, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(OLD), CH1) shouldBe "old"
     }
@@ -220,10 +220,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a merged-away folder the merge emptied is set aside under a hidden name`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         sourceDir(type).names().sorted() shouldBe listOf(".moved-$OLD", KEPT)
     }
@@ -231,11 +231,11 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a merged-away folder with a chapter left in it is kept`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH1, "old")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "old")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         sourceDir(type).names() shouldContainExactlyInAnyOrder listOf(KEPT, OLD)
     }
@@ -243,11 +243,11 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a copy that fails part way leaves the merged-away chapter in place`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         writes = Writes.FAIL
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(OLD), CH2) shouldBe "old"
     }
@@ -255,11 +255,11 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a copy that came out short leaves the merged-away chapter in place`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         writes = Writes.SHORT
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(OLD), CH2) shouldBe "old"
     }
@@ -267,11 +267,11 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a copy that came out short is not left in the survivor's folder`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         writes = Writes.SHORT
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         sourceDir(type).dir(KEPT).names() shouldBe listOf(type.entryName(CH1))
     }
@@ -279,13 +279,13 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a run after a failed copy finishes the merge`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         writes = Writes.FAIL
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
         writes = Writes.OK
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(KEPT), CH2) shouldBe "old"
     }
@@ -294,11 +294,11 @@ class MergedDuplicateDownloadsTest {
     @EnumSource(Type::class)
     fun `a half-made copy an interrupted run left is replaced by a whole one`(type: Type) = runTest {
         val kept = sourceDir(type).dir(KEPT)
-        type.chapter(kept, CH1, "kept")
-        type.leftover(kept, CH2, "o")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(kept, CH1, "kept")
+        val _ = type.leftover(kept, CH2, "o")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         kept.names() shouldContainExactlyInAnyOrder listOf(type.entryName(CH1), type.entryName(CH2))
     }
@@ -307,11 +307,11 @@ class MergedDuplicateDownloadsTest {
     @EnumSource(Type::class)
     fun `a half-made copy is cleared away even when the survivor has the chapter by now`(type: Type) = runTest {
         val kept = sourceDir(type).dir(KEPT)
-        type.chapter(kept, CH2, "kept")
-        type.leftover(kept, CH2, "o")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(kept, CH2, "kept")
+        val _ = type.leftover(kept, CH2, "o")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         kept.names() shouldBe listOf(type.entryName(CH2))
     }
@@ -319,11 +319,11 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a merged-away folder is left whole when the volume has no room for it`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         freeSpace(0L)
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(OLD), CH2) shouldBe "old"
     }
@@ -331,8 +331,8 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `the carry reports a folder merge it could not finish`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
         writes = Writes.FAIL
 
         downloads.carryFolders(listOf(duplicate(type, OLD))) shouldBe false
@@ -341,8 +341,8 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter left in place because the survivor has it counts as finished`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH1, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "old")
 
         downloads.carryFolders(listOf(duplicate(type, OLD))) shouldBe true
     }
@@ -350,10 +350,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `the download index is rebuilt once a chapter was merged in`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
-        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        val _ = type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH2, "old")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         when (type) {
             Type.MANGA -> verify { downloadCache.invalidateCache() }
@@ -364,9 +364,9 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `the download index is rebuilt once a folder moved`(type: Type) = runTest {
-        sourceDir(type).dir(OLD).dir("Chapter 1")
+        val _ = sourceDir(type).dir(OLD).dir("Chapter 1")
 
-        downloads.carryFolders(listOf(duplicate(type, OLD)))
+        val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         when (type) {
             Type.MANGA -> verify { downloadCache.invalidateCache() }
@@ -377,9 +377,9 @@ class MergedDuplicateDownloadsTest {
     /** Only manga looks its source up, and that waits for extensions to load, so it must not happen for nothing. */
     @Test
     fun `a manga whose copies shared a title does not wait for its source`() = runTest {
-        downloads.carryFolders(listOf(duplicate(Type.MANGA, KEPT)))
+        val _ = downloads.carryFolders(listOf(duplicate(Type.MANGA, KEPT)))
 
-        coVerify(exactly = 0) { sourceManager.getOrStub(any()) }
+        coVerify(exactly = 0) { val _ = sourceManager.getOrStub(any()) }
     }
 
     /** The folders merge by copy on a background pass; the queues are re-pointed in the migration, before restore. */
@@ -450,10 +450,10 @@ class MergedDuplicateDownloadsTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `of two merged-away copies the lower id takes the survivor's title`(type: Type) = runTest {
-        type.chapter(sourceDir(type).dir(OLD), CH1, "lower")
-        type.chapter(sourceDir(type).dir(OTHER), CH1, "higher")
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "lower")
+        val _ = type.chapter(sourceDir(type).dir(OTHER), CH1, "higher")
 
-        downloads.carryFolders(
+        val _ = downloads.carryFolders(
             listOf(
                 MergedDuplicate(type.contentType, DISCARDED + 1, SURVIVOR, OTHER),
                 duplicate(type, OLD),

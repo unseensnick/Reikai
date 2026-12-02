@@ -43,7 +43,7 @@ class MergeGroupRefreshTest {
     @Test
     fun `a failing sibling does not stop the ones after it`() = runTest {
         val refreshed = mutableListOf<String>()
-        refreshMergeGroup(
+        val _ = refreshMergeGroup(
             anchor = { Result.success(Unit) },
             siblings = listOf("broken", "installed"),
             sourceOf = { sources[it] },
@@ -91,7 +91,7 @@ class MergeGroupRefreshTest {
     @Test
     fun `a slow source does not hold up the others`() = runTest {
         val finishedAt = mutableMapOf<String, Long>()
-        refreshMergeGroup(
+        val _ = refreshMergeGroup(
             anchor = {
                 delay(SLOW_MS)
                 Result.success(Unit)

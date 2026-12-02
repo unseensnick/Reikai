@@ -34,8 +34,8 @@ class NovelFavoritedKeysTest {
             driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             Database.Schema.create(driver).await()
             repository = NovelRepositoryImpl(DatabaseBindings.providesDatabase(driver))
-            repository.insert(novel("in-library", favoriteAt = 1L))
-            repository.insert(novel("browsed", favoriteAt = null))
+            val _ = repository.insert(novel("in-library", favoriteAt = 1L))
+            val _ = repository.insert(novel("browsed", favoriteAt = null))
         }
     }
 
@@ -46,7 +46,7 @@ class NovelFavoritedKeysTest {
 
     @Test
     fun `storing a novel outside the library leaves the keys silent`() = runTest {
-        emissionsAcross { repository.insert(novel("another browsed", favoriteAt = null)) }.size shouldBe 1
+        emissionsAcross { val _ = repository.insert(novel("another browsed", favoriteAt = null)) }.size shouldBe 1
     }
 
     @Test
@@ -54,7 +54,7 @@ class NovelFavoritedKeysTest {
         val browsed = repository.getByUrlAndSource("browsed", SOURCE)!!
 
         emissionsAcross {
-            repository.update(NovelUpdate(browsed.id) { favoriteAt = Instant.fromEpochMilliseconds(2L) })
+            val _ = repository.update(NovelUpdate(browsed.id) { favoriteAt = Instant.fromEpochMilliseconds(2L) })
         }
             .last().contains(SOURCE, "browsed") shouldBe true
     }

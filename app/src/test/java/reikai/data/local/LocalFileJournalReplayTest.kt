@@ -76,7 +76,7 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
 
     @Test
     fun `a replace killed with the old book stepped aside promotes the whole copy`() = runTest {
-        journaled()
+        val _ = journaled()
         old.renameTo(aside)
 
         replay().replay()
@@ -86,7 +86,7 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
 
     @Test
     fun `a replace killed before the old book stepped aside keeps it and drops the copy`() = runTest {
-        journaled()
+        val _ = journaled()
 
         replay().replay()
 
@@ -95,7 +95,7 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
 
     @Test
     fun `a replace killed with only the old book left aside puts it back`() = runTest {
-        journaled()
+        val _ = journaled()
         old.renameTo(aside)
         part.delete()
 
@@ -107,7 +107,7 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
     /** Another writer took the name meanwhile, which the replace leaves for its row: each book lists at a free name. */
     @Test
     fun `a replace whose name another writer took meanwhile loses neither the old book nor the copy`() = runTest {
-        journaled()
+        val _ = journaled()
         old.renameTo(aside)
         File(old.parentFile, old.name).writeText("theirs")
 

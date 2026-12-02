@@ -342,7 +342,7 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
 
     override fun open(scheduler: TestCoroutineScheduler) {
         this.scheduler = scheduler
-        actions
+        val _ = actions
     }
 
     override suspend fun queue(ids: List<Long>) = downloadManager.downloadChapters(manga, ids.map(::chapter))
@@ -351,10 +351,10 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
         failing += "u$id"
         queue(listOfNotNull(id, busy))
         // The worker's part, which WorkManager would run.
-        downloader.start()
+        val _ = downloader.start()
         val download = downloadManager.queueState.value.first { it.chapter.id == id }
         awaitProgress { download.statusFlow.first { it == Download.State.ERROR } }
-        if (busy == null) awaitProgress { stopped.await() } else awaitFetches(busy, times = 1)
+        val _ = if (busy == null) awaitProgress { stopped.await() } else awaitFetches(busy, times = 1)
         failing -= "u$id"
         startAsked = false
     }

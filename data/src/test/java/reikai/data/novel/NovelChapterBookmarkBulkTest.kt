@@ -47,7 +47,7 @@ class NovelChapterBookmarkBulkTest {
 
     @Test
     fun `bookmarks every listed chapter and no other`() = runTest {
-        repository.setBookmarkBulk(listOf(1L, 3L), bookmark = true)
+        val _ = repository.setBookmarkBulk(listOf(1L, 3L), bookmark = true)
 
         listOf(1L, 2L, 3L).map { repository.getById(it)!!.bookmark } shouldBe listOf(true, false, true)
     }
@@ -55,7 +55,7 @@ class NovelChapterBookmarkBulkTest {
     /** A merged unified-list copy carries a synthetic order, and a bookmark must not write it back. */
     @Test
     fun `leaves read state, text progress and order as they were`() = runTest {
-        repository.setBookmarkBulk(listOf(2L), bookmark = true)
+        val _ = repository.setBookmarkBulk(listOf(2L), bookmark = true)
 
         repository.getById(2L)!!.let { Triple(it.read, it.lastTextProgress, it.sourceOrder) } shouldBe
             Triple(true, 40L, 7L)

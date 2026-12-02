@@ -29,7 +29,7 @@ class RetireLegacyNovelReaderKeysMigrationTest {
     fun upgradeDeletesKeys() = runTest {
         storeAll()
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 192))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 192))
 
         storedKeys() shouldBe listOf(false, false, false)
     }

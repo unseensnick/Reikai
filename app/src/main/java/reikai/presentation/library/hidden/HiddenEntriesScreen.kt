@@ -66,10 +66,10 @@ fun HiddenEntriesScreen(initialContentType: ContentType) {
             if (current.selection.isEmpty()) {
                 navigator.push(item.entryId.detailsRoute())
             } else {
-                viewModel.toggleSelection(item.entryId)
+                val _ = viewModel.toggleSelection(item.entryId)
             }
         },
-        onLongClick = { viewModel.rangeSelection(it.entryId) },
+        onLongClick = { val _ = viewModel.rangeSelection(it.entryId) },
         onSelectAll = viewModel::selectAll,
         onClearSelection = viewModel::clearSelection,
         onUnhide = viewModel::unhideSelected,

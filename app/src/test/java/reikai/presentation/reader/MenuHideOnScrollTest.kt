@@ -26,7 +26,7 @@ class MenuHideOnScrollTest {
 
     @Test
     fun `the fling a drag lets go into hides the menu`() {
-        frame(dy = 5f, touching = true, atMs = 0)
+        val _ = frame(dy = 5f, touching = true, atMs = 0)
 
         frame(dy = 40f, touching = false, atMs = 16) shouldBe true
     }
@@ -34,8 +34,8 @@ class MenuHideOnScrollTest {
     /** A fling runs for many frames after the finger lifts, and each one still counts. */
     @Test
     fun `a fling's later frames hide the menu`() {
-        frame(dy = 5f, touching = true, atMs = 0)
-        frame(dy = 5f, touching = false, atMs = 16)
+        val _ = frame(dy = 5f, touching = true, atMs = 0)
+        val _ = frame(dy = 5f, touching = false, atMs = 16)
 
         frame(dy = 40f, touching = false, atMs = 32) shouldBe true
     }
@@ -49,8 +49,8 @@ class MenuHideOnScrollTest {
     /** The fling stopped, and the next scroll is the app's, though the renderer reported no stop. */
     @Test
     fun `a scroll after the fling has stopped leaves the menu`() {
-        frame(dy = 5f, touching = true, atMs = 0)
-        frame(dy = 5f, touching = false, atMs = 16)
+        val _ = frame(dy = 5f, touching = true, atMs = 0)
+        val _ = frame(dy = 5f, touching = false, atMs = 16)
 
         frame(dy = 40f, touching = false, atMs = 16 + MenuHideOnScroll.FLING_GAP_MS + 1) shouldBe false
     }

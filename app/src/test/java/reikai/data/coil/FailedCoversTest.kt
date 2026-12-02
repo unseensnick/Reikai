@@ -32,7 +32,7 @@ class FailedCoversTest {
 
     @Test
     fun `nothing after the cover drawn is loaded`() = runTest {
-        FailedCovers().draw(listOf("lead", "second", "third"), dead = setOf("lead"))
+        val _ = FailedCovers().draw(listOf("lead", "second", "third"), dead = setOf("lead"))
 
         tried shouldContainExactly listOf("lead", "second")
     }
@@ -40,10 +40,10 @@ class FailedCoversTest {
     @Test
     fun `a cover that failed is tried last the next time`() = runTest {
         val covers = FailedCovers()
-        covers.draw(listOf("lead", "second"), dead = setOf("lead"))
+        val _ = covers.draw(listOf("lead", "second"), dead = setOf("lead"))
         tried.clear()
 
-        covers.draw(listOf("lead", "second"), dead = setOf("lead"))
+        val _ = covers.draw(listOf("lead", "second"), dead = setOf("lead"))
 
         tried shouldContainExactly listOf("second")
     }
@@ -51,7 +51,7 @@ class FailedCoversTest {
     @Test
     fun `when every cover failed all are tried again in order`() = runTest {
         val covers = FailedCovers()
-        covers.draw(listOf("lead", "second"), dead = setOf("lead", "second"))
+        val _ = covers.draw(listOf("lead", "second"), dead = setOf("lead", "second"))
         tried.clear()
 
         covers.draw(listOf("lead", "second"), dead = emptySet()) shouldBe "lead"
@@ -60,11 +60,11 @@ class FailedCoversTest {
     @Test
     fun `a cover that loads again moves back ahead of one still failing`() = runTest {
         val covers = FailedCovers()
-        covers.draw(listOf("second", "lead"), dead = setOf("second", "lead"))
-        covers.draw(listOf("second", "lead"), dead = setOf("second"))
+        val _ = covers.draw(listOf("second", "lead"), dead = setOf("second", "lead"))
+        val _ = covers.draw(listOf("second", "lead"), dead = setOf("second"))
         tried.clear()
 
-        covers.draw(listOf("second", "lead"), dead = emptySet())
+        val _ = covers.draw(listOf("second", "lead"), dead = emptySet())
 
         tried shouldContainExactly listOf("lead")
     }

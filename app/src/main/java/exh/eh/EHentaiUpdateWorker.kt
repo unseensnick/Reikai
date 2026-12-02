@@ -100,7 +100,7 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
 
     override suspend fun doWork(): Result {
         // A WorkManager start has no MainActivity to wait for the migrations first
-        Migrator.await()
+        val _ = Migrator.await()
         return try {
             libraryUpdateGate(
                 graph.reikaiLibraryPreferences.shownContent.get(),

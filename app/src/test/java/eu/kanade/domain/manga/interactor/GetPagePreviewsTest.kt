@@ -68,7 +68,7 @@ class GetPagePreviewsTest {
         val cache = cache()
         val results = collect(cache, source("A", "B"))
 
-        cache.removePageList(cache.pageListKey(manga, listOf(10L), 1))
+        val _ = cache.removePageList(cache.pageListKey(manga, listOf(10L), 1))
         runCurrent()
 
         results.links() shouldBe listOf(listOf("A"), listOf("B"))
@@ -80,9 +80,9 @@ class GetPagePreviewsTest {
         val results = collect(cache, source("A", "B", "C"))
         val key = cache.pageListKey(manga, listOf(10L), 1)
 
-        cache.removePageList(key)
+        val _ = cache.removePageList(key)
         runCurrent()
-        cache.removePageList(key)
+        val _ = cache.removePageList(key)
         runCurrent()
 
         results.links() shouldBe listOf(listOf("A"), listOf("B"))

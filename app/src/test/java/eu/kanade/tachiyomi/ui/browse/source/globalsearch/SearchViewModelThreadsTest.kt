@@ -58,7 +58,7 @@ class SearchViewModelThreadsTest {
                 mangaLibraryAdder = mockk(),
             )
             ViewModelStore().apply { put("search", viewModel) }.run {
-                viewModel.searchSource(source, "query")
+                val _ = viewModel.searchSource(source, "query")
                 clear()
             }
         }

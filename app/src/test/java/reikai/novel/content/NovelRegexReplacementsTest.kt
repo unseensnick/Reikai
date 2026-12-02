@@ -77,7 +77,7 @@ class NovelRegexReplacementsTest {
     /** What the editor reports as an error rather than saving a rule that could never run. */
     @Test
     fun `an unparseable pattern throws rather than compiling to nothing`() {
-        assertThrows<Exception> { NovelRegexReplacements.compile(rule("[unclosed")) }
+        assertThrows<Exception> { val _ = NovelRegexReplacements.compile(rule("[unclosed")) }
     }
 
     /**
@@ -88,7 +88,7 @@ class NovelRegexReplacementsTest {
     @ValueSource(strings = ["$5", "trailing \\", "\${missing}"])
     fun `a regex replacement the runtime cannot read throws at compile`(replacement: String) {
         assertThrows<NovelRegexReplacements.InvalidReplacementException> {
-            NovelRegexReplacements.compile(rule("(?<w>a)", replacement))
+            val _ = NovelRegexReplacements.compile(rule("(?<w>a)", replacement))
         }
     }
 
@@ -104,7 +104,7 @@ class NovelRegexReplacementsTest {
         val rules = """[{"title":"t","pattern":"b","replacement":"","isRegex":true}]"""
 
         assertThrows<CancellationException> {
-            NovelRegexReplacements.apply("a".repeat(100_000), rules, isActive = { false })
+            val _ = NovelRegexReplacements.apply("a".repeat(100_000), rules, isActive = { false })
         }
     }
 
@@ -115,7 +115,10 @@ class NovelRegexReplacementsTest {
         val started = TimeSource.Monotonic.markNow()
 
         assertThrows<CancellationException> {
-            NovelRegexReplacements.apply("c".repeat(40), rules, isActive = { started.elapsedNow() < 200.milliseconds })
+            val _ = NovelRegexReplacements.apply("c".repeat(40), rules, isActive = {
+                started.elapsedNow() <
+                    200.milliseconds
+            })
         }
     }
 

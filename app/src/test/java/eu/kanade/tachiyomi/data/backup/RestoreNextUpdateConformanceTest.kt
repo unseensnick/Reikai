@@ -96,7 +96,7 @@ class RestoreNextUpdateConformanceTest {
                     val novels = NovelRepositoryImpl(harness.database)
                     if (deviceRow) {
                         val id = novels.insert(Novel.create().copy(url = URL, source = "s"))!!
-                        device?.let { novels.update(NovelUpdate(id) { nextUpdate = it }) }
+                        val _ = device?.let { novels.update(NovelUpdate(id) { nextUpdate = it }) }
                     }
                     val wire = BackupNovel(source = "s", url = URL, nextUpdate = backup.millis())
                     NovelRestorer(

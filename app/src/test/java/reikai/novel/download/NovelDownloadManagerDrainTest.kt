@@ -323,17 +323,17 @@ class NovelDownloadManagerDrainTest {
             launch { manager.renameChapter(novel, chapters[0], chapters[0].copy(name = "New")) }
             runCurrent()
 
-            verify(exactly = 0) { provider.renameChapter(any(), any(), any()) }
+            verify(exactly = 0) { val _ = provider.renameChapter(any(), any(), any()) }
         }
     }
 
     @Test
     fun `a novel rename waits for a write in progress before it looks for the folder`() = runTest(io) {
         whileWriteHeld {
-            launch { manager.renameNovel(novel, "New") { true } }
+            launch { val _ = manager.renameNovel(novel, "New") { true } }
             runCurrent()
 
-            verify(exactly = 0) { provider.findNovelDir(any()) }
+            verify(exactly = 0) { val _ = provider.findNovelDir(any()) }
         }
     }
 
@@ -343,7 +343,7 @@ class NovelDownloadManagerDrainTest {
         var stored = false
         whileWriteHeld {
             launch {
-                manager.renameNovel(novel, "New") {
+                val _ = manager.renameNovel(novel, "New") {
                     stored = true
                     true
                 }

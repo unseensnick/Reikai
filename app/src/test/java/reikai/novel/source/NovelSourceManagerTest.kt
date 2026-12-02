@@ -74,7 +74,7 @@ class NovelSourceManagerTest {
             builtIn = listOf(local),
         )
 
-        runCatching { withLocal.register(mockk { every { id } returns "local" }) }
+        val _ = runCatching { withLocal.register(mockk { every { id } returns "local" }) }
         withLocal.unregister("local")
 
         withLocal.sources.first().single() shouldBeSameInstanceAs local
@@ -137,9 +137,9 @@ class NovelSourceManagerTest {
             },
         )
 
-        manager.nameOf("plugin")
+        val _ = manager.nameOf("plugin")
 
-        verify(exactly = 0) { seen.get() }
+        verify(exactly = 0) { val _ = seen.get() }
     }
 
     @Test

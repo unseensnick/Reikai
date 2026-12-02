@@ -24,7 +24,7 @@ class SplitNovelReaderPaddingMigrationTest {
     fun customisedPaddingSplits() = runTest {
         store.getInt(DEAD_READER_PADDING_KEY, 0).set(40)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
 
         margins() shouldBe listOf(50, 16, 40, 40)
     }
@@ -34,7 +34,7 @@ class SplitNovelReaderPaddingMigrationTest {
     fun retiredKeyIsCleared() = runTest {
         store.getInt(DEAD_READER_PADDING_KEY, 0).set(40)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
 
         store.getInt(DEAD_READER_PADDING_KEY, 0).isSet() shouldBe false
     }
@@ -42,7 +42,7 @@ class SplitNovelReaderPaddingMigrationTest {
     @Test
     @DisplayName("an untouched padding leaves the margins at their own defaults")
     fun untouchedPaddingWritesNothing() = runTest {
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 190))
 
         novelPreferences.readerMarginLeft().isSet() shouldBe false
     }

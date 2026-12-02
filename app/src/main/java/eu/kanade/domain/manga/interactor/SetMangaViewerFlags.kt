@@ -14,11 +14,11 @@ class SetMangaViewerFlags(
     // A read here and a write back let two quick picks, each from its own launch, undo each other; the
     // repository writes the masked bits in one statement instead (the novel side's SetNovelViewerFlags too).
     suspend fun awaitSetReadingMode(id: Long, flag: Long) {
-        mangaRepository.setViewerFlags(id, flag, ReadingMode.MASK.toLong())
+        val _ = mangaRepository.setViewerFlags(id, flag, ReadingMode.MASK.toLong())
     }
 
     suspend fun awaitSetOrientation(id: Long, flag: Long) {
-        mangaRepository.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
+        val _ = mangaRepository.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
     }
     // RK <--
 }

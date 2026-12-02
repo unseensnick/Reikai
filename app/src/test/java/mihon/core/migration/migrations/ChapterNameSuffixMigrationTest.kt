@@ -30,7 +30,7 @@ class ChapterNameSuffixMigrationTest {
             onMigrationComplete = {},
         )
 
-        Migrator.await()
+        val _ = Migrator.await()
 
         libraryPreferences.enableChapterNameHash.get() shouldBe true
     }

@@ -317,7 +317,7 @@ class RecentsEngineTest {
         // flow here and hold it for as long as the surface's engine lived. The other direction, that
         // collecting does open it, is what every derived-value test above already reads. Pinned on
         // refreshing rather than the assembly, whose upstream runs off the test scheduler.
-        engine.refreshing
+        val _ = engine.refreshing
         advanceUntilIdle()
 
         provider.updatingSubscriptions shouldBe 0
@@ -466,7 +466,7 @@ class RecentsEngineTest {
         )
         engine.toggleSelection(chapter)
         engine.search("dan")
-        engine.firstRendered()
+        val _ = engine.firstRendered()
 
         engine.selection.value shouldBe emptySet()
     }
@@ -493,7 +493,7 @@ class RecentsEngineTest {
         engine.toggleSelection(drawn)
         engine.toggleSelection(capped)
 
-        engine.firstRendered()
+        val _ = engine.firstRendered()
 
         engine.selection.value shouldContainExactly listOf(drawn)
     }
@@ -515,7 +515,7 @@ class RecentsEngineTest {
         val next = ref(items[1].entryId, chapterId = 2)
         engine.toggleSelection(drawn)
         engine.toggleSelection(capped)
-        engine.firstRendered()
+        val _ = engine.firstRendered()
 
         engine.toggleSelection(next)
 
@@ -731,7 +731,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, refreshStarts = true)
         val novel = provider(ContentType.NOVELS, refreshStarts = false)
 
-        engine(listOf(manga, novel)).refresh()
+        val _ = engine(listOf(manga, novel)).refresh()
 
         novel.refreshed shouldBe true
     }
@@ -741,7 +741,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA)
         val novel = provider(ContentType.NOVELS)
 
-        engine(listOf(manga, novel), chip = ContentType.MANGA).refresh()
+        val _ = engine(listOf(manga, novel), chip = ContentType.MANGA).refresh()
 
         novel.refreshed shouldBe false
     }
@@ -751,7 +751,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA)
         val novel = provider(ContentType.NOVELS)
 
-        engine(listOf(manga, novel)).clearActiveHistory()
+        val _ = engine(listOf(manga, novel)).clearActiveHistory()
 
         (manga.historyCleared to novel.historyCleared) shouldBe (true to true)
     }
@@ -761,7 +761,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA)
         val novel = provider(ContentType.NOVELS)
 
-        engine(listOf(manga, novel), chip = ContentType.MANGA).clearActiveHistory()
+        val _ = engine(listOf(manga, novel), chip = ContentType.MANGA).clearActiveHistory()
 
         novel.historyCleared shouldBe false
     }
@@ -1257,7 +1257,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, latestRead = mangaRead)
         val novel = provider(ContentType.NOVELS, latestRead = novelRead)
 
-        engine(listOf(manga, novel), chip = ContentType.NOVELS).resumeLatest()
+        val _ = engine(listOf(manga, novel), chip = ContentType.NOVELS).resumeLatest()
 
         (manga.openedItem to novel.openedItem) shouldBe (null to novelRead)
     }
@@ -1269,7 +1269,7 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, latestRead = mangaRead)
         val novel = provider(ContentType.NOVELS, latestRead = novelRead)
 
-        engine(listOf(manga, novel)).resumeLatest()
+        val _ = engine(listOf(manga, novel)).resumeLatest()
 
         (manga.openedItem to novel.openedItem) shouldBe (mangaRead to null)
     }
@@ -1311,7 +1311,7 @@ class RecentsEngineTest {
         val fake = updatedProvider(type, row)
         val engine = engine(listOf(fake), chip = type, modes = setOf(mode))
 
-        engine.open(row, mode, membership = emptyMap())
+        val _ = engine.open(row, mode, membership = emptyMap())
 
         (fake.openedChapter to engine.resolvesTarget(row, mode, membership = emptyMap())) shouldBe
             (ref(entry, 15) to false)
@@ -1328,7 +1328,7 @@ class RecentsEngineTest {
         )
         val engine = feedEngine(fake)
 
-        engine.open(row, RecentsMode.FEED, membership = emptyMap())
+        val _ = engine.open(row, RecentsMode.FEED, membership = emptyMap())
 
         (fake.openedChapter to engine.targets.value[row.lane]?.ref) shouldBe (ref(manga1, 6) to ref(manga1, 6))
     }
@@ -1508,7 +1508,7 @@ class RecentsEngineTest {
         val row = readRow(manga1, chapterId = 5)
         val fake = resolvingProvider(row, targetRow(ref(manga1, 2), readState(read = false)))
 
-        feedEngine(fake).targetRow(row)
+        val _ = feedEngine(fake).targetRow(row)
 
         fake.resolvedOn shouldContainExactly listOf(Dispatchers.IO)
     }
@@ -1519,7 +1519,7 @@ class RecentsEngineTest {
         val fake = provider(ContentType.MANGA, read = rows(row))
         val engine = engine(listOf(fake), chip = ContentType.MANGA, modes = setOf(RecentsMode.HISTORY))
 
-        engine.open(row, RecentsMode.HISTORY, membership = emptyMap())
+        val _ = engine.open(row, RecentsMode.HISTORY, membership = emptyMap())
 
         fake.resolvedOn shouldContainExactly listOf(Dispatchers.IO)
     }
@@ -1529,7 +1529,7 @@ class RecentsEngineTest {
         val latest = readRow(manga1, chapterId = 5)
         val fake = provider(ContentType.MANGA, latestRead = latest)
 
-        engine(listOf(fake)).resumeLatest()
+        val _ = engine(listOf(fake)).resumeLatest()
 
         fake.resolvedOn shouldContainExactly listOf(Dispatchers.IO)
     }
@@ -1546,8 +1546,8 @@ class RecentsEngineTest {
         )
         val engine = feedEngine(fake)
 
-        engine.targetRow(row)
-        engine.targetRow(row)
+        val _ = engine.targetRow(row)
+        val _ = engine.targetRow(row)
 
         engine.targets.value shouldBe mapOf(row.lane to target)
         fake.targetRowResolutions shouldBe 1
@@ -1567,7 +1567,7 @@ class RecentsEngineTest {
         // Awaited, not advanced: the first lane emission empties the memo on its own dispatcher, and
         // resolving before it lands leaves the test asserting against a clear that has yet to happen.
         engine.assembled.filterNotNull().first()
-        engine.targetRow(row)
+        val _ = engine.targetRow(row)
         return engine
     }
 
@@ -1693,7 +1693,7 @@ class RecentsEngineTest {
             modes = setOf(RecentsMode.FEED, RecentsMode.HISTORY),
         )
         engine.setMode(RecentsMode.FEED)
-        engine.targetRow(row)
+        val _ = engine.targetRow(row)
 
         engine.setMode(RecentsMode.HISTORY)
 
@@ -1843,6 +1843,7 @@ private fun provider(
 )
 
 /** A resolved target row, carrying only what the engine and the bar read off one. */
+@IgnorableReturnValue
 internal fun targetRow(ref: ChapterRef, state: RecentsChapterState, downloaded: Boolean = false) =
     RecentsTargetRow(
         ref = ref,
@@ -1993,6 +1994,7 @@ private class FakeRecentsProvider(
     /** Each resolve takes the next of these and answers with it once completed, the way a slow read does. */
     val heldResolves = ArrayDeque<CompletableDeferred<RecentsTargetRow?>>()
 
+    @IgnorableReturnValue
     override suspend fun targetRow(item: RecentsItem): RecentsTargetRow? {
         resolvedOn += currentCoroutineContext()[ContinuationInterceptor]
         targetRowResolutions++

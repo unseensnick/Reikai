@@ -83,7 +83,7 @@ class BackupProtoReader(
                             }
                         }
                         WIRE_TYPE_VARINT -> {
-                            orInvalid { readVarint(payloadSource) }
+                            val _ = orInvalid { readVarint(payloadSource) }
                                 ?: throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
                         }
                         WIRE_TYPE_64BIT -> orInvalid { payloadSource.skip(8) }

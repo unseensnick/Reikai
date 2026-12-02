@@ -730,7 +730,7 @@ class EHentai(
                     val rightElement = it.selectFirst(".gdt2")!!
                     val right = rightElement.text().trimOrNull()
                     if (left != null && right != null) {
-                        ignore {
+                        val _ = ignore {
                             when (left.removeSuffix(":").lowercase()) {
                                 "posted" -> datePosted = ZonedDateTime.parse(
                                     right,
@@ -765,7 +765,7 @@ class EHentai(
                 }
 
                 // Parse ratings
-                ignore {
+                val _ = ignore {
                     averageRating = select("#rating_label")
                         .text()
                         .removePrefix("Average:")

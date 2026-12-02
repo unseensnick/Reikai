@@ -61,7 +61,7 @@ class NovelChapterUpdateFromRemoteTest {
             2L,
         )!!.copy(name = "renamed", read = false, bookmark = true, lastTextProgress = 0L)
 
-        repository.updateFromRemote(listOf(1L), listOf(added("c-url-3")), listOf(renamed))
+        val _ = repository.updateFromRemote(listOf(1L), listOf(added("c-url-3")), listOf(renamed))
 
         repository.getByNovelId(1L).map { listOf(it.url, it.name, it.read, it.bookmark, it.lastTextProgress) } shouldBe
             listOf(
@@ -74,7 +74,7 @@ class NovelChapterUpdateFromRemoteTest {
     fun `a sync stores the group a source now names on a chapter`() = runTest {
         val regrouped = repository.getById(2L)!!.copy(scanlator = "Group")
 
-        repository.updateFromRemote(emptyList(), emptyList(), listOf(regrouped))
+        val _ = repository.updateFromRemote(emptyList(), emptyList(), listOf(regrouped))
 
         repository.getById(2L)!!.scanlator shouldBe "Group"
     }

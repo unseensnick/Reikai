@@ -100,7 +100,7 @@ class RecentsUnreadRepositoryTest {
             probe.chapter(10, 1, false, null),
             probe.chapter(20, 2, true, null),
         )
-        MergeGroupRepositoryImpl(database).createGroup(probe.type, listOf(1L, 2L))
+        val _ = MergeGroupRepositoryImpl(database).createGroup(probe.type, listOf(1L, 2L))
 
         unread(probe) shouldBe setOf(1L)
     }

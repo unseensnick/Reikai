@@ -55,7 +55,7 @@ class MigrateNovelCategoriesToSharedTableMigrationTest {
     }
 
     private suspend fun runTwice() {
-        repeat(2) { migration.invoke(MigrationContext(dryrun = false, previousVersion = 185)) }
+        repeat(2) { val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 185)) }
     }
 
     private suspend fun flagsOf(contentType: Long) =
@@ -70,7 +70,7 @@ class MigrateNovelCategoriesToSharedTableMigrationTest {
 
     @Test
     fun `a manga category keeps its sort flags`() = runTest {
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
 
         flagsOf(CategoryContentType.MANGA) shouldBe NOVEL_DOWNLOADED
     }
@@ -86,7 +86,7 @@ class MigrateNovelCategoriesToSharedTableMigrationTest {
     fun `every category-set preference shifts to the moved ids`() = runTest {
         setPrefs().forEach { it.set(setOf("3", "0")) }
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
 
         setPrefs().map { it.get() } shouldBe List(5) { setOf("${3 + OFFSET}", "0") }
     }
@@ -97,7 +97,7 @@ class MigrateNovelCategoriesToSharedTableMigrationTest {
         novelPreferences.defaultNovelCategory().set(5 + OFFSET.toInt())
         novelPreferences.novelUpdateCategories().set(setOf("3", "${7 + OFFSET}"))
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 185))
 
         (novelPreferences.defaultNovelCategory().get() to novelPreferences.novelUpdateCategories().get()) shouldBe
             ((5 + OFFSET.toInt()) to setOf("${3 + OFFSET}", "${7 + OFFSET}"))

@@ -29,7 +29,7 @@ class CoverColorsTest {
         // Preferences hand a string set back in no particular order, so the stored order is reversed here.
         CoverColors.put(OLDEST, RED, inLibrary = false)
         (1L..CoverColors.CAP - 1L).forEach { CoverColors.put(BROWSE_BASE + it, BLUE, inLibrary = false) }
-        CoverColors[OLDEST]
+        val _ = CoverColors[OLDEST]
         val stored = CoverColors.encode()
         CoverColors.clear()
         CoverColors.restore(stored.reversed().toSet())

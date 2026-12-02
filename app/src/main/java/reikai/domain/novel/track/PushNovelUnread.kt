@@ -40,7 +40,7 @@ class PushNovelUnread(
                 val tracker = trackerManager.get(track.trackerId)
                 if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
                 try {
-                    tracker.pushUnread(track.toDbTrack(), reached)
+                    val _ = tracker.pushUnread(track.toDbTrack(), reached)
                         ?.let { upsertNovelTrack.await(it.toNovelTrack(idRequired = true)!!) }
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN, e) { "Could not move ${tracker.name} back for unread chapters" }

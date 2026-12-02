@@ -15,7 +15,7 @@ class LoopbackServer(private val answer: (String, List<String>) -> String) : Clo
         Thread {
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: continue
-                Thread { runCatching { respond(client) } }.apply { isDaemon = true }.start()
+                Thread { val _ = runCatching { respond(client) } }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
     }

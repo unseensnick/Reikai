@@ -69,7 +69,7 @@ class SavedSearchViewModel(
     fun save(name: String, draft: SavedSearchDraft) {
         if (draft.isEmpty || name.isBlank()) return
         appScope.launchIO {
-            repository.insert(sourceKey, name.trim(), draft.query, draft.filtersJson)
+            val _ = repository.insert(sourceKey, name.trim(), draft.query, draft.filtersJson)
         }
     }
 

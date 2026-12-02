@@ -79,7 +79,7 @@ class NovelMigrationFlowAdapter(
 
     override suspend fun prepare() {
         // Best-effort, like every other novel surface: a load failure falls through to empty sources.
-        runCatchingCancellable { installer.ensureLoaded() }
+        val _ = runCatchingCancellable { installer.ensureLoaded() }
     }
 
     override suspend fun enabledSources(): List<MigrationSourceUi> {
@@ -277,7 +277,7 @@ class NovelMigrationFlowAdapter(
         // which fails the row if the source is still failing.
         val fetched = chapterRepository.getByNovelId(stored.id).isEmpty()
         if (fetched) {
-            runCatchingCancellable {
+            val _ = runCatchingCancellable {
                 refreshNovelFromSource(
                     stored,
                     source,

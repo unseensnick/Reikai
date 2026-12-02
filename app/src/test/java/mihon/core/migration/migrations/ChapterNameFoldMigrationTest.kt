@@ -29,7 +29,7 @@ class ChapterNameFoldMigrationTest {
 
     @Test
     fun `a backfill cut off part way runs again at the next launch`() = runTest {
-        migration(MigrationContext(dryrun = false, previousVersion = 205))
+        val _ = migration(MigrationContext(dryrun = false, previousVersion = 205))
         shouldThrow<IllegalStateException> { migration.resumeBackfill() }
 
         ChapterNameFoldMigration(backfill, preferences).resumeBackfill()
@@ -40,7 +40,7 @@ class ChapterNameFoldMigrationTest {
     @Test
     fun `a finished backfill does not run at a later launch`() = runTest {
         killed = false
-        migration(MigrationContext(dryrun = false, previousVersion = 205))
+        val _ = migration(MigrationContext(dryrun = false, previousVersion = 205))
         migration.resumeBackfill()
 
         ChapterNameFoldMigration(backfill, preferences).resumeBackfill()

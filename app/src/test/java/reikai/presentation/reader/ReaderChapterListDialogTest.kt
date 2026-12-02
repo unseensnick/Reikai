@@ -93,8 +93,8 @@ class ReaderChapterListDialogTest {
     fun `mark previous as read marks every row above the pressed one`() {
         show(listOf(row(1), row(2), row(3), row(4)))
 
-        longPress("Chapter 3")
-        tap("Mark previous as read")
+        val _ = longPress("Chapter 3")
+        val _ = tap("Mark previous as read")
 
         marks shouldBe listOf(listOf(1L, 2L) to true)
     }
@@ -103,9 +103,9 @@ class ReaderChapterListDialogTest {
     fun `a tap while selecting adds the row instead of opening it`() {
         show(listOf(row(1), row(2), row(3)), current = 3)
 
-        longPress("Chapter 1")
+        val _ = longPress("Chapter 1")
         compose.onNodeWithText("Chapter 2").performClick()
-        tap("Mark as read")
+        val _ = tap("Mark as read")
 
         (marks to opened) shouldBe (listOf(listOf(1L, 2L) to true) to emptyList<Long>())
     }
@@ -114,8 +114,8 @@ class ReaderChapterListDialogTest {
     fun `bookmark reaches every selected row`() {
         show(listOf(row(1), row(2)), current = 2)
 
-        longPress("Chapter 1")
-        tap("Bookmark chapter")
+        val _ = longPress("Chapter 1")
+        val _ = tap("Bookmark chapter")
 
         bookmarks shouldBe listOf(listOf(1L) to true)
     }
@@ -124,9 +124,9 @@ class ReaderChapterListDialogTest {
     fun `download fetches only the selected rows not on disk`() {
         show(listOf(row(1), row(2, Download.State.DOWNLOADED), row(3)), current = 3)
 
-        longPress("Chapter 1")
+        val _ = longPress("Chapter 1")
         compose.onNodeWithText("Chapter 2").performClick()
-        tap("Download")
+        val _ = tap("Download")
 
         downloads shouldBe listOf(listOf(1L) to ChapterDownloadAction.START)
     }
@@ -135,9 +135,9 @@ class ReaderChapterListDialogTest {
     fun `delete leaves out the chapter being read`() {
         show(listOf(row(1, Download.State.DOWNLOADED), row(2, Download.State.DOWNLOADED)), current = 1)
 
-        longPress("Chapter 1")
+        val _ = longPress("Chapter 1")
         compose.onNodeWithText("Chapter 2").performClick()
-        tap("Delete")
+        val _ = tap("Delete")
         compose.onNodeWithText("OK").performClick()
 
         downloads shouldBe listOf(listOf(2L) to ChapterDownloadAction.DELETE)
@@ -156,9 +156,9 @@ class ReaderChapterListDialogTest {
             held = setOf(1, 2),
         )
 
-        longPress("Chapter 1")
+        val _ = longPress("Chapter 1")
         compose.onNodeWithText("Chapter 3").performClick()
-        tap("Delete")
+        val _ = tap("Delete")
         compose.onNodeWithText("OK").performClick()
 
         downloads shouldBe listOf(listOf(3L) to ChapterDownloadAction.DELETE)
@@ -168,7 +168,7 @@ class ReaderChapterListDialogTest {
     fun `the chapter being read alone offers no delete`() {
         show(listOf(row(1, Download.State.DOWNLOADED), row(2)), current = 1)
 
-        longPress("Chapter 1")
+        val _ = longPress("Chapter 1")
 
         bar("Delete").assertDoesNotExist()
     }
@@ -241,7 +241,7 @@ class ReaderChapterListDialogTest {
         rows = listOf(row(1), row(2, Download.State.DOWNLOADED))
         compose.waitForIdle()
 
-        longPress("Chapter 2")
+        val _ = longPress("Chapter 2")
 
         bar("Delete").assertExists()
     }
@@ -261,8 +261,8 @@ class ReaderChapterListDialogTest {
             current = 2,
         )
 
-        longPress("Chapter 1")
-        tap("Mark as unread")
+        val _ = longPress("Chapter 1")
+        val _ = tap("Mark as unread")
 
         marks shouldBe listOf(listOf(1L) to false)
     }

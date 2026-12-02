@@ -38,7 +38,7 @@ class LocalSeriesLanguageMigration(
         appScope.launch {
             // Failures are logged inside, and one series failing leaves the rest to run.
             mangaRepository.getFavorites().filter { it.isLocal() }.forEach { manga ->
-                updateMangaFromRemote(manga, fetchDetails = true)
+                val _ = updateMangaFromRemote(manga, fetchDetails = true)
             }
             novelRepository.getFavorites().filter { LocalNovelSource.isLocal(it.source) }.forEach { novel ->
                 runCatchingCancellable { localNovelSource.parseNovel(novel.url) }

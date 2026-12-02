@@ -64,7 +64,7 @@ class RestoreMergeGroupsTest {
     fun `two separate backup groups stay separate when a local group bridges them`() = runTest {
         (1L..4L).forEach { insertManga(it) }
         // The library has A merged with C, which the backup knows nothing about.
-        repository.createGroup(ContentType.MANGA, listOf(1, 3))
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 3))
 
         restore(ContentType.MANGA, listOf(listOf(1, 2), listOf(3, 4)))
 
@@ -79,7 +79,7 @@ class RestoreMergeGroupsTest {
     fun `a restore that fails part way leaves the device's own grouping intact`() = runTest {
         (1L..4L).forEach { insertManga(it) }
         // Locally A and C are one group, which the backup's plan would break apart.
-        repository.createGroup(ContentType.MANGA, listOf(1, 3))
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 3))
 
         // Fails on the second write, once the first has already deleted the local group rows.
         val failing = object : MergeGroupRepository by repository {
@@ -108,7 +108,7 @@ class RestoreMergeGroupsTest {
     @Test
     fun `the result does not depend on the order the backup lists its groups`() = runTest {
         (1L..4L).forEach { insertManga(it) }
-        repository.createGroup(ContentType.MANGA, listOf(1, 3))
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 3))
 
         restore(ContentType.MANGA, listOf(listOf(3, 4), listOf(1, 2)))
 
@@ -151,7 +151,7 @@ class RestoreMergeGroupsTest {
     @Test
     fun `a local group left with one member is dissolved rather than kept as a group of one`() = runTest {
         (1L..3L).forEach { insertManga(it) }
-        repository.createGroup(ContentType.MANGA, listOf(1, 3))
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 3))
 
         restore(ContentType.MANGA, listOf(listOf(1, 2)))
 

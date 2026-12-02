@@ -38,8 +38,14 @@ class ImportDocuments : ContentProvider() {
     }
 
     override fun onCreate() = true
+
+    @IgnorableReturnValue
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    @IgnorableReturnValue
     override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+
+    @IgnorableReturnValue
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
 
     companion object {

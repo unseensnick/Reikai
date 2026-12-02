@@ -69,7 +69,7 @@ class IReaderNovelSourceTest {
 
     @Test
     fun `a page for details reaches the source with its address and markup`() = runTest {
-        adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.details("novel/x", PAGE_URL, PAGE_HTML)
+        val _ = adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.details("novel/x", PAGE_URL, PAGE_HTML)
         (detailCommands.captured.single() as Command.Detail.Fetch).let { it.url to it.html } shouldBe
             (PAGE_URL to PAGE_HTML)
     }
@@ -82,19 +82,19 @@ class IReaderNovelSourceTest {
 
     @Test
     fun `a page for a chapter reaches the source as its content`() = runTest {
-        adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapterText("c1", PAGE_URL, PAGE_HTML)
+        val _ = adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapterText("c1", PAGE_URL, PAGE_HTML)
         (contentCommands.captured.single() as Command.Content.Fetch).html shouldBe PAGE_HTML
     }
 
     @Test
     fun `a page for a chapter reaches the source with its address`() = runTest {
-        adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapterText("c1", PAGE_URL, PAGE_HTML)
+        val _ = adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapterText("c1", PAGE_URL, PAGE_HTML)
         (contentCommands.captured.single() as Command.Content.Fetch).url shouldBe PAGE_URL
     }
 
     @Test
     fun `a page for the chapter list reaches the source with its address and markup`() = runTest {
-        adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapters("novel/x", PAGE_URL, PAGE_HTML)
+        val _ = adapter(source(commands = FETCH_COMMANDS)).pageFetch!!.chapters("novel/x", PAGE_URL, PAGE_HTML)
         (chapterCommands.captured.single() as Command.Chapter.Fetch).let { it.url to it.html } shouldBe
             (PAGE_URL to PAGE_HTML)
     }
@@ -102,7 +102,7 @@ class IReaderNovelSourceTest {
     // Most sources return details with a blank key, so the chapter call must carry the novel's own.
     @Test
     fun `a novel's chapters are asked for under its own key`() = runTest {
-        adapter().parseNovel("novel/x")
+        val _ = adapter().parseNovel("novel/x")
         chaptersOf.captured.key shouldBe "novel/x"
     }
 

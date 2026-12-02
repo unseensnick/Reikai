@@ -80,9 +80,17 @@ class FakeSafProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? = documents.getType(uri)
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = documents.openFile(uri, mode)
+
+    @IgnorableReturnValue
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = documents.call(method, arg, extras)
+
+    @IgnorableReturnValue
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    @IgnorableReturnValue
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+
+    @IgnorableReturnValue
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
 
     private class Documents : DocumentsProvider() {

@@ -124,7 +124,7 @@ class MergedGroupPendingConformanceTest {
     @EnumSource(names = ["MANGA", "NOVELS"])
     fun `a claim a failed reconcile left is claimed again`(type: ContentType) = runTest {
         seed(Tables.of(type))
-        units.claimPendingGroups(type)
+        val _ = units.claimPendingGroups(type)
 
         units.claimPendingGroups(type).toSet() shouldBe setOf(1L, 2L)
     }
@@ -134,7 +134,7 @@ class MergedGroupPendingConformanceTest {
     fun `a write landing while its group is claimed keeps the group listed`(type: ContentType) = runTest {
         val t = Tables.of(type)
         seed(t)
-        units.claimPendingGroups(type)
+        val _ = units.claimPendingGroups(type)
 
         exec(t.chapter(150, 1, 9.0))
         units.releaseClaim(1L)
@@ -147,7 +147,7 @@ class MergedGroupPendingConformanceTest {
     fun `a write landing on a claim a failed reconcile left is claimed again`(type: ContentType) = runTest {
         val t = Tables.of(type)
         seed(t)
-        units.claimPendingGroups(type)
+        val _ = units.claimPendingGroups(type)
 
         exec(t.chapter(150, 1, 9.0))
 

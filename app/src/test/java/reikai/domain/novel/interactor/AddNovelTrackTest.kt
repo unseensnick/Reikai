@@ -49,7 +49,7 @@ class AddNovelTrackTest {
         coEvery { chapters.getByNovelId(NOVEL_ID) } returns read.mapIndexed { i, r -> chapter(i + 1.0, r) }
         coEvery { history.getHistoryByNovelId(NOVEL_ID) } returns
             listOf(NovelHistory(1L, Instant.fromEpochMilliseconds(FIRST_READ_AT), 0L))
-        addNovelTrack.bind(tracker, Track.create(1L).apply { title = "A novel" }, NOVEL_ID)
+        val _ = addNovelTrack.bind(tracker, Track.create(1L).apply { title = "A novel" }, NOVEL_ID)
     }
 
     @Test
@@ -65,7 +65,7 @@ class AddNovelTrackTest {
     fun `the site is told whether the novel has chapters read`(read: List<Boolean>, hasRead: Boolean) = runTest {
         bindAfterReading(*read.toBooleanArray())
 
-        coVerify { tracker.bind(any(), hasRead) }
+        coVerify { val _ = tracker.bind(any(), hasRead) }
     }
 
     @Test

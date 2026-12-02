@@ -124,7 +124,7 @@ class NovelProgressSlot(
     /** Speech reached [id]'s end: a held paragraph written after the end would put the chapter back on it. */
     fun finishSpoken(id: Long, context: NovelWriteContext) {
         discardIf { it == id }
-        launch { withContext(io) { finishUnlessRead(id, context) } }
+        val _ = launch { withContext(io) { finishUnlessRead(id, context) } }
     }
 
     fun isSpokenHeld(id: Long): Boolean = chapters[id]?.spokenHeld == true
@@ -144,6 +144,7 @@ class NovelProgressSlot(
     }
 
     /** [write] on the lane, behind every write launched before it. */
+    @IgnorableReturnValue
     fun launch(write: suspend () -> Unit): Job = writes.launch(write)
 
     suspend fun awaitLanded() = writes.awaitLanded()
@@ -195,7 +196,7 @@ class NovelProgressSlot(
         // current chapter's.
         val owner = chapterRepo.getById(id)?.novelId
         if (owner == null || context.incognito.of(owner)) return
-        position?.let { chapterRepo.setLastTextProgress(id, it.hundredths) }
+        val _ = position?.let { chapterRepo.setLastTextProgress(id, it.hundredths) }
         // Fetched before marking, so the shared interactor still sees it unread.
         val chapter = chapterRepo.getById(id) ?: return
         if (completes(at)) markChapterRead(chapter, context)

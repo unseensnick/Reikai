@@ -29,7 +29,7 @@ class DelayedTrackingDrainTest {
     fun `a queued id whose track is gone is dropped from the queue`() = runTest {
         val queue = Queue(GONE to 3f)
 
-        queue.drain(tracks = emptyMap())
+        val _ = queue.drain(tracks = emptyMap())
 
         queue.items.keys shouldBe emptySet()
     }
@@ -38,7 +38,7 @@ class DelayedTrackingDrainTest {
     fun `a queued id whose track is gone is not pushed`() = runTest {
         val queue = Queue(GONE to 3f)
 
-        queue.drain(tracks = emptyMap())
+        val _ = queue.drain(tracks = emptyMap())
 
         queue.pushed shouldBe emptyList()
     }
@@ -47,7 +47,7 @@ class DelayedTrackingDrainTest {
     fun `a queued track is pushed with its queued chapter`() = runTest {
         val queue = Queue(TRACKED to 12.5f)
 
-        queue.drain(tracks = mapOf(TRACKED to "series"))
+        val _ = queue.drain(tracks = mapOf(TRACKED to "series"))
 
         queue.pushed shouldBe listOf("series" to 12.5)
     }
@@ -66,7 +66,7 @@ class DelayedTrackingDrainTest {
     fun `the work still drains on its fourth run`() = runTest {
         val queue = Queue(TRACKED to 1f)
 
-        queue.drain(runAttemptCount = 3, tracks = mapOf(TRACKED to "series"))
+        val _ = queue.drain(runAttemptCount = 3, tracks = mapOf(TRACKED to "series"))
 
         queue.pushed shouldBe listOf("series" to 1.0)
     }

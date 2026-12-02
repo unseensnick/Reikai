@@ -90,7 +90,7 @@ class SharedSourceFolderIndexTest {
         restubDefaultDispatcher()
         // The saved index loads first: a query before it would find no scan time and rescan, linking every id anyway.
         advanceUntilIdle()
-        cache.getDownloadCount(throughOlder)
+        val _ = cache.getDownloadCount(throughOlder)
         advanceUntilIdle()
         return cache
     }
@@ -139,7 +139,7 @@ class SharedSourceFolderIndexTest {
      */
     @Test
     fun `a saved index whose copies of one folder disagree is rescanned`() = runTest {
-        cache(installed = listOf(older))
+        val _ = cache(installed = listOf(older))
         val olderOnly = savedIndex.readBytes()
         savedIndex.delete()
         downloadThroughNewer(cache(installed = listOf(newer)), "Chapter 2")

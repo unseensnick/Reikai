@@ -208,7 +208,7 @@ class BackupChunkConformanceTest {
 
             override suspend fun sharedReads(store: Store, ids: List<Long>): Int {
                 var reads = 0
-                chunk(BackupOptions(customInfo = false), store, ids) { reads++ }
+                val _ = chunk(BackupOptions(customInfo = false), store, ids) { reads++ }
                 return reads
             }
 
@@ -292,7 +292,7 @@ class BackupChunkConformanceTest {
 
             override suspend fun sharedReads(store: Store, ids: List<Long>): Int {
                 var reads = 0
-                chunk(BackupOptions(customInfo = false), store, ids) { reads++ }
+                val _ = chunk(BackupOptions(customInfo = false), store, ids) { reads++ }
                 return reads
             }
 

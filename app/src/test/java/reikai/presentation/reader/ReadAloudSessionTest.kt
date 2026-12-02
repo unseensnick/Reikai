@@ -249,7 +249,7 @@ class ReadAloudSessionTest {
 
     @Test
     fun `a reader of another novel sees nothing read aloud`() = sessionTest { harness ->
-        reading(harness)
+        val _ = reading(harness)
         val other = harness.novel(harness.source("other"), title = "Other")
         val otherModel = harness.open(other, harness.chapter(other, 1.0).id)
         advanceUntilIdle()
@@ -267,7 +267,7 @@ class ReadAloudSessionTest {
     @ParameterizedTest
     @EnumSource(OwnerVerb::class)
     fun `a reader of another novel cannot pause or stop read aloud`(verb: OwnerVerb) = sessionTest { harness ->
-        reading(harness)
+        val _ = reading(harness)
         val other = harness.novel(harness.source("other"), title = "Other")
         val otherModel = harness.open(other, harness.chapter(other, 1.0).id)
         advanceUntilIdle()
@@ -611,7 +611,7 @@ class ReadAloudSessionTest {
             firstVisible = ReadAloudPosition(chapters[0].id, 0),
         )
         harness.readAloudSession.start(ReadAloudSeries(novel, listOf(novel), false), null, emptyMap(), surface, null)
-        harness.readAloudSession.play()
+        val _ = harness.readAloudSession.play()
         advanceUntilIdle()
         harness.engines.last().init()
         advanceUntilIdle()

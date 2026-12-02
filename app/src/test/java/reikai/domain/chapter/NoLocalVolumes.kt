@@ -16,6 +16,7 @@ object NoLocalVolumes : LocalVolumeRepository {
 
     override suspend fun setNotes(type: StoredType, series: String, key: String, notes: String) = Unit
 
+    @IgnorableReturnValue
     override suspend fun restore(type: StoredType, series: String, volumes: List<LocalVolume>) = Unit
 
     override suspend fun all(type: StoredType) = emptyList<VolumeOwner>()

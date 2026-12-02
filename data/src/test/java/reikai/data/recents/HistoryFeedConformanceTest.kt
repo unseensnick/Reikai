@@ -155,7 +155,7 @@ class HistoryFeedConformanceTest {
                 HistoryRepositoryImpl(database).getLastHistory()?.chapterId
 
             override suspend fun clearAll(database: Database) {
-                HistoryRepositoryImpl(database).deleteAllHistory()
+                val _ = HistoryRepositoryImpl(database).deleteAllHistory()
             }
 
             override suspend fun totalReadDuration(database: Database) =
@@ -191,7 +191,7 @@ class HistoryFeedConformanceTest {
                 NovelHistoryRepositoryImpl(database).getLastNovelHistory()?.chapterId
 
             override suspend fun clearAll(database: Database) {
-                NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+                val _ = NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
             }
 
             override suspend fun totalReadDuration(database: Database) =

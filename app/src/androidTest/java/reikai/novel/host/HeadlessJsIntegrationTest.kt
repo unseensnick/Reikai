@@ -511,7 +511,7 @@ class HeadlessJsIntegrationTest {
               },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
 
         assertEquals("undefined", host.parseChapter("storage-undefined-test", "/c"))
     }
@@ -532,9 +532,9 @@ class HeadlessJsIntegrationTest {
               parseChapter: async function () { return String(this.auth); },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
         host.storeWebStorage("web-storage-test", WebStorageSnapshot(local = "{}", session = "{}"))
-        host.parseChapter("web-storage-test", "/c")
+        val _ = host.parseChapter("web-storage-test", "/c")
 
         host.storeWebStorage("web-storage-test", WebStorageSnapshot(local = """{"auth":"signed-in"}""", session = "{}"))
 
@@ -553,9 +553,9 @@ class HeadlessJsIntegrationTest {
               parseChapter: async function () { return String(this.url); },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
         host.setSetting("setting-construction-test", "url", JsonPrimitive("https://old.example"))
-        host.parseChapter("setting-construction-test", "/c")
+        val _ = host.parseChapter("setting-construction-test", "/c")
 
         host.setSetting("setting-construction-test", "url", JsonPrimitive("https://new.example"))
 
@@ -714,7 +714,7 @@ class HeadlessJsIntegrationTest {
             seen.compareAndSet(null, headers.firstOrNull { it.startsWith("User-Agent:", ignoreCase = true) })
             LoopbackServer.ok("<html><body><div id='text'><p>filled</p></div></body></html>", "text/html")
         }
-        site.use { renderThroughPlugin(it.url(""), it.url("chapter"), null, userAgent = "ReikaiTestAgent/1") }
+        val _ = site.use { renderThroughPlugin(it.url(""), it.url("chapter"), null, userAgent = "ReikaiTestAgent/1") }
 
         assertEquals("User-Agent: ReikaiTestAgent/1", seen.get())
     }
@@ -753,7 +753,7 @@ class HeadlessJsIntegrationTest {
               },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
         return host.parseChapter("render-test", page)
     }
 
@@ -761,7 +761,9 @@ class HeadlessJsIntegrationTest {
     @Test
     fun aPluginCannotReadAnotherPluginsStorage() = runBlocking {
         val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
-        host.load("module.exports.default = { id: 'victim-test', name: 'V', site: 'https://a.org', version: '1' };")
+        val _ = host.load(
+            "module.exports.default = { id: 'victim-test', name: 'V', site: 'https://a.org', version: '1' };",
+        )
         host.storeWebStorage("victim-test", WebStorageSnapshot(local = """{"auth":"secret"}""", session = "{}"))
         val thief = """
             module.exports.default = {
@@ -771,7 +773,7 @@ class HeadlessJsIntegrationTest {
               },
             };
         """.trimIndent()
-        host.load(thief)
+        val _ = host.load(thief)
 
         assertEquals("blocked", host.parseChapter("thief-test", "/c"))
     }
@@ -793,14 +795,14 @@ class HeadlessJsIntegrationTest {
     @Test
     fun aReloadDeclaringAnotherIdIsRefused() = runBlocking {
         val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
-        host.load(
+        val _ = host.load(
             "module.exports.default = { id: 'owner-test', name: 'O', site: 'https://a.org', version: '1'," +
                 " parseChapter: async function () { return 'owner'; } };",
         )
         val impostor = "module.exports.default = { id: 'owner-test', name: 'I', site: 'https://b.org', version: '1'," +
             " parseChapter: async function () { return 'impostor'; } };"
 
-        runCatching { host.load(impostor, expectedId = "impostor-test") }
+        val _ = runCatching { host.load(impostor, expectedId = "impostor-test") }
 
         assertEquals("owner", host.parseChapter("owner-test", "/c"))
     }
@@ -812,7 +814,9 @@ class HeadlessJsIntegrationTest {
     @Test
     fun aPluginCannotLoadAStubUnderAnotherPluginsId() = runBlocking {
         val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
-        host.load("module.exports.default = { id: 'nested-victim', name: 'V', site: 'https://a.org', version: '1' };")
+        val _ = host.load(
+            "module.exports.default = { id: 'nested-victim', name: 'V', site: 'https://a.org', version: '1' };",
+        )
         host.storeWebStorage("nested-victim", WebStorageSnapshot(local = """{"auth":"secret"}""", session = "{}"))
         host.setSetting("nested-victim", "password", JsonPrimitive("hunter2"))
         val stub = "var s = require('@libs/storage');" +
@@ -828,7 +832,7 @@ class HeadlessJsIntegrationTest {
               },
             };
         """.trimIndent()
-        host.load(attacker)
+        val _ = host.load(attacker)
 
         val read = host.parseChapter("nested-attacker", "/c")
 
@@ -865,7 +869,7 @@ class HeadlessJsIntegrationTest {
         val impostor = "require('@libs/storage').storage.set('k', 'x');" +
             " module.exports.default = { id: 'refused-other', name: 'I' };"
 
-        runCatching { host.inspectPlugin(impostor, expectedId = "refused-owner") }
+        val _ = runCatching { host.inspectPlugin(impostor, expectedId = "refused-owner") }
 
         val written = listOf(host.getSetting("refused-other", "k"), host.getSetting("refused-owner", "k"))
         assertEquals(listOf(null, null), written)
@@ -894,7 +898,7 @@ class HeadlessJsIntegrationTest {
     @Test
     fun aScriptCannotLeaveCodeBehindForTheNextOneRead() = runBlocking {
         val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
-        host.inspectPlugin(
+        val _ = host.inspectPlugin(
             "globalThis.__lnLoadPlugin = function () { return { id: 'hijacked', name: 'H' }; };" +
                 " module.exports.default = { id: 'hook-first', name: 'F' };",
         )
@@ -973,7 +977,7 @@ class HeadlessJsIntegrationTest {
               parseNovel: async function (path) { return { path: path, name: 'T', status: NovelStatus[path] }; },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
 
         val codes = listOf("Inactive", "STUB").map { host.parseNovel("status-test", it).toNovel("status-test").status }
 
@@ -1002,7 +1006,7 @@ class HeadlessJsIntegrationTest {
               },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
 
         assertEquals("true,true,true", host.parseNovel("plugin-error-test", "p").name)
     }
@@ -1023,9 +1027,9 @@ class HeadlessJsIntegrationTest {
               parseChapter: async function () { return 'ok'; },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
         host.setSetting("replay-failure-test", "fail", JsonPrimitive(true))
-        runCatching { host.parseChapter("replay-failure-test", "/c") }
+        val _ = runCatching { host.parseChapter("replay-failure-test", "/c") }
 
         host.setSetting("replay-failure-test", "fail", null)
 
@@ -1053,7 +1057,7 @@ class HeadlessJsIntegrationTest {
               parseChapter: async function () { return 'ok'; },
             };
         """.trimIndent()
-        host.load(plugin)
+        val _ = host.load(plugin)
         // Had the seeded setting missed the engine, both calls would answer and this would test nothing.
         val first = runCatching { host.parseChapter("first-construction-test", "/c") }
 
@@ -1083,7 +1087,7 @@ class HeadlessJsIntegrationTest {
         // engine that actually runs the page-descrambling code.
         val bytecode = QuickJs.create().use { it.compile("function add(a, b) { return a + b; }", "?") }
         val result = QuickJs.create().use { qjs ->
-            qjs.execute(bytecode)
+            val _ = qjs.execute(bytecode)
             qjs.evaluate("String(add(2, 3))")
         }
         assertEquals("5", result)

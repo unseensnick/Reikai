@@ -35,7 +35,7 @@ class RunSourcesTest {
 
     @Test
     fun `a source that is not installed loads no plugin`() = runTest {
-        RunSources(installer, sourceManager).get("gone")
+        val _ = RunSources(installer, sourceManager).get("gone")
 
         coVerify(exactly = 0) { installer.retryLoad(any()) }
     }
@@ -44,7 +44,7 @@ class RunSourcesTest {
     fun `a run loads a failed plugin once however often it asks`() = runTest {
         val sources = RunSources(installer, sourceManager)
 
-        repeat(2) { sources.get("broken") }
+        repeat(2) { val _ = sources.get("broken") }
 
         coVerify(exactly = 1) { installer.retryLoad("broken") }
     }

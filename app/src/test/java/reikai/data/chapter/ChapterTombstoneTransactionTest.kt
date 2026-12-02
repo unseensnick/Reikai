@@ -58,9 +58,9 @@ class ChapterTombstoneTransactionTest(private val type: StoredType) {
     fun `a write failing after the capture rolls the capture and the write back`() = runTest {
         val id = seedChapter()
 
-        runCatching {
+        val _ = runCatching {
             ChapterTombstoneRepositoryImpl(database).capturing(type, OWNER, listOf(id), emptyList()) {
-                deleteRow(id)
+                val _ = deleteRow(id)
                 error("the write failed after the delete")
             }
         }
@@ -72,7 +72,9 @@ class ChapterTombstoneTransactionTest(private val type: StoredType) {
     fun `a write that succeeds commits the capture with it`() = runTest {
         val id = seedChapter()
 
-        ChapterTombstoneRepositoryImpl(database).capturing(type, OWNER, listOf(id), emptyList()) { deleteRow(id) }
+        val _ = ChapterTombstoneRepositoryImpl(database).capturing(type, OWNER, listOf(id), emptyList()) {
+            deleteRow(id)
+        }
 
         (count(chapterTable) to count(tombstoneTable)) shouldBe (0L to 1L)
     }

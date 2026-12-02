@@ -63,7 +63,7 @@ class SourceContactsTest {
 
     @Test
     fun `a failed request made through reaching is still recorded`() {
-        runCatching { contacts.reaching(siteA) { throw IOException("down") } }
+        val _ = runCatching { contacts.reaching(siteA) { throw IOException("down") } }
 
         contacts.waitBefore(siteA, floorMs = 10_000L) shouldBe 10_000L
     }

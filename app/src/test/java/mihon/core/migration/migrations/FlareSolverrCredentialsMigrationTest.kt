@@ -19,7 +19,7 @@ class FlareSolverrCredentialsMigrationTest {
     fun `credentials in the address move into their own preferences`() = runTest {
         networkPreferences.flareSolverrUrl.set("https://user:secret@solverr.example.com")
 
-        migrate()
+        val _ = migrate()
 
         networkPreferences.flareSolverrUsername.get() shouldBe "user"
         networkPreferences.flareSolverrPassword.get() shouldBe "secret"
@@ -29,7 +29,7 @@ class FlareSolverrCredentialsMigrationTest {
     fun `the address is left without the credentials it carried`() = runTest {
         networkPreferences.flareSolverrUrl.set("https://user:secret@solverr.example.com")
 
-        migrate()
+        val _ = migrate()
 
         networkPreferences.flareSolverrUrl.get() shouldBe "https://solverr.example.com"
     }
@@ -38,7 +38,7 @@ class FlareSolverrCredentialsMigrationTest {
     fun `an address with no credentials is left alone`() = runTest {
         networkPreferences.flareSolverrUrl.set("http://192.168.1.10:8191")
 
-        migrate()
+        val _ = migrate()
 
         networkPreferences.flareSolverrUrl.get() shouldBe "http://192.168.1.10:8191"
         networkPreferences.flareSolverrUsername.get() shouldBe ""
@@ -57,7 +57,7 @@ class FlareSolverrCredentialsMigrationTest {
         networkPreferences.flareSolverrUsername.set("current")
         networkPreferences.flareSolverrPassword.set("current-pass")
 
-        migrate()
+        val _ = migrate()
 
         networkPreferences.flareSolverrUsername.get() shouldBe "current"
         networkPreferences.flareSolverrPassword.get() shouldBe "current-pass"

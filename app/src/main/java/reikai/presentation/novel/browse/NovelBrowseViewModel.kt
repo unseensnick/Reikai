@@ -119,10 +119,10 @@ class NovelBrowseViewModel(
 
     init {
         // Shared with the manga catalogue, which owes the same invariant.
-        displayModePreference.trackDisplayMode(viewModelScope) { mode ->
+        val _ = displayModePreference.trackDisplayMode(viewModelScope) { mode ->
             state.update { it.copy(displayMode = mode) }
         }
-        libraryPreferences.trackBrowseColumns(viewModelScope) { columns ->
+        val _ = libraryPreferences.trackBrowseColumns(viewModelScope) { columns ->
             state.update { it.copy(columns = columns) }
         }
 
@@ -139,7 +139,7 @@ class NovelBrowseViewModel(
     /** Resolve the plugin and seed the first listing. Opened from global search with a query, it
      *  jumps straight to those results instead. */
     private suspend fun loadSource(load: suspend () -> Unit = installer::ensureLoaded) {
-        runCatchingCancellable { load() }
+        val _ = runCatchingCancellable { load() }
         val source = manager.get(sourceId)
         if (source == null) {
             val failure = installer.failures.value.values.firstOrNull { it.pluginId == sourceId }

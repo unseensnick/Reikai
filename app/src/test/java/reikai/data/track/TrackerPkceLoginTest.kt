@@ -53,11 +53,11 @@ class TrackerPkceLoginTest {
         MDLIST(plainPkce = false) {
             override fun tracker(manager: TrackerManager) = manager.mdList
             override fun openLoginUrl(manager: TrackerManager, preferences: TrackPreferences) {
-                MdConstants.Login.authUrl(preferences.newLoginPkce(manager.mdList).codeChallenge)
+                val _ = MdConstants.Login.authUrl(preferences.newLoginPkce(manager.mdList).codeChallenge)
             }
             override suspend fun login(manager: TrackerManager, preferences: TrackPreferences, client: OkHttpClient) {
                 val mdList = manager.mdList
-                MangaDexLoginHelper(
+                val _ = MangaDexLoginHelper(
                     client,
                     Headers.headersOf(),
                     preferences,
@@ -69,7 +69,7 @@ class TrackerPkceLoginTest {
         MYANIMELIST(plainPkce = true) {
             override fun tracker(manager: TrackerManager) = manager.myAnimeList
             override fun openLoginUrl(manager: TrackerManager, preferences: TrackPreferences) {
-                MyAnimeListApi.authUrl(preferences, manager.myAnimeList)
+                val _ = MyAnimeListApi.authUrl(preferences, manager.myAnimeList)
             }
             override suspend fun login(manager: TrackerManager, preferences: TrackPreferences, client: OkHttpClient) {
                 manager.myAnimeList.login(CODE)
@@ -78,7 +78,7 @@ class TrackerPkceLoginTest {
         COMICK(plainPkce = false) {
             override fun tracker(manager: TrackerManager) = manager.comick
             override fun openLoginUrl(manager: TrackerManager, preferences: TrackPreferences) {
-                ComickApi.authUrl(preferences, manager.comick)
+                val _ = ComickApi.authUrl(preferences, manager.comick)
             }
             override suspend fun login(manager: TrackerManager, preferences: TrackPreferences, client: OkHttpClient) {
                 manager.comick.login(CODE)
@@ -88,7 +88,7 @@ class TrackerPkceLoginTest {
         MANGABAKA(plainPkce = false) {
             override fun tracker(manager: TrackerManager) = manager.mangaBaka
             override fun openLoginUrl(manager: TrackerManager, preferences: TrackPreferences) {
-                MangaBakaApi.authUrl(preferences, manager.mangaBaka)
+                val _ = MangaBakaApi.authUrl(preferences, manager.mangaBaka)
             }
             override suspend fun login(manager: TrackerManager, preferences: TrackPreferences, client: OkHttpClient) {
                 manager.mangaBaka.login(CODE)

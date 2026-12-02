@@ -168,7 +168,7 @@ class LocalImportTest(private val type: StoredType) {
     fun `a series joins the folder a past import made under another spelling`() = runTest {
         File(root, "Foo Bar").mkdirs()
 
-        localImport.import(
+        val _ = localImport.import(
             listOf(localImport.inspect(group("foo-bar"))),
             addToLibrary = false,
             categoryIds = emptyList(),
@@ -184,7 +184,7 @@ class LocalImportTest(private val type: StoredType) {
         val joining = localImport.inspect(group("foo-bar"))
         storageRoot = spyk(UniFile.fromFile(root)!!) { every { findFile("Foo Bar") } returns null }
 
-        localImport.import(listOf(joining), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(joining), addToLibrary = false, categoryIds = emptyList())
 
         (root.list()!!.toList() to File(root, "Foo Bar").list()!!.size) shouldBe (listOf("Foo Bar") to 1)
     }
@@ -194,7 +194,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo Bar").mkdirs()
         val separate = localImport.inspect(group("foo-bar")).copy(separate = true)
 
-        localImport.import(listOf(separate), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(separate), addToLibrary = false, categoryIds = emptyList())
 
         root.list()!!.sorted() shouldBe listOf("Foo Bar", "foo-bar")
     }
@@ -204,7 +204,7 @@ class LocalImportTest(private val type: StoredType) {
     fun `a new series never takes a name a local group's rows hold`() = runTest {
         owners = listOf(VolumeOwner("Foo", VolumeOwner.WHOLE, "Foo"))
 
-        localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
 
         root.list()!!.toList() shouldBe listOf("Foo (2)")
     }
@@ -266,14 +266,18 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo").mkdirs()
         owners = listOf(VolumeOwner("Foo", VolumeOwner.WHOLE, "Bar"))
 
-        localImport.import(listOf(localImport.inspect(group("Foo"))), addToLibrary = true, categoryIds = emptyList())
+        val _ = localImport.import(
+            listOf(localImport.inspect(group("Foo"))),
+            addToLibrary = true,
+            categoryIds = emptyList(),
+        )
 
         added shouldBe listOf("Bar")
     }
 
     @Test
     fun `a new series names its files as Rename files would`() = runTest {
-        localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
 
         File(root, "Foo").list()!!.toList() shouldBe listOf(NEW_NAME.getValue(type))
     }
@@ -284,7 +288,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old").writeText("xyz")
         val skipping = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Skip)
 
-        localImport.import(listOf(skipping), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(skipping), addToLibrary = false, categoryIds = emptyList())
 
         File(root, "Foo").list()!!.toList() shouldBe listOf("old")
     }
@@ -306,7 +310,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old").writeText("xyz")
         val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
 
-        localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
 
         (File(root, "Foo").list()!!.toList() to File(root, "Foo/old").readText()) shouldBe (listOf("old") to "abc")
     }
@@ -321,7 +325,7 @@ class LocalImportTest(private val type: StoredType) {
         val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
 
-        localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
         FakeSafProvider.onCall = null
         val locks = LocalSeriesLocks(NoLocalVolumes)
         val organizer = LocalOrganizer(context, journal, mockk(), locks, CoroutineScope(Dispatchers.Unconfined))
@@ -340,7 +344,7 @@ class LocalImportTest(private val type: StoredType) {
         val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
 
-        localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
         FakeSafProvider.onCall = null
 
         runCatching { seriesLocks.withSeries(type, "Foo") {} }.exceptionOrNull() should
@@ -356,7 +360,7 @@ class LocalImportTest(private val type: StoredType) {
         storageRoot = FakeSafProvider.picked(context, root)
         val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
-        localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
         val stranded = File(root, "Foo").list()!!.sorted()
 
         organizer.forget(type, listOf("Foo"))
@@ -380,7 +384,7 @@ class LocalImportTest(private val type: StoredType) {
         val opened = mutableListOf<String>()
         FakeSafProvider.onCall = { call, target -> if (call == "openDocument") opened += target.name }
 
-        localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(group("Foo")), addToLibrary = false, categoryIds = emptyList())
         FakeSafProvider.onCall = null
 
         (opened to File(root, "Foo").list()!!.toList()) shouldBe
@@ -395,7 +399,11 @@ class LocalImportTest(private val type: StoredType) {
         FakeSafProvider.install(context, context.cacheDir)
         storageRoot = FakeSafProvider.picked(context, root)
 
-        localImport.import(listOf(localImport.inspect(group("Foo"))), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(
+            listOf(localImport.inspect(group("Foo"))),
+            addToLibrary = false,
+            categoryIds = emptyList(),
+        )
 
         File(root, "Foo").list()!!.toList() shouldBe listOf(NEW_NAME.getValue(type))
     }
@@ -410,7 +418,7 @@ class LocalImportTest(private val type: StoredType) {
         storageRoot = FakeSafProvider.picked(context, root)
         val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
 
-        localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
 
         (File(root, "Foo").list()!!.toList() to File(root, "Foo/old").readText()) shouldBe (listOf("old") to "abc")
     }
@@ -420,7 +428,11 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo").mkdirs()
         File(root, "Foo/old").writeText("xyz")
 
-        localImport.import(listOf(localImport.inspect(group("Foo"))), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(
+            listOf(localImport.inspect(group("Foo"))),
+            addToLibrary = false,
+            categoryIds = emptyList(),
+        )
 
         File(root, "Foo").list()!!.size shouldBe 2
     }
@@ -434,7 +446,7 @@ class LocalImportTest(private val type: StoredType) {
             onNewerCopy = DuplicateChoice.Replace,
         )
 
-        localImport.import(listOf(group), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(listOf(group), addToLibrary = false, categoryIds = emptyList())
 
         (File(root, "Foo").list()!!.toList() to File(root, "Foo/Old.cbz").readText()) shouldBe
             (listOf("Old.cbz") to "abc")
@@ -450,7 +462,11 @@ class LocalImportTest(private val type: StoredType) {
         }
         storageRoot = spyk(UniFile.fromFile(root)!!) { every { listFiles() } returns arrayOf(picked) }
 
-        localImport.import(listOf(group("Foo").copy(existing = "Foo")), addToLibrary = false, categoryIds = emptyList())
+        val _ = localImport.import(
+            listOf(group("Foo").copy(existing = "Foo")),
+            addToLibrary = false,
+            categoryIds = emptyList(),
+        )
 
         File(root, "Foo").list()!!.toList() shouldBe listOf("Old.cbz")
     }
@@ -536,7 +552,7 @@ class LocalImportTest(private val type: StoredType) {
     fun `a loose book picked to join is never deleted`() = runTest {
         File(root, "Book.epub").writeText("book")
 
-        localImport.import(
+        val _ = localImport.import(
             listOf(localImport.inspect(group("Other"), target = "Book.epub")),
             addToLibrary = false,
             categoryIds = emptyList(),

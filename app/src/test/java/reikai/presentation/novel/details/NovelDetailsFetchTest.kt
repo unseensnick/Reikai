@@ -109,10 +109,10 @@ class NovelDetailsFetchTest {
                 SourceNovel(path = NEW_URL, chapters = listOf(ChapterItem("One", "/1")))
             }
             val model = harness.openListing("alpha", NEW_URL)
-            model.awaitLoaded { it.isRefreshing }
+            val _ = model.awaitLoaded { it.isRefreshing }
             model.refresh()
             answer.complete(Unit)
-            model.awaitLoaded { it.chapters.size == 1 && !it.isRefreshing }
+            val _ = model.awaitLoaded { it.chapters.size == 1 && !it.isRefreshing }
             passRefetchWindow()
             calls.get()
         }
@@ -151,7 +151,7 @@ class NovelDetailsFetchTest {
             }
             val model = harness.openListing("gone", NEW_URL)
             // The first fetch refuses a pull while its spinner shows
-            model.awaitLoaded { it.sourceState == EntrySourceState.Missing && !it.isRefreshing }
+            val _ = model.awaitLoaded { it.sourceState == EntrySourceState.Missing && !it.isRefreshing }
             model.refresh()
             model.awaitLoaded { it.chapters.size == 1 }
         }
@@ -178,7 +178,7 @@ class NovelDetailsFetchTest {
             val novel = harness.novel(FakeNovelSource("gone", "unregistered"))
             harness.chapter(novel, 1.0)
             val model = harness.openDetails(novel)
-            model.awaitLoaded { it.sourceState == EntrySourceState.Missing }
+            val _ = model.awaitLoaded { it.sourceState == EntrySourceState.Missing }
             model.refresh()
             model.snackbarWithin(10_000)?.visuals?.message
         }
@@ -214,7 +214,7 @@ class NovelDetailsFetchTest {
             val source = harness.source("alpha")
             source.details = { throw IOException("no connection") }
             val model = harness.openDetails(harness.novel(source))
-            model.snackbarWithin(10_000)
+            val _ = model.snackbarWithin(10_000)
             model.awaitLoaded { !it.isRefreshing }.isRefreshing
         }
 
@@ -230,7 +230,7 @@ class NovelDetailsFetchTest {
             withTimeout(10_000) { while ("2" !in source.pagesAsked) delay(20) }
             // Any input rebuilds the list; a rename is one the rebuilt page shows.
             harness.updateNovel(novel) { title = "Renamed" }
-            model.awaitLoaded { it.novel.title == "Renamed" }
+            val _ = model.awaitLoaded { it.novel.title == "Renamed" }
             passRefetchWindow()
             source.pagesAsked.toList()
         }
@@ -256,9 +256,9 @@ class NovelDetailsFetchTest {
             val source = harness.source("alpha").apply { failingPages += "2" }
             val (_, model) = harness.openPaged(source)
             model.selectPage(1)
-            model.snackbarWithin(10_000)
+            val _ = model.snackbarWithin(10_000)
             model.selectPage(0)
-            model.awaitLoaded { it.pageIndex == 0 }
+            val _ = model.awaitLoaded { it.pageIndex == 0 }
             model.selectPage(1)
             withTimeout(10_000) { while (source.pagesAsked.size < 2) delay(20) }
             source.pagesAsked.toList()
@@ -273,7 +273,7 @@ class NovelDetailsFetchTest {
             val source = harness.source("alpha").apply { failingPages += "2" }
             val (_, model) = harness.openPaged(source)
             model.selectPage(1)
-            model.snackbarWithin(10_000)
+            val _ = model.snackbarWithin(10_000)
             model.selectPage(1)
             withTimeout(10_000) { while (source.pagesAsked.size < 2) delay(20) }
             source.pagesAsked.toList()
@@ -310,7 +310,7 @@ class NovelDetailsFetchTest {
         val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val source = harness.source("alpha")
             source.details = { SourceNovel(path = NEW_URL, name = "New", totalPages = 4) }
-            harness.openListing("alpha", NEW_URL).awaitLoaded { it.pages.size == 4 }
+            val _ = harness.openListing("alpha", NEW_URL).awaitLoaded { it.pages.size == 4 }
             withTimeout(10_000) { while ("1" !in source.pagesAsked) delay(20) }
             passRefetchWindow()
             source.pagesAsked.toList()
@@ -327,11 +327,11 @@ class NovelDetailsFetchTest {
             val novel = harness.novel(source, totalPages = 2)
             harness.chapter(novel, 1.0, page = "1")
             val model = harness.openDetails(novel)
-            model.awaitLoaded { it.pages.size == 2 }
+            val _ = model.awaitLoaded { it.pages.size == 2 }
             model.selectPage(1)
-            model.awaitLoaded { it.pageIndex == 1 }
+            val _ = model.awaitLoaded { it.pageIndex == 1 }
             gate.complete(Unit)
-            model.awaitLoaded { it.sourceName == "alpha" }
+            val _ = model.awaitLoaded { it.sourceName == "alpha" }
             withTimeout(10_000) { while ("2" !in source.pagesAsked) delay(20) }
             passRefetchWindow()
             source.pagesAsked.toList()
@@ -347,7 +347,7 @@ class NovelDetailsFetchTest {
             val source = harness.source("alpha")
             val (_, model) = harness.openPaged(source)
             model.selectPage(1)
-            model.awaitLoaded { it.pageIndex == 1 }
+            val _ = model.awaitLoaded { it.pageIndex == 1 }
             passRefetchWindow()
             source.pagesAsked.toList()
         }
@@ -363,9 +363,9 @@ class NovelDetailsFetchTest {
             val firstPage = harness.chapter(novel, 1.0, page = "1")
             harness.chapter(novel, 2.0, page = "2")
             val model = harness.openDetails(novel)
-            model.awaitLoaded { it.pages.size == 3 && it.sourceName == "alpha" }
+            val _ = model.awaitLoaded { it.pages.size == 3 && it.sourceName == "alpha" }
             model.selectPage(2)
-            model.awaitLoaded { it.pageIndex == 2 }
+            val _ = model.awaitLoaded { it.pageIndex == 2 }
             harness.updateNovel(novel) { totalPages = 2 }
             model.awaitLoaded { it.pages.size == 2 } to firstPage.id
         }
@@ -418,7 +418,7 @@ class NovelDetailsFetchTest {
             harness.chapter(novel, 1.0, page = "1")
             harness.chapter(novel, 3.0, page = "3")
             val model = harness.openDetails(novel)
-            model.awaitLoaded { it.pages.size == 3 && it.sourceName == "alpha" }
+            val _ = model.awaitLoaded { it.pages.size == 3 && it.sourceName == "alpha" }
             model.selectPage(1)
             withTimeout(10_000) { filtered.await() }
         }
@@ -455,7 +455,7 @@ class NovelDetailsFetchTest {
         val tint = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val novel = harness.novel(harness.source("alpha"), cover = "https://alpha.example/cover.jpg")
             harness.chapter(novel, 1.0)
-            EntryId.Novel(novel).seedColor("https://alpha.example/cover.jpg", null, inLibrary = true) { TINT }
+            val _ = EntryId.Novel(novel).seedColor("https://alpha.example/cover.jpg", null, inLibrary = true) { TINT }
             harness.openDetails(novel).awaitLoaded { it.seedColor != null }.seedColor
         }
 
@@ -468,11 +468,13 @@ class NovelDetailsFetchTest {
         val tint = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val novel = harness.novel(harness.source("alpha"), cover = "https://alpha.example/cover.jpg")
             harness.chapter(novel, 1.0)
-            EntryId.Novel(novel).seedColor("https://alpha.example/cover.jpg", null, inLibrary = true) { TINT }
+            val _ = EntryId.Novel(novel).seedColor("https://alpha.example/cover.jpg", null, inLibrary = true) { TINT }
             val details = harness.openDetails(novel)
-            details.awaitLoaded { it.seedColor == Color(TINT) }
+            val _ = details.awaitLoaded { it.seedColor == Color(TINT) }
             // Found ahead, since a test cannot decode a cover; the screen still has to ask for the new one.
-            EntryId.Novel(novel).seedColor("https://alpha.example/new.jpg", null, inLibrary = true) { OTHER_TINT }
+            val _ = EntryId.Novel(novel).seedColor("https://alpha.example/new.jpg", null, inLibrary = true) {
+                OTHER_TINT
+            }
 
             harness.changeCover(novel, "https://alpha.example/new.jpg")
 
@@ -491,7 +493,7 @@ class NovelDetailsFetchTest {
             harness.chapter(novel, 1.0)
             val model = harness.openDetails(novel)
             val watcher = backgroundScope.launch { model.state.collect { seen += it } }
-            model.awaitLoaded { true }
+            val _ = model.awaitLoaded { true }
             gate.complete(Unit)
             model.awaitLoaded { it.sourceState == EntrySourceState.Missing }.also { watcher.cancel() }
         }
@@ -506,7 +508,7 @@ class NovelDetailsFetchTest {
         val novel = novel(source, totalPages = 2)
         chapter(novel, 1.0, page = "1")
         val model = openDetails(novel)
-        model.awaitLoaded { it.pages.size == 2 && it.sourceName == "alpha" }
+        val _ = model.awaitLoaded { it.pages.size == 2 && it.sourceName == "alpha" }
         return novel to model
     }
 

@@ -14,8 +14,8 @@ class NovelViewportSettingsTest {
      *  with but does not watch is picked up on the next open instead. */
     @Test
     fun `every setting the viewport is built with is one its rebuild watches`() {
-        val read = EmittingPreferenceStore().also { NovelViewportSettings.read(NovelPreferences(it)) }
-        val watched = EmittingPreferenceStore().also { NovelViewportSettings.watched(NovelPreferences(it)) }
+        val read = EmittingPreferenceStore().also { val _ = NovelViewportSettings.read(NovelPreferences(it)) }
+        val watched = EmittingPreferenceStore().also { val _ = NovelViewportSettings.watched(NovelPreferences(it)) }
 
         watched.getAll().keys shouldBe read.getAll().keys
     }

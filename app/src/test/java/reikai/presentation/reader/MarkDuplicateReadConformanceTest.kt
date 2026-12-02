@@ -130,7 +130,7 @@ class MarkDuplicateReadConformanceTest {
             }
 
         private suspend fun MangaReaderViewModelHarness.nextAndSettle(model: ReaderViewModel) =
-            settle(model) { model.loadNextChapter() }
+            settle(model) { val _ = model.loadNextChapter() }
     }
 
     class NovelProbe : Probe {
@@ -150,13 +150,13 @@ class MarkDuplicateReadConformanceTest {
                 val model = harness.open(novel, one.id)
                 scope.advanceUntilIdle()
 
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
                 val other = when (change) {
                     Change.UNMARKED -> seeded!!.also { harness.markRead(it, read = false) }
                     Change.ADDED -> copy(false)
                 }
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
 
                 harness.isRead(other)
@@ -178,7 +178,7 @@ class MarkDuplicateReadConformanceTest {
                 val model = harness.open(public, opened.id)
                 scope.advanceUntilIdle()
 
-                model.nextChapter()
+                val _ = model.nextChapter()
                 scope.advanceUntilIdle()
 
                 harness.isRead(privateCopy)

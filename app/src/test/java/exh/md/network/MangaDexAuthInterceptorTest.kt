@@ -66,7 +66,7 @@ class MangaDexAuthInterceptorTest {
     /** Runs one API call whose token refresh [answers] the way the test needs; returns the saved login. */
     private fun savedLoginAfter(answers: (Request) -> Response): String {
         trackPreferences.trackToken(mdList).set(expired)
-        runCatching { MangaDexAuthInterceptor(trackPreferences, mdList).intercept(chain(answers)) }
+        val _ = runCatching { MangaDexAuthInterceptor(trackPreferences, mdList).intercept(chain(answers)) }
         return trackPreferences.trackToken(mdList).get()
     }
 
@@ -74,7 +74,7 @@ class MangaDexAuthInterceptorTest {
     @DisplayName("a refresh sends the app's User-Agent, since it runs past the shared client's agent interceptors")
     fun refreshSendsAppUserAgent() {
         val sent = AtomicReference<String?>()
-        savedLoginAfter {
+        val _ = savedLoginAfter {
             sent.set(it.header("User-Agent"))
             response(it, 503)
         }
@@ -86,7 +86,7 @@ class MangaDexAuthInterceptorTest {
     @DisplayName("a refresh sends only the refresh grant's own fields, with the stored refresh token")
     fun refreshSendsOnlyRefreshGrantFields() {
         val sent = AtomicReference<List<Pair<String, String>>>()
-        savedLoginAfter {
+        val _ = savedLoginAfter {
             val form = it.body as FormBody
             sent.set((0 until form.size).map { i -> form.name(i) to form.value(i) })
             response(it, 503)
@@ -103,7 +103,7 @@ class MangaDexAuthInterceptorTest {
     @DisplayName("a refresh sends no Authorization header, which would carry the expired access token")
     fun refreshSendsNoAuthorization() {
         val sent = AtomicReference<String?>("unset")
-        savedLoginAfter {
+        val _ = savedLoginAfter {
             sent.set(it.header("Authorization"))
             response(it, 503)
         }

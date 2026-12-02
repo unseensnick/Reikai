@@ -33,7 +33,7 @@ class RemoveNovelsFromLibraryTest {
         val cache = coverCache()
         val mangaCover = cache.getCustomCoverFile(EntryId.Manga(novel.id)).also { it.writeText("x") }
 
-        removal(cache).await(listOf(novel.id))
+        val _ = removal(cache).await(listOf(novel.id))
 
         mangaCover.exists() shouldBe true
     }

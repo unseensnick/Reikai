@@ -23,14 +23,14 @@ class EntrySeedColorTest {
 
     @Test
     fun `a new cover is taken from again`() = runTest {
-        EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Novel(7L).seedColor("other.jpg", null, inLibrary = true) { BLUE } shouldBe BLUE
     }
 
     @Test
     fun `a cover stamped as changed is taken from again`() = runTest {
-        EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Manga(7L).seedColor(COVER, Instant.fromEpochMilliseconds(1), inLibrary = true) { BLUE } shouldBe BLUE
     }
@@ -49,35 +49,35 @@ class EntrySeedColorTest {
     /** The manga viewers build their pages before the cover is read, and an old cover's colour is wrong there. */
     @Test
     fun `a view built after a cover change gets no colour until the new cover is read`() = runTest {
-        EntryId.Manga(8L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Manga(8L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Manga(8L).keptSeedColor("other.jpg", null) shouldBe null
     }
 
     @Test
     fun `a view built once the cover is read gets its colour`() = runTest {
-        EntryId.Manga(8L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Manga(8L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Manga(8L).keptSeedColor(COVER, null) shouldBe RED
     }
 
     @Test
     fun `a colour already found is returned without loading the cover again`() = runTest {
-        EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { error("the cover was loaded again") } shouldBe RED
     }
 
     @Test
     fun `a novel never takes the colour of the manga with the same row id`() = runTest {
-        EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { RED }
+        val _ = EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { RED }
 
         EntryId.Novel(7L).seedColor(COVER, null, inLibrary = true) { BLUE } shouldBe BLUE
     }
 
     @Test
     fun `a cover that gives no colour is tried again next time`() = runTest {
-        EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { null }
+        val _ = EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { null }
 
         EntryId.Manga(7L).seedColor(COVER, null, inLibrary = true) { BLUE } shouldBe BLUE
     }

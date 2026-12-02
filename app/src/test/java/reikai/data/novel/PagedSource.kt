@@ -37,6 +37,7 @@ internal class PagedSource(
     override val extensionName = "Source"
     override val contentWarning = ContentWarning.SAFE
 
+    @IgnorableReturnValue
     override suspend fun parseNovel(novelPath: String) =
         SourceNovel(
             path = novelPath,
@@ -56,6 +57,7 @@ internal class PagedSource(
 
     override suspend fun parseChapter(chapterPath: String): String = unused()
 
+    @IgnorableReturnValue
     override suspend fun browse(listing: NovelListing, page: Int, filters: NovelFilterState?): NovelItemsPage =
         unused()
 

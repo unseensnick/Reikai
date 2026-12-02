@@ -86,7 +86,7 @@ class MangaCoverMetadataTest {
     fun `a pause after reads that changed only the order writes nothing`() = runTest {
         uiPreferences.coverVibrantColors.set(setOf("7|1|0", "8|2|1"))
         metadata.load().join()
-        CoverColors[7L]
+        val _ = CoverColors[7L]
         uiPreferences.coverVibrantColors.set(setOf(UNTOUCHED))
 
         metadata.savePrefs().join()
@@ -99,7 +99,7 @@ class MangaCoverMetadataTest {
         uiPreferences.themeCoverBased.set(false)
         var opened = false
 
-        metadata.setVibrantColorAsync(cover()) {
+        val _ = metadata.setVibrantColorAsync(cover()) {
             opened = true
             null
         }
@@ -112,7 +112,7 @@ class MangaCoverMetadataTest {
         val cover = cover().apply { vibrantCoverColor = 1 }
         var opened = false
 
-        metadata.setVibrantColorAsync(cover) {
+        val _ = metadata.setVibrantColorAsync(cover) {
             opened = true
             null
         }

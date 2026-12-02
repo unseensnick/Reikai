@@ -158,7 +158,7 @@ class SourcePreferencesBackupTest {
             appPreferenceCarry = mockk(),
         )
 
-        restorer.restoreSource(
+        val _ = restorer.restoreSource(
             listOf(
                 BackupSourcePreferences(
                     "ln_storage::boxnovel::",
@@ -206,7 +206,7 @@ class SourcePreferencesBackupTest {
             every { sourcePreferences(any<String>()) } returns mockk<SharedPreferences>(relaxed = true) {
                 every { all } returns emptyMap<String, Any>()
             }
-            restorer.restoreSource(listOf(BackupSourcePreferences("source_1234", prefs.toList())))
+            val _ = restorer.restoreSource(listOf(BackupSourcePreferences("source_1234", prefs.toList())))
         } finally {
             unmockkStatic("eu.kanade.tachiyomi.source.ConfigurableSourceKt")
         }
@@ -232,11 +232,11 @@ class SourcePreferencesBackupTest {
         try {
             every { sourcePreferences(any<String>()) } returns mockk<SharedPreferences>(relaxed = true)
 
-            restorer.restoreSource(
+            val _ = restorer.restoreSource(
                 listOf(BackupSourcePreferences(key, listOf(BackupPreference("k", BooleanPreferenceValue(true))))),
             )
 
-            verify(exactly = 0) { sourcePreferences(any<String>()) }
+            verify(exactly = 0) { val _ = sourcePreferences(any<String>()) }
         } finally {
             unmockkStatic("eu.kanade.tachiyomi.source.ConfigurableSourceKt")
         }
@@ -245,7 +245,7 @@ class SourcePreferencesBackupTest {
     // A plugin reads its settings and sign-in while its engine is built, so one already running keeps the old ones.
     @Test
     fun `a plugin's restored settings start its next call in a fresh engine`() = runTest {
-        restorer.restoreSource(
+        val _ = restorer.restoreSource(
             listOf(
                 BackupSourcePreferences(
                     "ln_storage::boxnovel::",

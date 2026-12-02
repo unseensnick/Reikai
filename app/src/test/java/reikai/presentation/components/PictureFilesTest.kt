@@ -31,7 +31,7 @@ class PictureFilesTest {
         val saved = slot<Image>()
         val imageSaver = mockk<ImageSaver> { every { save(capture(saved)) } returns Uri.EMPTY }
 
-        savePicture(context, imageSaver, picture, "Clear", folder = "", forSharing = false)
+        val _ = savePicture(context, imageSaver, picture, "Clear", folder = "", forSharing = false)
 
         saved.captured.data().use { it.readNBytes(2).toList() } shouldBe listOf(0x89.toByte(), 'P'.code.toByte())
     }
@@ -42,7 +42,8 @@ class PictureFilesTest {
         val saved = slot<Image>()
         val imageSaver = mockk<ImageSaver> { every { save(capture(saved)) } returns Uri.EMPTY }
 
-        savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", false)
+        val _ =
+            savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", false)
 
         saved.captured.location shouldBe Location.Pictures.create("Saga")
     }
@@ -53,7 +54,8 @@ class PictureFilesTest {
         val saved = slot<Image>()
         val imageSaver = mockk<ImageSaver> { every { save(capture(saved)) } returns Uri.EMPTY }
 
-        savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", true)
+        val _ =
+            savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", true)
 
         saved.captured.location shouldBe Location.Cache
     }
@@ -63,7 +65,8 @@ class PictureFilesTest {
         val earlier = context.cacheImageDir.apply { mkdirs() }.resolve("earlier.png").apply { writeText("x") }
         val imageSaver = mockk<ImageSaver> { every { save(any()) } returns Uri.EMPTY }
 
-        savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", true)
+        val _ =
+            savePicture(context, imageSaver, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), "Page", "Saga", true)
 
         earlier.exists() shouldBe false
     }

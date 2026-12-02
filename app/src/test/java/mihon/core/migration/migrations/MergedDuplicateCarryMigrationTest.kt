@@ -97,7 +97,7 @@ class MergedDuplicateCarryMigrationTest {
     fun `the migration merges no download folder`() = runTest {
         run(FakeRecord(MergedDuplicate(ContentType.MANGA, DISCARDED, SURVIVOR, TITLE)))
 
-        coVerify(exactly = 0) { downloads.carryFolders(any()) }
+        coVerify(exactly = 0) { val _ = downloads.carryFolders(any()) }
     }
 
     @Test
@@ -187,7 +187,7 @@ class MergedDuplicateCarryMigrationTest {
     }
 
     private suspend fun run(record: MergedDuplicateRepository) {
-        migration(record).invoke(MigrationContext(dryrun = false, previousVersion = 185))
+        val _ = migration(record).invoke(MigrationContext(dryrun = false, previousVersion = 185))
     }
 
     private fun migration(record: MergedDuplicateRepository) =

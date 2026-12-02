@@ -53,6 +53,6 @@ class NovelTrackUpdater(
 
     private suspend fun updateRemote(tracker: Tracker, track: DbTrack) =
         tracker.pushTrackEdit(context, track) { pushed ->
-            pushed.toNovelTrack(idRequired = false)?.let { upsertNovelTrack.await(it) }
+            pushed.toNovelTrack(idRequired = false)?.let { val _ = upsertNovelTrack.await(it) }
         }
 }

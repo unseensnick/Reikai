@@ -54,7 +54,7 @@ class ForeignMerge internal constructor(private val row: BackupForeignMergeRow, 
         row.settings?.let { it.infoMangaSourceId == ref.mangaSourceId && it.infoMangaUrl == ref.mangaUrl } == true
 
     /** Its tracks on the file's Kitsu scale, which pass 1 decides only after it has decoded this entry. */
-    fun rescaleKitsu(scale: KitsuBackupScoreScale): ForeignMerge = apply { entry.rescaleKitsu(scale) }
+    fun rescaleKitsu(scale: KitsuBackupScoreScale): ForeignMerge = apply { val _ = entry.rescaleKitsu(scale) }
 
     /** Puts [member] in the library the way the merged entry was, and gives the Primary its own data and settings. */
     fun applyTo(member: BackupManga, isPrimary: Boolean) {

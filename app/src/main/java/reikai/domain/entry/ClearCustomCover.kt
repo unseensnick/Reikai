@@ -18,7 +18,7 @@ class ClearCustomCover(
 ) {
 
     suspend fun await(id: EntryId) {
-        coverCache.deleteCustomCover(id)
+        val _ = coverCache.deleteCustomCover(id)
         when (id) {
             is EntryId.Manga -> updateManga.awaitUpdateCoverLastModified(id.rawId)
             is EntryId.Novel -> updateNovel.awaitUpdateCoverLastModified(id.rawId)

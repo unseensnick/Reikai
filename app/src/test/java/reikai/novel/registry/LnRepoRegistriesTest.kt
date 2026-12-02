@@ -104,7 +104,7 @@ class LnRepoRegistriesTest {
     fun `an added repo is downloaded once, by the add`() = runTest {
         registries.results.first()
 
-        registries.add(REPO)
+        val _ = registries.add(REPO)
         registries.results.first()
 
         fetched shouldBe listOf(REPO)
@@ -112,7 +112,7 @@ class LnRepoRegistriesTest {
 
     @Test
     fun `an address that does not read as a registry is not added`() = runTest {
-        registries.add(DOWN_REPO)
+        val _ = registries.add(DOWN_REPO)
 
         prefs.addedRepoUrls().get() shouldBe emptySet()
     }

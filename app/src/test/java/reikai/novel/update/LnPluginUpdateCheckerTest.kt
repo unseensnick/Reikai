@@ -68,14 +68,14 @@ class LnPluginUpdateCheckerTest {
 
     @Test
     fun `a recorded check sets the Browse badge count`() = runTest {
-        checker(newerListed).checkAndRecord()
+        val _ = checker(newerListed).checkAndRecord()
 
         prefs.pendingPluginUpdates().get() shouldBe setOf("novelbin")
     }
 
     @Test
     fun `a recorded check stamps the last check so the in-app check skips until stale`() = runTest {
-        checker(newerListed).checkAndRecord()
+        val _ = checker(newerListed).checkAndRecord()
 
         prefs.lastLnPluginCheck().get() shouldBeGreaterThan 0L
     }
@@ -85,14 +85,14 @@ class LnPluginUpdateCheckerTest {
     fun `a check no repo answered keeps the pending updates`() = runTest {
         prefs.pendingPluginUpdates().set(setOf("novelbin"))
 
-        checker(repos(homeRepo to null)).checkAndRecord()
+        val _ = checker(repos(homeRepo to null)).checkAndRecord()
 
         prefs.pendingPluginUpdates().get() shouldBe setOf("novelbin")
     }
 
     @Test
     fun `a check no repo answered is not stamped, so the next launch checks again`() = runTest {
-        checker(repos(homeRepo to null)).checkAndRecord()
+        val _ = checker(repos(homeRepo to null)).checkAndRecord()
 
         prefs.lastLnPluginCheck().get() shouldBe 0L
     }
@@ -101,7 +101,7 @@ class LnPluginUpdateCheckerTest {
     fun `a plugin whose own repo is down keeps its pending update while another repo answers`() = runTest {
         prefs.pendingPluginUpdates().set(setOf("novelbin"))
 
-        checker(repos(homeRepo to null, otherRepo to emptyList())).checkAndRecord()
+        val _ = checker(repos(homeRepo to null, otherRepo to emptyList())).checkAndRecord()
 
         prefs.pendingPluginUpdates().get() shouldBe setOf("novelbin")
     }
@@ -110,7 +110,7 @@ class LnPluginUpdateCheckerTest {
     fun `a plugin its own repo settles drops its pending update while another repo is down`() = runTest {
         prefs.pendingPluginUpdates().set(setOf("novelbin"))
 
-        checker(repos(homeRepo to listOf(entry(version = "1.0.0", url = pluginUrl)), otherRepo to null))
+        val _ = checker(repos(homeRepo to listOf(entry(version = "1.0.0", url = pluginUrl)), otherRepo to null))
             .checkAndRecord()
 
         prefs.pendingPluginUpdates().get().shouldBeEmpty()
@@ -130,7 +130,7 @@ class LnPluginUpdateCheckerTest {
 
     @Test
     fun `a check records the repo listing an installed plugin`() = runTest {
-        checker(repos(homeRepo to listOf(atInstalledUrl), otherRepo to emptyList())).checkAndRecord()
+        val _ = checker(repos(homeRepo to listOf(atInstalledUrl), otherRepo to emptyList())).checkAndRecord()
 
         prefs.installedPluginMetadata().get().getValue(pluginUrl).repoUrl shouldBe homeRepo
     }
@@ -138,9 +138,9 @@ class LnPluginUpdateCheckerTest {
     /** As an apk waits out only the stores it can come from (KindListing). */
     @Test
     fun `a plugin its own repo dropped clears its badge while an unrelated repo is down`() = runTest {
-        checker(repos(homeRepo to listOf(atInstalledUrl), otherRepo to emptyList())).checkAndRecord()
+        val _ = checker(repos(homeRepo to listOf(atInstalledUrl), otherRepo to emptyList())).checkAndRecord()
 
-        checker(repos(homeRepo to emptyList(), otherRepo to null)).checkAndRecord()
+        val _ = checker(repos(homeRepo to emptyList(), otherRepo to null)).checkAndRecord()
 
         prefs.pendingPluginUpdates().get().shouldBeEmpty()
     }

@@ -120,7 +120,7 @@ class NovelEpubExportWorker(
     )
 
     override suspend fun doWork(): Result {
-        Migrator.await()
+        val _ = Migrator.await()
         // One export at a time, each its own work: a WorkManager chain would cancel or fail every export
         // queued behind one the user cancelled or that failed, and the shared progress notice holds one run.
         return exportLock.withLock {
@@ -327,7 +327,7 @@ class NovelEpubExportWorker(
             enqueue: suspend () -> Unit,
         ): Boolean = startLock.withLock {
             val unfinishedWork = unfinished()
-            runCatchingCancellable {
+            val _ = runCatchingCancellable {
                 ids.prune(unfinishedWork)
                 ids.write(work, novelIds)
             }

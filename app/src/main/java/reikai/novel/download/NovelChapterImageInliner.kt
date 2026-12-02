@@ -40,7 +40,7 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
         val reachable = { address: String ->
             NovelChapterAddress.absolute(baseSite, address).takeIf(NovelChapterAddress::isWebAddress)
         }
-        NovelImageSources.srcsetWidestFirst(img).mapNotNull(reachable)
+        val _ = NovelImageSources.srcsetWidestFirst(img).mapNotNull(reachable)
             .ifEmpty { listOfNotNull(reachable(img.attr("src"))) }
             .distinct()
             .firstOrNull { inline(img, it, images) }

@@ -188,7 +188,7 @@ class LnReaderBackupTest {
         val reader = reader(formatTwo)
         val imported = mutableListOf<String>()
 
-        reader.header()
+        val _ = reader.header()
         reader.forEachImported(onLocal = {}) { imported += it.path }
 
         imported shouldContainExactly listOf("fiction/1")

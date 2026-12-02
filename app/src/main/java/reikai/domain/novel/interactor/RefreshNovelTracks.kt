@@ -38,7 +38,7 @@ class RefreshNovelTracks(
                     async {
                         return@async try {
                             val updatedTrack = service!!.refresh(track.toDbTrack()).toNovelTrack()!!
-                            upsertNovelTrack.await(updatedTrack)
+                            val _ = upsertNovelTrack.await(updatedTrack)
                             null
                         } catch (e: Throwable) {
                             service to e

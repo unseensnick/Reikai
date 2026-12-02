@@ -48,7 +48,7 @@ class BackupCreateWorker(private val context: Context, workerParams: WorkerParam
     @Inject private lateinit var notifier: BackupNotifier
 
     override suspend fun doWork(): Result {
-        Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
+        val _ = Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
         graph.inject(this)
 
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)

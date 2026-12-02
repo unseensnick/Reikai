@@ -21,7 +21,7 @@ class IReaderRedirectTest {
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/search") { exchange ->
-            exchange.requestBody.readBytes()
+            val _ = exchange.requestBody.readBytes()
             exchange.responseHeaders.add("Location", "result/?searchid=1")
             exchange.sendResponseHeaders(302, -1)
             exchange.close()

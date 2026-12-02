@@ -315,14 +315,14 @@ val ReikaiIcons.Lightbulb: ImageVector
             return lightbulbCache!!
         }
         lightbulbCache = materialIcon(name = "Reikai.Lightbulb") {
-            materialPath {
+            val _ = materialPath {
                 moveTo(12.0f, 22.0f)
                 curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
                 horizontalLineToRelative(-4.0f)
                 curveTo(10.0f, 21.1f, 10.9f, 22.0f, 12.0f, 22.0f)
                 close()
             }
-            materialPath {
+            val _ = materialPath {
                 moveTo(9.0f, 19.0f)
                 horizontalLineToRelative(6.0f)
                 curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
@@ -641,7 +641,7 @@ val ReikaiIcons.RecordVoiceOver: ImageVector
             return recordVoiceOverCache!!
         }
         recordVoiceOverCache = materialIcon(name = "Reikai.RecordVoiceOver") {
-            materialPath {
+            val _ = materialPath {
                 moveTo(9.0f, 9.0f)
                 moveToRelative(-4.0f, 0.0f)
                 arcToRelative(4.0f, 4.0f, 0.0f, true, true, 8.0f, 0.0f)

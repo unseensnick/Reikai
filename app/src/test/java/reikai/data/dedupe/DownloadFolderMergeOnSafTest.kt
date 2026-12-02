@@ -66,7 +66,11 @@ class DownloadFolderMergeOnSafTest {
     fun `a page hidden from every listing of a merged chapter stays on disk, set aside`() {
         FakeSafProvider.listingFault = { ChildListingFault.Without("002.jpg") }
 
-        DownloadFolderMerge.merge(context, FakeSafProvider.picked(context, from), FakeSafProvider.picked(context, into))
+        val _ = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
 
         val hidden = tmp.root.walk().single { it.name == "002.jpg" }
         listOf(File(into, "Ch 1").list()!!.toList(), hidden.readText(), hidden.parentFile!!.name) shouldBe
@@ -149,7 +153,7 @@ class DownloadFolderMergeOnSafTest {
         File(from, ".moved-Ch 0/001.jpg").apply { parentFile!!.mkdirs() }.writeText("zero")
         val parent = FakeSafProvider.picked(context, from.parentFile!!)
 
-        DownloadFolderMerge.merge(context, parent.findFile("Old")!!, parent.findFile("New")!!)
+        val _ = DownloadFolderMerge.merge(context, parent.findFile("Old")!!, parent.findFile("New")!!)
 
         from.parentFile!!.list()!!.sorted() shouldBe listOf(".moved-Old", "New")
     }

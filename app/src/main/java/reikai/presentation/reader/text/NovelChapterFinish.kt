@@ -68,13 +68,13 @@ class NovelChapterFinish(
             copyMarks.loadedMarks(StoredType.NOVELS),
         )
         // Without "delete after marked as read", as in Mihon's reader: the trim behind is the reader's rule.
-        setNovelReadStatus.awaitFinishedInReader(listOf(chapter) + duplicates)
+        val _ = setNovelReadStatus.awaitFinishedInReader(listOf(chapter) + duplicates)
         // Launched, as manga's is: a finish runs under the reader's write lock, which crossings share.
         // A sibling's copy (a source chip, a History resume) sends the trunk's number.
         if (trackPreferences.autoUpdateTrack.get()) {
             scope.launch {
                 val number = trackedChapterNumber.ofNovels(listOf(chapter)).single()
-                trackNovelChapter.await(context, chapter.novelId, number)
+                val _ = trackNovelChapter.await(context, chapter.novelId, number)
             }
         }
         trimBehind()

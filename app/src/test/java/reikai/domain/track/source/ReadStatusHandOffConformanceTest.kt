@@ -53,7 +53,7 @@ class ReadStatusHandOffConformanceTest {
     enum class Side(val entry: EntryId) {
         MANGA(EntryId.Manga(1L)) {
             override suspend fun mark(tracker: SourceTrackerDispatcher, read: Boolean, rows: List<Row>) {
-                SetReadStatus(
+                val _ = SetReadStatus(
                     downloadPreferences = DownloadPreferences(EmittingPreferenceStore()),
                     deleteDownload = mockk(relaxed = true),
                     mangaRepository = mockk(relaxed = true),
@@ -75,7 +75,7 @@ class ReadStatusHandOffConformanceTest {
         NOVELS(EntryId.Novel(1L)) {
             override suspend fun mark(tracker: SourceTrackerDispatcher, read: Boolean, rows: List<Row>) {
                 val repository = mockk<NovelChapterRepository> { coEvery { setReadBulk(any(), any()) } returns true }
-                SetNovelReadStatus(
+                val _ = SetNovelReadStatus(
                     repository,
                     mockk(relaxed = true),
                     tracker,

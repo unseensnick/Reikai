@@ -123,8 +123,8 @@ class NovelUpdatesPushTest {
 
     @Test
     fun `a run of reads asks the site for the series' releases once`() = runTest {
-        tracker.update(track(6.0), didReadChapter = true)
-        tracker.update(track(7.0), didReadChapter = true)
+        val _ = tracker.update(track(6.0), didReadChapter = true)
+        val _ = tracker.update(track(7.0), didReadChapter = true)
 
         askedFor.count { it == "nd_getchapters" } shouldBe 1
     }
@@ -133,7 +133,7 @@ class NovelUpdatesPushTest {
     fun `a note the site refuses to read leaves the series where it was`() = runTest {
         notesRefused = true
 
-        runCatching { tracker.update(track(6.0), didReadChapter = false) }
+        val _ = runCatching { tracker.update(track(6.0), didReadChapter = false) }
 
         askedFor.none { it == "/updatelist.php" } shouldBe true
     }
@@ -142,7 +142,7 @@ class NovelUpdatesPushTest {
     fun `a note that does not parse leaves the series where it was`() = runTest {
         notesUnreadable = true
 
-        runCatching { tracker.update(track(6.0), didReadChapter = false) }
+        val _ = runCatching { tracker.update(track(6.0), didReadChapter = false) }
 
         askedFor.none { it == "/updatelist.php" } shouldBe true
     }
@@ -161,7 +161,7 @@ class NovelUpdatesPushTest {
     fun `an unread whose note does not parse leaves the site's bookmark where it was`() = runTest {
         notesUnreadable = true
 
-        runCatching {
+        val _ = runCatching {
             tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
         }
 
@@ -170,7 +170,7 @@ class NovelUpdatesPushTest {
 
     @Test
     fun `an unread moves the site's bookmark back to the highest chapter still read`() = runTest {
-        tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
+        val _ = tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
 
         askedFor.count { it == "/readinglist_update.php" } shouldBe 1
     }

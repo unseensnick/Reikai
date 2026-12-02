@@ -88,7 +88,7 @@ internal fun ColumnScope.MangaReadingPage(viewModel: ReaderSettingsViewModel, vi
     HeadingItem(MR.strings.pref_category_for_this_series)
     val readingMode = remember(manga) { ReadingMode.fromPreference(manga?.readingMode?.toInt()) }
     SettingsChipRow(MR.strings.pref_category_reading_mode) {
-        ReadingMode.entries.map {
+        ReadingMode.entries.forEach {
             FilterChip(
                 selected = it == readingMode,
                 onClick = { viewModel.setReadingMode(it) },
@@ -203,7 +203,7 @@ internal fun ColumnScope.MangaAppearancePage(viewModel: ReaderSettingsViewModel,
 
     val readerTheme by preferences.readerTheme.collectAsState()
     SettingsChipRow(MR.strings.pref_reader_theme) {
-        readerThemes.map { (labelRes, value) ->
+        readerThemes.forEach { (labelRes, value) ->
             FilterChip(
                 selected = readerTheme == value,
                 onClick = { preferences.readerTheme.set(value) },
@@ -322,7 +322,7 @@ internal fun ColumnScope.MangaControlsPage(viewModel: ReaderSettingsViewModel, v
 private fun ColumnScope.ImageScaleTypeRow(preferences: ReaderPreferences) {
     val imageScaleType by preferences.imageScaleType.collectAsState()
     SettingsChipRow(MR.strings.pref_image_scale_type) {
-        ReaderPreferences.ImageScaleType.mapIndexed { index, label ->
+        ReaderPreferences.ImageScaleType.forEachIndexed { index, label ->
             FilterChip(
                 selected = imageScaleType == index + 1,
                 onClick = { preferences.imageScaleType.set(index + 1) },
@@ -336,7 +336,7 @@ private fun ColumnScope.ImageScaleTypeRow(preferences: ReaderPreferences) {
 private fun ColumnScope.ZoomStartRow(preferences: ReaderPreferences) {
     val zoomStart by preferences.zoomStart.collectAsState()
     SettingsChipRow(MR.strings.pref_zoom_start) {
-        ReaderPreferences.ZoomStart.mapIndexed { index, it ->
+        ReaderPreferences.ZoomStart.forEachIndexed { index, it ->
             FilterChip(
                 selected = zoomStart == index + 1,
                 onClick = { preferences.zoomStart.set(index + 1) },

@@ -82,7 +82,7 @@ class LnPluginUpdateBadgeTest {
         registries.results.first()
         listed = NEWER
 
-        checker.checkAndRecord()
+        val _ = checker.checkAndRecord()
 
         registries.results.first() shouldBe mapOf(REPO to LnRepoResult.Reached(listOf(entry(NEWER))))
     }
@@ -91,7 +91,7 @@ class LnPluginUpdateBadgeTest {
     fun `a badge a newer check raised survives opening Browse`() = runTest(dispatcher) {
         registries.results.first()
         listed = NEWER
-        checker.checkAndRecord()
+        val _ = checker.checkAndRecord()
 
         val watching = launch { model().state.collect {} }
         advanceUntilIdle()
@@ -124,7 +124,7 @@ class LnPluginUpdateBadgeTest {
         advanceUntilIdle()
 
         down = true
-        checker.checkAndRecord()
+        val _ = checker.checkAndRecord()
         advanceUntilIdle()
 
         (model.state.value.updates.map { it.entry.id }.toSet() to prefs.pendingPluginUpdates().get()) shouldBe
@@ -138,7 +138,7 @@ class LnPluginUpdateBadgeTest {
         registries.results.first()
 
         down = true
-        checker.checkAndRecord()
+        val _ = checker.checkAndRecord()
 
         prefs.pendingPluginUpdates().get() shouldBe setOf(ID)
     }

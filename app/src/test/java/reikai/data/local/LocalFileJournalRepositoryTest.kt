@@ -36,7 +36,7 @@ class LocalFileJournalRepositoryTest {
         val first = LocalFileJournalPlan.Replace("file:///local/Series", "a.cbz", "a.cbz.old", "a.cbz_tmp", "p")
         val second = first.copy(name = "b.cbz")
         val id = journal.insert(StoredType.MANGA, first)
-        journal.insert(StoredType.NOVELS, second)
+        val _ = journal.insert(StoredType.NOVELS, second)
         val updated = first.copy(aside = "a (2).cbz.old")
 
         journal.update(id, updated)

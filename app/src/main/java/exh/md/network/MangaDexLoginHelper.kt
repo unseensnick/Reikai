@@ -76,7 +76,7 @@ class MangaDexLoginHelper(
             .build()
 
         val error = runCatchingCancellable {
-            client.newCall(
+            val _ = client.newCall(
                 POST(
                     url = MdApi.baseAuthUrl + MdApi.logout,
                     headers = headers.newBuilder().add("Authorization", "Bearer $sessionToken").build(),

@@ -31,7 +31,7 @@ internal class TileReader private constructor(private val decoder: BitmapRegionD
 
     /** Off the caller's thread, since recycling waits for a slice still decoding. */
     override fun close() {
-        Dispatchers.IO.asExecutor().execute { runCatching { decoder.recycle() } }
+        Dispatchers.IO.asExecutor().execute { val _ = runCatching { decoder.recycle() } }
     }
 
     companion object {

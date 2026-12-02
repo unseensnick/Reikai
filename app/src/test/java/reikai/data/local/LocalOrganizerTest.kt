@@ -85,7 +85,7 @@ class LocalOrganizerTest(private val type: StoredType) {
                 if (call == "renameDocument" && squat.remove(target.name) && !target.exists()) target.mkdir()
             }
 
-            organizer.run(type, renaming("From", "To"))
+            val _ = organizer.run(type, renaming("From", "To"))
 
             val held = (journal.entries.single().plan as Organize).steps.flatMap { (it as FileStep.Rename).path }
             listOf(File(local, "From (1)/page.jpg").exists(), held, locks.isBlocked(type, listOf("From (1)"))) shouldBe
@@ -110,7 +110,7 @@ class LocalOrganizerTest(private val type: StoredType) {
                 }
             }
 
-            organizer.run(type, movingVolume())
+            val _ = organizer.run(type, movingVolume())
 
             val held = (journal.entries.single().plan as Organize).steps.map { (it as FileStep.Rename).path }
             listOf(File(local, "From/Vol 1 (1)").isDirectory, held, locks.isBlocked(type, listOf("From"))) shouldBe
@@ -129,7 +129,7 @@ class LocalOrganizerTest(private val type: StoredType) {
             if (call == "moveDocument" && moves == 2) error("provider died")
         }
 
-        organizer.run(type, movingVolume())
+        val _ = organizer.run(type, movingVolume())
 
         listOf(File(local, "From/Vol 1").isDirectory, File(local, "To").list()!!.toList(), journal.entries) shouldBe
             listOf(true, listOf("Vol 1"), emptyList<Any>())
@@ -145,7 +145,7 @@ class LocalOrganizerTest(private val type: StoredType) {
             }
         }
 
-        organizer.run(type, renaming("From", "To"))
+        val _ = organizer.run(type, renaming("From", "To"))
 
         (journal.entries.isEmpty() to locks.isBlocked(type, listOf("From", "To"))) shouldBe (true to false)
     }

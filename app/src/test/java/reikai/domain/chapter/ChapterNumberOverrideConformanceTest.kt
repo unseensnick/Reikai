@@ -69,7 +69,7 @@ class ChapterNumberOverrideConformanceTest {
     fun `a sync whose source still says 5 keeps the corrected 6`(type: Type) = runTest {
         corrected(type, 6.0)
 
-        type.sync(database, URL to 5.0)
+        val _ = type.sync(database, URL to 5.0)
 
         type.number(database, URL) shouldBe 6.0
     }
@@ -88,7 +88,7 @@ class ChapterNumberOverrideConformanceTest {
         runTest {
             corrected(type, 6.0)
 
-            type.sync(database, URL to 5.5)
+            val _ = type.sync(database, URL to 5.5)
             val kept = type.number(database, URL)
             editor.save(editor.edit(type.storedType, OWNER, URL, "Chapter 5", kept, null), null)
 
@@ -100,8 +100,8 @@ class ChapterNumberOverrideConformanceTest {
     fun `a chapter the source drops and lists again keeps its correction`(type: Type) = runTest {
         corrected(type, 6.0)
 
-        type.sync(database, OTHER to 7.0)
-        type.sync(database, URL to 5.0, OTHER to 7.0)
+        val _ = type.sync(database, OTHER to 7.0)
+        val _ = type.sync(database, URL to 5.0, OTHER to 7.0)
 
         type.number(database, URL) shouldBe 6.0
     }
@@ -127,12 +127,12 @@ class ChapterNumberOverrideConformanceTest {
                         "($OWNER, 1, 'u', 'T', 0, 0, 0, 0, 0, 0, 0, 0, '', '{}')",
                     0,
                 ).await()
-                sync(database, URL to 5.0)
+                val _ = sync(database, URL to 5.0)
             }
 
             override suspend fun sync(database: Database, vararg chapters: Pair<String, Double>): Boolean {
                 val updateManga = mockk<UpdateManga>(relaxed = true)
-                SyncChaptersWithSource(
+                val _ = SyncChaptersWithSource(
                     downloadManager = mockk(relaxed = true),
                     downloadProvider = mockk(relaxed = true),
                     chapterRepository = ChapterRepositoryImpl(database),
@@ -181,7 +181,7 @@ class ChapterNumberOverrideConformanceTest {
                         "VALUES ($OWNER, 'src', 'u', 'T', 0, 0, 0, 0)",
                     0,
                 ).await()
-                sync(database, URL to 5.0)
+                val _ = sync(database, URL to 5.0)
             }
 
             override suspend fun sync(database: Database, vararg chapters: Pair<String, Double>): Boolean =

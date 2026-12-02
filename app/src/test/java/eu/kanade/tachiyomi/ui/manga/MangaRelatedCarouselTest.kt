@@ -78,7 +78,7 @@ class MangaRelatedCarouselTest {
         val getFavorites = mockk<GetFavorites> {
             every { subscribe(any()) } answers { favorites.map { all -> all.filter { it.source == firstArg<Long>() } } }
         }
-        val cache = RelatedMangaCache().apply { put(MANGA_ID, RelatedPool(listOf(candidate("a")), emptyMap())) }
+        val cache = RelatedMangaCache().apply { val _ = put(MANGA_ID, RelatedPool(listOf(candidate("a")), emptyMap())) }
         val store = ViewModelStore()
         val model = mangaDetailsModel(
             MANGA_ID,

@@ -105,7 +105,7 @@ class InFlightRenameRecoveryConformanceTest {
         half.chapter(root, "src", "Series")
         File(root, "src/series$IN_FLIGHT_SUFFIX").mkdirs()
 
-        half.awaitIndexed(root, cacheDir)
+        val _ = half.awaitIndexed(root, cacheDir)
 
         File(root, "src").list()!!.toSet() shouldBe setOf("Series", "series$IN_FLIGHT_SUFFIX")
     }
@@ -117,8 +117,8 @@ class InFlightRenameRecoveryConformanceTest {
             half.chapter(root, "src", "Series")
             val unfinished = half.inFlightChapter(File(root, "src/Series"))
 
-            half.awaitIndexed(root, cacheDir)
-            half.findSeriesDir(root)
+            val _ = half.awaitIndexed(root, cacheDir)
+            val _ = half.findSeriesDir(root)
 
             unfinished.exists() shouldBe true
         }
@@ -148,7 +148,7 @@ interface RecoveryHalf {
  * first too, since a query is what starts a stale index's scan.
  */
 private suspend fun settled(condition: () -> Boolean): Boolean {
-    condition()
+    val _ = condition()
     checkNotNull(currentCoroutineContext()[TestCoroutineScheduler]).advanceUntilIdle()
     return condition()
 }

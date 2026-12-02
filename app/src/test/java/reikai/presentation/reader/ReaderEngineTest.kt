@@ -652,7 +652,7 @@ class ReaderEngineTest {
     @Test
     fun `turns one interval after its page is ready`() {
         val stepped = FakeStepped()
-        running(engine(), stepped.shape)
+        val _ = running(engine(), stepped.shape)
 
         advance(5.seconds)
 
@@ -662,7 +662,7 @@ class ReaderEngineTest {
     @Test
     fun `a loading page does not count down`() {
         val stepped = FakeStepped(ready = false)
-        running(engine(), stepped.shape)
+        val _ = running(engine(), stepped.shape)
 
         advance(10.seconds)
 
@@ -673,7 +673,7 @@ class ReaderEngineTest {
     @Test
     fun `the countdown starts when the page is ready`() {
         val stepped = FakeStepped(ready = false)
-        running(engine(), stepped.shape)
+        val _ = running(engine(), stepped.shape)
         advance(3.seconds)
         stepped.shownPage.value = ShownPage("p1", ready = true)
 
@@ -685,7 +685,7 @@ class ReaderEngineTest {
     @Test
     fun `a new page restarts the countdown`() {
         val stepped = FakeStepped()
-        running(engine(), stepped.shape)
+        val _ = running(engine(), stepped.shape)
         advance(3.seconds)
         stepped.shownPage.value = ShownPage("p2", ready = true)
 
@@ -698,7 +698,7 @@ class ReaderEngineTest {
     @Test
     fun `with no new page it keeps turning`() {
         val stepped = FakeStepped()
-        running(engine(), stepped.shape)
+        val _ = running(engine(), stepped.shape)
 
         advance(10.seconds)
 
@@ -778,7 +778,7 @@ class ReaderEngineTest {
         val engine = engine()
         engine.installViewport(FakeViewport(autoScroll = continuous.shape, keyDirection = direction))
 
-        engine.hold()
+        val _ = engine.hold()
         advance()
 
         continuous.runs shouldBe listOf(direction * 3f, 0f)
@@ -791,7 +791,7 @@ class ReaderEngineTest {
         val engine = engine()
         engine.installViewport(FakeViewport(calls, FakeContinuous().shape, keyDirection = 1))
 
-        engine.hold()
+        val _ = engine.hold()
 
         calls shouldBe listOf("key")
     }
@@ -804,7 +804,7 @@ class ReaderEngineTest {
         engine.toggleAutoScroll()
         advance()
 
-        engine.hold()
+        val _ = engine.hold()
         advance()
 
         continuous.runs shouldBe listOf(2f, 0f, 3f, 0f, 2f)
@@ -867,7 +867,7 @@ class ReaderEngineTest {
         val readAloud = FakeReadAloud()
         provider.readAloudSlot = readAloud
         val continuous = FakeContinuous()
-        running(engine(provider), continuous.shape)
+        val _ = running(engine(provider), continuous.shape)
         readAloud.play()
         advance()
         val during = continuous.runs.lastOrNull()

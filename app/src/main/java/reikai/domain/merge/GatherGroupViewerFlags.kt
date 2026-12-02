@@ -67,7 +67,7 @@ class GatherGroupViewerFlags(
         mergeManager.libraryGroups().filter { it.size > 1 }.forEach { ids ->
             val group = GroupViewerFlags.of(ids.first(), ids)
             GroupViewerFlags.chosen(ids.map { member(it) }, masks).forEach { (mask, flag) ->
-                group.write { write(it, flag, mask) }
+                group.write { val _ = write(it, flag, mask) }
             }
         }
     }

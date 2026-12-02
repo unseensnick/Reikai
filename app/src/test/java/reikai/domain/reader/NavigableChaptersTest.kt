@@ -106,7 +106,7 @@ class NavigableChaptersTest {
     fun `with skip-duplicate off what is on disk is never looked up`() {
         var lookedUp = false
 
-        listOf(one, Ch(id = 5, number = 5.0)).navigable(one, skipDuplicates = false, downloadedOnlyIds = {
+        val _ = listOf(one, Ch(id = 5, number = 5.0)).navigable(one, skipDuplicates = false, downloadedOnlyIds = {
             lookedUp = true
             setOf(1L)
         })

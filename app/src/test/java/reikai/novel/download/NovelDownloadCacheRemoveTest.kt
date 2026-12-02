@@ -78,7 +78,7 @@ class NovelDownloadCacheRemoveTest {
 
     /** A cache over four downloaded chapters, returned once its first scan has indexed them. */
     private suspend fun TestScope.scannedCache(): NovelDownloadCache {
-        (removed + kept).forEach { provider.writeChapter(novel, it, "<p>${it.name}</p>") }
+        (removed + kept).forEach { val _ = provider.writeChapter(novel, it, "<p>${it.name}</p>") }
         val cache = cache()
         advanceUntilIdle()
         cache.getDownloadCount(novel) shouldBe 4
@@ -98,7 +98,7 @@ class NovelDownloadCacheRemoveTest {
     fun `a source folder made outside the app is found once the index is invalidated`() = runTest {
         val cache = cache()
         advanceUntilIdle()
-        provider.findNovelDir(novel)
+        val _ = provider.findNovelDir(novel)
         File(root, "src/Novel").mkdirs()
 
         cache.invalidate()

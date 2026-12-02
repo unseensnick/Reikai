@@ -66,7 +66,7 @@ class LnPluginEngineLifecycleTest {
     fun `a call that runs out of time or fails leaves its plugin free`(timesOut: Boolean) = runTest {
         val slot = Mutex()
 
-        runCatching {
+        val _ = runCatching {
             slot.withLockAndTimeout(30_000L, "ended") {
                 if (timesOut) delay(60_000L) else error("failed")
                 "ended"

@@ -66,7 +66,7 @@ class StagedRestoreFilesTest {
         val picked = folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }
         val abandoned = staged.stage(picked.toUri()).toFile()
 
-        staged.stage(picked.toUri())
+        val _ = staged.stage(picked.toUri())
 
         abandoned.exists() shouldBe false
     }
@@ -77,7 +77,7 @@ class StagedRestoreFilesTest {
         val queued = staged.stage(picked.toUri()).toFile()
         pending = true
 
-        staged.stage(picked.toUri())
+        val _ = staged.stage(picked.toUri())
 
         queued.exists() shouldBe true
     }

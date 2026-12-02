@@ -79,7 +79,7 @@ class EntryTrackSelectorModelTest {
 
     @Test
     fun `the remove page holds its binding as loading until the read lands`() = runTest {
-        appScope()
+        val _ = appScope()
 
         val model = EntryTrackerRemoveRoute.Model(
             EntryId.Manga(1L),

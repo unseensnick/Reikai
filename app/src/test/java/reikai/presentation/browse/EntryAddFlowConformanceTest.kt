@@ -55,7 +55,7 @@ class EntryAddFlowConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `adding anyway asks for categories, then files there`(probe: AddFlowProbe) = runTest {
-        probe.storeDuplicate()
+        val _ = probe.storeDuplicate()
         probe.storeEntry(inLibrary = false)
         probe.pressEntry()
 

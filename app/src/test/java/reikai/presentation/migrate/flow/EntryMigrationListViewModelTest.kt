@@ -67,7 +67,7 @@ class EntryMigrationListViewModelTest {
         // It was typed on the config screen and then dropped: no adapter persists it, so the tuning
         // the model read back always had a null one and the option did nothing on this route.
         val adapter = FakeMigrationFlowAdapter(listOf(entry(1)))
-        EntryMigrationListViewModel(
+        val _ = EntryMigrationListViewModel(
             entryIds = listOf(1L),
             adapter = adapter,
             extraQuery = "vol 2",
@@ -85,7 +85,7 @@ class EntryMigrationListViewModelTest {
             listOf(entry(1)),
             tuning = MigrationTuning(deepSearch = true, prioritizeByChapters = true),
         )
-        EntryMigrationListViewModel(
+        val _ = EntryMigrationListViewModel(
             entryIds = listOf(1L),
             adapter = adapter,
             extraQuery = null,

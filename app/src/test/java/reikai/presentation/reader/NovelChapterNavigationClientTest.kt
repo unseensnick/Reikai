@@ -101,7 +101,7 @@ class NovelChapterNavigationClientTest {
         val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
         val body = Buffer().writeUtf8(svg)
 
-        imageResponseType(null, body)
+        val _ = imageResponseType(null, body)
 
         body.readUtf8() shouldBe svg
     }

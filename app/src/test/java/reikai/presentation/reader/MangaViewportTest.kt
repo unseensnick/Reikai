@@ -52,7 +52,7 @@ class MangaViewportTest {
     fun `a volume key moves on key up`() {
         val viewer = RecordingViewer()
 
-        viewport(viewer).handleKeyEvent(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP))
+        val _ = viewport(viewer).handleKeyEvent(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP))
 
         viewer.forward shouldBe 1
     }
@@ -70,7 +70,7 @@ class MangaViewportTest {
     fun `inverted volume keys swap direction`() {
         val viewer = RecordingViewer()
 
-        viewport(viewer, input = FakeInput(inverted = true))
+        val _ = viewport(viewer, input = FakeInput(inverted = true))
             .handleKeyEvent(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP))
 
         viewer.backward shouldBe 1
@@ -98,7 +98,7 @@ class MangaViewportTest {
     fun `the right arrow goes back in a right to left book`() {
         val viewer = RecordingViewer()
 
-        viewport(viewer, input = FakeInput(RightAndLeftNavigation(TappingInvertMode.NONE, isReversed = true)))
+        val _ = viewport(viewer, input = FakeInput(RightAndLeftNavigation(TappingInvertMode.NONE, isReversed = true)))
             .handleKeyEvent(key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_UP))
 
         viewer.backward shouldBe 1
@@ -108,7 +108,7 @@ class MangaViewportTest {
     fun `ctrl and an arrow reads on whatever way the pages run`() {
         val viewer = RecordingViewer()
 
-        viewport(viewer, input = FakeInput(RightAndLeftNavigation(TappingInvertMode.NONE, isReversed = true)))
+        val _ = viewport(viewer, input = FakeInput(RightAndLeftNavigation(TappingInvertMode.NONE, isReversed = true)))
             .handleKeyEvent(key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_UP, KeyEvent.META_CTRL_ON))
 
         viewer.forward shouldBe 1
@@ -118,7 +118,10 @@ class MangaViewportTest {
     fun `the menu key toggles the menu`() {
         val input = FakeInput()
 
-        viewport(RecordingViewer(), input = input).handleKeyEvent(key(KeyEvent.KEYCODE_MENU, KeyEvent.ACTION_UP))
+        val _ = viewport(
+            RecordingViewer(),
+            input = input,
+        ).handleKeyEvent(key(KeyEvent.KEYCODE_MENU, KeyEvent.ACTION_UP))
 
         input.toggled shouldBe 1
     }
@@ -134,7 +137,7 @@ class MangaViewportTest {
     fun `a volume key on a strip scrolls by the set distance`() {
         val viewer = mockk<WebtoonViewer>(relaxed = true)
 
-        viewport(viewer).handleKeyEvent(key(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_UP))
+        val _ = viewport(viewer).handleKeyEvent(key(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_UP))
 
         verify { viewer.moveByVolumeKey(false) }
     }

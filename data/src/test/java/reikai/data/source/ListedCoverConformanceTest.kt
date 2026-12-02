@@ -93,7 +93,7 @@ class ListedCoverConformanceTest {
     enum class Type(val table: String, val coverColumn: String) {
         MANGA("manga", "remote_cover") {
             override suspend fun seedFavorite(database: Database, cover: String) {
-                MangaRepositoryImpl(
+                val _ = MangaRepositoryImpl(
                     database,
                 ).insertNetworkManga(listOf(manga(cover).copy(favoriteAt = Instant.fromEpochMilliseconds(1L))))
             }
@@ -109,7 +109,9 @@ class ListedCoverConformanceTest {
         },
         NOVEL("novels", "thumbnail_url") {
             override suspend fun seedFavorite(database: Database, cover: String) {
-                NovelRepositoryImpl(database).insert(novel(cover).copy(favoriteAt = Instant.fromEpochMilliseconds(1L)))
+                val _ = NovelRepositoryImpl(
+                    database,
+                ).insert(novel(cover).copy(favoriteAt = Instant.fromEpochMilliseconds(1L)))
             }
 
             override suspend fun store(database: Database, cover: String) =

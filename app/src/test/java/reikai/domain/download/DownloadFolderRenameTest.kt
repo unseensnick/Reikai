@@ -54,7 +54,7 @@ class DownloadFolderRenameTest {
     fun `a change of letter case renames on a case-blind disk`() {
         val disk = CaseBlindSourceFolder("Old")
 
-        disk.folder.findFile("Old")!!.rename("OLD")
+        val _ = disk.folder.findFile("Old")!!.rename("OLD")
 
         disk.names() shouldBe listOf("OLD")
     }
@@ -63,7 +63,7 @@ class DownloadFolderRenameTest {
     fun `a new name renames the folder`() {
         val disk = CaseBlindSourceFolder("Old")
 
-        disk.folder.findFile("Old")!!.rename("New")
+        val _ = disk.folder.findFile("Old")!!.rename("New")
 
         disk.names() shouldBe listOf("New")
     }

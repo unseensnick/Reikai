@@ -56,7 +56,7 @@ class BackupProtoReaderTest {
 
         val error = shouldThrow<IOException> {
             BackupProtoReader(context).read(mockk<Uri>()) { _, data ->
-                ProtoBuf.decodeFromByteArray(BackupManga.serializer(), data)
+                val _ = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), data)
             }
         }
 

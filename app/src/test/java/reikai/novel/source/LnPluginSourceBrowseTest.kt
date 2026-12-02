@@ -34,7 +34,7 @@ class LnPluginSourceBrowseTest {
 
     @Test
     fun `Latest reaches a plugin that declares no filters`() = runTest {
-        source(filters = null).browse(NovelListing.Latest, page = 1, filters = null)
+        val _ = source(filters = null).browse(NovelListing.Latest, page = 1, filters = null)
 
         sentOptions()["showLatestNovels"]!!.jsonPrimitive.boolean shouldBe true
     }
@@ -43,7 +43,7 @@ class LnPluginSourceBrowseTest {
     fun `the reader's pick reaches the plugin in place of the default`() = runTest {
         val schema = JsonObject(mapOf("sort" to JsonObject(mapOf("value" to JsonPrimitive("new")))))
 
-        source(schema).browse(
+        val _ = source(schema).browse(
             NovelListing.Popular,
             page = 1,
             filters = NovelFilterState.LnValues(mapOf("sort" to JsonPrimitive("rating"))),
@@ -56,7 +56,7 @@ class LnPluginSourceBrowseTest {
     fun `no pick sends the plugin's own default`() = runTest {
         val schema = JsonObject(mapOf("sort" to JsonObject(mapOf("value" to JsonPrimitive("new")))))
 
-        source(schema).browse(NovelListing.Popular, page = 1, filters = null)
+        val _ = source(schema).browse(NovelListing.Popular, page = 1, filters = null)
 
         sentOptions()["filters"]!!.jsonObject["sort"]!!.jsonObject["value"] shouldBe JsonPrimitive("new")
     }

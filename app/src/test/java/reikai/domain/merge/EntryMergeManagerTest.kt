@@ -226,7 +226,7 @@ class EntryMergeManagerTest {
 
         manager(type, repo, mergingEnabled = false).merge(listOf(1L, 2L))
 
-        coVerify(exactly = 0) { repo.merge(any(), any()) }
+        coVerify(exactly = 0) { val _ = repo.merge(any(), any()) }
     }
 
     @ParameterizedTest
@@ -236,7 +236,7 @@ class EntryMergeManagerTest {
 
         manager(type, repo).merge(listOf(1L, 2L))
 
-        coVerify { repo.merge(type, listOf(1L, 2L)) }
+        coVerify { val _ = repo.merge(type, listOf(1L, 2L)) }
     }
 
     @ParameterizedTest
@@ -267,7 +267,7 @@ class EntryMergeManagerTest {
         // Ordered: the hook has to read the members while the group still has them. Run it after the
         // dissolve and it sees nothing, so nobody gets their own copy of the shared tracker link.
         coVerifyOrder {
-            repo.getFavoriteMembers(type, 7L)
+            val _ = repo.getFavoriteMembers(type, 7L)
             repo.dissolve(type, 1L)
         }
     }

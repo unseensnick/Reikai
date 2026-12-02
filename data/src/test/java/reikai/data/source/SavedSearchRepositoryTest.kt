@@ -58,14 +58,14 @@ class SavedSearchRepositoryTest {
 
     @Test
     fun `a novel search keeps its plugin slug`() = runTest {
-        repository.insert(novelSource, "Completed", null, """{"status":{"value":"1"}}""")
+        val _ = repository.insert(novelSource, "Completed", null, """{"status":{"value":"1"}}""")
 
         repository.getAll().single().sourceKey shouldBe novelSource
     }
 
     @Test
     fun `a search with no query or filters round-trips as nulls`() = runTest {
-        repository.insert(mangaSource, "Everything", null, null)
+        val _ = repository.insert(mangaSource, "Everything", null, null)
 
         val stored = repository.getAll().single()
         stored.query.shouldBeNull()
@@ -74,8 +74,8 @@ class SavedSearchRepositoryTest {
 
     @Test
     fun `getBySource returns only that source's searches`() = runTest {
-        repository.insert(mangaSource, "Mine", null, null)
-        repository.insert(novelSource, "Theirs", null, null)
+        val _ = repository.insert(mangaSource, "Mine", null, null)
+        val _ = repository.insert(novelSource, "Theirs", null, null)
 
         repository.getBySource(mangaSource).map { it.name } shouldBe listOf("Mine")
     }
@@ -84,8 +84,8 @@ class SavedSearchRepositoryTest {
     fun `a manga source id cannot collide with a novel slug`() = runTest {
         // The two id spaces are disjoint only because the stored key is prefixed. A raw id column
         // would let these two rows answer each other's lookup.
-        repository.insert(SourceKey.Manga(7L), "Manga seven", null, null)
-        repository.insert(SourceKey.Novel("7"), "Novel seven", null, null)
+        val _ = repository.insert(SourceKey.Manga(7L), "Manga seven", null, null)
+        val _ = repository.insert(SourceKey.Novel("7"), "Novel seven", null, null)
 
         repository.getBySource(SourceKey.Novel("7")).map { it.name } shouldBe listOf("Novel seven")
     }
@@ -101,8 +101,8 @@ class SavedSearchRepositoryTest {
 
     @Test
     fun `getAll returns searches of both content types`() = runTest {
-        repository.insert(mangaSource, "Manga one", null, null)
-        repository.insert(novelSource, "Novel one", null, null)
+        val _ = repository.insert(mangaSource, "Manga one", null, null)
+        val _ = repository.insert(novelSource, "Novel one", null, null)
 
         repository.getAll().map { it.sourceKey } shouldBe listOf(mangaSource, novelSource)
     }

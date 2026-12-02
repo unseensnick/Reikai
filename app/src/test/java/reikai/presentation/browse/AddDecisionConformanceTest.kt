@@ -50,7 +50,7 @@ class AddDecisionConformanceTest {
     @MethodSource("probes")
     fun `an entry already in the library is never looked up for duplicates`(probe: AddDecisionProbe) = runTest {
         var lookups = 0
-        decideAdd(inLibrary = true) {
+        val _ = decideAdd(inLibrary = true) {
             lookups++
             probe.prompt(duplicate = true)
         }

@@ -82,7 +82,7 @@ class CustomInfoAltTitlesTest {
     fun `renaming an entry keeps its alternative titles`(kind: Kind) = runTest {
         kind.write(this@CustomInfoAltTitlesTest, "T")
 
-        SetEntryTitle(getManga, setManga, getNovel, setNovel).await(kind.entry, "T2")
+        val _ = SetEntryTitle(getManga, setManga, getNovel, setNovel).await(kind.entry, "T2")
 
         kind.read(this@CustomInfoAltTitlesTest)?.altTitles shouldBe ALTS
     }

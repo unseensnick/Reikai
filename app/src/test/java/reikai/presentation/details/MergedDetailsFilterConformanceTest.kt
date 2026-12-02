@@ -105,7 +105,7 @@ class MergedDetailsFilterConformanceTest {
                 "WHERE id = $SIBLING_COPY",
             0,
         ).await()
-        mangas.update(MangaUpdate(OWNER) { chapterFlags = mangaFlagOf(filter) })
+        val _ = mangas.update(MangaUpdate(OWNER) { chapterFlags = mangaFlagOf(filter) })
         val store = ViewModelStore()
         val model = mangaDetailsModel(
             OWNER,

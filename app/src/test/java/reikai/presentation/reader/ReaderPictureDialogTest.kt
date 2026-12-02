@@ -55,7 +55,7 @@ class ReaderPictureDialogTest {
         val app = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         val loaded = CompletableDeferred<Unit>()
         var written = false
-        viewer.launchOutliving(app, write = { loaded.await().also { written = true } }, then = {})
+        val _ = viewer.launchOutliving(app, write = { loaded.await().also { written = true } }, then = {})
         runCurrent()
 
         viewer.cancel()

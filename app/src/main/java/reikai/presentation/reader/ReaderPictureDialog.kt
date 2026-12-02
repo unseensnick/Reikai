@@ -60,12 +60,12 @@ fun ReaderPictureDialog(picture: ReaderDialog.Picture, onDismissRequest: () -> U
     PictureViewerDialog(
         picture = picture.model,
         snackbarHostState = snackbarHostState,
-        onShareClick = { save(forSharing = true) },
-        onSaveClick = { save(forSharing = false) },
+        onShareClick = { val _ = save(forSharing = true) },
+        onSaveClick = { val _ = save(forSharing = false) },
         onDismissRequest = onDismissRequest,
         canRotate = true,
     ) {
-        IconButton(onClick = { save(forSharing = true, copy = true) }) {
+        IconButton(onClick = { val _ = save(forSharing = true, copy = true) }) {
             Icon(MaterialSymbols.Rounded.ContentCopy, stringResource(MR.strings.action_copy_to_clipboard))
         }
         IconButton(onClick = { confirmingCover = true }) {

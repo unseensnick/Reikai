@@ -81,10 +81,10 @@ class MergedStitchReconcileTest {
         val fixture = fixture(type)
         val group = fixture.twoSourceGroup()
         val reconcile = fixture.reconcile()
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         groups.setSourceOrder(type, group, fixture.membersOf(group).reversed())
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         fixture.ownerOfFirstChapter(group) shouldBe SECOND
     }
@@ -96,10 +96,10 @@ class MergedStitchReconcileTest {
         val group = fixture.twoSourceGroup()
         groups.setSourceOrder(type, group, fixture.membersOf(group).reversed())
         val reconcile = fixture.reconcile()
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         groups.clearSourceOrder(type, group)
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         fixture.ownerOfFirstChapter(group) shouldBe FIRST
     }
@@ -109,7 +109,7 @@ class MergedStitchReconcileTest {
     fun `a changed preferred-source list restitches the group`(type: ContentType) = runTest {
         val fixture = fixture(type)
         val group = fixture.twoSourceGroup()
-        fixture.reconcile().currentStitch(type, group)
+        val _ = fixture.reconcile().currentStitch(type, group)
 
         // A preference store reads its values once, so the changed list is a new stitcher over it.
         fixture.reconcile(preferredSources = listOf(SECOND_SOURCE)).await()
@@ -124,9 +124,9 @@ class MergedStitchReconcileTest {
         val group = fixture.twoSourceGroup()
         val counting = CountingStitcher(fixture.stitcher(emptyList()))
         val reconcile = ReconcileMergedChapters(units, setOf(counting))
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         counting.stitched shouldBe listOf(group)
     }
@@ -140,9 +140,13 @@ class MergedStitchReconcileTest {
         val counting = CountingStitcher(fixture.stitcher(emptyList()))
         val reconcile = ReconcileMergedChapters(units, setOf(counting))
         reconcile.await()
-        fixture.addChapter(owner = fixture.membersOf(changed).first(), name = "Chapter 3: Charlie", number = 3.0)
+        val _ = fixture.addChapter(
+            owner = fixture.membersOf(changed).first(),
+            name = "Chapter 3: Charlie",
+            number = 3.0,
+        )
 
-        reconcile.currentStitch(type, settled)
+        val _ = reconcile.currentStitch(type, settled)
 
         counting.stitched.count { it == settled } shouldBe 1
     }
@@ -156,7 +160,11 @@ class MergedStitchReconcileTest {
         val counting = CountingStitcher(fixture.stitcher(emptyList()))
         val reconcile = ReconcileMergedChapters(units, setOf(counting))
         reconcile.await()
-        fixture.addChapter(owner = fixture.membersOf(changed).first(), name = "Chapter 3: Charlie", number = 3.0)
+        val _ = fixture.addChapter(
+            owner = fixture.membersOf(changed).first(),
+            name = "Chapter 3: Charlie",
+            number = 3.0,
+        )
 
         reconcile.await()
 
@@ -167,7 +175,7 @@ class MergedStitchReconcileTest {
     @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
     fun `a reconcile leaves no group listed`(type: ContentType) = runTest {
         val fixture = fixture(type)
-        fixture.twoSourceGroup()
+        val _ = fixture.twoSourceGroup()
 
         fixture.reconcile().await()
 
@@ -181,10 +189,10 @@ class MergedStitchReconcileTest {
         val group = fixture.twoSourceGroup()
         val counting = CountingStitcher(fixture.stitcher(emptyList()))
         val reconcile = ReconcileMergedChapters(units, setOf(counting))
-        reconcile.currentStitch(type, group)
-        fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3: Charlie", number = 3.0)
+        val _ = reconcile.currentStitch(type, group)
+        val _ = fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3: Charlie", number = 3.0)
 
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
 
         counting.stitched shouldBe listOf(group, group)
     }
@@ -195,7 +203,7 @@ class MergedStitchReconcileTest {
         val fixture = fixture(type)
         val group = fixture.twoSourceGroup()
         val reconcile = fixture.reconcile()
-        reconcile.currentStitch(type, group)
+        val _ = reconcile.currentStitch(type, group)
         val added = fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
 
         reconcile.currentStitch(type, group).map { it.chapterId } shouldContain added
@@ -212,7 +220,7 @@ class MergedStitchReconcileTest {
             val early = launch { reconcile.await() }
             runCurrent()
             val added = fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
-            val late = launch { reconcile.currentStitch(type, group) }
+            val late = launch { val _ = reconcile.currentStitch(type, group) }
             runCurrent()
 
             gate.complete(Unit)
@@ -282,7 +290,7 @@ class MergedStitchReconcileTest {
 
         shouldThrow<IllegalStateException> {
             reconcile.afterPass {
-                fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
+                val _ = fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
                 error("the next entry failed")
             }
         }
@@ -299,7 +307,7 @@ class MergedStitchReconcileTest {
         reconcile.await()
         val pass = launch {
             reconcile.afterPass {
-                fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
+                val _ = fixture.addChapter(owner = fixture.membersOf(group).first(), name = "Chapter 3", number = 3.0)
                 awaitCancellation()
             }
         }
@@ -405,7 +413,7 @@ class MergedStitchReconcileTest {
             val ids = chapters.mapIndexed { index, memberChapters ->
                 val id = nextEntryId++
                 insertEntry(id, FIRST_SOURCE + index * (SECOND_SOURCE - FIRST_SOURCE))
-                memberChapters.forEach { (name, number) -> addChapter(id, name, number) }
+                memberChapters.forEach { (name, number) -> val _ = addChapter(id, name, number) }
                 id
             }
             val group = groups.createGroup(type, ids)!!

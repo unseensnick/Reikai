@@ -131,10 +131,10 @@ class ResolveMangaLinkTest {
 
         val extension = source(1L)
 
-        resolver(extension).byStoredRow(LINK)
+        val _ = resolver(extension).byStoredRow(LINK)
 
         // Counted, since every extension call in the resolver is caught, so a throwing fake would not show an ask.
-        coVerify(exactly = 0) { extension.getMangaUpdate(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { val _ = extension.getMangaUpdate(any(), any(), any(), any()) }
     }
 
     @Test
@@ -147,10 +147,10 @@ class ResolveMangaLinkTest {
     @Test
     fun `a guess after a stored-row miss does not match the link again`() = runTest {
         val resolver = resolver(source(1L))
-        resolver.byStoredRow(LINK)
+        val _ = resolver.byStoredRow(LINK)
         val looked = lookups
 
-        resolver.byGuess(LINK)
+        val _ = resolver.byGuess(LINK)
 
         lookups shouldBe looked
     }

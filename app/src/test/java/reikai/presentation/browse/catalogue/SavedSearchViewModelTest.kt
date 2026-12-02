@@ -104,7 +104,7 @@ class SavedSearchViewModelTest {
     @Test
     fun `the route's saved search is put on once`() = runTest(dispatcher) {
         val model = withRouteSearch()
-        model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
+        val _ = model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
 
         model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH) shouldBe null
     }
@@ -112,7 +112,7 @@ class SavedSearchViewModelTest {
     // Process death rebuilds the browse model on the route's plain listing, and this model beside it.
     @Test
     fun `a model rebuilt after process death puts the route's search on again`() = runTest(dispatcher) {
-        withRouteSearch().routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
+        val _ = withRouteSearch().routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
 
         withRouteSearch().routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)?.id shouldBe ROUTE_SEARCH
     }
@@ -132,7 +132,7 @@ class SavedSearchViewModelTest {
     fun `the route's saved search reads as applied`() = runTest(dispatcher) {
         val model = withRouteSearch()
 
-        model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
+        val _ = model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
 
         model.appliedId.value shouldBe ROUTE_SEARCH
     }
@@ -140,7 +140,7 @@ class SavedSearchViewModelTest {
     @Test
     fun `a genre search sent back from details puts the saved search's chip out`() = runTest(dispatcher) {
         val model = withRouteSearch()
-        model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
+        val _ = model.routeSearchToOpen(loadedCatalogue, ROUTE_SEARCH)
 
         mockk<EntryBrowseBehavior>(relaxed = true).searchFromDetails(BrowseSearchEvent("Action", genre = true), model)
 
@@ -148,7 +148,9 @@ class SavedSearchViewModelTest {
     }
 
     private suspend fun withRouteSearch(): SavedSearchViewModel {
-        if (repository.rows.value.isEmpty()) repository.insert(sourceKey, "Completed", "sword", null)
+        if (repository.rows.value.isEmpty()) {
+            val _ = repository.insert(sourceKey, "Completed", "sword", null)
+        }
         return SavedSearchViewModel(sourceKey, repository, appScope)
             .also { model -> model.state.first { it.isNotEmpty() } }
     }

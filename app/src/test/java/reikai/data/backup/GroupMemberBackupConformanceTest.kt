@@ -83,7 +83,7 @@ class GroupMemberBackupConformanceTest {
             driver.execute(null, insert, 0).await()
         }
         val groups = MergeGroupRepositoryImpl(database)
-        groups.createGroup(type, listOf(1L, 2L))!!
+        val _ = groups.createGroup(type, listOf(1L, 2L))!!
         val leave = if (type == ContentType.MANGA) {
             "UPDATE manga SET user_favorite_at = NULL WHERE id = 2"
         } else {

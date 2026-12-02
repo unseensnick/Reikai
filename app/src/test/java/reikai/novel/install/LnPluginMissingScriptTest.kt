@@ -77,7 +77,7 @@ class LnPluginMissingScriptTest {
 
         harness.installer.ensureLoaded()
 
-        coVerify(exactly = 0) { harness.host.inspectPlugin(SCRIPT, any(), any(), any(), ID) }
+        coVerify(exactly = 0) { val _ = harness.host.inspectPlugin(SCRIPT, any(), any(), any(), ID) }
     }
 
     @Test

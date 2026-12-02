@@ -83,7 +83,9 @@ class TtsSleepTimer(private val clock: () -> Long) {
         when {
             playback == TtsPlayback.Stopped -> clear()
             last == TtsPlayback.Stopped -> (timer.value as? SleepTimer.At)?.let { setMinutes(it.minutes) }
-            last == TtsPlayback.Paused && playback == TtsPlayback.Playing -> expire()
+            last == TtsPlayback.Paused && playback == TtsPlayback.Playing -> {
+                val _ = expire()
+            }
         }
         last = playback
     }

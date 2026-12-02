@@ -34,7 +34,7 @@ class CollapsedGroupKeysWiringTest {
     fun `the upgrade gives a saved label key its neutral key`() = runTest {
         collapsed.set(setOf("unknown"))
 
-        CollapsedGroupKeysMigration(ApplicationProvider.getApplicationContext(), libraryPreferences)
+        val _ = CollapsedGroupKeysMigration(ApplicationProvider.getApplicationContext(), libraryPreferences)
             .invoke(MigrationContext(dryrun = false, previousVersion = 210))
 
         collapsed.get() shouldContain neutralUnknown

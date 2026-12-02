@@ -196,7 +196,7 @@ class SetNovelChapterFlagsTest {
         val novels = NovelRepositoryImpl(database)
         val sorted = NovelChapterFlags.SORT_LOCAL or NovelChapterFlags.SORTING_ALPHABET
         (1..4).forEach {
-            novels.insert(
+            val _ = novels.insert(
                 Novel.create().copy(
                     url = "/$it",
                     favoriteAt = if (it <

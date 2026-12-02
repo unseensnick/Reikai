@@ -80,7 +80,7 @@ class DebugFunctions(
         val throttleManager = ThrottleManager()
         getExhFavoriteMangaWithMetadata.await().forEach { manga ->
             throttleManager.throttle()
-            updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true)
+            val _ = updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true)
         }
     }
 
@@ -100,7 +100,7 @@ class DebugFunctions(
     suspend fun addAllMangaInDatabaseToLibrary() {
         debugDatabase.getAllManga()
             .filterNot { it.favorite }
-            .forEach { mangaLibraryAdder.addWithoutAsking(it.id) }
+            .forEach { val _ = mangaLibraryAdder.addWithoutAsking(it.id) }
     }
 
     suspend fun countMangaInDatabaseInLibrary(): Int = getFavorites.await().size

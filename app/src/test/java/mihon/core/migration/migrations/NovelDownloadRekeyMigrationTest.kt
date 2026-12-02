@@ -143,7 +143,7 @@ class NovelDownloadRekeyMigrationTest {
     }
 
     private suspend fun run(record: MergedDuplicateRepository) {
-        NovelDownloadRekeyMigration(mockk(), storageManager, novels, chapters, provider, record)
+        val _ = NovelDownloadRekeyMigration(mockk(), storageManager, novels, chapters, provider, record)
             .invoke(MigrationContext(dryrun = false, previousVersion = 181))
     }
 

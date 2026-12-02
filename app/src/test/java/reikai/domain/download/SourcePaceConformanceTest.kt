@@ -314,11 +314,11 @@ class SourcePaceConformanceTest {
         return object : Engine {
             // Mihon queues the highest source order first.
             override suspend fun queue(vararg chapterIds: Long) {
-                downloader.queueChapters(manga, chapterIds.map(::chapter), autoStart = false)
+                val _ = downloader.queueChapters(manga, chapterIds.map(::chapter), autoStart = false)
             }
 
             override suspend fun run() {
-                downloader.start()
+                val _ = downloader.start()
             }
 
             override suspend fun checkForUpdates() = updateBySource(listOf(manga), sourceOf = {

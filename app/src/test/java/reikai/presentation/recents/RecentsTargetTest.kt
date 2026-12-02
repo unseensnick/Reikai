@@ -127,7 +127,7 @@ class RecentsTargetTest {
     fun `a newly added row does not fetch its own chapters while the group can answer`() = runTest {
         var fetched = false
 
-        addedTarget(listOf(chapter(1))) { listOf(chapter(9)).also { fetched = true } }
+        val _ = addedTarget(listOf(chapter(1))) { listOf(chapter(9)).also { fetched = true } }
 
         fetched shouldBe false
     }
@@ -230,7 +230,7 @@ class RecentsTargetTest {
         var fetched = false
         val group = listOf(chapter(1, read = true), chapter(2))
 
-        resumeTarget(group, recordedId = 2) {
+        val _ = resumeTarget(group, recordedId = 2) {
             fetched = true
             emptyList()
         }

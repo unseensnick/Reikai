@@ -78,8 +78,8 @@ class UpdateErrorsViewModel(
     init {
         viewModelScope.launchIO {
             // Drop errors for entries no longer in the library before showing the list.
-            runCatching { deleteLibraryUpdateErrors.nonFavorites() }
-            runCatching { deleteNovelUpdateErrors.nonFavorites() }
+            val _ = runCatching { deleteLibraryUpdateErrors.nonFavorites() }
+            val _ = runCatching { deleteNovelUpdateErrors.nonFavorites() }
             val entries = combine(
                 getLibraryUpdateErrors.subscribeAll(),
                 getNovelUpdateErrors.subscribeAll(),

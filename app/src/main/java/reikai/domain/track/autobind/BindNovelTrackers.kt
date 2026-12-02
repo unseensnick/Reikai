@@ -24,7 +24,7 @@ class BindNovelTrackers(
         if (trackers.isEmpty()) return@withIOContext
         val source = sourceManager.get(novel.source) ?: return@withIOContext
         bindOnAdd(AutoBindEntry.Novel(novel, source), trackers) { candidate, match ->
-            addNovelTrack.bind(candidate.tracker, match, novel.id)
+            val _ = addNovelTrack.bind(candidate.tracker, match, novel.id)
         }
     }
 }

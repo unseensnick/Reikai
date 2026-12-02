@@ -172,7 +172,7 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         EpubWriter().write(book.copy(seriesPosition = 51), out)
         val opf = ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
-            generateSequence { zip.nextEntry }.first { it.name == "OEBPS/content.opf" }
+            val _ = generateSequence { zip.nextEntry }.first { it.name == "OEBPS/content.opf" }
             zip.readBytes().toString(Charsets.UTF_8)
         }
 
@@ -248,7 +248,7 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         EpubWriter().write(nested, out)
         val chapter = ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
-            generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
+            val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
         }
 
@@ -283,7 +283,7 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         EpubWriter().write(book.copy(chapters = listOf(ExportChapter(title, "c") { html })), out)
         return ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
-            generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
+            val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
         }
     }
@@ -301,7 +301,7 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         EpubWriter().write(scripted, out)
         val chapter = ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
-            generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
+            val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
         }
 
@@ -316,7 +316,7 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         EpubWriter().write(book.copy(chapters = listOf(ExportChapter("I", "i") { html })), out)
         return ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
-            generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
+            val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
         }
     }
@@ -458,5 +458,6 @@ class EpubWriterTest {
     private fun Map<String, ByteArray>.chapter(index: Int): ByteArray =
         filterKeys { it.startsWith("OEBPS/text/") }.values.elementAt(index)
 
+    @IgnorableReturnValue
     private infix fun String.shouldNotContain_(text: String) = (text in this) shouldBe false
 }

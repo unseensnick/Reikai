@@ -48,7 +48,7 @@ class UpdateNotificationTest {
     fun `a progress notice within half a second of the last is skipped`() {
         var now = 1_000L
         val throttle = UpdateProgressThrottle { now }
-        throttle.tryPass(isFinal = false)
+        val _ = throttle.tryPass(isFinal = false)
         now += 499
 
         throttle.tryPass(isFinal = false) shouldBe false
@@ -58,7 +58,7 @@ class UpdateNotificationTest {
     fun `a progress notice half a second after the last passes`() {
         var now = 1_000L
         val throttle = UpdateProgressThrottle { now }
-        throttle.tryPass(isFinal = false)
+        val _ = throttle.tryPass(isFinal = false)
         now += 500
 
         throttle.tryPass(isFinal = false) shouldBe true
@@ -67,7 +67,7 @@ class UpdateNotificationTest {
     @Test
     fun `the final progress notice always passes`() {
         val throttle = UpdateProgressThrottle { 1_000L }
-        throttle.tryPass(isFinal = false)
+        val _ = throttle.tryPass(isFinal = false)
 
         throttle.tryPass(isFinal = true) shouldBe true
     }

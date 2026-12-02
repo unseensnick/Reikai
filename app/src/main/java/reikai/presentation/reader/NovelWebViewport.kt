@@ -578,7 +578,7 @@ class NovelWebViewport(
     /** Re-decides every seam the document holds, each named by the chapter it introduces, since the
      *  page cannot tell which of its seams the setting hides. The end marker shows either way. */
     private fun redrawSeams() {
-        held.zipWithNext { finished, next ->
+        val _ = held.zipWithNext { finished, next ->
             val seam = NovelSeam.between(finished, next).drawn(documentSettings?.alwaysShowChapterTransition)
             runOrQueue(
                 "rkReader.setSeam(${JSONObject.quote(next.chapterId.toString())}, " +

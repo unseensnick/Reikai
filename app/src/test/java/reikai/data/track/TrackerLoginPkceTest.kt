@@ -39,18 +39,18 @@ class TrackerLoginPkceTest {
         val stored = process().newLoginPkce(tracker).codeVerifier
         var sent: String? = null
 
-        process().exchangeLoginCode(tracker) { sent = it }
+        val _ = process().exchangeLoginCode(tracker) { sent = it }
 
         sent shouldBe stored
     }
 
     @Test
     fun `the latest login URL's verifier is the one sent`() = runTest {
-        process().newLoginPkce(tracker)
+        val _ = process().newLoginPkce(tracker)
         val latest = process().newLoginPkce(tracker).codeVerifier
         var sent: String? = null
 
-        process().exchangeLoginCode(tracker) { sent = it }
+        val _ = process().exchangeLoginCode(tracker) { sent = it }
 
         sent shouldBe latest
     }
@@ -65,19 +65,19 @@ class TrackerLoginPkceTest {
     @ParameterizedTest
     @EnumSource(Outcome::class)
     fun `a completed exchange clears the pending login`(outcome: Outcome) = runTest {
-        process().newLoginPkce(tracker)
-        process().newLoginState(tracker)
+        val _ = process().newLoginPkce(tracker)
+        val _ = process().newLoginState(tracker)
 
-        process().exchangeLoginCode(tracker) { outcome.exchange() }
+        val _ = process().exchangeLoginCode(tracker) { outcome.exchange() }
 
         pendingLogin() shouldBe listOf(false, false)
     }
 
     @Test
     fun `a cancelled exchange keeps the pending login for the redelivered redirect`() = runTest {
-        process().newLoginPkce(tracker)
-        process().newLoginState(tracker)
-        val login = launch { process().exchangeLoginCode(tracker) { awaitCancellation() } }
+        val _ = process().newLoginPkce(tracker)
+        val _ = process().newLoginState(tracker)
+        val login = launch { val _ = process().exchangeLoginCode(tracker) { awaitCancellation() } }
         runCurrent()
 
         login.cancelAndJoin()
@@ -89,7 +89,7 @@ class TrackerLoginPkceTest {
     fun `with no pending login the exchange never runs`() = runTest {
         var ran = false
 
-        process().exchangeLoginCode(tracker) { ran = true }
+        val _ = process().exchangeLoginCode(tracker) { ran = true }
 
         ran shouldBe false
     }
@@ -98,10 +98,10 @@ class TrackerLoginPkceTest {
     fun `each tracker keeps its own pending login`() = runTest {
         val other = tracker(2L)
         val mine = process().newLoginPkce(tracker).codeVerifier
-        process().newLoginPkce(other)
+        val _ = process().newLoginPkce(other)
         var sent: String? = null
 
-        process().exchangeLoginCode(tracker) { sent = it }
+        val _ = process().exchangeLoginCode(tracker) { sent = it }
 
         sent shouldBe mine
     }
@@ -116,7 +116,7 @@ class TrackerLoginPkceTest {
     @Test
     fun `a state other than the latest login URL's does not match`() {
         val earlier = process().newLoginState(tracker)
-        process().newLoginState(tracker)
+        val _ = process().newLoginState(tracker)
 
         process().isLoginState(tracker, earlier) shouldBe false
     }

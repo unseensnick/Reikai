@@ -119,7 +119,7 @@ class EntryGesturesTest {
     /** What a cell's own combinedClickable buzz does under the gestures' haptics. */
     private fun TestScope.cellBuzzes(choosing: Boolean): List<String> {
         val gestures = gestures(choosing)
-        compose {
+        val _ = compose {
             EntryCellHaptics(gestures) {
                 LocalHapticFeedback.current.performHapticFeedback(HapticFeedbackType.LongPress)
             }

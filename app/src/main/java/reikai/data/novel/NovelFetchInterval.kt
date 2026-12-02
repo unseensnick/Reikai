@@ -27,7 +27,7 @@ suspend fun updateNovelFetchInterval(
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ) {
-    novelRepository.update(novelFetchInterval(novel, chapters, window, zone, now, foundRelease))
+    val _ = novelRepository.update(novelFetchInterval(novel, chapters, window, zone, now, foundRelease))
 }
 
 /**

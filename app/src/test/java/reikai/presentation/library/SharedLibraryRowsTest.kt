@@ -72,7 +72,7 @@ class SharedLibraryRowsTest {
 
     @Test
     fun `a gated reader stops the build while its screen is hidden`() = runTest {
-        gatedReader(shared())
+        val _ = gatedReader(shared())
 
         advanceTimeBy(6.seconds)
         runCurrent()
@@ -106,7 +106,7 @@ class SharedLibraryRowsTest {
     fun `a failed build never reaches the app scope`() = runTest {
         val (rows, escaped) = failingOnce()
 
-        runCatching { withTimeoutOrNull(1.seconds) { rows.first() } }
+        val _ = runCatching { withTimeoutOrNull(1.seconds) { rows.first() } }
 
         escaped shouldBe emptyList()
     }
@@ -114,7 +114,7 @@ class SharedLibraryRowsTest {
     @Test
     fun `a reader after a failed build gets a fresh build`() = runTest {
         val (rows, _) = failingOnce()
-        runCatching { withTimeoutOrNull(1.seconds) { rows.first() } }
+        val _ = runCatching { withTimeoutOrNull(1.seconds) { rows.first() } }
         runCurrent()
 
         withTimeoutOrNull(1.seconds) { rows.first() } shouldBe 1

@@ -132,7 +132,7 @@ class LnHostBridgeTest {
         ) { "agent" }
 
         try {
-            failing.runFetch("https://example.org/search?q=private+terms&token=abc#top", "{}") {}
+            val _ = failing.runFetch("https://example.org/search?q=private+terms&token=abc#top", "{}") {}
         } finally {
             LogcatLogger.loggers -= logger
         }
@@ -150,7 +150,7 @@ class LnHostBridgeTest {
     fun `constructing the bridge never resolves the user agent`() {
         var resolved = 0
 
-        LnHostBridge(preferenceStore = mockk(relaxed = true), client = mockk(relaxed = true)) {
+        val _ = LnHostBridge(preferenceStore = mockk(relaxed = true), client = mockk(relaxed = true)) {
             resolved++
             ""
         }
@@ -162,7 +162,7 @@ class LnHostBridgeTest {
     fun `an error status is reported as the failure the plugin's call carries`() {
         var failure: Throwable? = null
 
-        answering(521).runFetch("https://example.org/browse", "{}") { failure = it }
+        val _ = answering(521).runFetch("https://example.org/browse", "{}") { failure = it }
 
         failure.shouldBeInstanceOf<HttpException>().code shouldBe 521
     }
@@ -171,7 +171,7 @@ class LnHostBridgeTest {
     fun `an answered request reports no failure`() {
         var failure: Throwable? = null
 
-        answering(200).runFetch("https://example.org/browse", "{}") { failure = it }
+        val _ = answering(200).runFetch("https://example.org/browse", "{}") { failure = it }
 
         failure shouldBe null
     }
@@ -263,7 +263,7 @@ class LnHostBridgeTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
                 .body("".toResponseBody()).build()
         }.build()
-        LnHostBridge(mockk(relaxed = true), client) { "agent" }.runFetch("https://example.org/api", optsJson) {}
+        val _ = LnHostBridge(mockk(relaxed = true), client) { "agent" }.runFetch("https://example.org/api", optsJson) {}
         return seen.get()
     }
 
@@ -285,7 +285,7 @@ class LnHostBridgeTest {
 
                 override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
             }
-            LnHostBridge(mockk(relaxed = true), OkHttpClient.Builder().cookieJar(stored).build()) { "agent" }
+            val _ = LnHostBridge(mockk(relaxed = true), OkHttpClient.Builder().cookieJar(stored).build()) { "agent" }
                 .runFetch("http://127.0.0.1:${server.address.port}/chapter", optsJson) {}
         } finally {
             server.stop(0)

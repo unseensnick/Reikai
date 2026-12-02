@@ -55,7 +55,7 @@ class NovelFontBackupTest {
     }
 
     private suspend fun backUp(appSettings: Boolean) {
-        BackupCreator(
+        val _ = BackupCreator(
             isAutoBackup = false,
             context = mockk(relaxed = true),
             parser = ProtoBuf,

@@ -45,7 +45,7 @@ class AddToGroupConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a group join binds the entry's source trackers`(probe: GroupAddProbe) = runTest {
-        probe.joinGroup()
+        val _ = probe.joinGroup()
 
         probe.trackersBound shouldBe true
     }
@@ -53,7 +53,7 @@ class AddToGroupConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a failed group join binds nothing`(probe: GroupAddProbe) = runTest {
-        probe.joinGroup(favoriteWriteSucceeds = false)
+        val _ = probe.joinGroup(favoriteWriteSucceeds = false)
 
         probe.trackersBound shouldBe false
     }
@@ -91,7 +91,7 @@ class AddToGroupConformanceTest {
     @MethodSource("probes")
     fun `a browse add of a row added since it was listed keeps its chapter settings`(probe: GroupAddProbe) =
         runTest {
-            probe.addFromBrowse(favoriteWriteSucceeds = true, alreadyFavorite = true)
+            val _ = probe.addFromBrowse(favoriteWriteSucceeds = true, alreadyFavorite = true)
 
             assumeTrue(probe.chapterDefaultsStamped != null, "$probe resolves chapter defaults at read time")
             probe.chapterDefaultsStamped shouldBe false
@@ -175,7 +175,7 @@ class ConfirmAddCategoriesConformanceTest {
     @MethodSource("probes")
     fun `a confirm binds the new entry's source trackers once it is in the library`(probe: GroupAddProbe) =
         runTest {
-            probe.confirmAddCategories(listOf(3L))
+            val _ = probe.confirmAddCategories(listOf(3L))
 
             probe.trackersBound shouldBe true
         }
@@ -183,7 +183,7 @@ class ConfirmAddCategoriesConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a confirm whose favorite write fails binds nothing`(probe: GroupAddProbe) = runTest {
-        probe.confirmAddCategories(listOf(3L), favoriteWriteSucceeds = false)
+        val _ = probe.confirmAddCategories(listOf(3L), favoriteWriteSucceeds = false)
 
         probe.trackersBound shouldBe false
     }
@@ -203,7 +203,7 @@ class ConfirmAddCategoriesConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a confirm stamps the default chapter settings on the new entry`(probe: GroupAddProbe) = runTest {
-        probe.confirmAddCategories(listOf(3L))
+        val _ = probe.confirmAddCategories(listOf(3L))
 
         assumeTrue(probe.chapterDefaultsStamped != null, "$probe resolves chapter defaults at read time")
         probe.chapterDefaultsStamped shouldBe true
@@ -213,7 +213,7 @@ class ConfirmAddCategoriesConformanceTest {
     @MethodSource("probes")
     fun `a confirm leaves a row already in the library with its own chapter settings`(probe: GroupAddProbe) =
         runTest {
-            probe.confirmAddCategories(listOf(3L), alreadyFavorite = true)
+            val _ = probe.confirmAddCategories(listOf(3L), alreadyFavorite = true)
 
             assumeTrue(probe.chapterDefaultsStamped != null, "$probe resolves chapter defaults at read time")
             probe.chapterDefaultsStamped shouldBe false
@@ -377,12 +377,12 @@ class MangaGroupAddProbe : GroupAddProbe {
 
     override suspend fun favoriteFromBrowse(favoriteWriteSucceeds: Boolean) {
         reset()
-        adder(favoriteWriteSucceeds, false, true, emptyList(), emptyList(), -1).favoriteFromBrowse(1L)
+        val _ = adder(favoriteWriteSucceeds, false, true, emptyList(), emptyList(), -1).favoriteFromBrowse(1L)
     }
 
     override suspend fun addFromBrowse(favoriteWriteSucceeds: Boolean, alreadyFavorite: Boolean): GroupAddEffects {
         reset()
-        adder(favoriteWriteSucceeds, alreadyFavorite, true, emptyList(), listOf(category(3L)), 3)
+        val _ = adder(favoriteWriteSucceeds, alreadyFavorite, true, emptyList(), listOf(category(3L)), 3)
             .resolveAddFavorite(Manga.create().copy(id = 1L, source = 99L))
         return GroupAddEffects(null, merged, favoriteWritten, filed)
     }
@@ -406,7 +406,7 @@ class MangaGroupAddProbe : GroupAddProbe {
         favoriteWriteSucceeds: Boolean,
     ): GroupAddEffects {
         reset()
-        adder(favoriteWriteSucceeds, alreadyFavorite, rowExists, emptyList(), emptyList(), -1)
+        val _ = adder(favoriteWriteSucceeds, alreadyFavorite, rowExists, emptyList(), emptyList(), -1)
             .confirmAddCategories(mangaId = 1L, categoryIds = categoryIds)
         return GroupAddEffects(
             joined = null,
@@ -506,12 +506,12 @@ class NovelGroupAddProbe : GroupAddProbe {
 
     override suspend fun favoriteFromBrowse(favoriteWriteSucceeds: Boolean) {
         reset()
-        adder(favoriteWriteSucceeds, false, true, emptyList(), emptyList(), -1).favoriteReturningId(item, "src")
+        val _ = adder(favoriteWriteSucceeds, false, true, emptyList(), emptyList(), -1).favoriteReturningId(item, "src")
     }
 
     override suspend fun addFromBrowse(favoriteWriteSucceeds: Boolean, alreadyFavorite: Boolean): GroupAddEffects {
         reset()
-        adder(favoriteWriteSucceeds, alreadyFavorite, true, emptyList(), listOf(category(3L)), 3)
+        val _ = adder(favoriteWriteSucceeds, alreadyFavorite, true, emptyList(), listOf(category(3L)), 3)
             .addToLibrary(item, "src")
         return GroupAddEffects(null, merged, favoriteWritten, filed)
     }
@@ -535,7 +535,7 @@ class NovelGroupAddProbe : GroupAddProbe {
         favoriteWriteSucceeds: Boolean,
     ): GroupAddEffects {
         reset()
-        adder(favoriteWriteSucceeds, alreadyFavorite, rowExists, emptyList(), emptyList(), -1)
+        val _ = adder(favoriteWriteSucceeds, alreadyFavorite, rowExists, emptyList(), emptyList(), -1)
             .confirmAddCategories(novelId = 1L, categoryIds = categoryIds)
         return GroupAddEffects(
             joined = null,

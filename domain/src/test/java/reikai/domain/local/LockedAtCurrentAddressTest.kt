@@ -38,7 +38,7 @@ class LockedAtCurrentAddressTest {
     fun `a series whose address did not move is refreshed under one lock`() = runTest {
         val locks = mutableListOf<String>()
 
-        lockedAtCurrentAddress(
+        val _ = lockedAtCurrentAddress(
             entry = Series(1, "foo"),
             address = Series::url,
             reread = { it },

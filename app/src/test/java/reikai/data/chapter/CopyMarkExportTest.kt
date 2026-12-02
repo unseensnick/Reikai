@@ -64,7 +64,7 @@ class CopyMarkExportTest {
         val novelSources = mockk<NovelSourceManager>()
         coEvery { novelSources.nameOf("plugin") } returns "Seen name"
 
-        writeCopyMarkReport(context, mockk(), marks, mockk(), novelSources)
+        val _ = writeCopyMarkReport(context, mockk(), marks, mockk(), novelSources)
 
         Json.parseToJsonElement(written.toString()).jsonObject["novels"]!!.jsonArray.single().jsonObject["source"]!!
             .jsonPrimitive.content shouldBe "Seen name"

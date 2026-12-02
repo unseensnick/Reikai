@@ -31,8 +31,8 @@ class NovelSourceLookupTest {
     fun `lookups after a failed first load do not load the plugin again`() = runTest {
         failEveryLoad()
 
-        manager.get("broken")
-        manager.get("broken")
+        val _ = manager.get("broken")
+        val _ = manager.get("broken")
 
         loads shouldBe 1
     }
@@ -43,7 +43,7 @@ class NovelSourceLookupTest {
 
         var clock = 0L
         harness.installer.now = { clock }
-        manager.get("broken")
+        val _ = manager.get("broken")
         clock += 60_000L
 
         manager.ensureLoaded()

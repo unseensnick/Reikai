@@ -106,9 +106,9 @@ class NovelExtensionRowsTest {
         }
         val rows = novelExtensionRows(listOf(update("novelbin")), listOf(failure("novelbin")), emptyList(), emptyList())
 
-        NovelExtensionsProvider(model).updateTasks(rows)
+        val _ = NovelExtensionsProvider(model).updateTasks(rows)
 
-        verify { model.updateTask(update("novelbin")) }
+        verify { val _ = model.updateTask(update("novelbin")) }
     }
 
     @Test

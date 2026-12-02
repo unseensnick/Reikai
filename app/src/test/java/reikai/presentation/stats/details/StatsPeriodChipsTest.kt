@@ -48,7 +48,7 @@ class StatsPeriodChipsTest {
 
     private fun lines(label: String): Int {
         val results = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(label).fetchSemanticsNode()
+        val _ = compose.onNodeWithText(label).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         return results.single().lineCount
     }

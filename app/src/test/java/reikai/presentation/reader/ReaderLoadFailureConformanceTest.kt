@@ -196,7 +196,9 @@ class NovelLoadFailureProbe : ReaderLoadFailureProbe {
             val model = harness.open(novel, if (chapterOnScreen) first.id else failing.id)
             scope.advanceUntilIdle()
 
-            if (chapterOnScreen) model.nextChapter()
+            if (chapterOnScreen) {
+                val _ = model.nextChapter()
+            }
             scope.advanceUntilIdle()
 
             provider(harness, model).loadState.first()

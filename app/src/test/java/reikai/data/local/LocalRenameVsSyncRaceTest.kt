@@ -204,7 +204,7 @@ class LocalRenameVsSyncRaceTest {
         val updateManga = mockk<UpdateManga> {
             coEvery { awaitUpdateFetchIntervalAndLastUpdate(any(), any(), any(), any(), any()) } returns true
         }
-        SyncChaptersWithSource(
+        val _ = SyncChaptersWithSource(
             downloadManager = mockk(relaxed = true),
             downloadProvider = mockk(relaxed = true),
             chapterRepository = ChapterRepositoryImpl(database),

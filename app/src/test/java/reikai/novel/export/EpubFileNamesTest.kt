@@ -16,7 +16,7 @@ class EpubFileNamesTest {
     @Test
     fun `a second novel of the same title gets a numbered name`() {
         val names = EpubFileNames()
-        names.next("Overlord")
+        val _ = names.next("Overlord")
 
         names.next("Overlord") shouldBe "Overlord (2).epub"
     }
@@ -25,7 +25,7 @@ class EpubFileNamesTest {
     @Test
     fun `titles that differ only in case get different names`() {
         val names = EpubFileNames()
-        names.next("Overlord")
+        val _ = names.next("Overlord")
 
         names.next("OVERLORD") shouldBe "OVERLORD (2).epub"
     }
@@ -33,7 +33,7 @@ class EpubFileNamesTest {
     @Test
     fun `a numbered long title keeps its number and extension`() {
         val names = EpubFileNames()
-        names.next("転生したら".repeat(16))
+        val _ = names.next("転生したら".repeat(16))
 
         names.next("転生したら".repeat(16)) shouldEndWith " (2).epub"
     }

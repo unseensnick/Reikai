@@ -75,16 +75,16 @@ class NovelChapterSaverTest {
 
     @Test
     fun `a chapter sharing a downloaded chapter's name leaves that download alone`() = runTest {
-        saver.save(novel, first, source, "<p>first</p>")
+        val _ = saver.save(novel, first, source, "<p>first</p>")
 
-        saver.save(novel, second, source, "<p>second</p>")
+        val _ = saver.save(novel, second, source, "<p>second</p>")
 
         provider.readChapter(novel, first) shouldBe "<p>first</p>"
     }
 
     @Test
     fun `a chapter sharing a downloaded chapter's name reports the name taken`() = runTest {
-        saver.save(novel, first, source, "<p>first</p>")
+        val _ = saver.save(novel, first, source, "<p>first</p>")
 
         saver.save(novel, second, source, "<p>second</p>") shouldBe NovelChapterSaver.SaveResult.NAME_TAKEN
     }
@@ -93,9 +93,9 @@ class NovelChapterSaverTest {
     @Test
     fun `a chapter whose name no other chapter has replaces its own download`() = runTest {
         val alone = second.copy(name = "Another name")
-        saver.save(novel, alone, source, "<p>old</p>")
+        val _ = saver.save(novel, alone, source, "<p>old</p>")
 
-        saver.save(novel, alone, source, "<p>new</p>")
+        val _ = saver.save(novel, alone, source, "<p>new</p>")
 
         provider.readChapter(novel, alone) shouldBe "<p>new</p>"
     }

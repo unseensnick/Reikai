@@ -213,7 +213,7 @@ fun RecentsScreen(
                 // Both are the updated lane's: History has never offered either, and a takeover that
                 // added them would be inventing an affordance rather than carrying one across.
                 showsRefresh = showsUpdated,
-                onRefresh = { scope.launch { refresh() } },
+                onRefresh = { scope.launch { val _ = refresh() } },
                 showsClearHistory = showsRead,
                 onClearHistory = { engine.openDialog(RecentsDialog.ClearHistory) },
                 onStatsClicked = { navigator.push(StatsRoute) }.takeIf { statsInMenus },
@@ -588,7 +588,9 @@ private fun rememberTargetRow(
     // Keyed on the value as well as the row, so a memo emptied by a chapter write resolves again
     // instead of leaving the row silently back on its record.
     LaunchedEffect(recorded, resolves, target) {
-        if (resolves && target == null) engine.targetRow(item)
+        if (resolves && target == null) {
+            val _ = engine.targetRow(item)
+        }
     }
     return target
 }

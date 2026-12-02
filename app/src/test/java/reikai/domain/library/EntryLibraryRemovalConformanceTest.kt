@@ -49,7 +49,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `a removed entry leaves the library`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.favoriteAt(ID) shouldBe null
     }
@@ -59,7 +59,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `the tracker hand-out runs while the entry is still in the library`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.inLibraryAtHandOut shouldBe listOf(true)
     }
@@ -69,7 +69,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `the source's own tracker hears the removal`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.toldSourceTracker shouldBe listOf(table.entryId(ID) to false)
     }
@@ -80,7 +80,7 @@ class EntryLibraryRemovalConformanceTest {
         val table = table(type).apply { put(ID) }
         val cover = table.cachedCover(ID).also { it.writeText("x") }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         cover.exists() shouldBe false
     }
@@ -91,7 +91,7 @@ class EntryLibraryRemovalConformanceTest {
         val table = table(type).apply { put(ID) }
         val custom = table.cache.getCustomCoverFile(table.entryId(ID)).also { it.writeText("x") }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         custom.exists() shouldBe false
     }
@@ -102,7 +102,7 @@ class EntryLibraryRemovalConformanceTest {
         val table = table(type).apply { put(ID, local = true) }
         val custom = table.cache.getCustomCoverFile(table.entryId(ID)).also { it.writeText("x") }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         custom.exists() shouldBe true
     }
@@ -113,7 +113,7 @@ class EntryLibraryRemovalConformanceTest {
         val table = table(type).apply { put(ID) }
         table.cachedCover(ID).writeText("x")
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.coverStamps shouldBe emptyList()
     }
@@ -126,7 +126,7 @@ class EntryLibraryRemovalConformanceTest {
         val key = table.entryId(ID).signedKey()
         CoverColors.put(key, COLOR, inLibrary = true)
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
         (1L..CoverColors.CAP).forEach { CoverColors.put(BROWSE_BASE + it, COLOR, inLibrary = false) }
 
         CoverColors[key] shouldBe null
@@ -139,7 +139,7 @@ class EntryLibraryRemovalConformanceTest {
         val key = table.entryId(ID).signedKey()
         CoverColors.put(key, COLOR, inLibrary = true)
 
-        table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
         (1L..CoverColors.CAP).forEach { CoverColors.put(BROWSE_BASE + it, COLOR, inLibrary = false) }
 
         CoverColors[key] shouldBe COLOR
@@ -154,7 +154,7 @@ class EntryLibraryRemovalConformanceTest {
             refusedIds += OTHER_ID
         }
 
-        table.removal.await(listOf(ID, OTHER_ID))
+        val _ = table.removal.await(listOf(ID, OTHER_ID))
 
         table.favoriteAt(ID) shouldBe JOINED_AT
     }
@@ -168,7 +168,7 @@ class EntryLibraryRemovalConformanceTest {
         }
         val cover = table.cachedCover(ID).also { it.writeText("x") }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         cover.exists() shouldBe true
     }
@@ -181,7 +181,7 @@ class EntryLibraryRemovalConformanceTest {
             refusedIds += ID
         }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.toldSourceTracker shouldBe emptyList()
     }
@@ -191,7 +191,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undo tells the source's own tracker the entry is back`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
 
         table.toldSourceTracker shouldBe listOf(table.entryId(ID) to false, table.entryId(ID) to true)
     }
@@ -210,7 +210,7 @@ class EntryLibraryRemovalConformanceTest {
         val table = table(type).apply { put(ID) }
         val cover = table.cachedCover(ID).also { it.writeText("x") }
 
-        table.removal.takeOut(listOf(ID))
+        val _ = table.removal.takeOut(listOf(ID))
 
         cover.exists() shouldBe true
     }
@@ -220,7 +220,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undo puts back the date the entry joined the library`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
 
         table.favoriteAt(ID) shouldBe JOINED_AT
     }
@@ -230,7 +230,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `a removal made final hands a local series' volumes in other folders back`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.await(listOf(ID))
+        val _ = table.removal.await(listOf(ID))
 
         table.handedBack shouldBe listOf(type to listOf(ID))
     }
@@ -240,7 +240,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undone removal hands nothing back`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
 
         table.handedBack shouldBe emptyList()
     }

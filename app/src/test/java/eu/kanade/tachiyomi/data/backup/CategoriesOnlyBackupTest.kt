@@ -48,7 +48,7 @@ class CategoriesOnlyBackupTest {
                 if (firstArg<BackupOptions>().categories) listOf(BackupNovelCategory(name = "Novels")) else emptyList()
             }
         }
-        BackupCreator(
+        val _ = BackupCreator(
             isAutoBackup = false,
             context = mockk(relaxed = true),
             parser = ProtoBuf,

@@ -19,6 +19,7 @@ class UpdateNovel(
     private val sourceTracker: SourceTrackerDispatcher,
 ) {
 
+    @IgnorableReturnValue
     suspend fun awaitUpdateCoverLastModified(novelId: Long): Boolean {
         return novelRepository.update(
             NovelUpdate(novelId) { coverLastModified = Clock.System.now() },
@@ -26,6 +27,7 @@ class UpdateNovel(
     }
 
     // Twin of UpdateManga.awaitUpdateFavorite, pinned by EntryUpdateTwinsConformanceTest.
+    @IgnorableReturnValue
     suspend fun awaitUpdateFavorite(novelId: Long, favorite: Boolean): Boolean {
         val update = when (favorite) {
             true -> NovelUpdate(novelId) { favoriteAt = Clock.System.now() }

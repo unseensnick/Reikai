@@ -86,9 +86,9 @@ class FollowsHandler(
             val readingStatusDto = ReadingStatusDto(status)
 
             if (followStatus == FollowStatus.UNFOLLOWED) {
-                service.unfollowManga(mangaId)
+                val _ = service.unfollowManga(mangaId)
             } else {
-                service.followManga(mangaId)
+                val _ = service.followManga(mangaId)
             }
 
             service.updateReadingStatusForManga(mangaId, readingStatusDto).result == "ok"

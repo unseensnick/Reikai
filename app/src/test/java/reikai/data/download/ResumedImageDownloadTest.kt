@@ -94,14 +94,14 @@ class ResumedImageDownloadTest {
 
     @Test
     fun `an image a source decrypts is fetched again whole rather than appended`() = runTest {
-        resume(decrypting, cutAt = 9_999)
+        val _ = resume(decrypting, cutAt = 9_999)
 
         ranges shouldBe listOf("bytes=${9_999 - ResumedImageDownload.OVERLAP}-", null)
     }
 
     @Test
     fun `a resume whose key happens to line up is appended`() = runTest {
-        resume(decrypting, cutAt = 16 * 600 + ResumedImageDownload.OVERLAP)
+        val _ = resume(decrypting, cutAt = 16 * 600 + ResumedImageDownload.OVERLAP)
 
         ranges shouldBe listOf("bytes=${16 * 600}-")
     }
@@ -115,7 +115,7 @@ class ResumedImageDownloadTest {
     fun `an image served as it is resumes by appending`() = runTest {
         encrypted = false
 
-        resume(plain, cutAt = 9_999)
+        val _ = resume(plain, cutAt = 9_999)
 
         ranges shouldBe listOf("bytes=${9_999 - ResumedImageDownload.OVERLAP}-")
     }
@@ -129,7 +129,7 @@ class ResumedImageDownloadTest {
 
     @Test
     fun `a little on disk is fetched whole with no range`() = runTest {
-        resume(decrypting, cutAt = 500)
+        val _ = resume(decrypting, cutAt = 500)
 
         ranges shouldBe listOf(null)
     }

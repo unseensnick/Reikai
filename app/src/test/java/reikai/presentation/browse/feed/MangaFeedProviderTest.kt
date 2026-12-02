@@ -139,7 +139,7 @@ class MangaFeedProviderTest {
             getManga = mockk(),
         )
 
-        provider.load(row, SavedSearch(1L, SourceKey.Manga(1L), "Saved", query = null, filtersJson = json))
+        val _ = provider.load(row, SavedSearch(1L, SourceKey.Manga(1L), "Saved", query = null, filtersJson = json))
 
         (sent.captured.single() as Filter.CheckBox).state shouldBe true
     }

@@ -117,7 +117,9 @@ private val BROWSER_HANDLED_HEADERS = setOf("content-encoding", "content-length"
 /** Headers for a body a browser already fetched and decoded, by the WebView fetch or FlareSolverr. */
 internal fun decodedBodyHeaders(headers: Iterable<Pair<String, String>>): Headers = Headers.Builder().apply {
     headers.forEach { (name, value) ->
-        if (name.lowercase() !in BROWSER_HANDLED_HEADERS) runCatching { add(name, value) }
+        if (name.lowercase() !in BROWSER_HANDLED_HEADERS) {
+            val _ = runCatching { add(name, value) }
+        }
     }
 }.build()
 

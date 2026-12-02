@@ -218,7 +218,7 @@ class GroupCategoriesConformanceTest {
         return side
     }
 
-    private suspend fun Side.grouped() = apply { groups.merge(type, listOf(MEMBER, SIBLING)) }
+    private suspend fun Side.grouped() = apply { val _ = groups.merge(type, listOf(MEMBER, SIBLING)) }
 
     private abstract inner class Side(val type: ContentType) {
         abstract val categories: GroupCategories
@@ -292,20 +292,30 @@ class GroupCategoriesConformanceTest {
         override suspend fun file(id: Long, ids: List<Long>) = adder.moveToCategories(mangas.getMangaById(id), ids)
 
         override suspend fun setInLibrary(id: Long, inLibrary: Boolean) {
-            mangas.update(MangaUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary } })
+            val _ = mangas.update(
+                MangaUpdate(id) {
+                    favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary }
+                },
+            )
         }
 
         override suspend fun addBack(id: Long, path: AddPath) {
             when (path) {
                 // Manga's stored-row add is the browse add: both resolve through resolveAddFavorite's rule.
-                AddPath.BROWSE, AddPath.STORED -> adder.resolveAddFavorite(mangas.getMangaById(id))
-                AddPath.UNASKED -> adder.addWithoutAsking(id)
-                AddPath.BULK -> adder.addToBatch(id, listOf(Y))
+                AddPath.BROWSE, AddPath.STORED -> {
+                    val _ = adder.resolveAddFavorite(mangas.getMangaById(id))
+                }
+                AddPath.UNASKED -> {
+                    val _ = adder.addWithoutAsking(id)
+                }
+                AddPath.BULK -> {
+                    val _ = adder.addToBatch(id, listOf(Y))
+                }
             }
         }
 
         override suspend fun upgrade() {
-            MergedGroupCategoriesMigration(
+            val _ = MergedGroupCategoriesMigration(
                 AlignGroupCategories(mergeManager, categories, mockk(relaxed = true), mockk(relaxed = true)),
             ).invoke(mockk(relaxed = true))
         }
@@ -345,7 +355,7 @@ class GroupCategoriesConformanceTest {
         override suspend fun seed(id: Long) {
             val stored = novels.insert(Novel.create().copy(source = "src$id", url = "/novel/$id", title = "Novel"))
             stored shouldBe id
-            novels.update(NovelUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L) })
+            val _ = novels.update(NovelUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L) })
         }
 
         override suspend fun store(id: Long, vararg ids: Long) = setNovelCategories.await(id, ids.toList())
@@ -355,32 +365,42 @@ class GroupCategoriesConformanceTest {
         override suspend fun file(id: Long, ids: List<Long>) = adder.applyCategories(id, ids)
 
         override suspend fun setInLibrary(id: Long, inLibrary: Boolean) {
-            novels.update(NovelUpdate(id) { favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary } })
+            val _ = novels.update(
+                NovelUpdate(id) {
+                    favoriteAt = Instant.fromEpochMilliseconds(1L).takeIf { inLibrary }
+                },
+            )
         }
 
         override suspend fun addBack(id: Long, path: AddPath) {
             when (path) {
-                AddPath.BROWSE -> adder.addToLibrary(
-                    NovelItem(name = "Novel", path = "/novel/$id", cover = null),
-                    "src$id",
-                )
-                AddPath.STORED -> adder.addStoredToLibrary(id)
+                AddPath.BROWSE -> {
+                    val _ = adder.addToLibrary(
+                        NovelItem(name = "Novel", path = "/novel/$id", cover = null),
+                        "src$id",
+                    )
+                }
+                AddPath.STORED -> {
+                    val _ = adder.addStoredToLibrary(id)
+                }
                 // Novels have no add that skips the picker outright, so this is the bulk add's filing
                 // over the stored row.
                 AddPath.UNASKED -> {
-                    adder.favoriteForAdd(id)
+                    val _ = adder.favoriteForAdd(id)
                     adder.fileAdded(id, listOf(Y))
                 }
-                AddPath.BULK -> adder.addToBatch(
-                    NovelItem(name = "Novel", path = "/novel/$id", cover = null),
-                    "src$id",
-                    listOf(Y),
-                )
+                AddPath.BULK -> {
+                    val _ = adder.addToBatch(
+                        NovelItem(name = "Novel", path = "/novel/$id", cover = null),
+                        "src$id",
+                        listOf(Y),
+                    )
+                }
             }
         }
 
         override suspend fun upgrade() {
-            MergedGroupCategoriesMigration(
+            val _ = MergedGroupCategoriesMigration(
                 AlignGroupCategories(mockk(relaxed = true), mockk(relaxed = true), mergeManager, categories),
             ).invoke(mockk(relaxed = true))
         }

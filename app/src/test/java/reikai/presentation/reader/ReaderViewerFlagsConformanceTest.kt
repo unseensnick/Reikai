@@ -112,7 +112,7 @@ class ReaderViewerFlagsConformanceTest {
             siblingMode = ReadingMode.LEFT_TO_RIGHT.flagValue.toLong(),
         ) { model ->
             model.setMangaOrientationType(ReaderOrientation.REVERSE_PORTRAIT)
-            settlesAt(CHANGED) { (model.state.value.manga?.viewerFlags ?: 0L) and MASK }
+            val _ = settlesAt(CHANGED) { (model.state.value.manga?.viewerFlags ?: 0L) and MASK }
             ((model.state.value.manga?.viewerFlags ?: 0L) and READING_MODE_MASK) ==
                 ReadingMode.WEBTOON.flagValue.toLong()
         }

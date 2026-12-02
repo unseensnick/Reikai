@@ -14,13 +14,13 @@ class NovelCompletionLatchTest {
 
     @Test
     fun `a chapter already finished is not finished again`() {
-        latch.claim(1L)
+        val _ = latch.claim(1L)
         latch.claim(1L) shouldBe false
     }
 
     @Test
     fun `an unmarked chapter can be finished again`() {
-        latch.claim(1L)
+        val _ = latch.claim(1L)
         latch.release(listOf(1L))
         latch.claim(1L) shouldBe true
     }
@@ -29,8 +29,8 @@ class NovelCompletionLatchTest {
     @Test
     fun `a chapter stays finished while another holder remains`() {
         val reader = latch.hold()
-        latch.hold()
-        latch.claim(1L)
+        val _ = latch.hold()
+        val _ = latch.claim(1L)
 
         reader.close()
 
@@ -40,7 +40,7 @@ class NovelCompletionLatchTest {
     @Test
     fun `a chapter can be finished again once nothing holds the latch`() {
         val reader = latch.hold()
-        latch.claim(1L)
+        val _ = latch.claim(1L)
 
         reader.close()
 
@@ -50,8 +50,8 @@ class NovelCompletionLatchTest {
     @Test
     fun `closing a hold twice lets go of it once`() {
         val reader = latch.hold()
-        latch.hold()
-        latch.claim(1L)
+        val _ = latch.hold()
+        val _ = latch.claim(1L)
 
         reader.close()
         reader.close()

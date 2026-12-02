@@ -30,7 +30,7 @@ class MangaStoredReadStateTest {
     fun `reading a copy marked read with its twin keeps it read`() = runTest {
         onFinishedFive(slots = -1) { harness, model ->
             harness.settle(model) {
-                model.loadNextChapter()
+                val _ = model.loadNextChapter()
                 val copy = model.state.value.viewerChapters!!.currChapter
                 model.onPageSelected(loadedPages(copy, 10)[3])
                 model.flushProgress()

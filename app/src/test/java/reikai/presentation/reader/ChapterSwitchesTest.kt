@@ -16,14 +16,14 @@ class ChapterSwitchesTest {
 
     @Test
     fun `a page in a chapter already on its way asks for no second switch`() {
-        switches.requestFromPage(5L, activeChapterId = 4L)
+        val _ = switches.requestFromPage(5L, activeChapterId = 4L)
 
         switches.requestFromPage(5L, activeChapterId = 4L).shouldBeNull()
     }
 
     @Test
     fun `scrolling back into the active chapter before a switch lands asks for it again`() {
-        switches.requestFromPage(5L, activeChapterId = 4L)
+        val _ = switches.requestFromPage(5L, activeChapterId = 4L)
 
         switches.requestFromPage(4L, activeChapterId = 4L).shouldNotBeNull()
     }
@@ -31,7 +31,7 @@ class ChapterSwitchesTest {
     @Test
     fun `a switch overtaken by a later one does not land`() {
         val toNext = switches.requestFromPage(5L, activeChapterId = 4L)!!
-        switches.requestFromPage(4L, activeChapterId = 4L)
+        val _ = switches.requestFromPage(4L, activeChapterId = 4L)
 
         switches.isLatest(toNext) shouldBe false
     }
@@ -53,7 +53,7 @@ class ChapterSwitchesTest {
 
     @Test
     fun `after a pick a page in the active chapter asks for no switch`() {
-        switches.requestFromPage(5L, activeChapterId = 4L)
+        val _ = switches.requestFromPage(5L, activeChapterId = 4L)
         switches.beginExplicit()
 
         switches.requestFromPage(4L, activeChapterId = 4L).shouldBeNull()
@@ -70,7 +70,7 @@ class ChapterSwitchesTest {
     @Test
     fun `an overtaken switch ending leaves the newer one on its way`() {
         val toNext = switches.requestFromPage(5L, activeChapterId = 4L)!!
-        switches.requestFromPage(6L, activeChapterId = 4L)
+        val _ = switches.requestFromPage(6L, activeChapterId = 4L)
         switches.finish(toNext)
 
         switches.requestFromPage(6L, activeChapterId = 4L).shouldBeNull()

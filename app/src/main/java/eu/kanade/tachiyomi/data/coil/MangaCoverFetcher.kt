@@ -88,7 +88,7 @@ class MangaCoverFetcher(
 
     private fun fileLoader(file: File): FetchResult {
         // RK --> extract the cover's vibrant color for reader/details theming
-        mangaCover?.let { mangaCoverMetadata.setVibrantColorAsync(it, ogFile = file) }
+        val _ = mangaCover?.let { mangaCoverMetadata.setVibrantColorAsync(it, ogFile = file) }
         // RK <--
         return SourceFetchResult(
             source = ImageSource(
@@ -171,7 +171,7 @@ class MangaCoverFetcher(
 
                 // RK --> Komikku parity: warm the theming color when serving straight from the
                 // response body, from a capped peek so the stream Coil reads is neither shared nor consumed
-                mangaCover?.let {
+                val _ = mangaCover?.let {
                     mangaCoverMetadata.setVibrantColorAsync(it) { MangaCoverMetadata.peekForColour(response) }
                 }
                 // RK <--
@@ -306,7 +306,7 @@ class MangaCoverFetcher(
 
     // RK --> a handle of its own on the snapshot's file: closing it leaves the snapshot Coil reads open
     private fun colourFromSnapshot(snapshot: DiskCache.Snapshot) {
-        mangaCover?.let {
+        val _ = mangaCover?.let {
             mangaCoverMetadata.setVibrantColorAsync(it) { FileSystem.SYSTEM.source(snapshot.data).buffer() }
         }
     }

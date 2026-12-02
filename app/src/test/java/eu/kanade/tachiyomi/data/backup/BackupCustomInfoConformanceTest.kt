@@ -269,7 +269,7 @@ class BackupCustomInfoConformanceTest {
                 novelFonts = mockk { every { backedUp() } returns emptyFlow() },
             )
 
-            creator.backup(uri, options)
+            val _ = creator.backup(uri, options)
         } finally {
             unmockkStatic(UniFile::class)
         }

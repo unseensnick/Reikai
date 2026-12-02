@@ -49,7 +49,7 @@ class FeedRestorerTest {
 
     @Test
     fun `a feed row uses the search this install already has`() = runTest {
-        searches.insert(manga, "Comedy", "funny", """[{"a":1}]""")
+        val _ = searches.insert(manga, "Comedy", "funny", """[{"a":1}]""")
 
         restorer(emptyList(), listOf(BackupFeedRow(manga.serialize(), true, comedy)))
 
@@ -58,7 +58,7 @@ class FeedRestorerTest {
 
     @Test
     fun `a search whose name differs is kept apart from the one already here`() = runTest {
-        searches.insert(manga, "Something else", "funny", """[{"a":1}]""")
+        val _ = searches.insert(manga, "Something else", "funny", """[{"a":1}]""")
 
         restorer(listOf(comedy), emptyList())
 
@@ -83,7 +83,7 @@ class FeedRestorerTest {
     fun `two searches that differ only by query both survive`() = runTest {
         // The name is the same, so only the query clause of the match can tell them apart. Without it
         // the second collapses onto the first and the reader loses a search on restore.
-        searches.insert(manga, "Comedy", "hilarious", """[{"a":1}]""")
+        val _ = searches.insert(manga, "Comedy", "hilarious", """[{"a":1}]""")
 
         restorer(listOf(comedy), emptyList())
 
@@ -92,7 +92,7 @@ class FeedRestorerTest {
 
     @Test
     fun `two searches that differ only by filters both survive`() = runTest {
-        searches.insert(manga, "Comedy", "funny", """[{"b":2}]""")
+        val _ = searches.insert(manga, "Comedy", "funny", """[{"b":2}]""")
 
         restorer(listOf(comedy), emptyList())
 
@@ -104,7 +104,7 @@ class FeedRestorerTest {
         // A match is scoped to its source. Unscoped, a feed row on the plugin would be re-pointed at
         // the manga source's search and quietly show the wrong source's results.
         val novel = SourceKey.Novel("novelbin")
-        searches.insert(novel, "Comedy", "funny", """[{"a":1}]""")
+        val _ = searches.insert(novel, "Comedy", "funny", """[{"a":1}]""")
 
         restorer(listOf(comedy), emptyList())
 
@@ -114,7 +114,7 @@ class FeedRestorerTest {
     @Test
     fun `a feed row unlike the ones already here is added beside them`() = runTest {
         // The dedup has to compare the row, not merely notice the feed is not empty.
-        feed.insert(manga, savedSearchId = null, global = true)
+        val _ = feed.insert(manga, savedSearchId = null, global = true)
 
         restorer(listOf(comedy), listOf(BackupFeedRow(manga.serialize(), true, comedy)))
 

@@ -148,7 +148,7 @@ class MangaLibraryAdder(
 
     /** The long press's remove, through the removal every surface shares. */
     suspend fun removeFromLibrary(manga: Manga) {
-        removeMangaFromLibrary.await(listOf(manga.id))
+        val _ = removeMangaFromLibrary.await(listOf(manga.id))
     }
 
     /** Files [manga] under [categoryIds], and the rest of its merge group with it. */

@@ -157,7 +157,7 @@ class CloudflareInterceptorTest {
         val respond = allChallenged(8, ::server)
         solveWith { clearance = "solved" }
 
-        runAll(8) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
+        val _ = runAll(8) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
 
         solves.get() shouldBe 1
     }
@@ -171,7 +171,7 @@ class CloudflareInterceptorTest {
             clearance = "solved"
             Unit
         }
-        runCatching { interceptor.intercept(chain("https://site.example/a")) }
+        val _ = runCatching { interceptor.intercept(chain("https://site.example/a")) }
 
         runBounded { interceptor.intercept(chain("https://site.example/b")) }?.code shouldBe 200
     }
@@ -279,7 +279,7 @@ class CloudflareInterceptorTest {
             .apply { isAccessible = true }
         val url = "https://site.example/page".toHttpUrl()
         val solving = thread(isDaemon = true) {
-            runCatching { resolve.invoke(interceptor, Request.Builder().url(url).build(), url, null) }
+            val _ = runCatching { resolve.invoke(interceptor, Request.Builder().url(url).build(), url, null) }
         }
 
         // This test thread stands in for WebView's JavaBridge thread.
@@ -383,7 +383,7 @@ class CloudflareInterceptorTest {
             every { cookieJar } returns CookieJar.NO_COOKIES
         }
 
-        runBounded { interceptor.intercept(chain) }
+        val _ = runBounded { interceptor.intercept(chain) }
 
         loaded.get().shouldNotBeNull().header("Authorization") shouldBe null
     }
@@ -481,7 +481,7 @@ class CloudflareInterceptorTest {
             marked.set(true)
         }
 
-        runAll(4) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
+        val _ = runAll(4) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
 
         served.get() shouldBe 3
     }
@@ -509,7 +509,7 @@ class CloudflareInterceptorTest {
                 },
             )
 
-        runBounded { interceptor.intercept(chain("https://site.example/page", ::challenge)) }
+        val _ = runBounded { interceptor.intercept(chain("https://site.example/page", ::challenge)) }
 
         served.get() shouldBe 1
     }
@@ -556,7 +556,7 @@ class CloudflareInterceptorTest {
         }
         val respond = { request: Request -> if (request.url.host == "main.example") ok(request) else server(request) }
 
-        runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it", respond)).close() }
+        val _ = runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it", respond)).close() }
 
         solves.get() shouldBe 1
     }
@@ -591,7 +591,7 @@ class CloudflareInterceptorTest {
         }
         val respond = { request: Request -> if (request.url.host == "main.example") ok(request) else server(request) }
 
-        runAll(2) { interceptor.intercept(chain("https://mirror.example/page/$it", respond)).close() }
+        val _ = runAll(2) { interceptor.intercept(chain("https://mirror.example/page/$it", respond)).close() }
 
         solves.get() shouldBe 1
     }
@@ -632,7 +632,7 @@ class CloudflareInterceptorTest {
             }
         }
 
-        runAll(2) {
+        val _ = runAll(2) {
             val url = if (it == 0) "https://main.example/page" else "https://mirror.example/page"
             interceptor.intercept(chain(url, respond)).close()
         }
@@ -650,7 +650,7 @@ class CloudflareInterceptorTest {
         }
         solveWith { clearances["main.example"] = "solved" }
 
-        runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it", redirecting)).close() }
+        val _ = runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it", redirecting)).close() }
 
         solves.get() shouldBe 1
     }
@@ -680,7 +680,7 @@ class CloudflareInterceptorTest {
             Unit
         }
 
-        runAll(2) { interceptor.intercept(chain("https://mirror-$it.example/page", redirecting)).close() }
+        val _ = runAll(2) { interceptor.intercept(chain("https://mirror-$it.example/page", redirecting)).close() }
 
         solves.get() shouldBe 1
     }
@@ -713,7 +713,7 @@ class CloudflareInterceptorTest {
             Unit
         }
 
-        runAll(2) {
+        val _ = runAll(2) {
             val url = if (it == 0) "https://main.example/page" else "https://mirror.example/page"
             interceptor.intercept(chain(url, respond)).close()
         }

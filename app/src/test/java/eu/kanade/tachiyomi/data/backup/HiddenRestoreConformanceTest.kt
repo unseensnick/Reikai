@@ -228,7 +228,7 @@ abstract class HiddenWorld(private val type: StoredType) : AutoCloseable {
     abstract suspend fun hiddenIds(): List<Long>
 
     suspend fun group(vararg urls: String) {
-        merges.createGroup(type.contentType, urls.map { idOf(it) })
+        val _ = merges.createGroup(type.contentType, urls.map { idOf(it) })
     }
 
     suspend fun hide(vararg urls: String) {

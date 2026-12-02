@@ -36,7 +36,7 @@ class RemoveNovelsFromLibrary(
             // A local series keeps its covers, as manga's removeCovers keeps them: one set on a bare EPUB lives
             // in the custom-cover cache, with no folder of its own to hold it.
             if (novel.source == LocalNovelSource.ID) return@forEach
-            coverCache.deleteFromCache(EntryId.Novel(novel.id), novel.thumbnailUrl, deleteCustomCover = true)
+            val _ = coverCache.deleteFromCache(EntryId.Novel(novel.id), novel.thumbnailUrl, deleteCustomCover = true)
         }
     }
 }

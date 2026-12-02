@@ -8,6 +8,7 @@ object NoChapterTombstoneRepository : ChapterTombstoneRepository {
 
     override suspend fun getByOwners(type: StoredType, ownerIds: List<Long>) = emptyMap<Long, List<ChapterTombstone>>()
 
+    @IgnorableReturnValue
     override suspend fun <T> capturing(
         type: StoredType,
         ownerId: Long,
@@ -22,6 +23,7 @@ object NoChapterTombstoneRepository : ChapterTombstoneRepository {
 
     override suspend fun forget(type: StoredType, ownerId: Long, urlPrefixes: List<String>, urls: List<String>) = Unit
 
+    @IgnorableReturnValue
     override suspend fun restore(
         type: StoredType,
         ownerId: Long,

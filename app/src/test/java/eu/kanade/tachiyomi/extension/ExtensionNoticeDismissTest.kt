@@ -86,14 +86,14 @@ class ExtensionNoticeDismissTest {
 
     @Test
     fun `a hidden type's pending update does not hold the notice open`() {
-        manager(ContentType.MANGA)
+        val _ = manager(ContentType.MANGA)
 
         verify(timeout = 5_000) { notifier.dismiss() }
     }
 
     @Test
     fun `a shown type's pending update holds the notice open`() {
-        manager(ContentType.ALL)
+        val _ = manager(ContentType.ALL)
 
         verify(timeout = 1_000, exactly = 0) { notifier.dismiss() }
     }

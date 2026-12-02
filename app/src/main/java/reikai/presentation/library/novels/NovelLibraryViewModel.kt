@@ -195,7 +195,7 @@ class NovelLibraryViewModel(
     init {
         // Load the plugin host so the library can resolve each novel's source (lang + source-icon
         // badges); NovelLibraryRows.rows re-emits the build once the sources register.
-        viewModelScope.launchIO { runCatchingCancellable { installer.ensureLoaded() } }
+        viewModelScope.launchIO { val _ = runCatchingCancellable { installer.ensureLoaded() } }
         // Always on, ungated: a restore can regroup entries while the library renders nothing.
         viewModelScope.launchIO {
             reconcileMergedChapters.reconcileOnStitchInputChanges(
@@ -331,7 +331,7 @@ class NovelLibraryViewModel(
         appScope.launch {
             // The interactor groups by novel for delete-after-read, so pass every selected novel's chapters.
             val chapters = novelChapterRepository.getByNovelIds(novelIds).values.flatten()
-            setNovelReadStatus.await(read, chapters)
+            val _ = setNovelReadStatus.await(read, chapters)
         }
     }
 
@@ -383,7 +383,9 @@ class NovelLibraryViewModel(
     ) {
         appScope.launch {
             val targets = if (removeGroupedSources) state.value.memberIdsFor(novelIds) else novelIds
-            if (deleteFromLibrary) removeNovelsFromLibrary.await(targets)
+            if (deleteFromLibrary) {
+                val _ = removeNovelsFromLibrary.await(targets)
+            }
             targets.forEach { novelId ->
                 // The whole entry's downloads, as manga's library removal deletes: the chapter delete
                 // would keep bookmarked chapters behind a series the user asked to clear out.

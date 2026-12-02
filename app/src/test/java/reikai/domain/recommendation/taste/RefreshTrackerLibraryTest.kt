@@ -49,7 +49,7 @@ class RefreshTrackerLibraryTest {
     @Test
     fun `a second manual refresh inside the cooldown is refused`() {
         val library = RefreshTrackerLibrary(emptyList(), RecordingRepository())
-        library.tryStartManual(now = 1_000_000)
+        val _ = library.tryStartManual(now = 1_000_000)
 
         library.tryStartManual(now = 1_059_999) shouldBe false
     }
@@ -57,7 +57,7 @@ class RefreshTrackerLibraryTest {
     @Test
     fun `a manual refresh is accepted once the cooldown has passed`() {
         val library = RefreshTrackerLibrary(emptyList(), RecordingRepository())
-        library.tryStartManual(now = 1_000_000)
+        val _ = library.tryStartManual(now = 1_000_000)
 
         library.tryStartManual(now = 1_060_000) shouldBe true
     }

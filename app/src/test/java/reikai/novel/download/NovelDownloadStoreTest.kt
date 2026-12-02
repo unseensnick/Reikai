@@ -20,7 +20,7 @@ class NovelDownloadStoreTest {
     @Test
     fun `building the store does not read the saved queue`() {
         var opened = false
-        NovelDownloadStore(
+        val _ = NovelDownloadStore(
             mockk<Context> {
                 every { getSharedPreferences(any(), any()) } answers {
                     opened = true

@@ -93,7 +93,7 @@ class ChapterNameSearchConformanceTest {
     enum class Write(val type: Type) {
         MANGA_ADD(Type.MANGA) {
             override suspend fun run(database: Database) {
-                ChapterRepositoryImpl(database).updateFromRemote(
+                val _ = ChapterRepositoryImpl(database).updateFromRemote(
                     removedIds = emptyList(),
                     added = listOf(Chapter.create().copy(mangaId = 1L, url = "new", name = "Глава 1")),
                     updated = emptyList(),
@@ -102,7 +102,7 @@ class ChapterNameSearchConformanceTest {
         },
         MANGA_RENAME(Type.MANGA) {
             override suspend fun run(database: Database) {
-                ChapterRepositoryImpl(database).updateFromRemote(
+                val _ = ChapterRepositoryImpl(database).updateFromRemote(
                     removedIds = emptyList(),
                     added = emptyList(),
                     updated = listOf(
@@ -114,22 +114,26 @@ class ChapterNameSearchConformanceTest {
         NOVEL_INSERT(Type.NOVEL) {
             override suspend fun run(database: Database) {
                 val repository = NovelChapterRepositoryImpl(database)
-                repository.insert(repository.getById(1L)!!.copy(url = "new", name = "Глава 1"))
+                val _ = repository.insert(repository.getById(1L)!!.copy(url = "new", name = "Глава 1"))
             }
         },
         NOVEL_SYNC_RENAME(Type.NOVEL) {
             override suspend fun run(database: Database) {
                 val repository = NovelChapterRepositoryImpl(database)
                 val renamed = repository.getById(1L)!!.copy(name = "Глава 1")
-                repository.updateFromRemote(removedIds = emptyList(), added = emptyList(), updated = listOf(renamed))
+                val _ = repository.updateFromRemote(
+                    removedIds = emptyList(),
+                    added = emptyList(),
+                    updated = listOf(renamed),
+                )
             }
         },
         NOVEL_UPDATE(Type.NOVEL) {
             override suspend fun run(database: Database) {
                 val repository = NovelChapterRepositoryImpl(database)
-                repository.update(repository.getById(1L)!!.copy(name = "Глава 1"))
+                val _ = repository.update(repository.getById(1L)!!.copy(name = "Глава 1"))
                 // A write naming no chapter name keeps the fold
-                repository.setBookmarkBulk(listOf(1L), true)
+                val _ = repository.setBookmarkBulk(listOf(1L), true)
             }
         },
         ;

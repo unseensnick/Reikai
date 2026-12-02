@@ -70,7 +70,7 @@ class EntryAddDialogsTest(private val newProbe: ProbeFactory) {
 
     @Test
     fun `adding a duplicate anyway asks for categories`() = runTest {
-        probe.storeDuplicate()
+        val _ = probe.storeDuplicate()
         probe.storeEntry(inLibrary = false)
         probe.pressEntry()
         showDialogs()
@@ -83,7 +83,7 @@ class EntryAddDialogsTest(private val newProbe: ProbeFactory) {
 
     @Test
     fun `adding to a duplicate's group puts the entry in the library`() = runTest {
-        probe.storeDuplicate()
+        val _ = probe.storeDuplicate()
         probe.storeEntry(inLibrary = false)
         probe.pressEntry()
         showDialogs()

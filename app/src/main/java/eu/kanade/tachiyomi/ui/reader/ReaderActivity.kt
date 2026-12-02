@@ -199,7 +199,9 @@ class ReaderActivity : BaseActivity() {
                 if (sourceScoped) putExtra(EXTRA_SOURCE_SCOPED, true)
                 // RK: name the entry by type as well, so the host can tell a novel launch from a
                 // manga one. The "manga" extra above stays for ReaderViewModel's own saved state.
-                if (mangaId != null) putEntryId(EntryId.Manga(mangaId))
+                if (mangaId != null) {
+                    val _ = putEntryId(EntryId.Manga(mangaId))
+                }
                 // RK <--
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
@@ -229,7 +231,7 @@ class ReaderActivity : BaseActivity() {
                 if (followSession) putExtra(EXTRA_FOLLOW_SESSION, true)
                 startPosition?.let { putExtra(EXTRA_NOVEL_START_POSITION, it.hundredths) }
                 if (searchPreview) putExtra(EXTRA_NOVEL_SEARCH_PREVIEW, true)
-                putEntryId(EntryId.Novel(novelId))
+                val _ = putEntryId(EntryId.Novel(novelId))
                 action = ACTION_OPEN_NOVEL
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }

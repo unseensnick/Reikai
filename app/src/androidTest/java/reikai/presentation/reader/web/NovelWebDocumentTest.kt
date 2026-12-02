@@ -329,8 +329,8 @@ class NovelWebDocumentTest {
         val source = onMain { webFonts.url(context.appGraph.novelFontManager, "lora") }
         // What the viewport's settings push sends: the family as a variable, then its face.
         val variables = NovelWebDocument.variables(settings.copy(fontFamily = "lora"), 0)
-        eval("document.documentElement.setAttribute('style', ${JSONObject.quote(variables)})")
-        eval("window.rkReader.setFontFace(${JSONObject.quote(NovelWebDocument.fontFace("lora", source))})")
+        val _ = eval("document.documentElement.setAttribute('style', ${JSONObject.quote(variables)})")
+        val _ = eval("window.rkReader.setFontFace(${JSONObject.quote(NovelWebDocument.fontFace("lora", source))})")
         assertEquals("the face pushed into the open page did not load", "true", awaitEval(LORA_LOADED, "true"))
     }
 
@@ -367,7 +367,7 @@ class NovelWebDocumentTest {
     fun aChapterThatFitsOnScreenHoldsAtZeroAndSaysSo() {
         loadDocument(document(chapterHtml = "<p>short</p>"))
         // A page this short cannot scroll, so the report is asked for rather than scrolled into.
-        eval("window.rkReader.refresh()")
+        val _ = eval("window.rkReader.refresh()")
         settleFrames()
         assertEquals("a short chapter reported progress", 0.0, lastProgress, 0.0)
         assertEquals("the page never said the chapter fits", true, fitsReports[CHAPTER_ID.toString()])
@@ -381,12 +381,12 @@ class NovelWebDocumentTest {
     fun aChaptersOwnChapterMarkerIsNotTakenForAChapter() {
         val nested = "<div class=\"rk-chapter\" data-rk-chapter-id=\"7\">${"<p>inside</p>".repeat(50)}</div>"
         loadDocument(document(chapterHtml = "<p>lorem</p>".repeat(20) + nested + "<p>lorem</p>".repeat(200)))
-        eval(
+        val _ = eval(
             "window.rkReader.appendChapter('99', '${"<p>x</p>".repeat(
                 20,
             )}<div class=\"rk-chapter\">y</div>', null, $SEAM)",
         )
-        eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
         settleFrames()
         awaitProgress(CHAPTER_ID.toString())
 
@@ -411,7 +411,7 @@ class NovelWebDocumentTest {
     fun aChaptersOwnSeamAndEndMarkersAreNotTakenForTheReaders() {
         val own = "<p class=\"rk-seam\">seam</p><div id=\"rk-end\">end</div><div id=\"rk-failure-end\">fail</div>"
         loadDocument(document(chapterHtml = own + "<p>lorem</p>".repeat(20)))
-        eval("window.rkReader.appendChapter('99', '$own', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '$own', null, $SEAM)")
         settleFrames()
 
         val posing = eval(
@@ -429,7 +429,7 @@ class NovelWebDocumentTest {
         val own = "<p class=\"rk-failure\">words</p><p><span class=\"rk-bionic\">plain</span></p>" +
             "<img class=\"rk-loaded\" alt=\"never loads\">"
         loadDocument(document(chapterHtml = own + "<p>lorem</p>".repeat(20)))
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(own)}, null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(own)}, null, $SEAM)")
         settleFrames()
 
         val posing = eval(
@@ -446,12 +446,12 @@ class NovelWebDocumentTest {
     @Test
     fun aShortChapterBetweenTwoHoldsAtZeroOnceScrolledInto() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '<p>short</p>', null, $SEAM)")
-        eval("window.rkReader.appendChapter('100', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>short</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('100', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
         // Part way through the first chapter first, so the short one's 0 is a change worth reporting.
-        eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
         settleFrames()
-        eval(
+        val _ = eval(
             "var c = document.querySelector('[data-rk-chapter-id=\"99\"]');" +
                 "window.scrollTo({ top: c.getBoundingClientRect().top + window.scrollY + 10, behavior: 'instant' })",
         )
@@ -470,7 +470,7 @@ class NovelWebDocumentTest {
         settleFrames()
         // Registered after the engine's own listener, so the second scroll lands in the frame that sent
         // the first report and is one frame behind it however slow the frames are.
-        eval(
+        val _ = eval(
             "window.addEventListener('scroll', function once() {" +
                 "window.removeEventListener('scroll', once);" +
                 "requestAnimationFrame(function () { window.scrollTo({ top: 3000, behavior: 'instant' }); });" +
@@ -490,7 +490,7 @@ class NovelWebDocumentTest {
         loadDocument()
         settleFrames()
         val atTheTop = endsSeen.toList()
-        eval("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
         settleFrames()
         assertEquals(emptyList<String>() to listOf(CHAPTER_ID.toString()), atTheTop to endsSeen.toList())
     }
@@ -500,7 +500,8 @@ class NovelWebDocumentTest {
     fun anImageStillLoadingHoldsBackTheEnd() {
         loadDocument(document(chapterHtml = "<p>short</p>"))
         imageGate = CountDownLatch(1)
-        eval("window.rkReader.appendChapter('99', '<p>short</p><img src=\"https://rk.test/a.png\">', null, $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', '<p>short</p><img src=\"https://rk.test/a.png\">', null, $SEAM)")
         settleFrames()
         val whileLoading = endsSeen.toList()
         imageGate?.countDown()
@@ -518,7 +519,8 @@ class NovelWebDocumentTest {
     fun anImageStillLoadingHoldsBackTheFit() {
         loadDocument(document(chapterHtml = "<p>short</p>"))
         imageGate = CountDownLatch(1)
-        eval("window.rkReader.appendChapter('99', '<p>short</p><img src=\"https://rk.test/a.png\">', null, $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', '<p>short</p><img src=\"https://rk.test/a.png\">', null, $SEAM)")
         settleFrames()
         val whileLoading = fitsReports["99"]
         imageGate?.countDown()
@@ -549,7 +551,7 @@ class NovelWebDocumentTest {
     @Test
     fun appendingAChapterAddsItWithASeam() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '<p>next chapter</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>next chapter</p>', null, $SEAM)")
         assertEquals("the appended chapter is missing", "2", chapterCount())
         assertEquals("the seam introducing it is missing", "1", eval("document.querySelectorAll('.rk-seam').length"))
         assertEquals(
@@ -563,7 +565,7 @@ class NovelWebDocumentTest {
     @Test
     fun aSeamNamesItsChaptersInTheAppsWords() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '<p>next chapter</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>next chapter</p>', null, $SEAM)")
         assertEquals(
             instrumentation.targetContext.stringResource(MR.strings.transition_finished),
             eval("document.querySelector('.rk-seam .rk-seam-label').textContent"),
@@ -578,7 +580,7 @@ class NovelWebDocumentTest {
     @Test
     fun aPrependedSeamSitsBetweenTheTwoChaptersFinishedFirst() {
         loadDocument()
-        eval(
+        val _ = eval(
             "window.rkReader.prependChapter('7', '<p>earlier</p>', null, " +
                 "{ finished: { title: 'Chapter 0', downloaded: false }, next: { title: 'Chapter 1', downloaded: false } })",
         )
@@ -594,8 +596,8 @@ class NovelWebDocumentTest {
     @Test
     fun evictingAChapterTakesItsSeamWithIt() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
-        eval("window.rkReader.evictChapter('99')")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.evictChapter('99')")
         assertEquals("the chapter was not evicted", "1", chapterCount())
         assertEquals("its seam was left behind", "0", eval("document.querySelectorAll('.rk-seam').length"))
     }
@@ -604,8 +606,8 @@ class NovelWebDocumentTest {
     @Test
     fun evictingTheFirstChapterTakesTheSeamBelowIt() {
         loadDocument()
-        eval("window.rkReader.prependChapter('7', '<p>earlier</p>', null, $SEAM)")
-        eval("window.rkReader.evictChapter('7')")
+        val _ = eval("window.rkReader.prependChapter('7', '<p>earlier</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.evictChapter('7')")
         assertEquals(
             "0 seams, then rk-chapter",
             eval(
@@ -623,7 +625,8 @@ class NovelWebDocumentTest {
     fun aChapterAddedByScrollingResolvesAgainstItsOwnBase() {
         loadDocument()
         val html = "<img src=\"/a.png\"><a href=\"b.html\">b</a><a href=\"#note\">note</a>"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
         assertEquals(
             listOf("https://other.test/a.png", "https://other.test/novel/b.html", "#note"),
             evalList(
@@ -641,7 +644,8 @@ class NovelWebDocumentTest {
         loadDocument()
         val html = "<picture><source srcset=\"/a.webp 1x,b.webp 2x\"></picture>" +
             "<img srcset=\"c.png, data:image/png;base64,AA== 2x\">"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
         assertEquals(
             listOf(
                 "https://other.test/a.webp 1x,https://other.test/novel/b.webp 2x",
@@ -671,7 +675,7 @@ class NovelWebDocumentTest {
             "https://cdn.test/e.png?x=1",
         )
         val html = addresses.joinToString("") { "<a href=\"$it\">x</a>" }
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, ${JSONObject.quote(base)}, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, ${JSONObject.quote(base)}, $SEAM)")
         assertEquals(
             addresses.map { NovelChapterAddress.absolute(base, it) },
             evalList(
@@ -684,7 +688,7 @@ class NovelWebDocumentTest {
     @Test
     fun tappingRetryIsTheButtonsTapNotTheReaders() {
         loadDocument()
-        eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
         tap("document.querySelector('.rk-chapter p')")
         assertTrue("a tap on the text did not reach the host", hostTapped.await(TIMEOUT_S, TimeUnit.SECONDS))
         tap("document.querySelector('.rk-failure-retry')")
@@ -698,7 +702,7 @@ class NovelWebDocumentTest {
     @Test
     fun aFailureWithAReasonKeepsItsHeading() {
         loadDocument()
-        eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
         assertEquals(
             "Couldn't load | no luck",
             eval("[...document.querySelectorAll('.rk-failure > div')].map(e => e.textContent).join(' | ')"),
@@ -712,7 +716,7 @@ class NovelWebDocumentTest {
     @Test
     fun aFailedPicturesRetryKeepsItsPillInsideTheChapter() {
         loadDocument(document(chapterHtml = "<img src=\"https://invalid.invalid/x.png\"><p>lorem ipsum</p>"))
-        awaitEval("String(!!document.querySelector('.rk-image-failure .rk-failure-retry'))", "true")
+        val _ = awaitEval("String(!!document.querySelector('.rk-image-failure .rk-failure-retry'))", "true")
         assertEquals(
             eval("getComputedStyle(document.querySelector('.rk-chapter')).color"),
             eval("getComputedStyle(document.querySelector('.rk-image-failure .rk-failure-retry')).backgroundColor"),
@@ -726,7 +730,7 @@ class NovelWebDocumentTest {
         loadDocument(
             document(chapterHtml = "<picture><source srcset=\"${route}u=a 1x\"><img src=\"${route}u=b\"></picture>"),
         )
-        awaitEval("String(!!document.querySelector('.rk-image-failure .rk-failure-retry'))", "true")
+        val _ = awaitEval("String(!!document.querySelector('.rk-image-failure .rk-failure-retry'))", "true")
         tap("document.querySelector('.rk-failure-retry')")
         assertEquals(
             "true",
@@ -741,9 +745,9 @@ class NovelWebDocumentTest {
     @Test
     fun tappingRetryShowsProgressInItsPlace() {
         loadDocument()
-        eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
         tap("document.querySelector('.rk-failure-retry')")
-        awaitEval("document.querySelectorAll('.rk-failure-progress').length", "1")
+        val _ = awaitEval("document.querySelectorAll('.rk-failure-progress').length", "1")
         assertEquals(
             "0 buttons, 1 progress",
             eval(
@@ -757,8 +761,8 @@ class NovelWebDocumentTest {
     @Test
     fun aScriptClickOnRetryDoesNotReachTheHostButATapDoes() {
         loadDocument()
-        eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
-        eval("document.querySelector('.rk-failure-retry').click()")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
+        val _ = eval("document.querySelector('.rk-failure-retry').click()")
         Thread.sleep(SETTLE_MS)
         val afterScript = retries.get()
         tap("document.querySelector('.rk-failure-retry')")
@@ -779,9 +783,9 @@ class NovelWebDocumentTest {
         loadDocument()
         Thread.sleep(SETTLE_MS)
         val before = settledReports.get()
-        eval("window.rkReader.autoScrollStart(4)")
+        val _ = eval("window.rkReader.autoScrollStart(4)")
         Thread.sleep(AUTO_SCROLL_MS)
-        eval("window.rkReader.autoScrollStop()")
+        val _ = eval("window.rkReader.autoScrollStop()")
         Thread.sleep(SETTLE_MS)
         assertTrue("settled ${settledReports.get() - before} times", settledReports.get() - before in 1..2)
     }
@@ -808,15 +812,15 @@ class NovelWebDocumentTest {
     @Test
     fun theSameChapterIsNeverAddedTwice() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
-        eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>next</p>', null, $SEAM)")
         assertEquals("the chapter was added twice", "2", chapterCount())
     }
 
     @Test
     fun aBoundaryFailureDrawsOutsideTheChapterContainer() {
         loadDocument()
-        eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, $FAILURE)")
         assertEquals("the failure is missing", "1", eval("document.querySelectorAll('.rk-failure').length"))
         // Inside the container it would count as the last chapter's height and skew its progress.
         assertEquals(
@@ -824,7 +828,7 @@ class NovelWebDocumentTest {
             "0",
             eval("document.querySelectorAll('#rk-chapters .rk-failure').length"),
         )
-        eval("window.rkReader.setBoundaryFailure(false, null)")
+        val _ = eval("window.rkReader.setBoundaryFailure(false, null)")
         assertEquals("clearing left it behind", "0", eval("document.querySelectorAll('.rk-failure').length"))
     }
 
@@ -837,7 +841,7 @@ class NovelWebDocumentTest {
     fun aPrependAtTheTopDoesNotRenameTheChapterBeingRead() {
         loadDocument()
         visibleChapters.clear()
-        eval("window.rkReader.prependChapter('7', '${"<p>earlier</p>".repeat(200)}', null, $SEAM)")
+        val _ = eval("window.rkReader.prependChapter('7', '${"<p>earlier</p>".repeat(200)}', null, $SEAM)")
         settleFrames()
         assertEquals(
             "the page named the chapter above the reader: ${visibleChapters.toList()}",
@@ -850,10 +854,10 @@ class NovelWebDocumentTest {
     @Test
     fun aSmallMoveIsReported() {
         loadDocument()
-        eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
         settleFrames()
         val before = lastProgress
-        eval("window.scrollBy({ top: -10, behavior: 'instant' })")
+        val _ = eval("window.scrollBy({ top: -10, behavior: 'instant' })")
         settleFrames()
         assertTrue("a 10px move left the report at $before", lastProgress < before)
     }
@@ -865,12 +869,12 @@ class NovelWebDocumentTest {
     @Test
     fun aSeekIntoAnotherChapterNamesIt() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
         settleFrames()
-        eval("window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })")
         settleFrames()
         visibleChapters.clear()
-        eval("window.rkReader.seekWithin('$CHAPTER_ID', 0.5)")
+        val _ = eval("window.rkReader.seekWithin('$CHAPTER_ID', 0.5)")
         settleFrames()
         assertEquals(listOf(CHAPTER_ID.toString()), visibleChapters.toList())
     }
@@ -883,9 +887,9 @@ class NovelWebDocumentTest {
     @Test
     fun aPercentSavedWithANeighbourRestoresToTheSamePlace() {
         loadDocument()
-        eval("window.rkReader.appendChapter('99', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', '${"<p>next</p>".repeat(200)}', null, $SEAM)")
         settleFrames()
-        eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
+        val _ = eval("window.scrollTo({ top: 3000, behavior: 'instant' })")
         settleFrames()
         val savedAt = eval("window.scrollY").toDouble()
         val fraction = lastProgress
@@ -897,7 +901,7 @@ class NovelWebDocumentTest {
         val nativeFraction = ChapterScrollProgress.fractionOf(top, height, viewport).toDouble()
 
         loadDocument()
-        eval("window.rkReader.seekWithin('$CHAPTER_ID', $fraction)")
+        val _ = eval("window.rkReader.seekWithin('$CHAPTER_ID', $fraction)")
         settleFrames()
         val restoredAt = eval("window.scrollY").toDouble()
 
@@ -926,7 +930,7 @@ class NovelWebDocumentTest {
         val illustrated = "<img src=\"https://rk.test/$TALL_IMAGE\">" + "<p>lorem ipsum</p>".repeat(60)
         loadDocument(document(chapterHtml = illustrated, initialFraction = 0.5f))
         release.join()
-        awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
+        val _ = awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
         settleFrames()
 
         val picture = eval("String(document.querySelector('.rk-chapter img').getBoundingClientRect().height)")
@@ -949,8 +953,11 @@ class NovelWebDocumentTest {
         imageGate = CountDownLatch(0)
         val chapter = "<p>lead</p><img src=\"https://rk.test/$TALL_IMAGE\">" + "<p>lorem ipsum</p>".repeat(60)
         loadDocument(document(chapterHtml = chapter))
-        awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
-        eval("window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })")
+        val _ = awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
+        val _ =
+            eval(
+                "window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })",
+            )
         settleFrames()
         val picture = eval("String(document.querySelector('.rk-chapter img').getBoundingClientRect().height)")
         assertTrue("the picture drew ${picture}px tall, so none is at the top", picture.toDouble() > 500)
@@ -963,8 +970,8 @@ class NovelWebDocumentTest {
         // No gate: the test host serves nothing, so the picture fails into its box.
         val chapter = "<p>lead</p><img src=\"https://rk.test/$TALL_IMAGE\">" + "<p>lorem ipsum</p>".repeat(60)
         loadDocument(document(chapterHtml = chapter))
-        awaitEval("String(document.querySelector('.rk-chapter .rk-failure') !== null)", "true")
-        eval(
+        val _ = awaitEval("String(document.querySelector('.rk-chapter .rk-failure') !== null)", "true")
+        val _ = eval(
             "window.scrollTo({ top: document.querySelector('.rk-chapter .rk-failure').offsetTop + 2, behavior: 'instant' })",
         )
         settleFrames()
@@ -978,8 +985,11 @@ class NovelWebDocumentTest {
         val chapter = "<p>lead</p><p><img src=\"https://rk.test/$TALL_IMAGE\">after</p>" +
             "<p>lorem ipsum</p>".repeat(60)
         loadDocument(document(chapterHtml = chapter))
-        awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
-        eval("window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })")
+        val _ = awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
+        val _ =
+            eval(
+                "window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })",
+            )
         settleFrames()
         assertEquals(4, topLines[CHAPTER_ID.toString()])
     }
@@ -990,8 +1000,11 @@ class NovelWebDocumentTest {
         imageGate = CountDownLatch(0)
         val chapter = "<p>lorem ipsum</p>".repeat(60) + "<img src=\"https://rk.test/$TALL_IMAGE\">"
         loadDocument(document(chapterHtml = chapter))
-        awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
-        eval("window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })")
+        val _ = awaitEval("String(document.querySelector('.rk-chapter img').complete)", "true")
+        val _ =
+            eval(
+                "window.scrollTo({ top: document.querySelector('.rk-chapter img').offsetTop + 100, behavior: 'instant' })",
+            )
         settleFrames()
         assertEquals(60 * "loremipsum".length, topLines[CHAPTER_ID.toString()])
     }
@@ -1000,7 +1013,8 @@ class NovelWebDocumentTest {
     @Test
     fun aSeamlessChapterRunsItsOwnScripts() {
         loadDocument(baseUrl = SITE)
-        eval("window.rkReader.appendChapter('99', '<p>next</p><script>window.rkRan = 1;</script>', '$SITE', $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', '<p>next</p><script>window.rkRan = 1;</script>', '$SITE', $SEAM)")
         assertEquals("the arriving chapter's script never ran", "1", eval("String(window.rkRan)"))
     }
 
@@ -1009,7 +1023,8 @@ class NovelWebDocumentTest {
     fun aSeamlessChapterFromAnotherSiteRunsNoScripts() {
         loadDocument(baseUrl = SITE)
         val html = "<p>next</p><script>window.rkRan = 1;</script>"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
+        val _ =
+            eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, 'https://other.test/novel/', $SEAM)")
         assertEquals("undefined", eval("String(window.rkRan)"))
     }
 
@@ -1019,7 +1034,7 @@ class NovelWebDocumentTest {
         loadDocument(baseUrl = SITE)
         val html = "<script src=\"data:text/javascript,window.rkLib=1\"></script>" +
             "<script>window.rkSaw = typeof window.rkLib;</script>"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
         assertEquals("number", awaitEval("String(window.rkSaw)", "number"))
     }
 
@@ -1031,7 +1046,7 @@ class NovelWebDocumentTest {
         val html = "<script type=\"text/javascript1.6\" src=\"data:text/javascript,window.rkNever=1\"></script>" +
             "<script language=\"vbscript\" src=\"data:text/javascript,window.rkNever=1\"></script>" +
             "<script>window.rkAfter = 1;</script>"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
         assertEquals("1", awaitEval("String(window.rkAfter)", "1"))
     }
 
@@ -1040,7 +1055,7 @@ class NovelWebDocumentTest {
     fun aSeamlessChaptersDocumentWriteLandsWhereItsScriptIs() {
         loadDocument(baseUrl = SITE)
         val html = "<p>before</p><script>document.write('<p id=\"rk-written\">written</p>');</script>"
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, '$SITE', $SEAM)")
         assertEquals(
             "true",
             eval(
@@ -1057,8 +1072,8 @@ class NovelWebDocumentTest {
     @Test
     fun bionicLeavesAChaptersOwnStylesAlone() {
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
-        eval(
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval(
             "window.rkReader.appendChapter('99', " +
                 "'<style>.rk-probe { letter-spacing: 7px; }</style><p class=\"rk-probe\">styled</p>', null, $SEAM)",
         )
@@ -1074,7 +1089,7 @@ class NovelWebDocumentTest {
     @Test
     fun footnoteMarkersStaySmallerThanTheText() {
         loadDocument()
-        eval(
+        val _ = eval(
             "window.rkReader.appendChapter('99', '<p id=\"note-body\">text<sup id=\"note-mark\">1</sup></p>', null, $SEAM)",
         )
         val body = eval("parseFloat(getComputedStyle(document.getElementById('note-body')).fontSize)").toDouble()
@@ -1097,7 +1112,7 @@ class NovelWebDocumentTest {
     @Test
     fun bionicReadingSwitchesBothWays() {
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
         assertEquals(
             "bionic never applied",
             "true",
@@ -1105,7 +1120,7 @@ class NovelWebDocumentTest {
         )
         assertTrue("no emphasis was added", eval("document.querySelectorAll('.rk-bionic b').length").toInt() > 0)
 
-        eval("window.rkReader.setSettings({ bionic: false })")
+        val _ = eval("window.rkReader.setSettings({ bionic: false })")
         assertEquals(
             "the emphasis is still switched on",
             "false",
@@ -1123,9 +1138,9 @@ class NovelWebDocumentTest {
     @Test
     fun bionicSwitchedOffAndOnAgainDoesNotEmphasiseTheEmphasis() {
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
-        eval("window.rkReader.setSettings({ bionic: false })")
-        eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.setSettings({ bionic: false })")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
         assertEquals("0", eval("document.querySelectorAll('.rk-bionic .rk-bionic').length"))
     }
 
@@ -1133,8 +1148,8 @@ class NovelWebDocumentTest {
     @Test
     fun bionicLeavesEscapedMarkupAsText() {
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
-        eval("window.rkReader.appendChapter('99', '<p>x&lt;y and y&gt;z &lt;i&gt; here</p>', null, $SEAM)")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.appendChapter('99', '<p>x&lt;y and y&gt;z &lt;i&gt; here</p>', null, $SEAM)")
         // Compared in the page, since the bridge's JSON escapes the very brackets being checked.
         assertEquals(
             "true",
@@ -1155,8 +1170,8 @@ class NovelWebDocumentTest {
                 .map { text.substring(spanned.getSpanStart(it), spanned.getSpanEnd(it)) }
         }
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote("<p>$text</p>")}, null, $SEAM)")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote("<p>$text</p>")}, null, $SEAM)")
         assertEquals(
             native,
             evalList("[...document.querySelectorAll('[data-rk-chapter-id=\"99\"] b')].map(b => b.textContent)"),
@@ -1171,7 +1186,7 @@ class NovelWebDocumentTest {
     @Test
     fun bionicPassesOverALongRunOfDigitsAtOnce() {
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
         val took = eval(
             "(function () { var t = performance.now(); window.rkReader.appendChapter('99', " +
                 "'<p>' + '1'.repeat(200000) + '</p>', null, $SEAM); return performance.now() - t; })()",
@@ -1205,8 +1220,8 @@ class NovelWebDocumentTest {
                 .joinToString("") { nativeText.substring(spanned.getSpanStart(it), spanned.getSpanEnd(it)) }
         }
         loadDocument()
-        eval("window.rkReader.setSettings({ bionic: true })")
-        eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, null, $SEAM)")
+        val _ = eval("window.rkReader.setSettings({ bionic: true })")
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(html)}, null, $SEAM)")
         assertEquals(
             native,
             eval("[...document.querySelectorAll('[data-rk-chapter-id=\"99\"] b')].map(b => b.textContent).join('')"),
@@ -1288,7 +1303,7 @@ class NovelWebDocumentTest {
 
     /** The same drag built by a script on the page, as a chapter's own script could build it. */
     private fun scriptSwipe(fromX: Int, toX: Int, y: Int) {
-        eval(
+        val _ = eval(
             """
             (function () {
               function at(x) {
@@ -1312,7 +1327,7 @@ class NovelWebDocumentTest {
     /** A finger's tap in the middle of the element [target] evaluates to, scrolled on screen first, at
      *  once: the page scrolls smoothly, and a rect read mid-animation puts the tap on something else. */
     private fun tap(target: String) {
-        eval("($target).scrollIntoView({ block: 'center', behavior: 'instant' })")
+        val _ = eval("($target).scrollIntoView({ block: 'center', behavior: 'instant' })")
         val scale = eval("window.devicePixelRatio").toFloat()
         val x = eval("(function (r) { return r.left + r.width / 2; })(($target).getBoundingClientRect())")
         val y = eval("(function (r) { return r.top + r.height / 2; })(($target).getBoundingClientRect())")

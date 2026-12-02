@@ -22,7 +22,7 @@ class SetNovelCustomCover(
         val inFolder = if (isLocal) localNovelSource.writeCover(novel.url, stream) else null
         // The stored address may be the book's own picture, copied out, which the folder's cover now replaces.
         if (inFolder != null) {
-            novelRepo.update(NovelUpdate(novel.id) { thumbnailUrl = inFolder })
+            val _ = novelRepo.update(NovelUpdate(novel.id) { thumbnailUrl = inFolder })
         } else {
             coverCache.setCustomCoverToCache(EntryId.Novel(novel.id), stream)
         }

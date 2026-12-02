@@ -72,8 +72,12 @@ class ReadingLogRepositoryTest {
         listOf(type, other).forEach { log.record(it, 1L, Instant.fromEpochMilliseconds(1_000L), 60_000L) }
 
         when (type) {
-            ContentType.MANGA -> HistoryRepositoryImpl(database).deleteAllHistory()
-            else -> NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+            ContentType.MANGA -> {
+                val _ = HistoryRepositoryImpl(database).deleteAllHistory()
+            }
+            else -> {
+                val _ = NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+            }
         }
 
         (sessionCount(type) to sessionCount(other)) shouldBe (0L to 1L)

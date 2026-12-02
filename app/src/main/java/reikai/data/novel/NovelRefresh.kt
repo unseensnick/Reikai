@@ -117,7 +117,7 @@ suspend fun storeRefreshedNovel(
         )
     }
     // A new title is stored together with the folder move, so no chapter saved between them strands its downloads.
-    if (newTitle != null) novelDownloadManager.renameNovel(existing, newTitle, write) else write()
+    val _ = if (newTitle != null) novelDownloadManager.renameNovel(existing, newTitle, write) else write()
     return coverLastModified?.let { merged.copy(coverLastModified = it) } ?: merged
 }
 
@@ -238,7 +238,7 @@ suspend fun refreshNovelFromSource(
         )
         synced = synced?.plus(walk.synced) ?: walk.synced
         if (walk.walkedThrough != merged.totalPages) {
-            novelRepository.update(NovelUpdate(merged.id) { totalPages = walk.walkedThrough })
+            val _ = novelRepository.update(NovelUpdate(merged.id) { totalPages = walk.walkedThrough })
             merged = merged.copy(totalPages = walk.walkedThrough)
         }
     }

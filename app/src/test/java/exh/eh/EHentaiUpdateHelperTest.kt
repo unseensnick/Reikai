@@ -103,7 +103,7 @@ class EHentaiUpdateHelperTest {
     fun acceptedJoinIsHeard(@TempDir dir: File) = runTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = false)
 
-        reconcile.run(newerVersion)
+        val _ = reconcile.run(newerVersion)
 
         reconcile.library.toldSourceTracker shouldContain (EntryId.Manga(1L) to true)
     }
@@ -113,7 +113,7 @@ class EHentaiUpdateHelperTest {
     fun discardedLeaveIsHeard(@TempDir dir: File) = runTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = false)
 
-        reconcile.run(newerVersion)
+        val _ = reconcile.run(newerVersion)
 
         reconcile.library.toldSourceTracker shouldContain (EntryId.Manga(2L) to false)
     }
@@ -124,7 +124,7 @@ class EHentaiUpdateHelperTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = false)
         reconcile.library.refusedFavoriteWrites += 1L
 
-        reconcile.run(newerVersion)
+        val _ = reconcile.run(newerVersion)
 
         reconcile.library.rows.getValue(2L).favorite shouldBe true
     }
@@ -144,7 +144,7 @@ class EHentaiUpdateHelperTest {
     fun acceptedCategoriesReachItsGroup(@TempDir dir: File) = runTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = true, groupOfAccepted = listOf(1L, 5L))
 
-        reconcile.run(newerVersion)
+        val _ = reconcile.run(newerVersion)
 
         reconcile.library.filed.getValue(5L).toSet() shouldBe setOf(1L, 2L)
     }
@@ -154,7 +154,7 @@ class EHentaiUpdateHelperTest {
     fun readingTimeMovesToInsertedChapter(@TempDir dir: File) = runTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = true)
 
-        reconcile.run(newerVersion)
+        val _ = reconcile.run(newerVersion)
 
         reconcile.moves shouldBe mapOf(20L to 101L)
     }
@@ -164,7 +164,7 @@ class EHentaiUpdateHelperTest {
     fun readingTimeMovesToSharedUrl(@TempDir dir: File) = runTest {
         val reconcile = Reconcile(dir, acceptedInLibrary = true)
 
-        reconcile.run(discarded)
+        val _ = reconcile.run(discarded)
 
         reconcile.moves shouldBe mapOf(20L to 10L)
     }

@@ -57,7 +57,7 @@ class ExtensionTrustReloadTest {
     @Test
     fun `a store added during the first scan is scanned again`() {
         val trusted: Preference<Set<String>> = EmittingPreferenceStore().getStringSet("trusted", emptySet())
-        ExtensionManager(
+        val _ = ExtensionManager(
             scope = scope,
             context = ApplicationProvider.getApplicationContext<Application>(),
             preferences = mockk(relaxed = true) {
@@ -79,6 +79,6 @@ class ExtensionTrustReloadTest {
             reikaiLibraryPreferences = mockk(relaxed = true),
         )
 
-        coVerify(timeout = 5_000, atLeast = 2) { ExtensionLoader.loadExtensions(any(), any()) }
+        coVerify(timeout = 5_000, atLeast = 2) { val _ = ExtensionLoader.loadExtensions(any(), any()) }
     }
 }

@@ -68,7 +68,7 @@ class IReaderPreferenceStoreTest {
 
     @Test
     fun `a JSON setting encodes through the extension's serializer`() {
-        filter()
+        val _ = filter()
 
         encoder.captured(Filter("top")) shouldBe """{"sort":"top"}"""
     }

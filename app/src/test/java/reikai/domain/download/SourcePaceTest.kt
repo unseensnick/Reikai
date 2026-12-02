@@ -17,23 +17,23 @@ class SourcePaceTest {
 
     @Test
     fun `failures in a row keep doubling`() {
-        fail()
+        val _ = fail()
 
         fail() shouldBe 12_000L
     }
 
     @Test
     fun `Off never waits after a back-off`() {
-        fail()
-        fail()
+        val _ = fail()
+        val _ = fail()
 
         fail(floorMs = 0L) shouldBe 0L
     }
 
     @Test
     fun `a delay turned on again after Off starts from its floor`() {
-        fail()
-        fail(floorMs = 0L)
+        val _ = fail()
+        val _ = fail(floorMs = 0L)
 
         fail() shouldBe 6_000L
     }
@@ -45,15 +45,15 @@ class SourcePaceTest {
 
     @Test
     fun `a back-off is forgotten once the source has nothing more queued`() {
-        fail()
-        fail(hasMore = false)
+        val _ = fail()
+        val _ = fail(hasMore = false)
 
         fail() shouldBe 6_000L
     }
 
     @Test
     fun `one source's back-off does not slow another`() {
-        fail()
+        val _ = fail()
 
         fail(sourceId = "b") shouldBe 6_000L
     }

@@ -826,9 +826,9 @@ class NovelReaderViewModelTest {
         model.reloadChapter(fromSource = true)
         advanceUntilIdle()
 
-        model.nextChapter()
+        val _ = model.nextChapter()
         advanceUntilIdle()
-        model.previousChapter()
+        val _ = model.previousChapter()
         advanceUntilIdle()
 
         model.chapter.value?.html.orEmpty() shouldContain "Chapter one on disk"
@@ -1034,7 +1034,7 @@ class NovelReaderViewModelTest {
         source.holding[second.url] = gate
         source.chaptersAsked.clear()
 
-        model.nextChapter()
+        val _ = model.nextChapter()
         advanceUntilIdle()
         check(second.url in source.chaptersAsked) { "The step never asked for the next chapter" }
         model.setRenderingMode(NovelRenderingMode.WEBVIEW)

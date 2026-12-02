@@ -10,7 +10,7 @@ class NovelOpenLandingTest {
 
     @Test
     fun `an earlier chapter the open landed on may not be read`() {
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.mayRead(1L) shouldBe false
     }
 
@@ -21,34 +21,34 @@ class NovelOpenLandingTest {
 
     @Test
     fun `the same position again is still the landing`() {
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.counts(1L, 100) shouldBe false
     }
 
     @Test
     fun `an earlier chapter moving from where it landed is the reader`() {
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.counts(1L, 99) shouldBe true
     }
 
     @Test
     fun `an earlier chapter the reader has moved in may be read`() {
-        landing.counts(1L, 100)
-        landing.counts(1L, 99)
+        val _ = landing.counts(1L, 100)
+        val _ = landing.counts(1L, 99)
         landing.mayRead(1L) shouldBe true
     }
 
     @Test
     fun `an earlier chapter may be read once the reader has moved the page into it`() {
-        landing.counts(2L, 0)
+        val _ = landing.counts(2L, 0)
         landing.readerMoved()
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.mayRead(1L) shouldBe true
     }
 
     @Test
     fun `an earlier chapter's position counts once the reader has moved the page into it`() {
-        landing.counts(2L, 0)
+        val _ = landing.counts(2L, 0)
         landing.readerMoved()
         landing.counts(1L, 100) shouldBe true
     }
@@ -56,15 +56,15 @@ class NovelOpenLandingTest {
     @Test
     fun `moving the page without scrolling it leaves an earlier chapter unread`() {
         // A drag at the end of the list: nothing scrolls, so the renderer reports where it already was.
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.readerMoved()
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.mayRead(1L) shouldBe false
     }
 
     @Test
     fun `moving the page without scrolling it keeps an earlier chapter's position the landing's`() {
-        landing.counts(1L, 100)
+        val _ = landing.counts(1L, 100)
         landing.readerMoved()
         landing.counts(1L, 100) shouldBe false
     }
@@ -84,8 +84,8 @@ class NovelOpenLandingTest {
 
     @Test
     fun `the opened chapter moving lets an earlier chapter's position count`() {
-        landing.counts(2L, 40)
-        landing.counts(2L, 41)
+        val _ = landing.counts(2L, 40)
+        val _ = landing.counts(2L, 41)
         landing.counts(1L, 100) shouldBe true
     }
 
@@ -106,7 +106,7 @@ class NovelOpenLandingTest {
 
     @Test
     fun `a later chapter's position settles the landing`() {
-        landing.counts(3L, 0)
+        val _ = landing.counts(3L, 0)
         landing.mayRead(1L) shouldBe true
     }
 
@@ -128,7 +128,7 @@ class NovelOpenLandingTest {
     @Test
     fun `a search landing counts a change once the reader moves`() {
         val preview = NovelOpenLanding(openedId = 2L, protectOpeningPosition = true) { it < 2L }
-        preview.counts(2L, 40)
+        val _ = preview.counts(2L, 40)
         preview.readerMoved()
 
         preview.counts(2L, 41) shouldBe true

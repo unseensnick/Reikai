@@ -42,8 +42,8 @@ class NovelFlowDedupTest {
             novels = NovelRepositoryImpl(database)
             chapters = NovelChapterRepositoryImpl(database)
             listOf(1L, 2L).forEach { id ->
-                novels.insert(Novel.create().copy(source = "src", url = "n-$id", title = "novel $id"))
-                chapters.insert(chapter(novelId = id, url = "c-$id"))
+                val _ = novels.insert(Novel.create().copy(source = "src", url = "n-$id", title = "novel $id"))
+                val _ = chapters.insert(chapter(novelId = id, url = "c-$id"))
             }
         }
     }
@@ -93,10 +93,10 @@ class NovelFlowDedupTest {
         )
 
         private val addChapter: suspend (NovelRepositoryImpl, NovelChapterRepositoryImpl, Long) -> Unit =
-            { _, chapters, id -> chapters.insert(chapter(novelId = id, url = "added-$id")) }
+            { _, chapters, id -> val _ = chapters.insert(chapter(novelId = id, url = "added-$id")) }
 
         private val renameNovel: suspend (NovelRepositoryImpl, NovelChapterRepositoryImpl, Long) -> Unit =
-            { novels, _, id -> novels.update(NovelUpdate(id) { title = "renamed $id" }) }
+            { novels, _, id -> val _ = novels.update(NovelUpdate(id) { title = "renamed $id" }) }
 
         @JvmStatic
         fun probes() = listOf(

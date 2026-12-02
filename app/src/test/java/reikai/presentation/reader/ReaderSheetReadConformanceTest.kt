@@ -167,7 +167,7 @@ class ReaderSheetReadConformanceTest {
                     preferences = mapOf("pref_remove_after_marked_as_read_key" to true),
                 ) { model, _ ->
                     model.setChapterReadStatus(listOf(opened, other), read = true)
-                    removed(harness.deletedAfterRead, other.id)
+                    val _ = removed(harness.deletedAfterRead, other.id)
                     listOf(opened.id in harness.deletedAfterRead, other.id in harness.deletedAfterRead)
                 }
             }
@@ -185,7 +185,7 @@ class ReaderSheetReadConformanceTest {
                     preferences = mapOf("pref_remove_after_marked_as_read_key" to true),
                 ) { model, _ ->
                     model.setChapterReadStatus(listOf(neighbour, other), read = true)
-                    removed(harness.deletedAfterRead, other.id)
+                    val _ = removed(harness.deletedAfterRead, other.id)
                     listOf(neighbour.id in harness.deletedAfterRead, other.id in harness.deletedAfterRead)
                 }
             }
@@ -199,7 +199,7 @@ class ReaderSheetReadConformanceTest {
             openMerged(mapOf("pref_remove_after_marked_as_read_key" to true)) { harness, model ->
                 // Seven rather than six, which is the neighbour the viewer holds beside the open chapter.
                 model.setChapterReadStatus(listOf(harness.stored(FIRST_FIVE), harness.stored(FIRST_SEVEN)), read = true)
-                removed(harness.deletedAfterRead, SECOND_SEVEN)
+                val _ = removed(harness.deletedAfterRead, SECOND_SEVEN)
                 listOf(SECOND_FIVE in harness.deletedAfterRead, SECOND_SEVEN in harness.deletedAfterRead)
             }
 
@@ -298,7 +298,7 @@ class ReaderSheetReadConformanceTest {
                 scope.advanceUntilIdle()
 
                 model.setChapterRead(listOf(opened.id, other.id), read = true)
-                removed(harness.deletedAfterRead, other.id)
+                val _ = removed(harness.deletedAfterRead, other.id)
                 listOf(opened.id in harness.deletedAfterRead, other.id in harness.deletedAfterRead)
             }
 
@@ -316,7 +316,7 @@ class ReaderSheetReadConformanceTest {
                 scope.advanceUntilIdle()
 
                 model.setChapterRead(listOf(neighbour.id, other.id), read = true)
-                removed(harness.deletedAfterRead, other.id)
+                val _ = removed(harness.deletedAfterRead, other.id)
                 listOf(neighbour.id in harness.deletedAfterRead, other.id in harness.deletedAfterRead)
             }
 
@@ -350,7 +350,7 @@ class ReaderSheetReadConformanceTest {
                 scope.advanceUntilIdle()
 
                 model.setChapterRead(listOf(opened.id, other.id), read = true)
-                removed(harness.deletedAfterRead, otherCopy.id)
+                val _ = removed(harness.deletedAfterRead, otherCopy.id)
                 listOf(openedCopy.id in harness.deletedAfterRead, otherCopy.id in harness.deletedAfterRead)
             }
     }

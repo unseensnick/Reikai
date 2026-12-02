@@ -206,7 +206,7 @@ private suspend fun syncUnlocked(
     changedOrDuplicateReadUrls += revived.urls
 
     // novels.last_update tracks the last time the chapter list changed at all; only on a real change.
-    novelRepository.update(NovelUpdate(novel.id) { lastUpdate = now })
+    val _ = novelRepository.update(NovelUpdate(novel.id) { lastUpdate = now })
 
     // Relocate any downloaded file whose chapter was re-titled, so recognition follows the new name
     // (mirrors the manga rename-on-sync, pinned by RenameOnSyncConformanceTest). No-op when the chapter

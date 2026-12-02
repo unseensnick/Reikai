@@ -71,7 +71,7 @@ class FavoriteAtWriteConformanceTest {
             }
 
             override suspend fun write(database: Database, favoriteAtSet: Boolean, notes: String?) {
-                MangaRepositoryImpl(database).update(
+                val _ = MangaRepositoryImpl(database).update(
                     MangaUpdate(1) {
                         if (favoriteAtSet) favoriteAt = null
                         this.notes = notes
@@ -94,7 +94,7 @@ class FavoriteAtWriteConformanceTest {
             }
 
             override suspend fun write(database: Database, favoriteAtSet: Boolean, notes: String?) {
-                NovelRepositoryImpl(database).update(
+                val _ = NovelRepositoryImpl(database).update(
                     NovelUpdate(1) {
                         if (favoriteAtSet) favoriteAt = null
                         this.notes = notes

@@ -37,10 +37,10 @@ class MigrateMergePrefsToGroupsMigrationTest {
                 listOf(MergedDuplicate(type.contentType, discardedId = 5, survivorId = 3, discardedTitle = "t"))
         }
 
-        MigrateMergePrefsToGroupsMigration(prefs, groups, mangaFavorites, novelRepository, record)
+        val _ = MigrateMergePrefsToGroupsMigration(prefs, groups, mangaFavorites, novelRepository, record)
             .invoke(MigrationContext(dryrun = false, previousVersion = 185))
 
-        coVerify { groups.createGroup(type.contentType, listOf(1L, 3L)) }
+        coVerify { val _ = groups.createGroup(type.contentType, listOf(1L, 3L)) }
     }
 
     private val mangaFavorites = mockk<GetFavorites> {

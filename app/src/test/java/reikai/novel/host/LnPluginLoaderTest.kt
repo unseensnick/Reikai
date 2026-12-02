@@ -51,7 +51,7 @@ class LnPluginLoaderTest {
     fun `an uninstalled plugin has no script left to load`() = runTest {
         loader.store(url, script)
 
-        loader.delete(url)
+        val _ = loader.delete(url)
 
         loader.installed(url) shouldBe null
     }
@@ -113,7 +113,7 @@ class LnPluginLoaderTest {
         loader.store(url, script)
         loader.storeStylesheet(url, ".box { color: red; }")
 
-        loader.delete(url)
+        val _ = loader.delete(url)
 
         loader.installedStylesheet(url) shouldBe null
     }

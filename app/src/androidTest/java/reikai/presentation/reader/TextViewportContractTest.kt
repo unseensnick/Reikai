@@ -258,7 +258,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
     fun turningTheSettingOffHidesASeamAlreadyShown() {
         open(chapter(SECOND, long("second")))
         prepend(chapter(FIRST, long("first")))
-        awaitSeams()
+        val _ = awaitSeams()
         instrumentation.runOnMainSync { viewport.applySettings(transitionsOff) }
         settle()
         assertEquals(emptyList<DrawnSeam>(), seams())
@@ -298,7 +298,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
     fun aShortLastChapterLandsWithItsEndMarkerOnScreen() {
         open(chapter(SECOND, "<p>short</p>", isLast = true))
         prepend(chapter(FIRST, long("first")))
-        awaitEnds()
+        val _ = awaitEnds()
         val below = endMarkerBelowScreen()
         assertTrue("the end marker's top is $below px from the screen's bottom", below < 0f)
     }
@@ -320,7 +320,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
     @Test
     fun aLastChapterReadToItsEndHasItsEndMarkerJustBelowTheScreen() {
         open(chapter(FIRST, long("first"), isLast = true))
-        awaitEnds()
+        val _ = awaitEnds()
         instrumentation.runOnMainSync { (viewport as ReaderViewport).seekTo(ChapterProgress.Percent(10_000)) }
         settle()
         val below = endMarkerBelowScreen()
@@ -630,8 +630,12 @@ class TextViewportContractTest(private val renderer: Renderer) {
         settle()
         val before = scrollOffset()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
         }
         awaitScrollStill()
         val after = scrollOffset()
@@ -649,8 +653,12 @@ class TextViewportContractTest(private val renderer: Renderer) {
         settle()
         val before = scrollOffset()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
         }
         awaitScrollStill()
         val moved = (scrollOffset() - before) / viewportHeight()
@@ -701,8 +709,12 @@ class TextViewportContractTest(private val renderer: Renderer) {
         awaitScrollStill()
         scrolls.clear()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
         }
         awaitScrollStill()
         assertEquals(emptyList<Int>(), scrolls.toList())
@@ -1389,8 +1401,12 @@ class TextViewportContractTest(private val renderer: Renderer) {
         awaitWhile { !textShown() }
         requireTapDuringTheWait()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN),
+            )
         }
         settle()
         checkNotNull(server).release()
@@ -2154,7 +2170,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
     fun aChangeAfterTheReaderMovesHoldsTheLineTheyMovedTo() {
         open(chapter(FIRST, long("first"), progressPercent = SAVED_PERCENT))
         awaitScrollStill()
-        straddledTopLine()
+        val _ = straddledTopLine()
         val larger = readerTestSettings.copy(fontSize = LARGER_FONT)
         applyAndAwaitReflow(larger)
         drag(
@@ -2317,7 +2333,9 @@ class TextViewportContractTest(private val renderer: Renderer) {
         val by = line.y + line.height / 2
         when (renderer) {
             Renderer.NATIVE -> instrumentation.runOnMainSync { (view as RecyclerView).scrollBy(0, by.roundToInt()) }
-            Renderer.WEB -> eval("window.scrollBy({ top: $by, behavior: 'instant' })")
+            Renderer.WEB -> {
+                val _ = eval("window.scrollBy({ top: $by, behavior: 'instant' })")
+            }
         }
         settle()
         return checkNotNull(topLine()) { "no line at the top of the screen" }
@@ -2879,11 +2897,13 @@ class TextViewportContractTest(private val renderer: Renderer) {
                 val at = IntArray(2).also(seam::getLocationOnScreen)
                 (view as RecyclerView).scrollBy(0, at[1] - origin[1] + seam.height / 2)
             }
-            Renderer.WEB -> eval(
-                "var s = document.querySelector('#rk-chapters .rk-seam');" +
-                    "window.scrollTo({ top: s.getBoundingClientRect().top + window.scrollY +" +
-                    " s.getBoundingClientRect().height / 2, behavior: 'instant' })",
-            )
+            Renderer.WEB -> {
+                val _ = eval(
+                    "var s = document.querySelector('#rk-chapters .rk-seam');" +
+                        "window.scrollTo({ top: s.getBoundingClientRect().top + window.scrollY +" +
+                        " s.getBoundingClientRect().height / 2, behavior: 'instant' })",
+                )
+            }
         }
         settle()
     }
@@ -2922,7 +2942,9 @@ class TextViewportContractTest(private val renderer: Renderer) {
             Renderer.NATIVE -> instrumentation.runOnMainSync {
                 (view as RecyclerView).scrollBy(0, dp(units).roundToInt())
             }
-            Renderer.WEB -> eval("window.scrollBy({ top: $units, behavior: 'instant' })")
+            Renderer.WEB -> {
+                val _ = eval("window.scrollBy({ top: $units, behavior: 'instant' })")
+            }
         }
         settle()
     }

@@ -35,7 +35,7 @@ class DelayedTrackingUpdateWorker(private val context: Context, workerParams: Wo
         remove = delayedTrackingStore::remove,
         trackOf = { getTracks.awaitOne(it) },
     ) { track, lastChapterRead ->
-        trackChapter.retry(context, track, lastChapterRead)
+        val _ = trackChapter.retry(context, track, lastChapterRead)
     }
     // RK <--
 

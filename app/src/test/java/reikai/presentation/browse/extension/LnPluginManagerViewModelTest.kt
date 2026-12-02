@@ -89,11 +89,11 @@ class LnPluginManagerViewModelTest {
 
     @Test
     fun `nothing is fetched while no screen watches the model`() = runTest(dispatcher) {
-        model()
+        val _ = model()
 
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { installer.fetchRepo(any()) }
+        coVerify(exactly = 0) { val _ = installer.fetchRepo(any()) }
     }
 
     @Test
@@ -104,7 +104,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         watching.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(REPO) }
     }
 
     @Test
@@ -141,7 +141,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         watching.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(OTHER_REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(OTHER_REPO) }
     }
 
     @Test
@@ -153,7 +153,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         again.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(REPO) }
     }
 
     /** The install runs on the IO dispatcher, so the test joins the jobs it started (see below). */
@@ -169,7 +169,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         watching.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(REPO) }
     }
 
     @Test
@@ -195,7 +195,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         watching.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(REPO) }
     }
 
     /** The uninstall runs on the app scope's IO dispatcher, so the test joins the job it started there. */
@@ -211,7 +211,7 @@ class LnPluginManagerViewModelTest {
         advanceUntilIdle()
         watching.cancel()
 
-        coVerify(exactly = 1) { installer.fetchRepo(REPO) }
+        coVerify(exactly = 1) { val _ = installer.fetchRepo(REPO) }
     }
 
     /**

@@ -33,6 +33,7 @@ class SetNovelChapterFlags(
 ) {
 
     /** Judged against what the list shows, which for a novel without its own sort is the global default. */
+    @IgnorableReturnValue
     suspend fun awaitSetSortingModeOrFlipOrder(novel: Novel, picked: Long): Boolean {
         val descending = ChapterSortPick.descendingAfter(
             shownSorting = novel.effectiveSorting(novelPreferences),
@@ -45,6 +46,7 @@ class SetNovelChapterFlags(
 
     // One filter per pick, as manga's setters are: the other two keep what [novel], read fresh, shows, so two
     // quick picks made from one copy of the sheet cannot undo each other.
+    @IgnorableReturnValue
     suspend fun awaitSetReadFilter(novel: Novel, read: Long): Boolean = awaitSetFilters(
         novel,
         read,
@@ -52,6 +54,7 @@ class SetNovelChapterFlags(
         novel.effectiveDownloadedFilter(novelPreferences),
     )
 
+    @IgnorableReturnValue
     suspend fun awaitSetBookmarkedFilter(novel: Novel, bookmarked: Long): Boolean = awaitSetFilters(
         novel,
         novel.effectiveReadFilter(novelPreferences),
@@ -59,6 +62,7 @@ class SetNovelChapterFlags(
         novel.effectiveDownloadedFilter(novelPreferences),
     )
 
+    @IgnorableReturnValue
     suspend fun awaitSetDownloadedFilter(novel: Novel, downloaded: Long): Boolean = awaitSetFilters(
         novel,
         novel.effectiveReadFilter(novelPreferences),
@@ -71,6 +75,7 @@ class SetNovelChapterFlags(
         return novelRepository.update(NovelUpdate(novel.id) { chapterFlags = flags })
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetHideTitles(novel: Novel, hide: Boolean): Boolean {
         val flags = withDisplay(novel.chapterFlags, hide)
         return novelRepository.update(NovelUpdate(novel.id) { chapterFlags = flags })
@@ -88,7 +93,7 @@ class SetNovelChapterFlags(
         val read = shown.effectiveReadFilter(novelPreferences)
         val bookmarked = shown.effectiveBookmarkedFilter(novelPreferences)
         val downloaded = shown.effectiveDownloadedFilter(novelPreferences)
-        novelRepository.updateAll(novelRepository.getFavorites().mapNotNull(::pinnedToDefaults))
+        val _ = novelRepository.updateAll(novelRepository.getFavorites().mapNotNull(::pinnedToDefaults))
         with(novelPreferences) {
             defaultChapterSortOrder().set(sorting)
             defaultChapterSortDescending().set(descending)
@@ -101,6 +106,7 @@ class SetNovelChapterFlags(
     }
 
     /** Drop this novel's local sort, filter and display overrides so the global defaults apply again. */
+    @IgnorableReturnValue
     suspend fun awaitClearLocalOverrides(novel: Novel): Boolean =
         novelRepository.update(clearedOverrides(novel))
 
@@ -109,7 +115,7 @@ class SetNovelChapterFlags(
      * does for favorites, so the library redraws once rather than once per novel.
      */
     suspend fun awaitClearLibraryLocalOverrides() {
-        novelRepository.updateAll(novelRepository.getFavorites().map(::clearedOverrides))
+        val _ = novelRepository.updateAll(novelRepository.getFavorites().map(::clearedOverrides))
     }
 
     // The settings [novel] follows from the default, written as its own; null when it follows none.

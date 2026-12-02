@@ -33,12 +33,12 @@ class ReadAloudLink(
 
     fun play() {
         if (!owns()) start()
-        session.play()
+        val _ = session.play()
     }
 
     fun readFromHere() {
         if (!owns()) start()
-        session.readFromHere()
+        val _ = session.readFromHere()
     }
 
     fun pause() {
@@ -50,11 +50,11 @@ class ReadAloudLink(
     }
 
     fun nextParagraph() {
-        if (owns()) session.nextParagraph() else play()
+        val _ = if (owns()) session.nextParagraph() else play()
     }
 
     fun previousParagraph() {
-        if (owns()) session.previousParagraph() else play()
+        val _ = if (owns()) session.previousParagraph() else play()
     }
 
     /** The reader opened a chapter itself, which read aloud does not follow: one series, one place. */
@@ -67,15 +67,19 @@ class ReadAloudLink(
 
     fun detach(surface: ReadAloudSurface) {
         if (this.surface === surface) this.surface = null
-        session.detach(surface)
+        val _ = session.detach(surface)
     }
 
     fun onRendererLanded() {
-        if (owns()) session.onRendererLanded()
+        if (owns()) {
+            val _ = session.onRendererLanded()
+        }
     }
 
     fun onWindowChanged() {
-        if (owns()) session.onWindowChanged()
+        if (owns()) {
+            val _ = session.onWindowChanged()
+        }
     }
 
     private fun start() =

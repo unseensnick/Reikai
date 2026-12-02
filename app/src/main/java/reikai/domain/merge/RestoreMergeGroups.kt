@@ -104,10 +104,10 @@ class RestoreMergeGroups(
         // restore stopped part way must leave every group as it was.
         transactions.runThrowingOnRollback {
             plans.forEach { (ids, override) ->
-                repository.materializeGroup(contentType, ids, overrideSourceRanking = override)
+                val _ = repository.materializeGroup(contentType, ids, overrideSourceRanking = override)
             }
             remainders.forEach { (ids, override) ->
-                repository.materializeGroup(contentType, ids, overrideSourceRanking = override)
+                val _ = repository.materializeGroup(contentType, ids, overrideSourceRanking = override)
             }
         }
     }

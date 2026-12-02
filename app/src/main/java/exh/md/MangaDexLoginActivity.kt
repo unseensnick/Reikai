@@ -17,7 +17,7 @@ class MangaDexLoginActivity : BaseOAuthLoginActivity() {
         val code = uri.getQueryParameter("code")
         if (code != null) {
             lifecycleScope.launchIO {
-                MdUtil.getEnabledMangaDex(
+                val _ = MdUtil.getEnabledMangaDex(
                     appGraph.sourcePreferences,
                     appGraph.reikaiSourcePreferences,
                     sourceManager,
@@ -26,7 +26,7 @@ class MangaDexLoginActivity : BaseOAuthLoginActivity() {
             }
         } else {
             lifecycleScope.launchIO {
-                MdUtil.getEnabledMangaDex(
+                val _ = MdUtil.getEnabledMangaDex(
                     appGraph.sourcePreferences,
                     appGraph.reikaiSourcePreferences,
                     sourceManager,

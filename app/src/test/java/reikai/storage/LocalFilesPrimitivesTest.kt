@@ -147,7 +147,7 @@ class LocalFilesPrimitivesTest {
             }
         }
 
-        runCatching { picked().writeInFlight(context, "c.txt") { it.write(1) } }
+        val _ = runCatching { picked().writeInFlight(context, "c.txt") { it.write(1) } }
 
         names() shouldBe listOf("a.cbz", "b.cbz")
     }
@@ -156,7 +156,7 @@ class LocalFilesPrimitivesTest {
 
     @Test
     fun `replace writes a smaller file in the earlier one's place and leaves nothing beside it`() {
-        picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
+        val _ = picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
 
         (File(series, "b.cbz").readText() to names()) shouldBe ("X" to listOf("a.cbz", "b.cbz"))
     }
@@ -165,7 +165,7 @@ class LocalFilesPrimitivesTest {
     fun `replace clears an in-flight file a killed write left in another letter case`() {
         File(series, "B.cbz_tmp").writeText("half of an attempt under the old case")
 
-        picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
+        val _ = picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
 
         (File(series, "b.cbz").readText() to names()) shouldBe ("X" to listOf("a.cbz", "b.cbz"))
     }
@@ -186,7 +186,7 @@ class LocalFilesPrimitivesTest {
 
     @Test
     fun `replace takes the earlier file's place in any letter case`() {
-        picked().replace(context, "B.CBZ") { it.write("X".toByteArray()) }
+        val _ = picked().replace(context, "B.CBZ") { it.write("X".toByteArray()) }
 
         names() shouldBe listOf("B.CBZ", "a.cbz")
     }
@@ -197,7 +197,7 @@ class LocalFilesPrimitivesTest {
         FakeSafProvider.caseBlind = true
         File(series, "b.cbz.old").writeText("older")
 
-        picked().replace(context, "B.CBZ") { it.write("X".toByteArray()) }
+        val _ = picked().replace(context, "B.CBZ") { it.write("X".toByteArray()) }
 
         names() shouldBe listOf("B.CBZ", "a.cbz", "b.cbz.old")
     }
@@ -206,7 +206,7 @@ class LocalFilesPrimitivesTest {
     fun `replace reuses the in-flight name a killed write left`() {
         File(series, "b.cbz_tmp").writeText("half of a much longer earlier attempt")
 
-        picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
+        val _ = picked().replace(context, "b.cbz") { it.write("X".toByteArray()) }
 
         (File(series, "b.cbz").readText() to names()) shouldBe ("X" to listOf("a.cbz", "b.cbz"))
     }
@@ -237,7 +237,7 @@ class LocalFilesPrimitivesTest {
     fun `writeLocalCover leaves none of a bigger old cover behind`() {
         File(series, "cover.jpg").writeBytes(ByteArray(64) { 7 })
 
-        writeLocalCover(context, picked(), byteArrayOf(1).inputStream())
+        val _ = writeLocalCover(context, picked(), byteArrayOf(1).inputStream())
 
         File(series, "cover.jpg").readBytes().toList() shouldBe listOf<Byte>(1)
     }
@@ -302,7 +302,7 @@ class LocalFilesPrimitivesTest {
         val folder = picked(File(tmp.root, "Reikai")).findFile("Series")!!
         FakeSafProvider.failingDocuments += series
 
-        folder.deleteFile()
+        val _ = folder.deleteFile()
 
         names() shouldBe listOf("a.cbz", "b.cbz")
     }
@@ -350,7 +350,7 @@ class LocalFilesPrimitivesTest {
     fun `copyVerified copies a folder with everything in it`() {
         val target = tmp.newFolder("Reikai", "Target")
 
-        picked(target).copyVerified(context, picked(), "Series")
+        val _ = picked(target).copyVerified(context, picked(), "Series")
 
         File(target, "Series").list()!!.sorted() shouldBe listOf("a.cbz", "b.cbz")
     }
@@ -386,7 +386,7 @@ class LocalFilesPrimitivesTest {
             every { renameTo(any()) } returns false
         }
 
-        replaceFile(picked().findFile("a.cbz")!!, replacement, "a.cbz", "a.cbz.old")
+        val _ = replaceFile(picked().findFile("a.cbz")!!, replacement, "a.cbz", "a.cbz.old")
 
         File(series, "a.cbz").readText() shouldBe "aaa"
     }

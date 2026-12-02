@@ -27,6 +27,6 @@ class PropagateNovelTrackerLinks(
         remoteId = NovelTrack::remoteId,
         lastChapterRead = NovelTrack::lastChapterRead,
         copyTo = { track, novelId -> track.copy(novelId = novelId) },
-        writeAll = { upsertNovelTrack.awaitAll(it) },
+        writeAll = { val _ = upsertNovelTrack.awaitAll(it) },
     )
 }

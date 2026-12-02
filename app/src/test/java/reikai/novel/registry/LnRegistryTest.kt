@@ -114,7 +114,7 @@ class LnRegistryTest {
     @Test
     fun `missing required field throws SerializationException`() {
         assertThrows(SerializationException::class.java) {
-            LnRegistry.parse(
+            val _ = LnRegistry.parse(
                 """[{
                     "id": "broken",
                     "name": "Broken",
@@ -130,7 +130,7 @@ class LnRegistryTest {
     @Test
     fun `malformed JSON throws SerializationException`() {
         assertThrows(SerializationException::class.java) {
-            LnRegistry.parse("not-json")
+            val _ = LnRegistry.parse("not-json")
         }
     }
 }

@@ -348,11 +348,11 @@ fun CoverBadgeRow(
         val endX = if (spread) (width - endWidth).coerceAtLeast(0) else startWidth
 
         layout(laidOutWidth, height) {
-            start.fold(0) { x, p ->
+            val _ = start.fold(0) { x, p ->
                 p.place(x, 0)
                 x + p.width
             }
-            end.fold(endX) { x, p ->
+            val _ = end.fold(endX) { x, p ->
                 p.place(x, 0)
                 x + p.width
             }

@@ -13,14 +13,15 @@ import org.junit.runners.model.Statement
  */
 class AnimationsOffRule : TestRule {
 
+    @IgnorableReturnValue
     override fun apply(base: Statement, description: Description) = object : Statement() {
         override fun evaluate() {
             val before = shell("settings get global $SCALE").trim()
-            shell("settings put global $SCALE 0")
+            val _ = shell("settings put global $SCALE 0")
             try {
                 base.evaluate()
             } finally {
-                shell(
+                val _ = shell(
                     if (before.toFloatOrNull() ==
                         null
                     ) {

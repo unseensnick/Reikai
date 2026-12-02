@@ -86,13 +86,13 @@ class NovelWebImagesInterceptTest {
 
     @Test
     fun theFetchIsAskedForThePictureAndItsSource() {
-        awaitWidths()
+        val _ = awaitWidths()
         assertEquals(NovelImage("https://site.example/ok.png", "p"), fetched.first { it.url.endsWith("ok.png") })
     }
 
     @Test
     fun aRetrysPictureIsFetchedAfreshAndAFirstLoadIsNot() {
-        awaitWidths()
+        val _ = awaitWidths()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
         while (freshByUrl.size < 3 && System.nanoTime() < deadline) Thread.sleep(50)
 

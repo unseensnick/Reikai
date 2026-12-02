@@ -52,7 +52,7 @@ class NovelPluginDetailsUninstallTest {
             "new script"
         }
         restubDefaultDispatcher()
-        backgroundScope.launch { harness.installer.installFromUrl(URL) }
+        backgroundScope.launch { val _ = harness.installer.installFromUrl(URL) }
         downloading.await()
 
         val store = ViewModelStore()

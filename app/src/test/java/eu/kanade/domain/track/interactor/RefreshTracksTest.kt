@@ -62,7 +62,7 @@ class RefreshTracksTest {
 
     @Test
     fun `a server's progress marks the chapters of the source it tracks`() = runTest {
-        refreshTracks.await(VIEWED)
+        val _ = refreshTracks.await(VIEWED)
 
         marked.map { it.id } shouldContainExactlyInAnyOrder chaptersOf(SERVER_COPY).map { it.id }
     }

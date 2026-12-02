@@ -25,7 +25,7 @@ class AddReadAloudBottomButtonMigrationTest {
         store.getBoolean(DEAD_READER_TTS_ENABLED_KEY, false).set(true)
         novelPreferences.readerBottomButtons().set(customised)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
 
         novelPreferences.readerBottomButtons().get() shouldBe customised + readAloud
     }
@@ -35,7 +35,7 @@ class AddReadAloudBottomButtonMigrationTest {
     fun readAloudOffLeavesBar() = runTest {
         novelPreferences.readerBottomButtons().set(customised)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
 
         novelPreferences.readerBottomButtons().get() shouldBe customised
     }
@@ -45,7 +45,7 @@ class AddReadAloudBottomButtonMigrationTest {
     fun untouchedBarStaysUnset() = runTest {
         store.getBoolean(DEAD_READER_TTS_ENABLED_KEY, false).set(true)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 191))
 
         novelPreferences.readerBottomButtons().isSet() shouldBe false
     }

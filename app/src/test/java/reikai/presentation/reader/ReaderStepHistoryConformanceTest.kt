@@ -88,7 +88,7 @@ class ReaderStepHistoryConformanceTest {
                         model.loadNewChapterFromDialog(second)
                         settled(model) { it.viewerChapters?.currChapter?.chapter?.id == 20L }
                     } else {
-                        model.loadNextChapter()
+                        val _ = model.loadNextChapter()
                     }
                     harness.readTimeOf(manga.id, 10L)
                 }
@@ -108,7 +108,7 @@ class ReaderStepHistoryConformanceTest {
                 scope.advanceUntilIdle()
                 read()
 
-                if (pick) model.open(second.id) else model.nextChapter()
+                val _ = if (pick) model.open(second.id) else model.nextChapter()
                 scope.advanceUntilIdle()
 
                 harness.readTimeOf(novel, first)

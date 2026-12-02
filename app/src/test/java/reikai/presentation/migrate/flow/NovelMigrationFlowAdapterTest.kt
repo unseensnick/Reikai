@@ -193,9 +193,9 @@ class NovelMigrationFlowAdapterTest {
             chapterRepository = mockk { coEvery { getByNovelId(7L) } returns listOf(storedChapter(1.0)) },
         )
 
-        adapter.resolve(hit("/title"))
+        val _ = adapter.resolve(hit("/title"))
 
-        coVerify(exactly = 0) { source.parseNovel(any()) }
+        coVerify(exactly = 0) { val _ = source.parseNovel(any()) }
     }
 
     private fun hit(path: String) = MigrationCandidate(

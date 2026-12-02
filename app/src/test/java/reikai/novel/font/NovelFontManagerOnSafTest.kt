@@ -60,7 +60,7 @@ class NovelFontManagerOnSafTest {
 
     @Test
     fun `importing a font over one of the same name replaces it whole`() = runTest {
-        manager.import(pickedFont(SFNT + ByteArray(4)))
+        val _ = manager.import(pickedFont(SFNT + ByteArray(4)))
 
         (File(fonts, "Lora.ttf").length() to fonts.list()!!.toList()) shouldBe (8L to listOf("Lora.ttf"))
     }
@@ -75,7 +75,7 @@ class NovelFontManagerOnSafTest {
         FakeSafProvider.faultedFolder = fonts
         FakeSafProvider.childListingFaults += ChildListingFault.Throw
 
-        manager.installed()
+        val _ = manager.installed()
 
         mirrored.exists() shouldBe true
     }

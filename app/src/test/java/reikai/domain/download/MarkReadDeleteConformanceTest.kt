@@ -141,7 +141,7 @@ class MangaMarkReadHalf : MarkReadHalf {
             sourceTracker = mockk(relaxed = true),
         )
 
-        setReadStatus.await(
+        val _ = setReadStatus.await(
             true,
             Chapter.create().copy(
                 id = MarkReadDeleteConformanceTest.CHAPTER,
@@ -185,7 +185,7 @@ class NovelMarkReadHalf : MarkReadHalf {
             completion = NovelCompletionLatch(),
         )
 
-        setNovelReadStatus.await(true, listOf(chapter(bookmarked)))
+        val _ = setNovelReadStatus.await(true, listOf(chapter(bookmarked)))
 
         return handed.mapTo(HashSet()) { it.id }
     }

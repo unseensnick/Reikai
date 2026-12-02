@@ -189,7 +189,7 @@ internal inline fun UniFile.writeInFlight(
 ): UniFile {
     val inFlight = name + IN_FLIGHT_SUFFIX
     // In any letter case, since createFresh refuses the name in any case and a leftover would block it for good
-    val stale = listed.firstOrNull { it.name.equals(inFlight, ignoreCase = true) }?.also { it.deleteFile() }
+    val stale = listed.firstOrNull { it.name.equals(inFlight, ignoreCase = true) }?.also { val _ = it.deleteFile() }
     return writeNew(context, listed.filter { it !== stale }, inFlight, expectedLength, write)
 }
 
@@ -202,10 +202,10 @@ internal inline fun UniFile.writeInFlight(
 fun replaceFile(old: UniFile, replacement: UniFile, name: String, aside: String): Boolean {
     if (!old.rename(aside)) return false
     if (!replacement.rename(name)) {
-        old.rename(name)
+        val _ = old.rename(name)
         return false
     }
-    old.deleteFile()
+    val _ = old.deleteFile()
     return true
 }
 
@@ -242,7 +242,9 @@ fun recoverInFlightRenames(listed: List<UniFile>): List<UniFile> {
     val names = listed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
     listed.forEach { file ->
         val own = file.name?.removeSuffix(IN_FLIGHT_SUFFIX)?.takeIf { it.isNotEmpty() && it != file.name }
-        if (own != null && own.lowercase() !in names && file.isDirectory) file.rename(own)
+        if (own != null && own.lowercase() !in names && file.isDirectory) {
+            val _ = file.rename(own)
+        }
     }
     return listed
 }
@@ -282,7 +284,9 @@ fun UniFile.findOrMakeFolder(context: Context, name: String): UniFile? {
  */
 fun List<UniFile>.folderRecovering(name: String): UniFile? {
     fun named(wanted: String) = firstOrNull { it.name.equals(wanted, ignoreCase = true) }
-    if (named(name) == null && named(name + IN_FLIGHT_SUFFIX) != null) recoverInFlightRenames(this)
+    if (named(name) == null && named(name + IN_FLIGHT_SUFFIX) != null) {
+        val _ = recoverInFlightRenames(this)
+    }
     return named(name)
 }
 
@@ -431,7 +435,7 @@ fun UniFile.copyVerified(context: Context, source: UniFile, name: String): UniFi
     try {
         copyInto(context, source, target)
     } catch (e: Throwable) {
-        target.deleteTree()
+        val _ = target.deleteTree()
         throw e
     }
     return target

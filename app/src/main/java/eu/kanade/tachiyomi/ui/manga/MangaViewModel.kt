@@ -912,7 +912,7 @@ class MangaViewModel(
     fun addToExistingGroup(selectedIds: List<Long>) {
         val manga = successState?.manga ?: return
         appScope.launch {
-            addEntry(
+            val _ = addEntry(
                 resolveCategories = { mangaLibraryAdder.groupCategoryIdsOf(selectedIds) },
                 favorite = { mangaLibraryAdder.joinGroup(manga, selectedIds) },
                 fileCategories = { _, categoryIds -> mangaLibraryAdder.moveToCategories(manga, categoryIds) },
@@ -1031,7 +1031,7 @@ class MangaViewModel(
     fun moveMangaToCategoriesAndAddToLibrary(manga: Manga, categories: List<Long>) {
         // RK: a picker's confirm the screen closing must not cut off
         appScope.launch {
-            finishAdd(
+            val _ = finishAdd(
                 categoryIds = categories,
                 favorite = { if (manga.favorite) manga.id else mangaLibraryAdder.favoriteForAdd(manga.id) },
                 fileCategories = { _, categoryIds -> mangaLibraryAdder.moveToCategories(manga, categoryIds) },
@@ -1574,7 +1574,7 @@ class MangaViewModel(
         trackerManager = trackerManager,
         trackPreferences = trackPreferences,
         expandToGroup = { expandToGroup(it) },
-        writeRead = { chapters, read -> setReadStatus.await(read = read, chapters = chapters.toTypedArray()) },
+        writeRead = { chapters, read -> val _ = setReadStatus.await(read = read, chapters = chapters.toTypedArray()) },
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
         lastReadPerTracker = { getTracksInGroup.await(it).map { track -> track.trackerId to track.lastChapterRead } },
@@ -1984,7 +1984,9 @@ class MangaViewModel(
         relatedLoadStarted = true
         // An empty, incomplete entry marks the load as running, so "See all" spins only while one is.
         val cached = relatedMangaCache.get(state.manga.id)
-        if (cached == null) relatedMangaCache.put(state.manga.id, RelatedPool.EMPTY, isComplete = false)
+        if (cached == null) {
+            val _ = relatedMangaCache.put(state.manga.id, RelatedPool.EMPTY, isComplete = false)
+        }
         // Bootstrap / refresh the taste cache out of band (never on the carousel's critical path);
         // the profile read below uses whatever is already cached, the pull lands for the next open.
         viewModelScope.launchIO { refreshTrackerLibrary.refreshIfStale() }
@@ -2018,9 +2020,9 @@ class MangaViewModel(
                 currentGenres = state.manga.genre.orEmpty(),
                 // Each snapshot is cached (incomplete) so "See all" fills mid-load. Both puts keep what the
                 // cache holds, so a stale refresh never shrinks a full pool mid-stream or empties it.
-                onUpdate = { relatedMangaCache.put(mangaId, it, isComplete = false) },
+                onUpdate = { val _ = relatedMangaCache.put(mangaId, it, isComplete = false) },
             )
-            relatedMangaCache.put(mangaId, pool)
+            val _ = relatedMangaCache.put(mangaId, pool)
             extras.update { it.copy(relatedLoading = false) }
         }
     }

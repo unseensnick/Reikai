@@ -13,6 +13,7 @@ object NoChapterNumberOverrides : ChapterNumberOverrideRepository {
 
     override suspend fun clear(type: StoredType, ownerId: Long, url: String) = Unit
 
+    @IgnorableReturnValue
     override suspend fun restore(type: StoredType, ownerId: Long, overrides: List<ChapterNumberOverride>) = Unit
 
     override suspend fun updateSourceNumbers(type: StoredType, ownerId: Long, overrides: List<ChapterNumberOverride>) =

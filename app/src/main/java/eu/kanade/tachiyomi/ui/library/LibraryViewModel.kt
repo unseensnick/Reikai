@@ -489,7 +489,7 @@ class LibraryViewModel(
             }
             if (deleteFromLibrary) {
                 // RK: the removal every surface and both content types share, in the details heart's order
-                removeMangaFromLibrary.await(targets.map { it.id })
+                val _ = removeMangaFromLibrary.await(targets.map { it.id })
             }
 
             if (deleteChapters) {

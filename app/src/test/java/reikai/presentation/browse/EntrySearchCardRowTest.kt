@@ -36,7 +36,7 @@ class EntrySearchCardRowTest {
         }
 
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(TITLE).fetchSemanticsNode()
+        val _ = compose.onNodeWithText(TITLE).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
 
         layouts.single().lineCount shouldBe 3

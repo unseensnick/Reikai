@@ -66,8 +66,8 @@ class GroupChapterFlagsTest {
             bookmark = { it.bookmark },
         ) { setOf(2L).also { probes++ } }
 
-        flags.isDownloaded(Row(1L))
-        flags.downloadedIds
+        val _ = flags.isDownloaded(Row(1L))
+        val _ = flags.downloadedIds
 
         probes shouldBe 1
     }
@@ -85,7 +85,7 @@ class GroupChapterFlagsTest {
             bookmark = { it.bookmark },
         ) { emptySet<Long>().also { probed = true } }
 
-        flags.isRead(Row(1L))
+        val _ = flags.isRead(Row(1L))
 
         probed shouldBe false
     }

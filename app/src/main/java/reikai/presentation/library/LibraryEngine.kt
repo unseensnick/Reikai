@@ -850,7 +850,7 @@ class LibraryEngine(
     /** Whether Combine as volumes takes the selection: two or more local series of one type, none merged. */
     fun canCombineSelection(contentType: ContentType): Boolean {
         val entries = selection.value
-        singleContentType(entries.map { it.contentType }) ?: return false
+        if (singleContentType(entries.map { it.contentType }) == null) return false
         return entries.size >= 2 && !selectionContainsMerged(contentType) && selectionAllLocal(contentType)
     }
 

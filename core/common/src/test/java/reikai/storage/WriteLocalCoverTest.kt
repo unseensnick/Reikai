@@ -54,7 +54,7 @@ class WriteLocalCoverTest {
 
     @Test
     fun `a new cover is written as cover_jpg`() {
-        write(byteArrayOf(1, 2, 3))
+        val _ = write(byteArrayOf(1, 2, 3))
 
         File(folder, "cover.jpg").readBytes().toList() shouldBe listOf<Byte>(1, 2, 3)
     }
@@ -64,19 +64,19 @@ class WriteLocalCoverTest {
     fun `a cover a killed write left in flight gives way to a new one`() {
         File(folder, "cover.jpg_tmp").writeBytes(ByteArray(64) { 7 })
 
-        write(byteArrayOf(1))
+        val _ = write(byteArrayOf(1))
 
         folder.list()!!.sorted() shouldBe listOf(".nomedia", "cover.jpg")
     }
 
     @Test
     fun `a failed write keeps the cover the series had`() {
-        write(ByteArray(3) { 7 })
+        val _ = write(ByteArray(3) { 7 })
         val failing = object : java.io.InputStream() {
             override fun read(): Int = throw java.io.IOException("gone")
         }
 
-        runCatching { writeLocalCover(context, UniFile.fromFile(folder)!!, failing) }
+        val _ = runCatching { writeLocalCover(context, UniFile.fromFile(folder)!!, failing) }
 
         (File(folder, "cover.jpg").length() to folder.list()!!.sorted()) shouldBe
             (3L to listOf(".nomedia", "cover.jpg"))
@@ -84,7 +84,7 @@ class WriteLocalCoverTest {
 
     @Test
     fun `the series folder is kept out of the gallery`() {
-        write(byteArrayOf(1))
+        val _ = write(byteArrayOf(1))
 
         File(folder, ".nomedia").exists() shouldBe true
     }

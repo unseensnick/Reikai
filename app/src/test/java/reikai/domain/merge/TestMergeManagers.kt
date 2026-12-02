@@ -43,5 +43,6 @@ class TestMergeManagers(memberships: Map<ContentType, Map<Long, Long>>, mergingO
     val manga = MangaMergeManager(repository, preferences, onMerged = {}) {}
     val novel = NovelMergeManager(repository, preferences, onMerged = {}) {}
 
+    @IgnorableReturnValue
     fun of(type: ContentType): EntryMergeManager = if (type == ContentType.MANGA) manga else novel
 }

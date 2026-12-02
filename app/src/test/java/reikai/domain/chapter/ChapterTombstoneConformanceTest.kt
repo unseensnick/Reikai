@@ -106,10 +106,10 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a chapter removed by one refresh comes back with its state when its file returns`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
         type.file(root, type.url(2)).delete()
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
         type.file(root, type.url(2)).writeText("back")
 
         val returned = type.synced(type.listed(1), type.listed(2))
@@ -121,7 +121,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a chapter whose file is still there is kept and the refresh fails`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
 
         shouldThrow<LocalChapterStillPresentException> { type.synced(type.listed(1)) }
 
@@ -131,7 +131,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a chapter in a member folder gone from the local folder keeps its row, and the refresh goes on`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), Listed(type.memberUrl, 9.0))
+        val _ = type.synced(type.listed(1), Listed(type.memberUrl, 9.0))
         type.setState(driver, type.memberUrl)
         driver.exec(
             "INSERT INTO local_volume_owner(content_type, folder, volume_key, owner) " +
@@ -139,7 +139,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
         )
         type.file(root, type.memberUrl).parentFile!!.deleteRecursively()
 
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
 
         listOf(type.stateOf(driver, type.memberUrl), type.rowCount(driver), type.tombstoneCount(driver)) shouldBe
             listOf(type.marked, 3L, 0L)
@@ -149,9 +149,9 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     fun `a chapter dropped from a container the refresh still reads is confirmed gone`() = runTest {
         type.seed(driver, local = true)
         val (before, after) = type.container(root)
-        type.synced(*before.toTypedArray())
+        val _ = type.synced(*before.toTypedArray())
 
-        type.synced(*after.toTypedArray())
+        val _ = type.synced(*after.toTypedArray())
 
         (type.rowCount(driver) to type.tombstoneCount(driver)) shouldBe (1L to 1L)
     }
@@ -159,12 +159,12 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a different chapter at a new url takes no state`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
         type.file(root, type.url(2)).delete()
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
 
-        type.synced(type.listed(1), type.listed(3))
+        val _ = type.synced(type.listed(1), type.listed(3))
 
         (type.stateOf(driver, type.url(3)) to type.tombstoneCount(driver)) shouldBe (UNREAD to 1L)
     }
@@ -172,10 +172,10 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a url differing only by case takes the state`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
         type.file(root, type.url(2)).delete()
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
 
         val returned = type.synced(type.listed(1), Listed(type.urlInOtherCase(2), 2.0))
 
@@ -185,12 +185,12 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `of two urls differing only by case, the exact one takes the state`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
         type.file(root, type.url(2)).delete()
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
 
-        type.synced(type.listed(1), Listed(type.urlInOtherCase(2), 2.0), type.listed(2))
+        val _ = type.synced(type.listed(1), Listed(type.urlInOtherCase(2), 2.0), type.listed(2))
 
         (type.stateOf(driver, type.url(2)) to type.stateOf(driver, type.urlInOtherCase(2))) shouldBe
             (type.marked to UNREAD)
@@ -199,11 +199,11 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `the one chapter arriving under a removed chapter's number takes its whole state`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
         type.file(root, type.url(2)).delete()
 
-        type.synced(type.listed(1), Listed(type.url(3), 2.0))
+        val _ = type.synced(type.listed(1), Listed(type.url(3), 2.0))
 
         (type.stateOf(driver, type.url(3)) to type.tombstoneCount(driver)) shouldBe (type.marked to 0L)
     }
@@ -211,9 +211,9 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a series removed from the database drops its tombstones`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         type.file(root, type.url(2)).delete()
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
 
         type.deleteOwner(driver)
 
@@ -223,7 +223,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a write failing after the capture rolls the capture and the write back`() = runTest {
         type.seed(driver, local = true)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
         val id = type.chapterId(driver, type.url(2))
 
         val failure = runCatching {
@@ -242,9 +242,9 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     @Test
     fun `a series that is not local writes no tombstone`() = runTest {
         type.seed(driver, local = false)
-        type.synced(type.listed(1), type.listed(2))
+        val _ = type.synced(type.listed(1), type.listed(2))
 
-        type.synced(type.listed(1))
+        val _ = type.synced(type.listed(1))
 
         type.tombstoneCount(driver) shouldBe 0L
     }
@@ -253,13 +253,13 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     fun `a thousand removals are kept and given back`() = runTest {
         type.seed(driver, local = true)
         val all = (1..1000).map { type.listed(it) }
-        type.synced(*all.toTypedArray())
+        val _ = type.synced(*all.toTypedArray())
         all.drop(1).forEach { type.setState(driver, it.url) }
         all.drop(1).forEach { type.file(root, it.url).delete() }
 
-        val removal = measureTime { type.synced(all.first()) }
+        val removal = measureTime { val _ = type.synced(all.first()) }
         all.drop(1).forEach { type.file(root, it.url).writeText("back") }
-        val revival = measureTime { type.synced(*all.toTypedArray()) }
+        val revival = measureTime { val _ = type.synced(*all.toTypedArray()) }
         println("$type: 999 removals captured in $removal, revived in $revival")
 
         (type.stateOf(driver, type.url(1000)) to type.tombstoneCount(driver)) shouldBe (type.marked to 0L)

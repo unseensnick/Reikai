@@ -114,7 +114,7 @@ class TrackedChapterNumberConformanceTest {
             SECOND_SIBLING,
             (1..2).map { side.siblingChapter(SECOND_SIBLING, it) } + side.gapChapter(SECOND_SIBLING, first = false),
         )
-        groups.createGroup(side.type, listOf(TRUNK, FIRST_SIBLING, SECOND_SIBLING))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, FIRST_SIBLING, SECOND_SIBLING))
 
         side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SECOND_SIBLING, GAP)) shouldBe
             side.gapNumber(first = false)
@@ -144,7 +144,7 @@ class TrackedChapterNumberConformanceTest {
     private suspend fun pairedGroup(side: Side) {
         side.entry(this, TRUNK, (1..5).map { side.trunkChapter(TRUNK, it) })
         side.entry(this, SIBLING, (1..3).map { side.siblingChapter(SIBLING, it) })
-        groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
     }
 
     /** One chapter row: its id, name and number. */
@@ -190,7 +190,7 @@ class TrackedChapterNumberConformanceTest {
                 store: DelayedTrackingStore,
             ) {
                 val chapter = ChapterRepositoryImpl(t.database).getChapterById(chapterId)!!
-                TrackChapter(
+                val _ = TrackChapter(
                     getTracks = mockk {
                         coEvery { groupIds(any()) } answers { listOf(firstArg()) }
 
@@ -244,7 +244,7 @@ class TrackedChapterNumberConformanceTest {
                 store: DelayedTrackingStore,
             ) {
                 val chapter = NovelChapterRepositoryImpl(t.database).getById(chapterId)!!
-                TrackNovelChapter(
+                val _ = TrackNovelChapter(
                     getNovelTracks = mockk {
                         coEvery { groupIds(any()) } answers { listOf(firstArg()) }
 

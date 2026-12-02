@@ -19,7 +19,7 @@ class PictureSwapsTest {
         val swaps = PictureSwaps()
         val picture = OpenPicture()
         swaps.queue(DrawableWrapper(), picture)
-        swaps.take()
+        val _ = swaps.take()
 
         swaps.closeUnswapped()
 

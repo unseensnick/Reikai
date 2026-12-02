@@ -87,7 +87,7 @@ class FlareSolverrCarriesTest {
         ).apply { now = { clock } }
         val post = Request.Builder().url("https://example.org/search").post(FormBody.Builder().add("q", "x").build())
         try {
-            booting.carries(post.build())
+            val _ = booting.carries(post.build())
             clock += 30_000L
 
             booting.carries(post.build()) shouldBe true
@@ -115,8 +115,8 @@ class FlareSolverrCarriesTest {
         )
         val post = Request.Builder().url("https://example.org/search").post(FormBody.Builder().add("q", "x").build())
         try {
-            down.carries(post.build())
-            down.carries(post.build())
+            val _ = down.carries(post.build())
+            val _ = down.carries(post.build())
 
             probes.get() shouldBe 1
         } finally {

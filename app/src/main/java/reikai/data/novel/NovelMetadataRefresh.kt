@@ -58,7 +58,7 @@ class NovelMetadataRefresh(
     // since the run read the library may have moved it.
     private suspend fun refresh(novel: Novel, sources: RunSources) {
         val source = sources.get(novel.source) ?: return
-        source.seriesLocked(novel, novelRepository) { current ->
+        val _ = source.seriesLocked(novel, novelRepository) { current ->
             storeRefreshedNovel(
                 current,
                 source.parseNovel(current.url).toNovel(sourceId = source.id, favorite = current.favorite)

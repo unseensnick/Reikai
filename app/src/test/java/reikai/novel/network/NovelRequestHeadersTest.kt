@@ -37,7 +37,7 @@ class NovelRequestHeadersTest {
     fun `a failed lookup of the device User-Agent is asked again next time`() {
         every { WebSettings.getDefaultUserAgent(context) } throws IllegalStateException("no WebView yet") andThen
             "Device UA"
-        deviceWebViewUserAgent(context)
+        val _ = deviceWebViewUserAgent(context)
 
         deviceWebViewUserAgent(context) shouldBe "Device UA"
     }
@@ -46,7 +46,7 @@ class NovelRequestHeadersTest {
     @Test
     fun `a device User-Agent once found is not asked for again`() {
         every { WebSettings.getDefaultUserAgent(context) } returns "Device UA" andThen "Later UA"
-        deviceWebViewUserAgent(context)
+        val _ = deviceWebViewUserAgent(context)
 
         deviceWebViewUserAgent(context) shouldBe "Device UA"
     }

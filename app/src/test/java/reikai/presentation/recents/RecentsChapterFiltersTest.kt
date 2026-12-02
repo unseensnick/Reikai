@@ -64,7 +64,7 @@ class RecentsChapterFiltersTest {
     fun `a filter set to anything else never asks whether a chapter is downloaded`() {
         var asked = 0
 
-        RecentsChapterFilters(unread = TriState.ENABLED_IS).matches(state()) {
+        val _ = RecentsChapterFilters(unread = TriState.ENABLED_IS).matches(state()) {
             asked++
             true
         }

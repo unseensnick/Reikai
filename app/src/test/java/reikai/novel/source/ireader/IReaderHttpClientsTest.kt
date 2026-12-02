@@ -123,7 +123,7 @@ class IReaderHttpClientsTest {
             OkHttpClient.Builder().addInterceptor { throw IOException("no connection") }.build(),
         ) { "app-agent" }
 
-        runCatching { withContext(failures) { unreachable.default.get("https://example.org/novel") } }
+        val _ = runCatching { withContext(failures) { unreachable.default.get("https://example.org/novel") } }
 
         failures.last.shouldBeInstanceOf<IOException>().message shouldBe "no connection"
     }

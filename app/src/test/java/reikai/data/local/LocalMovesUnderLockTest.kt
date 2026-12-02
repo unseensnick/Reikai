@@ -250,7 +250,7 @@ class LocalMovesUnderLockTest {
                 coEvery { this@mockk.invoke(any<Manga>(), any(), any(), any(), any()) } coAnswers {
                     val manga = firstArg<Manga>()
                     val added = Chapter.create().copy(mangaId = manga.id, url = "${manga.url}/Ch 2.cbz", name = "Ch 2")
-                    chapterRepository.updateFromRemote(emptyList(), listOf(added), emptyList())
+                    val _ = chapterRepository.updateFromRemote(emptyList(), listOf(added), emptyList())
                     Result.success(mockk())
                 }
             },
@@ -274,8 +274,8 @@ class LocalMovesUnderLockTest {
             volumePicks = VolumePickRepositoryImpl(database, appScope),
             appScope = appScope,
         )
-        refreshed(KEPT)
-        refreshed(OTHER)
+        val _ = refreshed(KEPT)
+        val _ = refreshed(OTHER)
     }
 
     @After
@@ -346,7 +346,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a split and its undo list the series they hold without waiting on themselves`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         val move = withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val afterSplit = urls(KEPT)
@@ -359,7 +359,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `deleting volumes lists the series it holds without waiting on itself`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         val result = withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 2")) }
 
@@ -370,7 +370,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `deleting a manga volume named like its series deletes that volume, not the series folder`() = runTest {
         chapterFolder("Kept", "Kept", "Ch 3")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Kept")) }
 
@@ -380,7 +380,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `deleting a volume leaves no kept state for its chapters, read or lost before`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 2/Ch 2")
         // A chapter of the volume whose file went before: kept state with no row.
         tombstone(KEPT, "Kept/Vol 2/Ch 9")
@@ -395,7 +395,7 @@ class LocalMovesUnderLockTest {
     fun `deleting a loose chapter shown as its own volume leaves no kept state for it, and only for it`() = runTest {
         File(local, "Kept/Ch 5").mkdirs()
         File(local, "Kept/Ch 5/001.jpg").writeBytes(byteArrayOf(5))
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Ch 5")
         tombstone(KEPT, "Kept/Ch 50")
 
@@ -441,7 +441,7 @@ class LocalMovesUnderLockTest {
     }
 
     private suspend fun restoredFromBeforeCombine() {
-        ChapterRepositoryImpl(database).updateFromRemote(
+        val _ = ChapterRepositoryImpl(database).updateFromRemote(
             emptyList(),
             listOf(Chapter.create().copy(mangaId = OTHER, url = "Other/Vol 1/Ch 1", name = "Ch 1", read = true)),
             emptyList(),
@@ -503,7 +503,7 @@ class LocalMovesUnderLockTest {
             withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(OTHER))) }
             chapterFolder("Other", "Vol 2", "Ch 2")
 
-            refreshed(KEPT)
+            val _ = refreshed(KEPT)
             val browsed = source.getPopularManga(1).mangas.map { it.url }
 
             browsed to urls(KEPT) shouldBe
@@ -535,7 +535,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a volume Delete volumes could not find keeps its chapters' reading state`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 2/Ch 2")
         FakeSafProvider.onCall = { call, target ->
             if (call == "queryDocument" && target == File(local, "Kept/Vol 2")) error("the provider died")
@@ -545,7 +545,7 @@ class LocalMovesUnderLockTest {
         withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 2")) }
         FakeSafProvider.onCall = null
         FakeSafProvider.listingFault = null
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         File(local, "Kept/Vol 2/Ch 2/001.jpg").exists() to allReadUrls() shouldBe (true to listOf("Kept/Vol 2/Ch 2"))
     }
@@ -555,7 +555,7 @@ class LocalMovesUnderLockTest {
     fun `deleting a volume never takes another series of the volume's name when the series' query fails`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
         chapterFolder("Vol 2", "Vol 1", "Ch 1")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         var queries = 0
         FakeSafProvider.onCall = { call, target ->
             if (call == "queryDocument" && target == File(local, "Kept") && ++queries >= 2) error("the provider died")
@@ -571,7 +571,7 @@ class LocalMovesUnderLockTest {
     fun `a chapter first listed after a combine goes back with its volume on Undo, read`() = runTest {
         val move = withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(OTHER))) }
         chapterFolder("Other", "Vol 1", "Ch 8")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Other/Vol 1/Ch 8")
 
         val undone = withTimeout(20_000) { move.undo() }
@@ -584,7 +584,7 @@ class LocalMovesUnderLockTest {
     fun `an Undo of a combine that a later combine built on is refused and changes nothing`() = runTest {
         chapterFolder("Third", "Vol 1", "Ch 3")
         addSeries(THIRD, "Third")
-        refreshed(THIRD)
+        val _ = refreshed(THIRD)
         markRead("Other/Vol 1/Ch 1")
         // Other and Kept into Third, then Third and Other into Kept, then the first one's Undo.
         val first = withTimeout(20_000) {
@@ -596,7 +596,7 @@ class LocalMovesUnderLockTest {
         val owners = volumes.all(StoredType.MANGA)
 
         val undone = withTimeout(20_000) { first.undo() }
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         listOf(undone is LocalMoveResult.Failed, volumes.all(StoredType.MANGA) == owners, readUrls(KEPT)) shouldBe
             listOf(true, true, listOf("Other/Vol 1/Ch 1"))
@@ -606,7 +606,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an Undo of a combine that wrote no row is refused once a later combine moved its volumes on`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
         val home = withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(split))) }
@@ -632,12 +632,12 @@ class LocalMovesUnderLockTest {
         runTest {
             chapterFolder("Third", "Vol 1", "Ch 3")
             addSeries(THIRD, "Third")
-            refreshed(THIRD)
+            val _ = refreshed(THIRD)
             markRead("Other/Vol 1/Ch 1")
-            combined()
+            val _ = combined()
 
             withTimeout(20_000) { combine.combine(StoredType.MANGA, series(THIRD), listOf(series(OTHER))) }
-            refreshed(KEPT)
+            val _ = refreshed(KEPT)
 
             readUrls(KEPT) shouldBe listOf("Other/Vol 1/Ch 1")
         }
@@ -646,7 +646,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `undoing a combine into a split-out series leaves it the volume it was split with`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 2/Ch 2")
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
@@ -684,7 +684,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a split-out series leaving the library hands its volume back with its reading state`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 2/Ch 2")
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
@@ -698,7 +698,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `combining a split-out series leaves the kept one no member folder that never existed`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
 
@@ -710,7 +710,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a split makes no folder, and the split-out series lists its volume where it is`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         val move = withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
@@ -725,7 +725,7 @@ class LocalMovesUnderLockTest {
     fun `organize moves a combined group's volumes into its folder under the naming format, read state kept`() =
         runTest {
             markRead("Other/Vol 1/Ch 1")
-            combined()
+            val _ = combined()
             val pages = pages()
 
             val move = organized()
@@ -752,7 +752,7 @@ class LocalMovesUnderLockTest {
     fun `a combine's Undo after an organize moved its volumes is refused rather than reported done`() = runTest {
         markRead("Other/Vol 1/Ch 1")
         val move = combined()
-        organized()
+        val _ = organized()
         val layout = files()
 
         val undone = withTimeout(20_000) { move.undo() }
@@ -764,7 +764,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an organize Undo puts every file and row back`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         val layout = files()
 
         val undone = withTimeout(20_000) { organized().undo() }
@@ -776,7 +776,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an organize whose move fails part way puts back what it did, files and rows`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         val layout = files()
         FakeSafProvider.onCall = { call, _ -> if (call == "moveDocument") error("the provider refused") }
 
@@ -791,7 +791,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an organize a kill cut off after a move landed is finished by the replay at the next start`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         FakeSafProvider.onCall = { call, target ->
             if (call == "moveDocument") {
                 FakeSafProvider.onCall = null
@@ -800,13 +800,13 @@ class LocalMovesUnderLockTest {
                 throw KillError()
             }
         }
-        runCatching { organized() }
+        val _ = runCatching { organized() }
         FakeSafProvider.onCall = null
 
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database))
         LocalFileJournalReplay(context, journal, locks, LocalOrganizer(context, journal, moves, locks, appScope))
             .replay()
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         listOf(entries("Kept"), readUrls(KEPT), journalRows()) shouldBe
             listOf(listOf("Kept - Vol. 1", "Kept - Vol. 2"), listOf("Kept/Kept - Vol. 2/Ch 1"), 0L)
@@ -821,7 +821,7 @@ class LocalMovesUnderLockTest {
         withTimeout(20_000) { combine.combine(StoredType.MANGA, series(OTHER), listOf(series(KEPT))) }
 
         val undone = withTimeout(20_000) { organize.undo() }
-        refreshed(OTHER)
+        val _ = refreshed(OTHER)
 
         listOf(undone is LocalMoveResult.Failed, local.list()!!.sorted(), readUrls(OTHER)) shouldBe
             listOf(true, listOf("Other", "Saga"), listOf("Saga/Saga - Vol. 1/Ch 1"))
@@ -835,7 +835,7 @@ class LocalMovesUnderLockTest {
             File(local, "Third/$it/001.jpg").writeBytes(byteArrayOf(3))
         }
         addSeries(THIRD, "Third")
-        refreshed(THIRD)
+        val _ = refreshed(THIRD)
         markRead("Third/Ch 4")
         withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(THIRD))) }
         val third = File(local, "Third")
@@ -849,7 +849,7 @@ class LocalMovesUnderLockTest {
 
         withTimeout(20_000) { combine.organizeFiles(StoredType.MANGA, series(KEPT), names) }
         FakeSafProvider.listingFault = null
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         File(local, "Third/Ch 4/001.jpg").exists() to readUrls(KEPT) shouldBe (true to listOf("Third/Ch 4"))
     }
@@ -862,7 +862,7 @@ class LocalMovesUnderLockTest {
             File(local, "Third/$it/001.jpg").writeBytes(byteArrayOf(3))
         }
         addSeries(THIRD, "Third")
-        refreshed(THIRD)
+        val _ = refreshed(THIRD)
         markRead("Third/Ch 4")
         withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(THIRD))) }
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Third/"), "Split") }
@@ -873,7 +873,7 @@ class LocalMovesUnderLockTest {
 
         withTimeout(20_000) { combine.organizeFiles(StoredType.MANGA, series(split), names) }
         FakeSafProvider.listingFault = null
-        refreshed(split)
+        val _ = refreshed(split)
 
         readUrls(split) shouldBe listOf("Third/Ch 4")
     }
@@ -882,7 +882,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a split is refused the name of a missing member's folder`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         missingMember("Gone")
 
         val result = withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Gone") }
@@ -912,7 +912,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a split-out series organized gets a folder of its own`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 2/Ch 2")
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
@@ -927,7 +927,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a member folder renamed outside the app leaves its rows as they are while the group refreshes`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         File(local, "Other").renameTo(File(local, "Elsewhere"))
         chapterFolder("Kept", "Vol 2", "Ch 2")
 
@@ -944,12 +944,12 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a missing member linked to the folder it was renamed to keeps its reading state there`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         File(local, "Other").renameTo(File(local, "Elsewhere"))
         val candidates = relink.memberCandidates(StoredType.MANGA, KEPT, "Other")
 
         val linked = relink.relinkMember(StoredType.MANGA, KEPT, "Other", "Elsewhere")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         val missing = relink.missingMembers(StoredType.MANGA, KEPT)
 
@@ -962,10 +962,10 @@ class LocalMovesUnderLockTest {
         File(local, "Delta/Ch 1").mkdirs()
         File(local, "Delta/Ch 1/001.png").writeBytes(byteArrayOf(4))
         addSeries(THIRD, "Delta")
-        refreshed(THIRD)
+        val _ = refreshed(THIRD)
         withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(THIRD))) }
         File(local, "Delta").renameTo(File(local, "Delta Moved"))
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
 
         relink.memberCandidates(StoredType.MANGA, KEPT, "Delta") shouldBe listOf("Delta Moved")
     }
@@ -976,7 +976,7 @@ class LocalMovesUnderLockTest {
         File(local, "Delta/Ch 1/001.png").writeBytes(byteArrayOf(4))
         File(local, "Delta/cover.png").writeBytes(byteArrayOf(5))
         addSeries(THIRD, "Delta")
-        refreshed(THIRD)
+        val _ = refreshed(THIRD)
         withTimeout(20_000) { combine.combine(StoredType.MANGA, series(KEPT), listOf(series(THIRD))) }
 
         listOf(source.volumeCover("Kept", "Delta/")?.name, source.volumeCover("Kept", "")?.name) shouldBe
@@ -997,7 +997,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a member another series also lists from is not linked from this one`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
         File(local, "Kept").renameTo(File(local, "Elsewhere"))
@@ -1008,13 +1008,13 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a missing member removed from the series keeps its reading state, back once its folder is`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         File(local, "Other").renameTo(File(local, "Elsewhere"))
 
         val removed = withTimeout(20_000) { combine.removeMember(StoredType.MANGA, series(KEPT), "Other") }
         val keptAfter = urls(KEPT)
         File(local, "Elsewhere").renameTo(File(local, "Other"))
-        refreshed(OTHER)
+        val _ = refreshed(OTHER)
 
         listOf(removed is LocalMoveResult.Moved, keptAfter, readUrls(OTHER)) shouldBe
             listOf(true, listOf("Kept/Vol 1/Ch 1"), listOf("Other/Vol 1/Ch 1"))
@@ -1023,7 +1023,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an organize that could neither finish nor be put back is retried in the same session`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         var failing = false
         FakeSafProvider.onCall = { call, _ ->
             if (call == "moveDocument") {
@@ -1052,7 +1052,7 @@ class LocalMovesUnderLockTest {
     /** Storage that keeps refusing the put back, so no retry resolves the row: only the user can let it go. */
     @Test
     fun `forgetting an unfinished organize lets the series list again and moves no file`() = runTest {
-        combined()
+        val _ = combined()
         var failing = false
         FakeSafProvider.onCall = { call, _ ->
             if (call == "moveDocument") {
@@ -1061,7 +1061,7 @@ class LocalMovesUnderLockTest {
             }
             if (failing && call == "renameDocument") error("rename failed")
         }
-        organized()
+        val _ = organized()
         val stuck = files()
         val waitedBefore = combine.waitsForRepair(StoredType.MANGA, series(KEPT))
 
@@ -1081,7 +1081,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a blocked organize's retry outlives a journal read that fails`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         var failing = false
         FakeSafProvider.onCall = { call, _ ->
             if (call == "moveDocument") {
@@ -1090,7 +1090,7 @@ class LocalMovesUnderLockTest {
             }
             if (failing && call == "renameDocument") error("rename failed")
         }
-        organized()
+        val _ = organized()
         FakeSafProvider.onCall = null
         journal.failedReads = 1
 
@@ -1103,7 +1103,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `an organize whose put-back cannot be noted fails and refuses its folders`() = runTest {
         markRead("Other/Vol 1/Ch 1")
-        combined()
+        val _ = combined()
         FakeSafProvider.onCall = { call, _ -> if (call == "moveDocument") error("move failed") }
         journal.failsPutBackNote = true
 
@@ -1116,7 +1116,7 @@ class LocalMovesUnderLockTest {
     /** A row written before the root is reached would be replayed later, carrying out an organize reported failed. */
     @Test
     fun `an organize whose local folder cannot be reached fails with no journal row and no folder refused`() = runTest {
-        combined()
+        val _ = combined()
         val names = combine.organizePlan(
             StoredType.MANGA,
             series(KEPT),
@@ -1143,7 +1143,7 @@ class LocalMovesUnderLockTest {
     @Test
     fun `a borrowed volume the organize's listing missed stays with the series that lists it`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
-        refreshed(KEPT)
+        val _ = refreshed(KEPT)
         markRead("Kept/Vol 1/Ch 1")
         withTimeout(20_000) { combine.splitOut(StoredType.MANGA, series(KEPT), listOf("Vol 1", "Vol 2"), "Split") }
         val split = MangaRepositoryImpl(database).getMangaByUrlAndSourceId("Split", LocalSource.ID)!!.id
@@ -1158,7 +1158,7 @@ class LocalMovesUnderLockTest {
 
         withTimeout(20_000) { combine.organizeFiles(StoredType.MANGA, series(split), names) }
         FakeSafProvider.listingFault = null
-        refresh(series(KEPT).toManga(), fetchChapters = true)
+        val _ = refresh(series(KEPT).toManga(), fetchChapters = true)
 
         urls(KEPT) shouldBe emptyList()
     }
@@ -1217,10 +1217,10 @@ class LocalMovesUnderLockTest {
     /** A read chapter whose folder went, was listed gone, and is back without a listing since. */
     private suspend fun putBackUnlisted(owner: Long, series: String, volume: String, chapter: String) {
         chapterFolder(series, volume, chapter)
-        refreshed(owner)
+        val _ = refreshed(owner)
         markRead("$series/$volume/$chapter")
         File(local, "$series/$volume/$chapter").deleteRecursively()
-        refreshed(owner)
+        val _ = refreshed(owner)
         chapterFolder(series, volume, chapter)
     }
 

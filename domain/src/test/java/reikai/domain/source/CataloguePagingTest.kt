@@ -16,7 +16,7 @@ class CataloguePagingTest {
 
     @Test
     fun `an empty later page ends the list even when the source reports another`() {
-        val paging = paging().apply { take(1, true, listOf("a"), CatalogueEnd.Reported(true)) }
+        val paging = paging().apply { val _ = take(1, true, listOf("a"), CatalogueEnd.Reported(true)) }
 
         paging.take(2, false, emptyList(), CatalogueEnd.Reported(true)) shouldBe CataloguePage(emptyList(), null)
     }
@@ -33,28 +33,28 @@ class CataloguePagingTest {
 
     @Test
     fun `a reported next page is followed past a page of repeats`() {
-        val paging = paging().apply { take(1, true, listOf("a"), CatalogueEnd.Reported(true)) }
+        val paging = paging().apply { val _ = take(1, true, listOf("a"), CatalogueEnd.Reported(true)) }
 
         paging.take(2, false, listOf("a"), CatalogueEnd.Reported(true))?.nextKey shouldBe 3L
     }
 
     @Test
     fun `an inferred end follows a page that brought something new`() {
-        val paging = paging().apply { take(1, true, listOf("a"), CatalogueEnd.Inferred) }
+        val paging = paging().apply { val _ = take(1, true, listOf("a"), CatalogueEnd.Inferred) }
 
         paging.take(2, false, listOf("a", "b"), CatalogueEnd.Inferred)?.nextKey shouldBe 3L
     }
 
     @Test
     fun `an inferred end stops at a page of repeats`() {
-        val paging = paging().apply { take(1, true, listOf("a"), CatalogueEnd.Inferred) }
+        val paging = paging().apply { val _ = take(1, true, listOf("a"), CatalogueEnd.Inferred) }
 
         paging.take(2, false, listOf("a"), CatalogueEnd.Inferred)?.nextKey shouldBe null
     }
 
     @Test
     fun `an entry repeated across a page boundary is listed once`() {
-        val paging = paging().apply { take(1, true, listOf("a", "b"), CatalogueEnd.Reported(true)) }
+        val paging = paging().apply { val _ = take(1, true, listOf("a", "b"), CatalogueEnd.Reported(true)) }
 
         paging.take(2, false, listOf("b", "c"), CatalogueEnd.Reported(true))?.fresh shouldBe listOf("c")
     }

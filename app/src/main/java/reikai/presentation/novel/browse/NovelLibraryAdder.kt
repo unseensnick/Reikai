@@ -312,7 +312,9 @@ class NovelLibraryAdder(
 
     /** Remove a favorited result from the library (keeps the row + read state, like the manga side). */
     suspend fun confirmRemove(item: NovelItem, sourceId: String) {
-        novelRepository.getByUrlAndSource(item.path, sourceId)?.let { removeNovelsFromLibrary.await(listOf(it.id)) }
+        val _ = novelRepository.getByUrlAndSource(item.path, sourceId)?.let {
+            removeNovelsFromLibrary.await(listOf(it.id))
+        }
     }
 
     private suspend fun <T> rejoinGroup(id: Long, add: suspend () -> T): T =

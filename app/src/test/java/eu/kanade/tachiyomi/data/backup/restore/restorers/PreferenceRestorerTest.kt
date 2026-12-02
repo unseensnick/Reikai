@@ -136,7 +136,7 @@ class PreferenceRestorerTest {
     @ParameterizedTest(name = "a restore re-arms {0} from the restored settings")
     @MethodSource("rearmedJobs")
     fun restoreRearmsThePeriodicJobs(name: String, check: (Context) -> Unit) = runTest {
-        restorer.restoreApp(emptyList(), backupCategories = null)
+        val _ = restorer.restoreApp(emptyList(), backupCategories = null)
 
         check(context)
     }
@@ -168,7 +168,7 @@ class PreferenceRestorerTest {
     fun restoreLeavesTheFlareSolverrSetup() = runTest {
         savedSetup()
 
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             with(networkPreferences) {
                 listOf(
                     BackupPreference(enableFlareSolverr.key(), BooleanPreferenceValue(false)),
@@ -186,7 +186,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a backup taken before the margins existed keeps its page padding")
     fun retiredPaddingReachesTheMargins() = runTest {
-        restore(DEAD_READER_PADDING_KEY, 32)
+        val _ = restore(DEAD_READER_PADDING_KEY, 32)
 
         margins() shouldBe listOf(50, 16, 32, 32)
     }
@@ -199,7 +199,7 @@ class PreferenceRestorerTest {
     @MethodSource("retiredKeys")
     @DisplayName("a retired key is not written back into the store")
     fun retiredKeyIsNotResurrected(key: String, value: PreferenceValue) = runTest {
-        restorer.restoreApp(listOf(BackupPreference(key, value)), backupCategories = null)
+        val _ = restorer.restoreApp(listOf(BackupPreference(key, value)), backupCategories = null)
 
         store.getString(key, "").isSet() shouldBe false
     }
@@ -207,7 +207,7 @@ class PreferenceRestorerTest {
     // An older backup carries a plugin's settings in App settings, read when its engine is built.
     @Test
     fun `a plugin's settings restored with App settings start its next call in a fresh engine`() = runTest {
-        restoreString("ln_storage::boxnovel::storage:url", "u")
+        val _ = restoreString("ln_storage::boxnovel::storage:url", "u")
 
         verify { pluginHost.storageChanged("boxnovel") }
     }
@@ -217,7 +217,7 @@ class PreferenceRestorerTest {
     fun `the per-category sort switch is not restored over the one the categories set`() = runTest {
         store.getBoolean(AppPreferenceCarry.CATEGORIZED_DISPLAY_KEY, false).set(true)
 
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(AppPreferenceCarry.CATEGORIZED_DISPLAY_KEY, BooleanPreferenceValue(false))),
             backupCategories = null,
         )
@@ -228,7 +228,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a backup taken with novel auto-scroll on starts it when the reader opens")
     fun retiredAutoScrollReachesStartOnOpen() = runTest {
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(DEAD_READER_AUTO_SCROLL_KEY, BooleanPreferenceValue(true))),
             backupCategories = null,
         )
@@ -239,7 +239,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a backup taken with tap to scroll on keeps tapping the top and bottom of the page")
     fun retiredTapToScrollReachesTheTapLayout() = runTest {
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(DEAD_READER_TAP_TO_SCROLL_KEY, BooleanPreferenceValue(true))),
             backupCategories = null,
         )
@@ -264,7 +264,7 @@ class PreferenceRestorerTest {
         type: MaskType,
         marked: Boolean,
     ) = runTest {
-        restoreChapterMask(type, marked)
+        val _ = restoreChapterMask(type, marked)
 
         hasCustomInfo(type) shouldBe !marked
     }
@@ -285,14 +285,14 @@ class PreferenceRestorerTest {
     fun `an old backup leaves a migration mask it does not carry as the device has it`() = runTest {
         novelPreferences.novelMigrationFlags().set(NovelMigrationFlag.CHAPTER.bit)
 
-        restoreMasks(marked = false, manga = MigrationFlag.CHAPTER.flag)
+        val _ = restoreMasks(marked = false, manga = MigrationFlag.CHAPTER.flag)
 
         novelPreferences.novelMigrationFlags().get() shouldBe NovelMigrationFlag.CHAPTER.bit
     }
 
     @Test
     fun `the custom info option marker is not written into the store`() = runTest {
-        restoreMasks(marked = true)
+        val _ = restoreMasks(marked = true)
 
         store.getBoolean(AppPreferenceCarry.CUSTOM_INFO_OPTION_MARKER_KEY, false).isSet() shouldBe false
     }
@@ -301,7 +301,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a backup taken with tap to scroll off stores the disabled layout")
     fun retiredTapToScrollOffIsStored() = runTest {
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(DEAD_READER_TAP_TO_SCROLL_KEY, BooleanPreferenceValue(false))),
             backupCategories = null,
         )
@@ -313,7 +313,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a backup taken with NSFW sources hidden allows only safe extensions")
     fun retiredNsfwSwitchReachesTheContentWarnings() = runTest {
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(ReikaiSourcePreferences.DEAD_SHOW_NSFW_SOURCE_KEY, BooleanPreferenceValue(false))),
             backupCategories = null,
         )
@@ -326,7 +326,7 @@ class PreferenceRestorerTest {
     fun retiredNsfwSwitchOnRestoresEveryContentWarning() = runTest {
         sourcePreferences.enabledContentWarnings.set(setOf(ContentWarning.SAFE))
 
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(ReikaiSourcePreferences.DEAD_SHOW_NSFW_SOURCE_KEY, BooleanPreferenceValue(true))),
             backupCategories = null,
         )
@@ -340,7 +340,7 @@ class PreferenceRestorerTest {
     @DisplayName("a restored javascript snippet comes back switched off")
     fun restoredJavaScriptIsSwitchedOff() = runTest {
         val snippet = NovelCodeSnippet(title = "x", code = "alert(1)", enabled = true, id = "a")
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(
                 BackupPreference(
                     NovelPreferences.JS_SNIPPETS_KEY,
@@ -357,7 +357,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a restored webview developer tools switch stays off")
     fun restoredDevToolsStayOff() = runTest {
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(NovelPreferences.WEBVIEW_DEV_TOOLS_KEY, BooleanPreferenceValue(true))),
             backupCategories = null,
         )
@@ -371,7 +371,7 @@ class PreferenceRestorerTest {
     fun restoredNovelListAddressIsNotStored() = runTest {
         val address = TrackPreferences(store).novelListApiUrl
 
-        restoreString(address.key(), "https://elsewhere.example/api")
+        val _ = restoreString(address.key(), "https://elsewhere.example/api")
 
         address.isSet() shouldBe false
     }
@@ -381,7 +381,7 @@ class PreferenceRestorerTest {
     @MethodSource("untrustedKeys")
     @DisplayName("a restore never sets what lets a backup install or run code")
     fun untrustedKeyIsNotStored(name: String, key: String, value: PreferenceValue) = runTest {
-        restorer.restoreApp(listOf(BackupPreference(key, value)), backupCategories = null)
+        val _ = restorer.restoreApp(listOf(BackupPreference(key, value)), backupCategories = null)
 
         store.getString(key, "").isSet() shouldBe false
     }
@@ -391,7 +391,7 @@ class PreferenceRestorerTest {
     @DisplayName("a backup with read-aloud on and a customised bar keeps the read-aloud button")
     fun retiredReadAloudSwitchReachesTheBar() = runTest {
         val customised = setOf(ReaderBottomButton.ViewChapters.value)
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(
                 BackupPreference(DEAD_READER_TTS_ENABLED_KEY, BooleanPreferenceValue(true)),
                 BackupPreference(novelPreferences.readerBottomButtons().key(), StringSetPreferenceValue(customised)),
@@ -406,7 +406,7 @@ class PreferenceRestorerTest {
     @DisplayName("a backup with read-aloud off keeps its customised bar as it was")
     fun readAloudOffLeavesTheBar() = runTest {
         val customised = setOf(ReaderBottomButton.ViewChapters.value)
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(
                 BackupPreference(DEAD_READER_TTS_ENABLED_KEY, BooleanPreferenceValue(false)),
                 BackupPreference(novelPreferences.readerBottomButtons().key(), StringSetPreferenceValue(customised)),
@@ -424,7 +424,10 @@ class PreferenceRestorerTest {
     fun restoreNeverLoosens(name: String, key: String, safe: Boolean) = runTest {
         store.getBoolean(key, safe).set(safe)
 
-        restorer.restoreApp(listOf(BackupPreference(key, BooleanPreferenceValue(!safe))), backupCategories = null)
+        val _ = restorer.restoreApp(
+            listOf(BackupPreference(key, BooleanPreferenceValue(!safe))),
+            backupCategories = null,
+        )
 
         store.getBoolean(key, !safe).get() shouldBe safe
     }
@@ -435,7 +438,10 @@ class PreferenceRestorerTest {
     fun restoreStillTightens(name: String, key: String, safe: Boolean) = runTest {
         store.getBoolean(key, !safe).set(!safe)
 
-        restorer.restoreApp(listOf(BackupPreference(key, BooleanPreferenceValue(safe))), backupCategories = null)
+        val _ = restorer.restoreApp(
+            listOf(BackupPreference(key, BooleanPreferenceValue(safe))),
+            backupCategories = null,
+        )
 
         store.getBoolean(key, !safe).get() shouldBe safe
     }
@@ -445,7 +451,7 @@ class PreferenceRestorerTest {
     fun restoreKeepsTheLockDelay() = runTest {
         securityPreferences.lockAppAfter.set(0)
 
-        restore(securityPreferences.lockAppAfter.key(), -1)
+        val _ = restore(securityPreferences.lockAppAfter.key(), -1)
 
         securityPreferences.lockAppAfter.get() shouldBe 0
     }
@@ -455,7 +461,7 @@ class PreferenceRestorerTest {
     fun restoreShortensTheLockDelay() = runTest {
         securityPreferences.lockAppAfter.set(-1)
 
-        restore(securityPreferences.lockAppAfter.key(), 5)
+        val _ = restore(securityPreferences.lockAppAfter.key(), 5)
 
         securityPreferences.lockAppAfter.get() shouldBe 5
     }
@@ -465,7 +471,7 @@ class PreferenceRestorerTest {
     fun restoreKeepsTheSecureScreen() = runTest {
         securityPreferences.secureScreen.set(SecureScreenMode.ALWAYS)
 
-        restoreString(securityPreferences.secureScreen.key(), SecureScreenMode.NEVER.name)
+        val _ = restoreString(securityPreferences.secureScreen.key(), SecureScreenMode.NEVER.name)
 
         securityPreferences.secureScreen.get() shouldBe SecureScreenMode.ALWAYS
     }
@@ -475,7 +481,7 @@ class PreferenceRestorerTest {
     fun restoreTightensTheSecureScreen() = runTest {
         securityPreferences.secureScreen.set(SecureScreenMode.NEVER)
 
-        restoreString(securityPreferences.secureScreen.key(), SecureScreenMode.INCOGNITO.name)
+        val _ = restoreString(securityPreferences.secureScreen.key(), SecureScreenMode.INCOGNITO.name)
 
         securityPreferences.secureScreen.get() shouldBe SecureScreenMode.INCOGNITO
     }
@@ -486,7 +492,7 @@ class PreferenceRestorerTest {
     fun restoreMergesSeenSources() = runTest {
         novelPreferences.seenNovelSources().set(mapOf("a" to LnSourceIdentity(name = "Mine", site = "https://a")))
 
-        restoreString(novelPreferences.seenNovelSources().key(), """{"a":{"name":"Theirs"},"b":{"name":"B"}}""")
+        val _ = restoreString(novelPreferences.seenNovelSources().key(), """{"a":{"name":"Theirs"},"b":{"name":"B"}}""")
 
         novelPreferences.seenNovelSources().get() shouldBe mapOf(
             "a" to LnSourceIdentity(name = "Mine", site = "https://a"),
@@ -497,7 +503,7 @@ class PreferenceRestorerTest {
     @Test
     @DisplayName("a live preference is still restored")
     fun aLivePreferenceIsRestored() = runTest {
-        restore(novelPreferences.readerFontSize().key(), 22)
+        val _ = restore(novelPreferences.readerFontSize().key(), 22)
 
         novelPreferences.readerFontSize().get() shouldBe 22
     }

@@ -66,7 +66,7 @@ class RestoreExtensionInstallerTest {
 
     @Test
     fun `a trusted repo still signing with the key the user saw is added`() = runTest {
-        installer(liveKey = KEY).addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
+        val _ = installer(liveKey = KEY).addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
 
         stored.single().signingKey shouldBe KEY
     }
@@ -82,14 +82,14 @@ class RestoreExtensionInstallerTest {
             val formatted = digest.uppercase().chunked(2).joinToString(":")
             val (approved, live) = if (approvedFormatted) formatted to digest else digest to formatted
 
-            installer(liveKey = live).addTrusted(ApprovedRepos(apps = mapOf(URL to approved)))
+            val _ = installer(liveKey = live).addTrusted(ApprovedRepos(apps = mapOf(URL to approved)))
 
             stored.single().signingKey shouldBe live
         }
 
     @Test
     fun `a trusted repo that changed its key since the Restore screen is not added`() = runTest {
-        installer(liveKey = "other").addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
+        val _ = installer(liveKey = "other").addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
 
         stored.shouldBeEmpty()
     }
@@ -108,7 +108,7 @@ class RestoreExtensionInstallerTest {
 
     @Test
     fun `a trusted plugin repo is added`() = runTest {
-        installer(liveKey = KEY).addTrusted(ApprovedRepos(plugins = setOf(PLUGIN_REPO)))
+        val _ = installer(liveKey = KEY).addTrusted(ApprovedRepos(plugins = setOf(PLUGIN_REPO)))
 
         addedPluginRepos shouldBe listOf(PLUGIN_REPO)
     }

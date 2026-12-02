@@ -138,7 +138,7 @@ internal class LnReaderBackupReader(private val open: () -> InputStream) {
         var hasVersion = false
         var hasNovels = false
         // A file that is no zip, a Reikai backup among them, reads as no entries or fails to read.
-        runCatching {
+        val _ = runCatching {
             entries { name, _ ->
                 hasVersion = hasVersion || name == VERSION_FILE
                 hasNovels = hasNovels || name.startsWith(NOVEL_FOLDER)

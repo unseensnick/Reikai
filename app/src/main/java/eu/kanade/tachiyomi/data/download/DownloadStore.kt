@@ -104,7 +104,8 @@ class DownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     suspend fun restore(): List<Download> {
-        Migrator.await() // RK: MergedDuplicateDownloads re-points this queue in a migration, which runs beside this
+        // RK: MergedDuplicateDownloads re-points this queue in a migration, which runs beside this
+        val _ = Migrator.await()
         touched.clear() // RK
         val read = preferences.all.filterValues { it is String } // RK: see the end
         val objs = read // RK

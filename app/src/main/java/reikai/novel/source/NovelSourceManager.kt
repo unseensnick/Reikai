@@ -63,7 +63,7 @@ class NovelSourceManager(
      * the registry starts empty, which reads as every plugin missing. A failed load still emits what loaded.
      */
     fun loadedSources(): Flow<List<NovelSource>> = flow {
-        runCatchingCancellable { ensureLoaded() }
+        val _ = runCatchingCancellable { ensureLoaded() }
         emitAll(sources)
     }
 

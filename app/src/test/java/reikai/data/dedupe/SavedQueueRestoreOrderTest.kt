@@ -77,7 +77,7 @@ class SavedQueueRestoreOrderTest {
     enum class Store {
         MANGA {
             override suspend fun restore(context: Context) {
-                DownloadStore(context, mockk(), Json, mockk(), mockk()).restore()
+                val _ = DownloadStore(context, mockk(), Json, mockk(), mockk()).restore()
             }
 
             override suspend fun saveThenRestore(context: Context, queued: List<Long>, gone: Long): List<Long> {
@@ -100,7 +100,7 @@ class SavedQueueRestoreOrderTest {
         },
         NOVEL {
             override suspend fun restore(context: Context) {
-                NovelDownloadStore(context, mockk()).restore()
+                val _ = NovelDownloadStore(context, mockk()).restore()
             }
 
             override suspend fun saveThenRestore(context: Context, queued: List<Long>, gone: Long): List<Long> {

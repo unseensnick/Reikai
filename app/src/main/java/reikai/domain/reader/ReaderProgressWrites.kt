@@ -20,6 +20,7 @@ class ReaderProgressWrites(private val scope: CoroutineScope) {
 
     /** Launches [write] behind every write launched before it, from any thread: undispatched, so the lock is
      *  taken (or queued for) inside this call, and the write itself then runs on the main thread. */
+    @IgnorableReturnValue
     fun launch(write: suspend () -> Unit): Job =
         scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
             lock.withLock { withContext(Dispatchers.Main.immediate) { write() } }

@@ -72,7 +72,7 @@ internal class SolveMachine(
             // A probe tick while the clearance is still landing, and the only thing left asking once
             // the poll above runs out. Only the acceptance is logged, since with a probe this runs
             // twice a second until the caller takes it.
-            accept()
+            val _ = accept()
         }
     }
 
@@ -84,7 +84,7 @@ internal class SolveMachine(
         if (phase == Phase.Accepted) return
         // A verified solve only waits on its clearance now, which a tick asks for whatever it carries.
         if (phase == Phase.Verified) {
-            accept()
+            val _ = accept()
             return
         }
         events.forEach(::onEvent)

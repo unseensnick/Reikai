@@ -93,7 +93,7 @@ class LibraryHiddenTest {
     @EnumSource(value = StoredType::class, names = ["MANGA", "NOVELS"])
     fun `a new member merged into a hidden group shows the group`(type: StoredType) = runTest {
         hiddenPair(type)
-        groups.merge(type.contentType, listOf(ID, NEWCOMER))
+        val _ = groups.merge(type.contentType, listOf(ID, NEWCOMER))
 
         hidden(type) shouldBe emptySet()
     }
@@ -102,7 +102,7 @@ class LibraryHiddenTest {
     @EnumSource(value = StoredType::class, names = ["MANGA", "NOVELS"])
     fun `merging two hidden entries into a new group shows them`(type: StoredType) = runTest {
         hides.hide(type, listOf(ID, SIBLING))
-        groups.createGroup(type.contentType, listOf(ID, SIBLING))
+        val _ = groups.createGroup(type.contentType, listOf(ID, SIBLING))
 
         hidden(type) shouldBe emptySet()
     }
@@ -120,7 +120,7 @@ class LibraryHiddenTest {
     @EnumSource(value = StoredType::class, names = ["MANGA", "NOVELS"])
     fun `a migration target bringing its own group shows the group it joins`(type: StoredType) = runTest {
         hiddenPair(type)
-        groups.createGroup(type.contentType, listOf(NEWCOMER, PARTNER))
+        val _ = groups.createGroup(type.contentType, listOf(NEWCOMER, PARTNER))
         hides.hide(type, listOf(NEWCOMER, PARTNER))
         groups.replaceInGroup(type.contentType, SIBLING, NEWCOMER) {}
 
@@ -145,8 +145,8 @@ class LibraryHiddenTest {
     @EnumSource(value = StoredType::class, names = ["MANGA", "NOVELS"])
     fun `undoing a split of a hidden group keeps it hidden`(type: StoredType) = runTest {
         hiddenPair(type)
-        groups.removeFromGroup(type.contentType, listOf(SIBLING))
-        groups.materializeGroup(type.contentType, listOf(ID, SIBLING), overrideSourceRanking = false)
+        val _ = groups.removeFromGroup(type.contentType, listOf(SIBLING))
+        val _ = groups.materializeGroup(type.contentType, listOf(ID, SIBLING), overrideSourceRanking = false)
 
         hidden(type) shouldBe setOf(ID, SIBLING)
     }
@@ -155,7 +155,7 @@ class LibraryHiddenTest {
     @EnumSource(value = StoredType::class, names = ["MANGA", "NOVELS"])
     fun `the favourite trigger and the join's query clear the same rows`(type: StoredType) = runTest {
         val group = checkNotNull(groups.createGroup(type.contentType, listOf(ID, SIBLING)))
-        groups.createGroup(type.contentType, listOf(NEWCOMER, PARTNER))
+        val _ = groups.createGroup(type.contentType, listOf(NEWCOMER, PARTNER))
         val everyone = listOf(ID, SIBLING, NEWCOMER, PARTNER)
 
         hides.hide(type, everyone)
@@ -189,7 +189,7 @@ class LibraryHiddenTest {
 
     /** [ID] and [SIBLING] in one group, both hidden. */
     private suspend fun hiddenPair(type: StoredType) {
-        groups.createGroup(type.contentType, listOf(ID, SIBLING))
+        val _ = groups.createGroup(type.contentType, listOf(ID, SIBLING))
         hides.hide(type, listOf(ID, SIBLING))
     }
 
@@ -213,15 +213,23 @@ class LibraryHiddenTest {
     private suspend fun favourite(type: StoredType, id: Long, on: Boolean) {
         val at = if (on) Clock.System.now() else null
         when (type) {
-            StoredType.NOVELS -> NovelRepositoryImpl(database).update(NovelUpdate(id) { favoriteAt = at })
-            else -> MangaRepositoryImpl(database).update(MangaUpdate(id) { favoriteAt = at })
+            StoredType.NOVELS -> {
+                val _ = NovelRepositoryImpl(database).update(NovelUpdate(id) { favoriteAt = at })
+            }
+            else -> {
+                val _ = MangaRepositoryImpl(database).update(MangaUpdate(id) { favoriteAt = at })
+            }
         }
     }
 
     private suspend fun notes(type: StoredType, id: Long) {
         when (type) {
-            StoredType.NOVELS -> NovelRepositoryImpl(database).update(NovelUpdate(id) { notes = "note" })
-            else -> MangaRepositoryImpl(database).update(MangaUpdate(id) { notes = "note" })
+            StoredType.NOVELS -> {
+                val _ = NovelRepositoryImpl(database).update(NovelUpdate(id) { notes = "note" })
+            }
+            else -> {
+                val _ = MangaRepositoryImpl(database).update(MangaUpdate(id) { notes = "note" })
+            }
         }
     }
 

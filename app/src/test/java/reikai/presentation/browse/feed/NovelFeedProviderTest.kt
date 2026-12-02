@@ -65,7 +65,7 @@ class NovelFeedProviderTest {
             NovelItemsPage(emptyList(), CatalogueEnd.Reported(false))
         val saved = SavedSearch(1L, SourceKey.Novel("plugin"), "Saved", query = null, filtersJson = """{"genre":"x"}""")
 
-        NovelFeedProvider(mockk(), mockk(), MutableStateFlow(FavoritedNovels.None)).load(row, saved)
+        val _ = NovelFeedProvider(mockk(), mockk(), MutableStateFlow(FavoritedNovels.None)).load(row, saved)
 
         (sent.captured as NovelFilterState.LnValues).values["genre"] shouldBe JsonPrimitive("x")
     }

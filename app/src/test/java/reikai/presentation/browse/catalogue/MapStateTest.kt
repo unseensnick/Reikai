@@ -18,7 +18,7 @@ class MapStateTest {
     fun `building a mapped view subscribes to nothing`() {
         val source = MutableStateFlow(1)
 
-        source.mapState { it * 2 }
+        val _ = source.mapState { it * 2 }
 
         source.subscriptionCount.value shouldBe 0
     }

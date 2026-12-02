@@ -149,7 +149,7 @@ internal fun lnImageHeaders(deviceUserAgent: String, site: String?, pluginHeader
         set("Accept", IMAGE_ACCEPT)
         if (!site.isNullOrBlank()) set("Referer", site)
         // A name or value no header can carry throws, and drops only that header.
-        pluginHeaders.forEach { (name, value) -> runCatching { set(name, value) } }
+        pluginHeaders.forEach { (name, value) -> val _ = runCatching { set(name, value) } }
     }.build()
 
 /**
@@ -172,6 +172,6 @@ internal fun iReaderImageHeaders(source: IReaderHttpSource): Headers {
     val requested = runCatching { source.getCoverRequest(source.baseUrl).second.headers.build() }.getOrNull()
         ?: return Headers.headersOf()
     return Headers.Builder().apply {
-        requested.forEach { name, values -> values.forEach { runCatching { add(name, it) } } }
+        requested.forEach { name, values -> values.forEach { val _ = runCatching { add(name, it) } } }
     }.build()
 }

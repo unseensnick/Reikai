@@ -32,7 +32,7 @@ class NovelBulkFavoriteViewModel(
     override suspend fun resolveBatchCategories(): BatchCategories = libraryAdder.resolveBatchCategories()
 
     override suspend fun addToLibrary(items: List<SelectedNovel>, categoryIds: List<Long>) {
-        items.forEach { libraryAdder.addToBatch(it.item, it.sourceId, categoryIds) }
+        items.forEach { val _ = libraryAdder.addToBatch(it.item, it.sourceId, categoryIds) }
     }
 
     override suspend fun isInLibrary(item: SelectedNovel): Boolean = libraryAdder.isInLibrary(item.item, item.sourceId)

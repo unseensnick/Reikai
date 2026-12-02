@@ -18,7 +18,7 @@ class MangaLibraryAdderFavoriteTest {
     fun `adding leaves the chapter flags the defaults just set`() = runTest {
         library.put(7L, favorite = false)
 
-        library.adder.favoriteFromBrowse(7L)
+        val _ = library.adder.favoriteFromBrowse(7L)
 
         library.updates.single().chapterFlags shouldBe null
     }
@@ -27,7 +27,7 @@ class MangaLibraryAdderFavoriteTest {
     fun `adding stamps when the manga joined the library`() = runTest {
         library.put(7L, favorite = false)
 
-        library.adder.favoriteFromBrowse(7L)
+        val _ = library.adder.favoriteFromBrowse(7L)
 
         library.rows.getValue(7L).favoriteAt shouldNotBe null
     }

@@ -92,7 +92,7 @@ class NovelChapterFinishTest {
     private suspend fun NovelChapterFinish.markedRead(): Set<Long> {
         finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         val ids = slot<List<Long>>()
-        coVerify { repo.setReadBulk(capture(ids), true) }
+        coVerify { val _ = repo.setReadBulk(capture(ids), true) }
         return ids.captured.toSet()
     }
 
@@ -124,7 +124,7 @@ class NovelChapterFinishTest {
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
 
-        coVerify(exactly = 1) { repo.setReadBulk(listOf(5L, 55L, 205L), true) }
+        coVerify(exactly = 1) { val _ = repo.setReadBulk(listOf(5L, 55L, 205L), true) }
     }
 
     @Test
@@ -132,7 +132,7 @@ class NovelChapterFinishTest {
         subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify { trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
     }
 
     /**
@@ -144,7 +144,7 @@ class NovelChapterFinishTest {
         subject(trackedChapterNumber = trunkNumbers()).finish(siblingCopy, listOf(1L, 2L), stitch) {}
         runCurrent()
 
-        coVerify { trackNovelChapter.await(any(), 2L, 5.0) }
+        coVerify { val _ = trackNovelChapter.await(any(), 2L, 5.0) }
     }
 
     @Test
@@ -212,7 +212,7 @@ class NovelChapterFinishTest {
         subject(trackStore = off).finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 0) { trackNovelChapter.await(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any()) }
     }
 
     @Test
@@ -242,10 +242,10 @@ class NovelChapterFinishTest {
         val finish = subject()
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
 
-        setNovelReadStatus.await(read = false, listOf(finished.copy(read = true)))
+        val _ = setNovelReadStatus.await(read = false, listOf(finished.copy(read = true)))
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 2) { trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify(exactly = 2) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
     }
 }

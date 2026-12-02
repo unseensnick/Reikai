@@ -100,7 +100,16 @@ abstract class EntryCoverViewModel<T : Any>(
 
     private fun saveCover(context: Context, cover: Any, forSharing: Boolean, then: suspend (Uri?) -> Unit) {
         val name = entry.value?.let(::coverName) ?: return
-        viewModelScope.savePictureOutliving(appScope, context, imageSaver, cover, name, folder = "", forSharing, then)
+        val _ = viewModelScope.savePictureOutliving(
+            appScope,
+            context,
+            imageSaver,
+            cover,
+            name,
+            folder = "",
+            forSharing,
+            then,
+        )
     }
 
     fun editCover(context: Context, data: Uri) {
@@ -121,7 +130,7 @@ abstract class EntryCoverViewModel<T : Any>(
 
     // On the app scope as Save is, so leaving the screen mid-write does not drop the cover change.
     private fun writeOutliving(context: Context, write: suspend () -> Unit) {
-        viewModelScope.launchOutliving(appScope, write = { runCatchingCancellable { write() } }) { result ->
+        val _ = viewModelScope.launchOutliving(appScope, write = { runCatchingCancellable { write() } }) { result ->
             result.onSuccess { notifyCoverUpdated(context) }.onFailure { notifyFailed(context, it) }
         }
     }

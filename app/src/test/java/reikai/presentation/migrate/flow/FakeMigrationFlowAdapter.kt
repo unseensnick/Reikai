@@ -63,6 +63,8 @@ class FakeMigrationFlowAdapter(
     override fun favorites(sourceKey: String): Flow<List<MigrationFavorite>> = flowOf(favorites)
     override fun readTuning() = tuning
     override fun persistTuning(tuning: MigrationTuning) = Unit
+
+    @IgnorableReturnValue
     override suspend fun loadEntries(ids: List<Long>) = entries.filter { it.id.rawId in ids }
 
     override suspend fun suggest(
@@ -74,12 +76,14 @@ class FakeMigrationFlowAdapter(
         return candidateFor(entry).takeUnless { entry.id in matchless }
     }
 
+    @IgnorableReturnValue
     override suspend fun candidates(entry: MigrationEntry, query: String, sourceKey: String): List<MigrationCandidate> {
         candidateQueries += query
         beforeCandidates(query)
         return listOf(candidateFor(entry))
     }
 
+    @IgnorableReturnValue
     override suspend fun resolve(candidate: MigrationCandidate) = onResolve(candidate)
     override suspend fun peekCounts(candidate: MigrationCandidate): MigrationCandidate? =
         peekLatestChapter?.let { candidate.copy(latestChapter = it) }
@@ -89,8 +93,11 @@ class FakeMigrationFlowAdapter(
     }
     override fun savedFlags(): Set<MigrationDataFlag> = emptySet()
     override fun persistFlags(flags: Set<MigrationDataFlag>) = Unit
+
+    @IgnorableReturnValue
     override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> = emptySet()
 
+    @IgnorableReturnValue
     override suspend fun migrate(
         entry: MigrationEntry,
         target: MigrationCandidate,

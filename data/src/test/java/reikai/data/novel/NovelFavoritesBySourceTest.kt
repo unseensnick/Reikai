@@ -26,10 +26,10 @@ class NovelFavoritesBySourceTest {
     fun setUp() = runTest {
         Database.Schema.create(driver).await()
         repository = NovelRepositoryImpl(DatabaseBindings.providesDatabase(driver))
-        repository.insert(novel("a", "beta", favoriteAt = 1L))
-        repository.insert(novel("a", "Alpha", favoriteAt = 1L))
-        repository.insert(novel("a", "Browsed", favoriteAt = null))
-        repository.insert(novel("b", "Other", favoriteAt = 1L))
+        val _ = repository.insert(novel("a", "beta", favoriteAt = 1L))
+        val _ = repository.insert(novel("a", "Alpha", favoriteAt = 1L))
+        val _ = repository.insert(novel("a", "Browsed", favoriteAt = null))
+        val _ = repository.insert(novel("b", "Other", favoriteAt = 1L))
     }
 
     @AfterEach

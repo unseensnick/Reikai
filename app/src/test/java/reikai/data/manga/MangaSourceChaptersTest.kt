@@ -41,7 +41,7 @@ class MangaSourceChaptersTest {
             coEvery { getChapterByMangaId(any(), any()) } returns emptyList()
             coEvery { updateFromRemote(any(), any(), any()) } answers { secondArg<List<Chapter>>().also { added = it } }
         }
-        SyncChaptersWithSource(
+        val _ = SyncChaptersWithSource(
             downloadManager = mockk(relaxed = true),
             downloadProvider = mockk(relaxed = true),
             chapterRepository = repository,

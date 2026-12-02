@@ -402,6 +402,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
 
     private fun rel(file: File) = file.relativeTo(root).invariantSeparatorsPath
 
+    @IgnorableReturnValue
     suspend fun open() {
         FakeSafProvider.install(context, root)
         FakeSafProvider.onCall = faults::onCall
@@ -414,9 +415,9 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         repeat(4) { index ->
             val series = "S${word()}"
             if (index % 2 == 0) {
-                repeat(2) { v -> repeat(2) { newChapter(listOf(series, "Vol ${v + 1}")) } }
+                repeat(2) { v -> repeat(2) { val _ = newChapter(listOf(series, "Vol ${v + 1}")) } }
             } else {
-                repeat(3) { newChapter(listOf(series)) }
+                repeat(3) { val _ = newChapter(listOf(series)) }
             }
             addSeriesRow(series)
         }
@@ -445,6 +446,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
     /**
      * Runs steps 0 until [steps], leaving out those not in [keep], and answers the first broken invariant.
      */
+    @IgnorableReturnValue
     suspend fun run(steps: Int, keep: Set<Int>? = null): WorldFailure? {
         for (step in 0 until steps) {
             if (keep != null && step !in keep) continue
@@ -485,7 +487,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         pending.clear()
         combines.clear()
         // Whatever the dead process still ran dies at its next call, before anything new starts.
-        runCatching { app.settle() }
+        val _ = runCatching { app.settle() }
         app.scope.cancel()
         app.retryScope.cancel()
         faults.dead = false
@@ -1092,6 +1094,8 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         val n = ++counter
         val old = File(downloads, "Old$n").apply { mkdirs() }
         val new = File(downloads, "New$n").apply { mkdirs() }
+
+        @IgnorableReturnValue
         fun chapter(dir: File, name: String) = File(dir, name).apply { mkdirs() }.let { folder ->
             repeat(2) { page -> File(folder, "00$page.jpg").writeText(token().also { loose += it }) }
         }

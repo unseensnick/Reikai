@@ -1048,7 +1048,9 @@ open class WebGpuViewer(
             onTap = { offset ->
                 // RK --> a zone-only layout leaves the rest to the page, where a failure's Retry still answers
                 when (activity.tapAction(offset)) {
-                    null -> retryFailuresOnScreen(onlyNew = false)
+                    null -> {
+                        val _ = retryFailuresOnScreen(onlyNew = false)
+                    }
                     ViewerNavigation.Action.MENU -> if (!retryFailuresOnScreen(onlyNew = true)) activity.toggleMenu()
                     ViewerNavigation.Action.FORWARD -> moveForward()
                     ViewerNavigation.Action.BACKWARD -> moveBackward()

@@ -124,7 +124,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
 
     override suspend fun doWork(): Result {
-        Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
+        val _ = Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
         // RK: graph.inject moved to init
         // RK: the run gate is shared with the novel and gallery updaters, in LibraryUpdateSchedule.kt
         val restrictions = libraryPreferences.autoUpdateDeviceRestrictions.get()
@@ -195,7 +195,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         ).endInclusive
 
         // RK: the delegated nHentai ids are set when the extension scan lands, so a fresh process waits for it.
-        sourceManager.getAll()
+        val _ = sourceManager.getAll()
         mangaToUpdate = listToUpdate
             // RK -->
             // Adult galleries (E-Hentai / ExHentai / Pururin, plus delegated nHentai) are skipped

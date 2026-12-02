@@ -516,7 +516,7 @@ class LibraryEngineTest {
         val assembled = engineOver(listOf(provider), categories = listOf(reading)).assembled.filterNotNull().first()
         val reader = Thread.currentThread().name.substringBefore(" @")
 
-        assembled.itemsFor(assembled.buckets.single())
+        val _ = assembled.itemsFor(assembled.buckets.single())
 
         (overlaidOn.isNotEmpty() to overlaidOn.none { it == reader }) shouldBe (true to true)
     }

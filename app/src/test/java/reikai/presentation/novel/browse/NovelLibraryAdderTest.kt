@@ -100,7 +100,7 @@ class NovelLibraryAdderTest {
         val setNovelCategories = mockk<SetNovelCategories>(relaxed = true)
         val repository = repositoryStub()
 
-        adder(
+        val _ = adder(
             userCategories = listOf(category(3L)),
             defaultCategoryId = -1,
             setNovelCategories = setNovelCategories,
@@ -109,7 +109,7 @@ class NovelLibraryAdderTest {
         ).addToLibrary(item, sourceId = "src")
 
         coVerify(exactly = 0) {
-            repository.insertOrGet(any())
+            val _ = repository.insertOrGet(any())
             updateNovel.awaitUpdateFavorite(any(), any())
             setNovelCategories.await(any(), any())
         }
@@ -131,7 +131,7 @@ class NovelLibraryAdderTest {
         }
         val setNovelCategories = mockk<SetNovelCategories>(relaxed = true)
 
-        adder(setNovelCategories = setNovelCategories, updateNovel = updateNovel)
+        val _ = adder(setNovelCategories = setNovelCategories, updateNovel = updateNovel)
             .confirmCategories(item, "src", listOf(3L))
 
         coVerifyOrder {
@@ -145,7 +145,7 @@ class NovelLibraryAdderTest {
         val updateNovel = mockk<UpdateNovel>(relaxed = true)
         val setNovelCategories = mockk<SetNovelCategories>(relaxed = true)
 
-        adder(
+        val _ = adder(
             userCategories = listOf(category(3L)),
             defaultCategoryId = -1,
             setNovelCategories = setNovelCategories,
@@ -162,7 +162,7 @@ class NovelLibraryAdderTest {
     fun `an already favorited row is not re-favorited, which would reset its add date`() = runTest {
         val updateNovel = mockk<UpdateNovel>(relaxed = true)
 
-        adder(alreadyFavorite = true, updateNovel = updateNovel).favoriteForAdd(1L)
+        val _ = adder(alreadyFavorite = true, updateNovel = updateNovel).favoriteForAdd(1L)
 
         coVerify(exactly = 0) { updateNovel.awaitUpdateFavorite(any(), any()) }
     }

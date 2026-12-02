@@ -105,7 +105,7 @@ class MigrateNovelUseCase(
             // target whose chapter list could not be brought up to date would carry read state onto
             // whatever stale rows happen to be there. The row's retry is the recovery path.
             if (!skipTargetRefresh) {
-                refreshNovelFromSource(
+                val _ = refreshNovelFromSource(
                     target,
                     targetSource,
                     novelChapterRepository,

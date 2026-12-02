@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 
 /** Raw SQL against a test database, for seeding and reading what no repository query covers. */
+@IgnorableReturnValue
 internal suspend fun JdbcSqliteDriver.exec(sql: String) {
     execute(null, sql, 0).await()
 }

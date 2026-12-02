@@ -17,7 +17,7 @@ class NovelDocumentGateTest {
     @Test
     fun `a report from the new document is heard once it reports ready`() {
         val token = gate.open()
-        gate.markReady(token)
+        val _ = gate.markReady(token)
 
         gate.admitsReport(token) shouldBe true
     }
@@ -32,8 +32,8 @@ class NovelDocumentGateTest {
     @Test
     fun `the replaced document is not heard after the next load begins`() {
         val old = gate.open()
-        gate.markReady(old)
-        gate.open()
+        val _ = gate.markReady(old)
+        val _ = gate.open()
 
         gate.admitsReport(old) shouldBe false
     }
@@ -42,7 +42,7 @@ class NovelDocumentGateTest {
     fun `the replaced document's ready does not open the gate for the new one`() {
         val old = gate.open()
         val new = gate.open()
-        gate.markReady(old)
+        val _ = gate.markReady(old)
 
         gate.admitsReport(new) shouldBe false
     }
@@ -51,7 +51,7 @@ class NovelDocumentGateTest {
     @Test
     fun `the replaced document is not heard once the new one is ready`() {
         val old = gate.open()
-        gate.markReady(gate.open())
+        val _ = gate.markReady(gate.open())
 
         gate.admitsReport(old) shouldBe false
     }
@@ -59,7 +59,7 @@ class NovelDocumentGateTest {
     @Test
     fun `a reader call from the replaced document is not heard`() {
         val old = gate.open()
-        gate.open()
+        val _ = gate.open()
 
         gate.admitsReaderCall(old) shouldBe false
     }
@@ -67,7 +67,7 @@ class NovelDocumentGateTest {
     @Test
     fun `a closed gate hears no report from the document it had`() {
         val t = gate.open()
-        gate.markReady(t)
+        val _ = gate.markReady(t)
         gate.close()
 
         gate.admitsReport(t) shouldBe false
@@ -76,7 +76,7 @@ class NovelDocumentGateTest {
     @Test
     fun `a closed gate hears no reader call from the document it had`() {
         val t = gate.open()
-        gate.markReady(t)
+        val _ = gate.markReady(t)
         gate.close()
 
         gate.admitsReaderCall(t) shouldBe false
@@ -93,7 +93,7 @@ class NovelDocumentGateTest {
     @Test
     fun `a closed gate is not ready`() {
         val t = gate.open()
-        gate.markReady(t)
+        val _ = gate.markReady(t)
         gate.close()
 
         gate.isReady shouldBe false

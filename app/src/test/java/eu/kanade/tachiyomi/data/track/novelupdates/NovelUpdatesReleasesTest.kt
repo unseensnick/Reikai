@@ -99,29 +99,29 @@ class NovelUpdatesReleasesTest {
     @Test
     fun `a run of reads of one series asks the site for its releases once`() = runTest {
         val site = Site(listOf(release("11", "c1"), release("12", "c2")))
-        pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
-        pickRelease(2.0, emptySet(), pickFrom(site, "7"), numberOf)
+        val _ = pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
+        val _ = pickRelease(2.0, emptySet(), pickFrom(site, "7"), numberOf)
         site.asked shouldBe listOf("7")
     }
 
     @Test
     fun `a release posted since the list was held is found by asking again`() = runTest {
         val site = Site(listOf(release("11", "c1")), listOf(release("11", "c1"), release("12", "c2")))
-        pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
+        val _ = pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
         pickRelease(2.0, emptySet(), pickFrom(site, "7"), numberOf) shouldBe "12"
     }
 
     @Test
     fun `a number the site has no release for asks it once, not twice`() = runTest {
         val site = Site(listOf(release("11", "c1")))
-        pickRelease(3.0, emptySet(), pickFrom(site, "7"), numberOf)
+        val _ = pickRelease(3.0, emptySet(), pickFrom(site, "7"), numberOf)
         site.asked shouldBe listOf("7")
     }
 
     @Test
     fun `another series asks for its own releases`() = runTest {
         val site = Site(listOf(release("11", "c1")), listOf(release("81", "c1")))
-        pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
+        val _ = pickRelease(1.0, emptySet(), pickFrom(site, "7"), numberOf)
         pickRelease(1.0, emptySet(), pickFrom(site, "8"), numberOf) shouldBe "81"
     }
 

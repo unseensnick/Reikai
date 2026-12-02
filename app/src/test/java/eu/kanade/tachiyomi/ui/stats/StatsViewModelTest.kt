@@ -84,7 +84,7 @@ class StatsViewModelTest {
     fun `a refresh shows the library as it is now`() = runTest {
         val model = viewModel()
         model.refresh()
-        model.awaitTitles(1)
+        val _ = model.awaitTitles(1)
         load = { library(2) }
 
         model.refresh()
@@ -96,7 +96,7 @@ class StatsViewModelTest {
     fun `a refresh keeps the last figures on screen while it loads`() = runTest {
         val model = viewModel()
         model.refresh()
-        model.awaitTitles(1)
+        val _ = model.awaitTitles(1)
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<StatsLibrary>()
         load = {

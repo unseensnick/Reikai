@@ -70,7 +70,9 @@ class MergedHiddenResumeConformanceTest {
         runTest {
             when (type) {
                 ContentType.MANGA -> mangaResume() shouldBe OWNER_COPY
-                else -> novelResume()
+                else -> {
+                    val _ = novelResume()
+                }
             }
         }
 

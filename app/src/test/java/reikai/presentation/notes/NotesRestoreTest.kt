@@ -92,7 +92,7 @@ class NotesRestoreTest(private val editor: Editor) {
         mangaId = db.insert(Manga.create().copy(source = 1L, url = "/m/1", title = "One"))
         val novel = novels.insertOrGet(Novel.create().copy(source = LocalNovelSource.ID, url = SERIES, title = "One"))!!
         novelId = novel.id
-        novelChapters.insert(
+        val _ = novelChapters.insert(
             NovelChapter(
                 id = 0,
                 novelId = novelId,
@@ -162,7 +162,9 @@ class NotesRestoreTest(private val editor: Editor) {
     private fun write(notes: String) = runTest {
         when (editor) {
             Editor.MANGA -> UpdateMangaNotes(db.mangas)(mangaId, notes)
-            Editor.NOVEL -> novels.update(NovelUpdate(novelId) { this.notes = notes })
+            Editor.NOVEL -> {
+                val _ = novels.update(NovelUpdate(novelId) { this.notes = notes })
+            }
             Editor.VOLUME -> volumes.setNotes(StoredType.NOVELS, SERIES, BOOK, notes)
         }
     }

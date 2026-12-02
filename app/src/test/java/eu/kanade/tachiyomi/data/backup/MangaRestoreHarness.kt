@@ -137,6 +137,7 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
     }
 
     /** Stores [manga] as the device's copy and returns its id. */
+    @IgnorableReturnValue
     suspend fun insert(manga: Manga): Long = database.mangaQueries.insertReturningId(
         sourceId = manga.source,
         remoteUrl = manga.url,
@@ -161,6 +162,7 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
     ).awaitAsOne()
 
     /** Stores [chapter] on the device and returns it with its id. */
+    @IgnorableReturnValue
     suspend fun insert(
         chapter: Chapter,
     ): Chapter = chapters.updateFromRemote(emptyList(), listOf(chapter), emptyList()).single()

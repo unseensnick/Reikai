@@ -94,7 +94,7 @@ class MdList(
             }
 
             if (remoteTrack.score != track.score) {
-                mdex.updateRating(track)
+                val _ = mdex.updateRating(track)
             }
 
             track

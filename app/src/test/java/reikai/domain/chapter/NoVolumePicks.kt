@@ -11,5 +11,6 @@ object NoVolumePicks : VolumePickRepository {
 
     override suspend fun loadedPicks(type: StoredType) = emptyMap<Long, String>()
 
+    @IgnorableReturnValue
     override suspend fun restore(type: StoredType, series: String, key: String) = Unit
 }

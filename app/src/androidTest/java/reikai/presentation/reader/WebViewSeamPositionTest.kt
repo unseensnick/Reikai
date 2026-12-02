@@ -156,7 +156,7 @@ class WebViewSeamPositionTest {
 
     /** Puts the marker in the middle of the screen, which is where a reader's line actually sits. */
     private fun scrollMarkerToMidScreen() {
-        eval(
+        val _ = eval(
             "var m = document.getElementById('marker');" +
                 "var top = m.getBoundingClientRect().top + window.scrollY;" +
                 "window.scrollTo(0, Math.round(top - window.innerHeight / 2));" +
@@ -173,7 +173,7 @@ class WebViewSeamPositionTest {
      * Reading scrollHeight forces the pending layout, so the difference is exact.
      */
     private fun prepend(height: Int, compensate: Boolean) {
-        eval(
+        val _ = eval(
             "var oldHeight = document.body.scrollHeight;" +
                 "var oldScrollY = window.scrollY;" +
                 "var d = document.createElement('div');" +
@@ -190,7 +190,7 @@ class WebViewSeamPositionTest {
 
     /** Grows the already-inserted chapter to its real height, which is what a late layout does. */
     private fun growPrepended(to: Int, compensate: Boolean) {
-        eval(
+        val _ = eval(
             "var oldHeight = document.body.scrollHeight;" +
                 "var oldScrollY = window.scrollY;" +
                 "document.querySelector('[data-id=previous]').style.height = '${to}px';" +
@@ -202,7 +202,7 @@ class WebViewSeamPositionTest {
     }
 
     private fun append(height: Int) {
-        eval(
+        val _ = eval(
             "var d = document.createElement('div');" +
                 "d.className = 'chapter'; d.setAttribute('data-id','after');" +
                 "d.style.height = '${height}px';" +
@@ -213,7 +213,7 @@ class WebViewSeamPositionTest {
     }
 
     private fun evictFirst(compensate: Boolean) {
-        eval(
+        val _ = eval(
             "var oldHeight = document.body.scrollHeight;" +
                 "var oldScrollY = window.scrollY;" +
                 "var first = document.getElementById('container').firstElementChild;" +
@@ -281,7 +281,7 @@ class WebViewSeamPositionTest {
     fun prependWhileNearTopOfDocument() {
         fun driftAt(offset: Int, compensate: Boolean): Int {
             load(document())
-            eval("window.scrollTo(0, $offset); return 'ok'")
+            val _ = eval("window.scrollTo(0, $offset); return 'ok'")
             settle()
             val before = markerTop()
             prepend(CHAPTER_PX, compensate = compensate)
@@ -293,7 +293,7 @@ class WebViewSeamPositionTest {
         }
 
         val offsets = listOf(0, 1, 50, 400)
-        offsets.forEach { driftAt(it, compensate = false) }
+        offsets.forEach { val _ = driftAt(it, compensate = false) }
         val bad = offsets.associateWith { driftAt(it, compensate = true) }.filterValues { abs(it) > FREE }
         assertTrue("a compensated prepend moved the reader at scroll offsets $bad", bad.isEmpty())
     }
@@ -311,13 +311,13 @@ class WebViewSeamPositionTest {
         loadReal()
         scrollMarkerToMidScreenInstantly()
         val beforeAppend = markerTop()
-        insertReal(atStart = false)
+        val _ = insertReal(atStart = false)
         val appendDrift = (markerTop() - beforeAppend).roundToInt()
         Log.i(TAG, "real/append: drift=$appendDrift")
         assertTrue("appending below the reader moved it by $appendDrift px", abs(appendDrift) <= FREE)
 
         val beforePrepend = markerTop()
-        insertReal(atStart = true)
+        val _ = insertReal(atStart = true)
         val prependDrift = (markerTop() - beforePrepend).roundToInt()
         Log.i(TAG, "real/prepend: drift=$prependDrift")
         assertTrue("prepending above the reader moved it by $prependDrift px", abs(prependDrift) <= FREE)
@@ -333,7 +333,7 @@ class WebViewSeamPositionTest {
             loadReal()
             scrollInstantlyTo(offset.toDouble())
             val before = markerTop()
-            insertReal(atStart = true)
+            val _ = insertReal(atStart = true)
             val drift = (markerTop() - before).roundToInt()
             Log.i(TAG, "real/prepend/near-top: scrollY=$offset drift=$drift")
             drift
@@ -348,11 +348,11 @@ class WebViewSeamPositionTest {
     @Test
     fun theRealDocumentHoldsItsPlaceWhenASeamAboveIsHidden() {
         loadReal()
-        insertReal(atStart = true)
+        val _ = insertReal(atStart = true)
         scrollMarkerToMidScreenInstantly()
         val before = markerTop()
         // The seam the prepend drew introduces the opening chapter, which loadReal builds as 1.
-        eval("window.rkReader.setSeam('1', null); return 'ok'")
+        val _ = eval("window.rkReader.setSeam('1', null); return 'ok'")
         settle()
         val drift = (markerTop() - before).roundToInt()
         Log.i(TAG, "real/seam-hidden: drift=$drift")
@@ -372,13 +372,15 @@ class WebViewSeamPositionTest {
         val drifts = listOf(false, true).associateWith { evict ->
             loadReal()
             val above = insertReal(atStart = true)
-            insertReal(atStart = false)
+            val _ = insertReal(atStart = false)
             scrollMarkerToMidScreenInstantly()
             val before = markerTop()
             val step = evalDouble("return Math.round(window.innerHeight * 0.75)")
-            eval("window.rkReader.scrollSmoothlyBy($step); return 'ok'")
+            val _ = eval("window.rkReader.scrollSmoothlyBy($step); return 'ok'")
             Thread.sleep(80)
-            if (evict) eval("window.rkReader.evictChapter('$above'); return 'ok'")
+            if (evict) {
+                val _ = eval("window.rkReader.evictChapter('$above'); return 'ok'")
+            }
             Thread.sleep(900)
             settle()
             val drift = (markerTop() - (before - step)).roundToInt()
@@ -393,13 +395,13 @@ class WebViewSeamPositionTest {
     @Test
     fun aChapterArrivingAboveMidScrollDoesNotMoveTheReader() {
         loadReal()
-        insertReal(atStart = true)
+        val _ = insertReal(atStart = true)
         scrollMarkerToMidScreenInstantly()
         val before = markerTop()
         val step = evalDouble("return Math.round(window.innerHeight * 0.75)")
-        eval("window.rkReader.scrollSmoothlyBy(-$step); return 'ok'")
+        val _ = eval("window.rkReader.scrollSmoothlyBy(-$step); return 'ok'")
         Thread.sleep(80)
-        insertReal(atStart = true)
+        val _ = insertReal(atStart = true)
         Thread.sleep(900)
         settle()
         val drift = (markerTop() - (before + step)).roundToInt()
@@ -429,7 +431,7 @@ class WebViewSeamPositionTest {
             ) >
                 0,
         )
-        eval("window.rkReader.evictChapter('$above'); return 'ok'")
+        val _ = eval("window.rkReader.evictChapter('$above'); return 'ok'")
         settle()
         val drift = (markerTop() - before).roundToInt()
         Log.i(TAG, "real/evict-above-nothing-below drift=$drift")
@@ -474,7 +476,7 @@ class WebViewSeamPositionTest {
      * seek asks for an instant scroll for the same reason.
      */
     private fun scrollInstantlyTo(y: Double) {
-        eval("window.scrollTo({ top: $y, behavior: 'instant' }); return 'ok'")
+        val _ = eval("window.scrollTo({ top: $y, behavior: 'instant' }); return 'ok'")
         settle()
     }
 
@@ -494,7 +496,7 @@ class WebViewSeamPositionTest {
         val id = if (atStart) -(++insertedChapters) else 100 + insertedChapters++
         val before = evalDouble("return document.querySelectorAll('.rk-chapter').length")
         // With a seam, as the viewport sends every insert once the document holds a chapter.
-        eval(
+        val _ = eval(
             "window.rkReader.$verb('$id', '${chapterBody(marker = false)}', null, " +
                 "{ finished: { title: 'Above', downloaded: false }, next: { title: 'Below', downloaded: false } });" +
                 " return 'ok'",

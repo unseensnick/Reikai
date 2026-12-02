@@ -174,7 +174,7 @@ class ResolveNovelLinkTest {
     @Test
     fun `a chapter link's refresh moves the download of a chapter the source retitled`() = runTest {
         val novel = stored("/novel/1")
-        chapters.insert(
+        val _ = chapters.insert(
             NovelChapter(
                 id = -1L, novelId = novel.id, url = "/c/1", name = "Old", read = false, bookmark = false,
                 lastTextProgress = 0L, chapterNumber = 1.0, sourceOrder = 0L,
@@ -189,7 +189,7 @@ class ResolveNovelLinkTest {
             },
         )
 
-        resolver(source).byHook(LINK)
+        val _ = resolver(source).byHook(LINK)
 
         coVerify { downloads.renameChapter(any(), match { it.name == "Old" }, match { it.name == "New" }) }
     }
@@ -219,10 +219,10 @@ class ResolveNovelLinkTest {
     fun `a guess after a stored-row miss does not match the link again`() = runTest {
         val source = FakeSource("a")
         val resolver = resolver(source)
-        resolver.byStoredRow(LINK)
+        val _ = resolver.byStoredRow(LINK)
         val addressed = source.resolves
 
-        resolver.byGuess(LINK)
+        val _ = resolver.byGuess(LINK)
 
         source.resolves shouldBe addressed
     }
@@ -236,7 +236,7 @@ class ResolveNovelLinkTest {
 
     @Test
     fun `a stored row is not guessed again`() = runTest {
-        stored("/novel/1")
+        val _ = stored("/novel/1")
 
         resolver(FakeSource("a")).byGuess(LINK) shouldBe null
     }
@@ -248,7 +248,7 @@ class ResolveNovelLinkTest {
 
     @Test
     fun `a guessed novel is stored outside the library`() = runTest {
-        resolver(FakeSource("a")).byGuess(LINK)
+        val _ = resolver(FakeSource("a")).byGuess(LINK)
 
         novels.getByUrlAndSource("novel/1", "a")!!.favorite shouldBe false
     }
@@ -380,9 +380,9 @@ class ResolveNovelLinkTest {
     fun `text that is not a link never loads the sources`() = runTest {
         val resolver = resolver(FakeSource("a"))
 
-        resolver.byHook("mother of learning")
-        resolver.byStoredRow("mother of learning")
-        resolver.byGuess("mother of learning")
+        val _ = resolver.byHook("mother of learning")
+        val _ = resolver.byStoredRow("mother of learning")
+        val _ = resolver.byGuess("mother of learning")
 
         loads shouldBe 0
     }
@@ -391,9 +391,9 @@ class ResolveNovelLinkTest {
     fun `the sources load once for every tier`() = runTest {
         val resolver = resolver(FakeSource("a"))
 
-        resolver.byHook(LINK)
-        resolver.byStoredRow(LINK)
-        resolver.byGuess(LINK)
+        val _ = resolver.byHook(LINK)
+        val _ = resolver.byStoredRow(LINK)
+        val _ = resolver.byGuess(LINK)
 
         loads shouldBe 1
     }

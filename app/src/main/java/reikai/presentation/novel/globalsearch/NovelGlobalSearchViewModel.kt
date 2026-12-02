@@ -57,7 +57,7 @@ class NovelGlobalSearchViewModel(
     suspend fun searchableSources(pinnedOnly: Boolean): List<NovelSource> {
         // Plugins load in the background and the registry answers "missing" for every source until
         // that finishes, so resolving the set any earlier searches nothing at all.
-        runCatchingCancellable { installer.ensureLoaded() }
+        val _ = runCatchingCancellable { installer.ensureLoaded() }
         val pinned = sourcePreferences.pinnedNovelSources.get()
         return getEnabledNovelSources.get().filter { !pinnedOnly || it.id in pinned }
     }

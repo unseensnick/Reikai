@@ -106,7 +106,7 @@ class GalleryAdder(
 
             if (fav) {
                 // A refused write is a failure: the batch add counts every success as added
-                libraryAdder.addWithoutAsking(manga.id)
+                val _ = libraryAdder.addWithoutAsking(manga.id)
                     ?: return GalleryAddEvent.Fail.Error(
                         url,
                         context.stringResource(MR.strings.gallery_adder_not_added, url),

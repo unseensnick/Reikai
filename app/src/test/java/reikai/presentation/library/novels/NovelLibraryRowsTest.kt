@@ -77,7 +77,7 @@ class NovelLibraryRowsTest {
         registered.value = listOf(otherPlugin)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { sourceManager.identityOf(SOURCE) }
+        coVerify(exactly = 1) { val _ = sourceManager.identityOf(SOURCE) }
     }
 
     @Test
@@ -89,7 +89,7 @@ class NovelLibraryRowsTest {
         registered.value = listOf(plugin)
         advanceUntilIdle()
 
-        verify(exactly = 1) { downloadCache.getDownloadCount(any()) }
+        verify(exactly = 1) { val _ = downloadCache.getDownloadCount(any()) }
     }
 
     /** Its badge reads Generic before and after, so only its registering can tell the rows to re-read its name. */

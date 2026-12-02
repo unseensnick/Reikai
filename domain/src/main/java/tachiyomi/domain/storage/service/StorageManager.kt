@@ -52,10 +52,10 @@ class StorageManager(
             .distinctUntilChanged()
             .onEach { uri ->
                 baseDirLazy = lazyOf(getBaseDir(uri))
-                baseDir?.let { parent ->
+                val _ = baseDir?.let { parent ->
                     // RK --> made only past a trusted listing, since a failed lookup would make "downloads (1)"
-                    parent.findOrMakeFolder(context, AUTOMATIC_BACKUPS_PATH)
-                    parent.findOrMakeFolder(context, LOCAL_SOURCE_PATH)
+                    val _ = parent.findOrMakeFolder(context, AUTOMATIC_BACKUPS_PATH)
+                    val _ = parent.findOrMakeFolder(context, LOCAL_SOURCE_PATH)
                     parent.findOrMakeFolder(context, DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
@@ -65,7 +65,7 @@ class StorageManager(
                     parent.findOrMakeFolder(context, NOVEL_DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
-                    parent.findOrMakeFolder(context, FONTS_PATH)
+                    val _ = parent.findOrMakeFolder(context, FONTS_PATH)
                     parent.findOrMakeFolder(context, LOCAL_NOVELS_PATH)
                     // RK <--
                 }

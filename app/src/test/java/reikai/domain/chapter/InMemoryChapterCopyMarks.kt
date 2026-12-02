@@ -20,6 +20,7 @@ class InMemoryChapterCopyMarks : ChapterCopyMarkRepository {
         }
     }
 
+    @IgnorableReturnValue
     override suspend fun restore(type: StoredType, marks: List<ChapterCopyMark>) {
         byType.getValue(type).update { current ->
             marks.fold(current) { acc, m ->

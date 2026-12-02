@@ -516,7 +516,7 @@ class NovelDetailsViewModel(
             isRefreshing.value = true
         }
         try {
-            runCatchingCancellable { installer.ensureLoaded() }
+            val _ = runCatchingCancellable { installer.ensureLoaded() }
             val lookup = sourceManager.get(opened.source)?.let(SourceLookup::Resolved) ?: SourceLookup.Missing
             anchorSource.value = lookup
             if (fetches && lookup is SourceLookup.Resolved) firstFetch(lookup.source)
@@ -625,7 +625,7 @@ class NovelDetailsViewModel(
         }
         val members = ids.toList().mapNotNull { novelRepo.getById(it) }
         memberSources = members.associate { it.id to it.source }
-        runCatchingCancellable { installer.ensureLoaded() }
+        val _ = runCatchingCancellable { installer.ensureLoaded() }
         val resolved = HashMap<Long, NovelSource>()
         val chips = mutableListOf<EntryMergeSource>()
         for (novel in members) {
@@ -1189,7 +1189,7 @@ class NovelDetailsViewModel(
      */
     fun addToExistingGroup(selectedIds: List<Long>) {
         val novel = (state.value as? NovelDetailsState.Loaded)?.novel ?: return
-        appScope.launch { novelLibraryAdder.addToExistingGroup(novel.id, selectedIds) }
+        appScope.launch { val _ = novelLibraryAdder.addToExistingGroup(novel.id, selectedIds) }
     }
 
     // A picker defers both writes to applyCategories, so backing out adds nothing.
@@ -1217,7 +1217,7 @@ class NovelDetailsViewModel(
      */
     fun applyCategories(categoryIds: List<Long>) {
         val novel = (state.value as? NovelDetailsState.Loaded)?.novel ?: return
-        appScope.launch { novelLibraryAdder.confirmAddCategories(novel.id, categoryIds) }
+        appScope.launch { val _ = novelLibraryAdder.confirmAddCategories(novel.id, categoryIds) }
         dismissDialog()
     }
 
@@ -1457,7 +1457,7 @@ class NovelDetailsViewModel(
 
     // On the app scope, as the read state's write is, so closing the page right after cannot drop it.
     fun bookmarkSelected(bookmark: Boolean) = withSelection { chapters ->
-        appScope.launch { chapterRepo.setBookmarkBulk(expandToGroup(chapters).map { it.id }, bookmark) }.join()
+        appScope.launch { val _ = chapterRepo.setBookmarkBulk(expandToGroup(chapters).map { it.id }, bookmark) }.join()
     }
 
     /** Mark every chapter the list shows before the earliest selected one read, across all fetched pages
@@ -1507,7 +1507,7 @@ class NovelDetailsViewModel(
         val marks = (state.value as? NovelDetailsState.Loaded)?.marks ?: GroupMarks.NONE
         val target = !marks.isBookmarked(chapter.id, chapter.bookmark)
         // On the app scope, as the read state's write is, so closing the page right after cannot drop it.
-        appScope.launchIO { chapterRepo.setBookmarkBulk(expandToGroup(listOf(chapter)).map { it.id }, target) }
+        appScope.launchIO { val _ = chapterRepo.setBookmarkBulk(expandToGroup(listOf(chapter)).map { it.id }, target) }
     }
 
     fun markChapterRead(chapter: NovelChapter, read: Boolean) = setRead(listOf(chapter), read)
@@ -1543,7 +1543,7 @@ class NovelDetailsViewModel(
         trackerManager = trackerManager,
         trackPreferences = trackPreferences,
         expandToGroup = { expandToGroup(it) },
-        writeRead = { chapters, read -> setNovelReadStatus.await(read, chapters) },
+        writeRead = { chapters, read -> val _ = setNovelReadStatus.await(read, chapters) },
         trackedNumbers = { trackedChapterNumber.ofNovels(it) },
         refresh = { refreshNovelTracks.await(it) },
         lastReadPerTracker = { id ->

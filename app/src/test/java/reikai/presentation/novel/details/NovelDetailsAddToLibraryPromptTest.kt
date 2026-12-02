@@ -45,7 +45,7 @@ class NovelDetailsAddToLibraryPromptTest {
             model.onChapterDownloadAction(first, ChapterDownloadAction.START)
             model.awaitSnackbar().dismiss()
             model.toggleChapterBookmark(first)
-            model.awaitLoaded { loaded -> loaded.chapters.any { it.id == first.id && it.bookmark } }
+            val _ = model.awaitLoaded { loaded -> loaded.chapters.any { it.id == first.id && it.bookmark } }
             model.onChapterDownloadAction(second, ChapterDownloadAction.START)
             advanceTimeBy(PROMPT_WINDOW_MS)
             runCurrent()

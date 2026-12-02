@@ -34,13 +34,17 @@ suspend fun checkUpdateEntry(
     progress {
         outcome = try {
             check()
-            if (trackErrors) runCatchingCancellable { clearError() }
+            if (trackErrors) {
+                val _ = runCatchingCancellable { clearError() }
+            }
             EntryCheck.Checked
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
             e.logcat(LogPriority.ERROR, e)
             val message = failureMessage(e)
-            if (trackErrors) runCatchingCancellable { recordError(message) }
+            if (trackErrors) {
+                val _ = runCatchingCancellable { recordError(message) }
+            }
             EntryCheck.Failed(message)
         }
     }

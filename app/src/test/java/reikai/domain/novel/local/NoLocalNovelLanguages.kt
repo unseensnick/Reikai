@@ -10,5 +10,6 @@ object NoLocalNovelLanguages : LocalNovelLanguageRepository {
 
     override suspend fun getAll() = emptyMap<String, String>()
 
+    @IgnorableReturnValue
     override suspend fun get(url: String): String? = null
 }

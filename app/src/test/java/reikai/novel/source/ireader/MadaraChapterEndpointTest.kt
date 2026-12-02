@@ -28,14 +28,14 @@ class MadaraChapterEndpointTest {
     @Test
     fun `a chapter list the site answers is left alone`() {
         val site = Site(adminAjaxCode = 200)
-        call(site, ask())
+        val _ = call(site, ask())
         site.asked shouldBe listOf("POST https://site.example/wp-admin/admin-ajax.php")
     }
 
     @Test
     fun `another ajax request is not touched`() {
         val site = Site()
-        call(site, ask(action = "something_else"))
+        val _ = call(site, ask(action = "something_else"))
         site.asked shouldBe listOf("POST https://site.example/wp-admin/admin-ajax.php")
     }
 
@@ -48,14 +48,14 @@ class MadaraChapterEndpointTest {
     @Test
     fun `a post id the site does not redirect names no novel to ask`() {
         val site = Site(redirects = false)
-        call(site, ask())
+        val _ = call(site, ask())
         site.asked.size shouldBe 2
     }
 
     @Test
     fun `a site in a subfolder is asked for the post below it`() {
         val site = Site(root = "/blog/")
-        call(site, ask(url = "https://site.example/blog/wp-admin/admin-ajax.php"))
+        val _ = call(site, ask(url = "https://site.example/blog/wp-admin/admin-ajax.php"))
         site.asked[1] shouldBe "HEAD https://site.example/blog/?p=42"
     }
 
@@ -74,7 +74,7 @@ class MadaraChapterEndpointTest {
     @Test
     fun `a site in a subfolder asking the chapters route is asked for the post below its root`() {
         val site = Site(root = "/blog/")
-        call(site, ask(url = "https://site.example/blog/ajax/chapters/"))
+        val _ = call(site, ask(url = "https://site.example/blog/ajax/chapters/"))
         site.asked[1] shouldBe "HEAD https://site.example/blog/?p=42"
     }
 

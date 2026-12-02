@@ -117,7 +117,7 @@ class DetailsGapConformanceTest {
             listOf(9, 10, 12).forEach { harness.chapter(novelId, it.toDouble(), page = "2") }
             harness.chapter(novelId, 11.0, page = "3")
             val model = harness.openDetails(novelId)
-            loadedWhere(model) { it.pages.size == 3 && it.sourceName == SOURCE }
+            val _ = loadedWhere(model) { it.pages.size == 3 && it.sourceName == SOURCE }
             model.selectPage(1)
             val page = loadedWhere(model) { it.pageIndex == 1 && it.chapters.size == 3 }
             page.chapterListEntries.filterIsInstance<NovelChapterListEntry.Missing>().map { it.count } to

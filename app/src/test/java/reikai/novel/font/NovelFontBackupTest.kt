@@ -46,7 +46,7 @@ class NovelFontBackupTest {
         val after = tmp.newFolder("after")
         preferences.readerFontFamily().set(".Literata.ttf")
 
-        manager(after).restore(".Literata.ttf", FONT)
+        val _ = manager(after).restore(".Literata.ttf", FONT)
 
         after.list()!!.toList() to preferences.readerFontFamily().get() shouldBe
             (listOf(".Literata.ttf") to ".Literata.ttf")
@@ -57,7 +57,7 @@ class NovelFontBackupTest {
         val after = tmp.newFolder("after")
         preferences.readerFontFamily().set("Lit/erata.ttf")
 
-        manager(after).restore("Lit/erata.ttf", FONT)
+        val _ = manager(after).restore("Lit/erata.ttf", FONT)
 
         after.list()!!.toList() to preferences.readerFontFamily().get() shouldBe
             (listOf("Lit_erata.ttf") to "Lit_erata.ttf")
@@ -70,7 +70,7 @@ class NovelFontBackupTest {
         File(before, "Literata.ttf").writeBytes(FONT)
         File(before, "notes.txt").writeText("not a font")
 
-        manager(before).backedUp().collect { (name, bytes) -> manager(after).restore(name, bytes) }
+        manager(before).backedUp().collect { (name, bytes) -> val _ = manager(after).restore(name, bytes) }
 
         after.listFiles()!!.associate { it.name to it.readBytes().toList() } shouldBe
             mapOf("Literata.ttf" to FONT.toList())
@@ -108,7 +108,7 @@ class NovelFontBackupTest {
         val name = "a".repeat(260) + ".ttf"
         preferences.readerFontFamily().set(name)
 
-        manager(after).restore(name, FONT)
+        val _ = manager(after).restore(name, FONT)
 
         val stored = "a".repeat(236) + ".ttf"
         after.list()!!.toList() to preferences.readerFontFamily().get() shouldBe (listOf(stored) to stored)
@@ -119,7 +119,7 @@ class NovelFontBackupTest {
         val after = tmp.newFolder("after")
         preferences.readerFontFamily().set("Other.ttf")
 
-        manager(after).restore("Lit/erata.ttf", FONT)
+        val _ = manager(after).restore("Lit/erata.ttf", FONT)
 
         preferences.readerFontFamily().get() shouldBe "Other.ttf"
     }
@@ -130,7 +130,7 @@ class NovelFontBackupTest {
         val there = ByteArray(FONT.size) { 7 }
         File(after, "Literata.ttf").writeBytes(there)
 
-        manager(after).restore("Literata.ttf", FONT)
+        val _ = manager(after).restore("Literata.ttf", FONT)
 
         File(after, "Literata.ttf").readBytes().toList() shouldBe there.toList()
     }

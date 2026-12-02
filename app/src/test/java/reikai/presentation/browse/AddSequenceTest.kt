@@ -31,14 +31,14 @@ class AddSequenceTest {
 
     @Test
     fun `the favorite lands before the categories`() = runTest {
-        addEntry({ listOf(3L) }, ::favoriteSucceeding, ::file)
+        val _ = addEntry({ listOf(3L) }, ::favoriteSucceeding, ::file)
 
         calls shouldBe listOf("favorite", "file 7 3")
     }
 
     @Test
     fun `a failed favorite files nothing`() = runTest {
-        addEntry({ listOf(3L) }, ::favoriteFailing, ::file)
+        val _ = addEntry({ listOf(3L) }, ::favoriteFailing, ::file)
 
         calls shouldBe listOf("favorite")
     }
@@ -50,7 +50,7 @@ class AddSequenceTest {
 
     @Test
     fun `no usable default writes nothing at all`() = runTest {
-        addEntry({ null }, ::favoriteSucceeding, ::file)
+        val _ = addEntry({ null }, ::favoriteSucceeding, ::file)
 
         calls shouldBe emptyList()
     }
@@ -62,14 +62,14 @@ class AddSequenceTest {
 
     @Test
     fun `the picker's confirm writes both, favorite first`() = runTest {
-        finishAdd(listOf(3L, 4L), ::favoriteSucceeding, ::file)
+        val _ = finishAdd(listOf(3L, 4L), ::favoriteSucceeding, ::file)
 
         calls shouldBe listOf("favorite", "file 7 3, 4")
     }
 
     @Test
     fun `an empty category choice still favorites`() = runTest {
-        finishAdd(emptyList(), ::favoriteSucceeding, ::file)
+        val _ = finishAdd(emptyList(), ::favoriteSucceeding, ::file)
 
         calls shouldBe listOf("favorite", "file 7 ")
     }

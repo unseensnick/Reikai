@@ -78,9 +78,9 @@ class EntryWebPageTest {
         val source = http(7L)
         val page = shownMangaPage()
 
-        repeat(3) { page.of(anchor to source) }
+        repeat(3) { val _ = page.of(anchor to source) }
 
-        verify(exactly = 1) { source.getMangaUrl(any()) }
+        verify(exactly = 1) { val _ = source.getMangaUrl(any()) }
     }
 
     @Test

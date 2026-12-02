@@ -137,7 +137,7 @@ class CloudflareInterceptor(
                     if (webViewFailed && !flareSolverr.handles(request)) {
                         response.close()
                         // Fails as the solve it queued behind did, with the same page to open
-                        bypassing(request, response) { throw CloudflareBypassException() }
+                        val _ = bypassing(request, response) { throw CloudflareBypassException() }
                     }
                     if (webViewFailed || !prepareWebView()) {
                         // The server needs no WebView, so it is what a device without one, or a host whose
@@ -283,7 +283,7 @@ class CloudflareInterceptor(
                         markFailed(challengeUrl.host)
                         throw e
                     }
-                    webViewFetcher.markServed(fetchRequest)
+                    val _ = webViewFetcher.markServed(fetchRequest)
                     return@bypassing served(chain, outcome.response, since)
                 }
                 // Don't re-pay the 30s WebView timeout on later requests to a host the WebView

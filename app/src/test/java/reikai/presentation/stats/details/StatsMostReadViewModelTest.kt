@@ -53,7 +53,7 @@ class StatsMostReadViewModelTest {
     fun `a refresh shows the reading time as it is now`() = runTest {
         val model = viewModel()
         model.refresh()
-        model.awaitReadMs(10L)
+        val _ = model.awaitReadMs(10L)
         load = { read(25L) }
 
         model.refresh()

@@ -84,16 +84,19 @@ class EmittingPreferenceStore : PreferenceStore {
     ) : Preference<T> {
         override fun key(): String = stored.key()
 
+        @IgnorableReturnValue
         override fun get(): T = deserializer(stored.get())
 
         override fun set(value: T) = stored.set(serializer(value))
 
         override fun isSet(): Boolean = stored.isSet()
 
+        @IgnorableReturnValue
         override fun delete() = stored.delete()
 
         override fun defaultValue(): T = defaultValue
 
+        @IgnorableReturnValue
         override fun changes(): Flow<T> = stored.changes().map(deserializer)
 
         override fun stateIn(scope: CoroutineScope): StateFlow<T> =
@@ -110,6 +113,7 @@ class EmittingPreferenceStore : PreferenceStore {
         override fun key(): String = key
 
         @Suppress("UNCHECKED_CAST")
+        @IgnorableReturnValue
         override fun get(): T = flow.value as T
 
         override fun set(value: T) {
@@ -119,6 +123,7 @@ class EmittingPreferenceStore : PreferenceStore {
 
         override fun isSet(): Boolean = key in written
 
+        @IgnorableReturnValue
         override fun delete() {
             written -= key
             flow.value = defaultValue
@@ -127,6 +132,7 @@ class EmittingPreferenceStore : PreferenceStore {
         override fun defaultValue(): T = defaultValue
 
         @Suppress("UNCHECKED_CAST")
+        @IgnorableReturnValue
         override fun changes(): Flow<T> = flow.asStateFlow() as Flow<T>
 
         @Suppress("UNCHECKED_CAST")

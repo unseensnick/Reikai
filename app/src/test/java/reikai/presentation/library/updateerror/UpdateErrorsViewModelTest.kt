@@ -81,7 +81,7 @@ class UpdateErrorsViewModelTest {
     fun `a started manga update does not skip the novel one`() = runTest {
         coEvery { LibraryUpdateWorker.startNow(workManager, null) } returns true
 
-        viewModel(ContentType.ALL).retry(context)
+        val _ = viewModel(ContentType.ALL).retry(context)
 
         novelStarted shouldBe true
     }
@@ -100,7 +100,7 @@ class UpdateErrorsViewModelTest {
         val viewModel = viewModel(ContentType.MANGA)
         viewModel.state.first { it is UpdateErrorsScreenState.Success }
 
-        viewModel.retry(context)
+        val _ = viewModel.retry(context)
 
         novelStarted shouldBe false
     }

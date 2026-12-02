@@ -25,12 +25,12 @@ class MangaDexLoginHelperTest {
         }
         val preferences = TrackPreferences(EmittingPreferenceStore())
         // A pending login, so the exchange is sent rather than refused for want of a verifier.
-        preferences.newLoginPkce(mdList)
+        val _ = preferences.newLoginPkce(mdList)
         // A call that never answers, so the login is still waiting on the token request when cancelled.
         val client = mockk<OkHttpClient> { every { newCall(any()) } returns mockk(relaxed = true) }
         val helper = MangaDexLoginHelper(client, Headers.headersOf(), preferences, mdList, mockk(relaxed = true))
 
-        val login = launch { helper.login("code") }
+        val login = launch { val _ = helper.login("code") }
         runCurrent()
         login.cancelAndJoin()
 

@@ -19,16 +19,16 @@ class SetNovelViewerFlags(
 ) {
 
     suspend fun awaitSetOrientation(id: Long, flag: Long) {
-        novelRepository.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
+        val _ = novelRepository.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
     }
 
     /** Keeps [mode] for this novel, or follows the rendering-mode setting again when it is null. */
     suspend fun awaitSetRenderingMode(id: Long, mode: NovelRenderingMode?) {
-        novelRepository.setViewerFlags(id, NovelRenderingMode.flagOf(mode), NovelRenderingMode.MASK)
+        val _ = novelRepository.setViewerFlags(id, NovelRenderingMode.flagOf(mode), NovelRenderingMode.MASK)
     }
 
     /** Keeps [layout] for this novel, or follows the reading-mode setting again when it is null. */
     suspend fun awaitSetPageLayout(id: Long, layout: NovelPageLayout?) {
-        novelRepository.setViewerFlags(id, NovelPageLayout.flagOf(layout), NovelPageLayout.MASK)
+        val _ = novelRepository.setViewerFlags(id, NovelPageLayout.flagOf(layout), NovelPageLayout.MASK)
     }
 }

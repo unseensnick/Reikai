@@ -45,7 +45,7 @@ class BatchUpdateAtomicityConformanceTest {
         type.seed(driver)
         driver.execute(null, type.failSecondEntry, 0).await()
 
-        runCatching { type.noteBoth(database) }
+        val _ = runCatching { type.noteBoth(database) }
 
         type.firstNote(database) shouldBe ""
     }
@@ -56,7 +56,7 @@ class BatchUpdateAtomicityConformanceTest {
         type.seed(driver)
         driver.execute(null, type.failSecondChapter, 0).await()
 
-        runCatching { type.readBoth(database) }
+        val _ = runCatching { type.readBoth(database) }
 
         type.firstChapterRead(database) shouldBe false
     }
@@ -85,7 +85,7 @@ class BatchUpdateAtomicityConformanceTest {
             "CREATE TRIGGER fail BEFORE UPDATE ON chapter WHEN NEW.id = 2 BEGIN SELECT RAISE(ABORT, 'boom'); END",
         ) {
             override suspend fun noteBoth(database: Database) {
-                MangaRepositoryImpl(database).updateAll(listOf(1L, 2L).map { MangaUpdate(it) { notes = "n" } })
+                val _ = MangaRepositoryImpl(database).updateAll(listOf(1L, 2L).map { MangaUpdate(it) { notes = "n" } })
             }
 
             override suspend fun firstNote(database: Database) = MangaRepositoryImpl(database).getMangaById(1L).notes
@@ -110,14 +110,14 @@ class BatchUpdateAtomicityConformanceTest {
                 "BEGIN SELECT RAISE(ABORT, 'boom'); END",
         ) {
             override suspend fun noteBoth(database: Database) {
-                NovelRepositoryImpl(database).updateAll(listOf(1L, 2L).map { NovelUpdate(it) { notes = "n" } })
+                val _ = NovelRepositoryImpl(database).updateAll(listOf(1L, 2L).map { NovelUpdate(it) { notes = "n" } })
             }
 
             override suspend fun firstNote(database: Database) = NovelRepositoryImpl(database).getById(1L)!!.notes
 
             override suspend fun readBoth(database: Database) {
                 val chapters = NovelChapterRepositoryImpl(database)
-                chapters.updateAll(listOf(1L, 2L).map { chapters.getById(it)!!.copy(read = true) })
+                val _ = chapters.updateAll(listOf(1L, 2L).map { chapters.getById(it)!!.copy(read = true) })
             }
 
             override suspend fun firstChapterRead(database: Database) =

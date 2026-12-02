@@ -93,7 +93,7 @@ class RefreshTracksConformanceTest {
     fun `a refresh stores what the tracker answered`(type: Type) = runTest {
         val h = Harness(listOf(FIRST), listOf(tracker(FIRST)))
 
-        type.refresh(h)()
+        val _ = type.refresh(h)()
 
         h.stored shouldBe listOf(REMOTE_PROGRESS)
     }
@@ -112,7 +112,7 @@ class RefreshTracksConformanceTest {
     fun `a tracker that fails does not stop the others`(type: Type) = runTest {
         val h = Harness(listOf(FIRST, SECOND), listOf(tracker(FIRST, failure = RATE_LIMITED), tracker(SECOND)))
 
-        type.refresh(h)()
+        val _ = type.refresh(h)()
 
         h.stored shouldBe listOf(REMOTE_PROGRESS)
     }
@@ -125,7 +125,7 @@ class RefreshTracksConformanceTest {
 
         type.refresh(h)() shouldBe emptyList()
 
-        coVerify(exactly = 0) { signedOut.refresh(any()) }
+        coVerify(exactly = 0) { val _ = signedOut.refresh(any()) }
     }
 
     @ParameterizedTest

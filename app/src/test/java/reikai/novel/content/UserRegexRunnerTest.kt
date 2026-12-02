@@ -30,7 +30,7 @@ class UserRegexRunnerTest {
     @Test
     fun `a cancelled caller leaves a run at once`() {
         assertThrows<CancellationException> {
-            runner.run(Regex("cancelled"), 60_000.milliseconds, isActive = { false }) { "ran" }
+            val _ = runner.run(Regex("cancelled"), 60_000.milliseconds, isActive = { false }) { "ran" }
         }
     }
 
@@ -39,7 +39,7 @@ class UserRegexRunnerTest {
         var polls = 0
 
         assertThrows<CancellationException> {
-            runner.run(Regex("under way"), 60_000.milliseconds, isActive = { polls++ < 3 }) { "ran" }
+            val _ = runner.run(Regex("under way"), 60_000.milliseconds, isActive = { polls++ < 3 }) { "ran" }
         }
     }
 
@@ -82,7 +82,9 @@ class UserRegexRunnerTest {
 
     private fun leave(regex: Regex, cancelled: Boolean) {
         if (cancelled) {
-            assertThrows<CancellationException> { runner.run(regex, 60_000.milliseconds, isActive = { false }) { } }
+            assertThrows<CancellationException> {
+                val _ = runner.run(regex, 60_000.milliseconds, isActive = { false }) { }
+            }
         } else {
             runner.run(regex, 1.nanoseconds, isActive = { true }) { } shouldBe null
         }

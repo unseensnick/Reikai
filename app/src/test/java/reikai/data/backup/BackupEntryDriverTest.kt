@@ -155,14 +155,14 @@ class BackupEntryDriverTest {
     @Test
     fun `a batch with no failures restores every entry once`() = runTest {
         val tx = RollbackTransactions()
-        restoreBatch(listOf("a", "b"), tx) { tx.pending += it }
+        val _ = restoreBatch(listOf("a", "b"), tx) { tx.pending += it }
         tx.committed shouldBe listOf("a", "b")
     }
 
     @Test
     fun `one bad entry does not lose the rest of its batch`() = runTest {
         val tx = RollbackTransactions()
-        restoreBatch(listOf("a", "bad", "c"), tx) {
+        val _ = restoreBatch(listOf("a", "bad", "c"), tx) {
             if (it == "bad") error("broken")
             tx.pending += it
         }
@@ -182,7 +182,7 @@ class BackupEntryDriverTest {
     fun `a cancelled restore is not retried entry by entry`() = runTest {
         val attempts = mutableListOf<String>()
         launch {
-            restoreBatch(listOf("a", "b", "c"), RollbackTransactions()) {
+            val _ = restoreBatch(listOf("a", "b", "c"), RollbackTransactions()) {
                 attempts += it
                 if (it == "b") currentCoroutineContext().cancel()
             }

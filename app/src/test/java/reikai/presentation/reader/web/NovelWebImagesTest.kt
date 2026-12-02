@@ -77,13 +77,13 @@ class NovelWebImagesTest {
 
     @Test
     fun `an address on another host is not a picture of ours`() {
-        img("""<img src="/a.jpg">""")
+        val _ = img("""<img src="/a.jpg">""")
         images.imageFor("https://site.example/rk-image?u=https%3A%2F%2Fsite.example%2Fa.jpg&s=p") shouldBe null
     }
 
     @Test
     fun `another address on the reserved host is not a picture of ours`() {
-        img("""<img src="/a.jpg">""")
+        val _ = img("""<img src="/a.jpg">""")
         images.imageFor(
             "https://appassets.androidplatform.net/assets/a.jpg?u=https%3A%2F%2Fsite.example%2Fa.jpg&s=p",
         ) shouldBe null

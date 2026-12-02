@@ -90,7 +90,7 @@ class LibraryLewdConformanceTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a stalled extension scan answers within the wait`(type: Type) = runTest {
-        type.passes(listOf(Member(ContentWarning.NSFW, ADULT_TAGGED)), TriState.ENABLED_NOT, stalled = true)
+        val _ = type.passes(listOf(Member(ContentWarning.NSFW, ADULT_TAGGED)), TriState.ENABLED_NOT, stalled = true)
 
         currentTime shouldBeLessThanOrEqual SCAN_WAIT_MS
     }
@@ -163,7 +163,7 @@ class LibraryLewdConformanceTest {
                     Novel.create().copy(id = i.toLong(), source = "$NOVEL_SOURCE$i", genre = member.genre)
                 }
                 val novelSources = mockk<NovelSourceManager>()
-                novels.zip(members) { novel, member ->
+                val _ = novels.zip(members) { novel, member ->
                     val source = mockk<NovelSource> { every { contentWarning } returns member.warning }
                     if (stalled) {
                         coEvery { novelSources.getWithoutPlugins(novel.source) } coAnswers { awaitCancellation() }

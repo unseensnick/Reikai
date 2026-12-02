@@ -222,7 +222,12 @@ class NovelChapterSyncTest {
 
         job =
             launch {
-                sync(listOf(dbChapter("/c/5", number = 5.0), dbChapter("/c/4", number = 4.0)), source, downloadManager)
+                val _ =
+                    sync(
+                        listOf(dbChapter("/c/5", number = 5.0), dbChapter("/c/4", number = 4.0)),
+                        source,
+                        downloadManager,
+                    )
             }
         job.join()
 

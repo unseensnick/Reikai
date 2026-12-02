@@ -46,8 +46,8 @@ class HiddenEntriesViewModelTest {
             trackerManager = mockk(),
             appScope = this,
         )
-        model.toggleSelection(EntryId.Manga(1))
-        model.toggleSelection(EntryId.Novel(1))
+        val _ = model.toggleSelection(EntryId.Manga(1))
+        val _ = model.toggleSelection(EntryId.Novel(1))
 
         model.unhideSelected()
         advanceUntilIdle()

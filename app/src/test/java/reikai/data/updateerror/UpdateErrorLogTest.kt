@@ -100,8 +100,8 @@ class UpdateErrorLogTest {
     @Test
     fun `each job's write keeps the other jobs' sections`() {
         val log = UpdateErrorLog(context)
-        log.write(UpdateErrorSection.MANGA, listOf(UpdateErrorEntry("Berserk", "Source A", "HTTP 503")))
-        log.write(UpdateErrorSection.GALLERIES, listOf(UpdateErrorEntry("Gallery", "Source B", "Timeout")))
+        val _ = log.write(UpdateErrorSection.MANGA, listOf(UpdateErrorEntry("Berserk", "Source A", "HTTP 503")))
+        val _ = log.write(UpdateErrorSection.GALLERIES, listOf(UpdateErrorEntry("Gallery", "Source B", "Timeout")))
 
         val dump = log.write(UpdateErrorSection.NOVELS, emptyList()).readText()
 
@@ -111,8 +111,8 @@ class UpdateErrorLogTest {
     @Test
     fun `a clean manga run drops only the manga section`() {
         val log = UpdateErrorLog(context)
-        log.write(UpdateErrorSection.MANGA, listOf(UpdateErrorEntry("Berserk", "Source A", "HTTP 503")))
-        log.write(UpdateErrorSection.GALLERIES, listOf(UpdateErrorEntry("Gallery", "Source B", "Timeout")))
+        val _ = log.write(UpdateErrorSection.MANGA, listOf(UpdateErrorEntry("Berserk", "Source A", "HTTP 503")))
+        val _ = log.write(UpdateErrorSection.GALLERIES, listOf(UpdateErrorEntry("Gallery", "Source B", "Timeout")))
 
         val dump = log.write(UpdateErrorSection.MANGA, emptyList()).readText()
 

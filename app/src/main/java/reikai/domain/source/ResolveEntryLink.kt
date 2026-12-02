@@ -68,7 +68,7 @@ class ResolveEntryLink(
         val localChapter = getChapterByUrlAndMangaId.await(sChapter.url, manga.id)
 
         if (localChapter != null) return localChapter
-        updateMangaFromRemote(manga, fetchChapters = true).getOrElse { return null }
+        val _ = updateMangaFromRemote(manga, fetchChapters = true).getOrElse { return null }
         return getChapterByUrlAndMangaId.await(sChapter.url, manga.id)
     }
 }

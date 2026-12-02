@@ -136,7 +136,7 @@ class NovelUpdateWorker(
 
     override suspend fun doWork(): Result {
         // A WorkManager start has no MainActivity to wait for the migrations first
-        Migrator.await()
+        val _ = Migrator.await()
         val restrictions = preferences.libraryUpdateDeviceRestrictions().get()
         val shown = reikaiLibraryPreferences.shownContent.get()
         libraryUpdateGate(shown, restrictions, WORK_NAME_AUTO, WORK_NAME_MANUAL)?.let {

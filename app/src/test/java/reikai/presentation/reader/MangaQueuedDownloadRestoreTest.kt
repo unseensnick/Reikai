@@ -38,7 +38,7 @@ class MangaQueuedDownloadRestoreTest {
                 queuedDownloads = setOf(60L),
                 onRequeue = { requeued += it },
             ) { model, _ ->
-                harness.settle(model) { model.loadNextChapter() }
+                harness.settle(model) { val _ = model.loadNextChapter() }
             }
             // The close puts the download back on the app scope, after the model it would settle is gone.
             advanceUntilIdle()

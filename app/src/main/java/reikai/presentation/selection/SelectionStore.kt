@@ -17,6 +17,7 @@ class SelectionStore<T> {
     val selection: StateFlow<Set<T>> = published.asStateFlow()
 
     /** Apply one verb to the current state, and return what it produced. */
+    @IgnorableReturnValue
     fun update(verb: (SelectionState<T>) -> SelectionState<T>): SelectionState<T> = synchronized(lock) {
         verb(state).also {
             state = it
@@ -26,6 +27,6 @@ class SelectionStore<T> {
 
     /** Drop what [present] no longer holds, per [EntrySelection.retain]. */
     fun retain(present: Collection<T>) {
-        update { if (it.isEmpty) it else EntrySelection.retain(it, present) }
+        val _ = update { if (it.isEmpty) it else EntrySelection.retain(it, present) }
     }
 }

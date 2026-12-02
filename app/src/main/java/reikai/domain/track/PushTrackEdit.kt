@@ -18,7 +18,9 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 suspend fun Tracker.pushTrackEdit(context: Context, track: DbTrack, persist: suspend (DbTrack) -> Unit): Unit =
     withIOContext {
         try {
-            if (sendsProgressTo(this@pushTrackEdit, track.last_chapter_read)) update(track)
+            if (sendsProgressTo(this@pushTrackEdit, track.last_chapter_read)) {
+                val _ = update(track)
+            }
             persist(track)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to update remote track data id=$id" }

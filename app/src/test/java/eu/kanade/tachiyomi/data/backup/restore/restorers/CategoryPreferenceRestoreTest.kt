@@ -142,21 +142,21 @@ class CategoryPreferenceRestoreTest {
 
     @Test
     fun `a Yokai backup's Default category stays the Default category`() = runTest {
-        restore(yokaiCategories(), BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(0)))
+        val _ = restore(yokaiCategories(), BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(0)))
 
         libraryPreferences.defaultCategory.get() shouldBe 0
     }
 
     @Test
     fun `a Yokai backup's default pointing at its own category is dropped rather than guessed`() = runTest {
-        restore(yokaiCategories(), BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(3)))
+        val _ = restore(yokaiCategories(), BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(3)))
 
         libraryPreferences.defaultCategory.isSet() shouldBe false
     }
 
     @Test
     fun `a Yokai backup's update categories keep only the Default category`() = runTest {
-        restore(
+        val _ = restore(
             yokaiCategories(),
             BackupPreference(libraryPreferences.updateCategories.key(), StringSetPreferenceValue(setOf("0", "3"))),
         )
@@ -166,7 +166,7 @@ class CategoryPreferenceRestoreTest {
 
     @Test
     fun `a Reikai backup's Default category stays the Default category`() = runTest {
-        restore(reikaiCategories, BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(0)))
+        val _ = restore(reikaiCategories, BackupPreference(DEFAULT_CATEGORY, IntPreferenceValue(0)))
 
         libraryPreferences.defaultCategory.get() shouldBe 0
     }
@@ -181,7 +181,7 @@ class CategoryPreferenceRestoreTest {
         val preference = if (kind == "manga") categoryIdPreferences.mangaDefault else categoryIdPreferences.novelDefault
         val backupCategories = ids.zip(names) { id, name -> BackupCategory(name = name, id = id) }
         val novelCategories = ids.zip(names) { id, name -> BackupNovelCategory(name, id = id) }
-        restore(
+        val _ = restore(
             if (kind == "manga") backupCategories else emptyList(),
             BackupPreference(preference.key(), IntPreferenceValue(backupDefault)),
             novelCategories = if (kind == "novel") novelCategories else emptyList(),
@@ -212,7 +212,7 @@ class CategoryPreferenceRestoreTest {
         val novelUpdate = categoryIdPreferences.novelSets.first()
         novelUpdate.set(setOf("100"))
 
-        restore(emptyList(), novelCategories = listOf(BackupNovelCategory("Completed", id = 100)))
+        val _ = restore(emptyList(), novelCategories = listOf(BackupNovelCategory("Completed", id = 100)))
 
         novelUpdate.get() shouldBe setOf("100")
     }
@@ -229,7 +229,7 @@ class CategoryPreferenceRestoreTest {
         }
         preference.set(setOf("100"))
 
-        restorer.restoreApp(
+        val _ = restorer.restoreApp(
             listOf(BackupPreference(preference.key(), StringSetPreferenceValue(setOf("12")))),
             backupCategories = null,
             backupNovelCategories = null,
@@ -244,7 +244,7 @@ class CategoryPreferenceRestoreTest {
     fun `a shared filter keeps its novel categories`(index: Int) = runTest {
         val filter = categoryIdPreferences.sharedSets[index]
 
-        restore(
+        val _ = restore(
             reikaiCategories,
             BackupPreference(filter.key(), StringSetPreferenceValue(setOf("12", "21"))),
             novelCategories = listOf(BackupNovelCategory("Light novels", id = 21)),
@@ -257,7 +257,7 @@ class CategoryPreferenceRestoreTest {
     fun `a shared filter naming a manga and a novel category of one name keeps each`() = runTest {
         val filter = categoryIdPreferences.sharedSets.first()
 
-        restore(
+        val _ = restore(
             reikaiCategories,
             BackupPreference(filter.key(), StringSetPreferenceValue(setOf("11", "22"))),
             novelCategories = listOf(BackupNovelCategory("Reading", id = 22)),
@@ -270,7 +270,7 @@ class CategoryPreferenceRestoreTest {
     fun `the Upcoming category filter maps through its names`() = runTest {
         val upcoming = UpcomingPreferences(store).filterIncludedCategories
 
-        restore(reikaiCategories, BackupPreference(upcoming.key(), StringPreferenceValue("11,12")))
+        val _ = restore(reikaiCategories, BackupPreference(upcoming.key(), StringPreferenceValue("11,12")))
 
         upcoming.get() shouldBe listOf(100L, 200L)
     }
@@ -280,7 +280,7 @@ class CategoryPreferenceRestoreTest {
         val upcoming = UpcomingPreferences(store).filterIncludedCategories
         upcoming.set(listOf(100L))
 
-        restore(reikaiCategories, BackupPreference(upcoming.key(), StringPreferenceValue("12,11,99")))
+        val _ = restore(reikaiCategories, BackupPreference(upcoming.key(), StringPreferenceValue("12,11,99")))
 
         upcoming.get() shouldBe listOf(100L, 200L)
     }

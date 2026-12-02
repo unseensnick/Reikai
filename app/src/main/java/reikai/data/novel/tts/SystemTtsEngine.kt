@@ -77,7 +77,7 @@ class SystemTtsEngine(
      *  The slot is cleared first, so the stop's own callbacks cannot come back around, and the stop runs
      *  before a next speak can take the slot, so it never flushes that paragraph. */
     private fun abort(current: SpokenParagraph) {
-        if (spoken.claim(current) { runCatching { tts.stop() } }) current.onDone()
+        if (spoken.claim(current) { val _ = runCatching { tts.stop() } }) current.onDone()
     }
 
     override fun availableEngines(): List<TtsEngineInfo> =
@@ -95,7 +95,7 @@ class SystemTtsEngine(
         voiceLocale = null
         if (voiceName.isBlank()) return
         val voice = runCatching { tts.voices }.getOrNull()?.firstOrNull { it.name == voiceName } ?: return
-        runCatching { tts.voice = voice }
+        val _ = runCatching { tts.voice = voice }
         voiceLocale = voice.locale
     }
 
@@ -138,12 +138,12 @@ class SystemTtsEngine(
 
     override fun stop() {
         spoken.replace(null)
-        runCatching { tts.stop() }
+        val _ = runCatching { tts.stop() }
     }
 
     override fun shutdown() {
         spoken.replace(null)
-        runCatching { tts.shutdown() }
+        val _ = runCatching { tts.shutdown() }
     }
 }
 

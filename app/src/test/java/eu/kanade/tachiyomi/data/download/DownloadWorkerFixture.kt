@@ -153,6 +153,7 @@ class DownloadWorkerFixture(
     fun restoredDownload() = Download(source, manga, chapter)
 
     /** Runs the worker as WorkManager would. */
+    @IgnorableReturnValue
     fun startWorker(): Deferred<ListenableWorker.Result> {
         val graph = mockk<AppGraph>()
         // Stubbed outside a mockk block, where the names below bind to the graph's own accessors.

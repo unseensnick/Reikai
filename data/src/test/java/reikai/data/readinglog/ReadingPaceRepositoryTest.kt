@@ -88,7 +88,7 @@ class ReadingPaceRepositoryTest {
         chapter(ContentType.NOVELS, id = 1, read = true, length = 2_000, readAt = 1_000, duration = 600_000)
         repository.addListenedTime(chapterId = 1, ms = 400_000)
 
-        NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+        val _ = NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
 
         repository.novelChapterPace(listOf(1L)).single().let { it.words to it.listenedMs } shouldBe (2_000L to 0L)
     }

@@ -37,6 +37,7 @@ class AppScopeSettler : TestInstancePreConstructCallback, AfterTestExecutionCall
         private val live = ConcurrentHashMap<CoroutineScope, Long>()
         private val test = AtomicLong()
 
+        @IgnorableReturnValue
         fun track(scope: CoroutineScope) {
             live[scope] = test.get()
         }

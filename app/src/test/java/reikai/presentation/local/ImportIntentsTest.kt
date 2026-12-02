@@ -40,7 +40,7 @@ class ImportIntentsTest {
             putExtra(Intent.EXTRA_STREAM, ImportDocuments.uri("1"))
         }
 
-        importedFiles(intent, resolver)
+        val _ = importedFiles(intent, resolver)
 
         ImportDocuments.typeAskedOn.toList().contains(Thread.currentThread()) shouldBe false
     }

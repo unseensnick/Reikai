@@ -23,8 +23,8 @@ class NovelContentConfigTest {
      */
     @Test
     fun `every setting the config reads is one its change stream watches`() {
-        val read = EmittingPreferenceStore().also { NovelContentConfig.from(NovelPreferences(it), null, "") }
-        val watched = EmittingPreferenceStore().also { NovelContentConfig.changes(NovelPreferences(it)) }
+        val read = EmittingPreferenceStore().also { val _ = NovelContentConfig.from(NovelPreferences(it), null, "") }
+        val watched = EmittingPreferenceStore().also { val _ = NovelContentConfig.changes(NovelPreferences(it)) }
 
         watched.getAll().keys shouldBe read.getAll().keys
     }

@@ -85,7 +85,7 @@ class MangaCoverMetadata(
         }
         val source = openSource?.let { open -> colourOptional("open") { open() } ?: return null }
         return scope.launchIO {
-            source.use { colourOptional("extract") { setVibrantColor(mangaCover, it, ogFile) } }
+            source.use { val _ = colourOptional("extract") { setVibrantColor(mangaCover, it, ogFile) } }
         }
     }
 

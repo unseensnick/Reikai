@@ -221,6 +221,7 @@ class NovelReaderViewModel(
 
     // Shadow the shared launchIO, which hard-codes Dispatchers.IO: members win over imported extensions,
     // so every launch below runs on [io].
+    @IgnorableReturnValue
     private fun CoroutineScope.launchIO(block: suspend CoroutineScope.() -> Unit): Job =
         launch(io, block = block)
 
@@ -1103,7 +1104,7 @@ class NovelReaderViewModel(
                 warmsInFlight.awaitIdle(row.id)
                 val fromSource = sourceReloadId == row.id
                 val text = htmlCache[row.id] ?: loadChapterHtml(row, fromSource).also { loaded ->
-                    cacheIfCurrent(row.id, loaded, generation)
+                    val _ = cacheIfCurrent(row.id, loaded, generation)
                     if (fromSource) {
                         sourceReloadId = null
                         // The source's own addresses, before the renderer asks for them: a download's copy
@@ -1380,7 +1381,7 @@ class NovelReaderViewModel(
     fun setChapterRead(chapterIds: List<Long>, read: Boolean) {
         appScope.launch {
             val copies = groupCopies(chapterIds.toSet())
-            setNovelReadStatus.await(read, copies, keepDownloaded = expandToUnits(heldIds(), groupStitch))
+            val _ = setNovelReadStatus.await(read, copies, keepDownloaded = expandToUnits(heldIds(), groupStitch))
         }
     }
 
@@ -1419,7 +1420,7 @@ class NovelReaderViewModel(
         // Kept in step so the sheet and the app bar cannot disagree about the chapter being read.
         if (currentChapterId in ids) this.bookmarked.value = bookmarked
         // On Main so quick toggles are saved in order, as manga's are
-        viewModelScope.launch { chapterRepo.setBookmarkBulk(ids.toList(), bookmarked) }
+        viewModelScope.launch { val _ = chapterRepo.setBookmarkBulk(ids.toList(), bookmarked) }
     }
 
     /** Every source's copy of [chapterIds] the stored stitch places with them, themselves included, as

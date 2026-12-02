@@ -46,8 +46,8 @@ class ResetEntryViewerFlagsTest {
     fun `novels still reset when manga could not`() = runTest {
         outcome(manga = false, novels = true)
 
-        reset.await()
+        val _ = reset.await()
 
-        coVerify { novelRepository.resetViewerFlags() }
+        coVerify { val _ = novelRepository.resetViewerFlags() }
     }
 }

@@ -80,7 +80,7 @@ class MigrationAdapterRulesTest {
     fun `a selection its groups add nothing to loads no row`() = runTest {
         val loaded = mutableListOf<Long>()
 
-        mergeGroupPickMembers(
+        val _ = mergeGroupPickMembers(
             ids = listOf(1L, 2L),
             relatedIds = mapOf(1L to listOf(1L, 2L), 2L to listOf(1L, 2L)),
             load = { id -> id.also { loaded += it } },

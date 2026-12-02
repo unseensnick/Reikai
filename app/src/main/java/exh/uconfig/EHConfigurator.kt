@@ -123,7 +123,7 @@ class EHConfigurator(
         val form = configBuilder.build(hathPerks)
 
         // Send new profile to server
-        configuratorClient.newCall(
+        val _ = configuratorClient.newCall(
             source.requestWithCreds(sp = slot)
                 .url(source.uconfigUrl)
                 .post(form)

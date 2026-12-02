@@ -187,7 +187,7 @@ class NovelSourceScopedAhead : SourceScopedAheadProbe {
             listOf(3.0, 4.0, 5.0).forEach { harness.markRead(chapters.getValue(it)) }
 
             // A step runs download-ahead again from the chapter it lands on; one call queues the whole window.
-            model.nextChapter()
+            val _ = model.nextChapter()
             scope.advanceUntilIdle()
 
             queued.intersect(setOf(3.0, 4.0, 5.0))

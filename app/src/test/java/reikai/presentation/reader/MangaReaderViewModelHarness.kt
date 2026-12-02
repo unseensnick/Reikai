@@ -106,6 +106,7 @@ class MangaReaderViewModelHarness private constructor(
     val copyMarks = InMemoryChapterCopyMarks()
 
     /** Stores a manga under a chosen [id], so a test can name its chapters' owners. */
+    @IgnorableReturnValue
     suspend fun manga(id: Long, source: Long, title: String, chapterFlags: Long = 0L): Manga {
         driver.execute(
             null,
@@ -123,6 +124,7 @@ class MangaReaderViewModelHarness private constructor(
      * Stores a chapter under a chosen [id]. A source lists newest first and the reader pages by that
      * order reversed, so [order] defaults to one that reads in [number] order.
      */
+    @IgnorableReturnValue
     suspend fun chapter(
         id: Long,
         manga: Manga,
@@ -150,6 +152,7 @@ class MangaReaderViewModelHarness private constructor(
     }
 
     /** [id] as the database holds it now. */
+    @IgnorableReturnValue
     suspend fun stored(id: Long): Chapter = chapters.getChapterById(id)!!
 
     suspend fun storedManga(id: Long): Manga = mangas.getMangaById(id)
@@ -161,8 +164,9 @@ class MangaReaderViewModelHarness private constructor(
     /** The chapters a mark read removed the download of, with "Remove after marked as read" on. */
     val deletedAfterRead: MutableList<Long> = java.util.Collections.synchronizedList(mutableListOf())
 
+    @IgnorableReturnValue
     suspend fun setViewerFlags(id: Long, flags: Long) {
-        mangas.update(MangaUpdate(id) { viewerFlags = flags })
+        val _ = mangas.update(MangaUpdate(id) { viewerFlags = flags })
     }
 
     /** The chapters of [mangaId] the reader recorded in History. */
@@ -210,6 +214,7 @@ class MangaReaderViewModelHarness private constructor(
      * @param restored the chapter and page a process death saved, which the reopened model restores
      * @param slowFlagWrite whether a reader flag write of a flag to an entry takes a moment, as a busy database's does
      */
+    @IgnorableReturnValue
     suspend fun <T> open(
         manga: Manga,
         chapterId: Long,
@@ -395,6 +400,7 @@ private const val SLOW_WRITE_MS = 300L
 private const val NETWORK_STATE = "eu.kanade.tachiyomi.util.system.NetworkStateTrackerKt"
 
 /** Waits in virtual time for [model]'s state to reach [until]. */
+@IgnorableReturnValue
 suspend fun settled(
     model: ReaderViewModel,
     until: (ReaderViewModel.State) -> Boolean,

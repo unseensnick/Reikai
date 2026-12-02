@@ -647,7 +647,7 @@ class ReaderViewModel(
                 // viewer, since auto-webtoon classifies off them.
                 customInfo = getCustomMangaInfo.subscribe(mangaId).first()
                 // RK: paging reads the held marks, so their first read lands before any page turn
-                copyMarks.loadedMarks(StoredType.MANGA)
+                val _ = copyMarks.loadedMarks(StoredType.MANGA)
                 if (chapterId == -1L) chapterId = initialChapterId
 
                 // RK --> resolve the merge group up front so the chapter list spans every grouped
@@ -887,7 +887,7 @@ class ReaderViewModel(
 
         if (chapter.pageLoader?.isLocal == false) {
             // RK --> the guard only: the chapter's own manga is read below
-            manga ?: return
+            if (manga == null) return
             val stored = chapter.chapter
             // RK: probe the chapter's own source's download folder, not the opened manga's.
             val chapterManga = mangaForChapterId(stored.mangaId)
@@ -1601,7 +1601,7 @@ class ReaderViewModel(
         appScope.launch {
             val targets = groupChapters().filter { it.id in ids }.ifEmpty { chapters }
             val open = groupCopyIds(heldChapterIds(state.value))
-            setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
+            val _ = setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
         }
     }
 
@@ -1614,7 +1614,7 @@ class ReaderViewModel(
 
     /** Start/cancel/delete chapter downloads from the chapter dialog, each from its own source's folder. */
     fun handleChapterDownload(picked: List<Chapter>, action: ChapterDownloadAction) {
-        manga ?: return
+        if (manga == null) return
         // The queue edit or delete outlives the reader, which is often closed straight after the tap
         appScope.launch {
             val chapters = rowDownloadChapters(action, picked, downloadCopiesOf(picked)) { it.id }
@@ -1761,7 +1761,7 @@ class ReaderViewModel(
         if (incognito.of(readerChapter.chapter.mangaId)) return // RK
         if (!trackPreferences.autoUpdateTrack.get()) return
 
-        manga ?: return
+        if (manga == null) return
         // RK: sync the tracker of the chapter's OWN source (per-source; trackers are propagated across
         // the merge group anyway, so this stays consistent after an unmerge).
         val chapterManga = mangaForChapterId(readerChapter.chapter.mangaId)
@@ -1770,7 +1770,7 @@ class ReaderViewModel(
         appScope.launch {
             // RK: the number a merged series' trackers count by, the trunk's copy's (TrackedChapterNumber)
             val chapterNumber = trackedChapterNumber.ofManga(listOf(readerChapter.chapter)).single()
-            trackChapter.await(context, chapterManga.id, chapterNumber)
+            val _ = trackChapter.await(context, chapterManga.id, chapterNumber)
         }
     }
 
@@ -1784,7 +1784,7 @@ class ReaderViewModel(
      * manager handles persisting them across process deaths.
      */
     private suspend fun enqueueDeleteChapters(chapter: Chapter, withDuplicates: Boolean) {
-        manga ?: return
+        if (manga == null) return
         val duplicates = if (!withDuplicates) {
             emptyList()
         } else {

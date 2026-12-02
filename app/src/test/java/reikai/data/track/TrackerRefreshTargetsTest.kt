@@ -20,7 +20,7 @@ class TrackerRefreshTargetsTest {
     fun `an ungrouped entry costs no span lookup`() = runTest {
         val asked = mutableListOf<Long>()
 
-        refreshTargets(listOf(3L, 1L), mapOf(1L to 7L)) {
+        val _ = refreshTargets(listOf(3L, 1L), mapOf(1L to 7L)) {
             asked += it
             listOf(it)
         }

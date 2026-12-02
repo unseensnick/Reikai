@@ -163,7 +163,7 @@ class NotificationReceiver : BroadcastReceiver() {
         launchAsync {
             val chapters = chapterIds.toList().mapNotNull { novelChapterRepository.getById(it) }
             // Through the interactor, so delete-after-read applies exactly as it does in the reader.
-            setNovelReadStatus.await(read = true, chapters = chapters)
+            val _ = setNovelReadStatus.await(read = true, chapters = chapters)
         }
     }
 
@@ -229,7 +229,7 @@ class NotificationReceiver : BroadcastReceiver() {
             // SetReadStatus deletes the rows as written, so a category kept from removal keeps them, and
             // tells the source's own tracker.
             val chapters = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
-            setReadStatus.await(true, *chapters.toTypedArray())
+            val _ = setReadStatus.await(true, *chapters.toTypedArray())
             // RK <--
         }
     }

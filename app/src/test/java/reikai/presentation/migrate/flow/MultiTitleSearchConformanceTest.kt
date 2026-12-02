@@ -54,7 +54,7 @@ class MultiTitleSearchConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
     fun `deep mode sends no query twice across titles`(engine: TitleEngine) = runTest {
-        engine.fallback(listOf("Demon Slayer", "Demon Hunter"), emptyList(), deep = true)
+        val _ = engine.fallback(listOf("Demon Slayer", "Demon Hunter"), emptyList(), deep = true)
 
         engine.queries.sorted() shouldBe
             listOf("demon", "demon hunter", "demon slayer", "hunter", "hunter demon", "slayer", "slayer demon")
@@ -63,7 +63,7 @@ class MultiTitleSearchConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
     fun `deep mode sends no blank query for a long non-Latin title`(engine: TitleEngine) = runTest {
-        engine.fallback(listOf("転生したらスライムだった件"), listOf("鬼滅の刃無限列車編の物語"), deep = true)
+        val _ = engine.fallback(listOf("転生したらスライムだった件"), listOf("鬼滅の刃無限列車編の物語"), deep = true)
 
         engine.queries.filter { it.isBlank() } shouldBe emptyList()
     }
@@ -90,7 +90,7 @@ class MultiTitleSearchConformanceTest {
     @Test
     fun `the fallback runs only when the primary finds nothing`() = runTest {
         var multiCalls = 0
-        searchPrimaryThenFallback("A", listOf("B"), single = { "hit" }, multi = {
+        val _ = searchPrimaryThenFallback("A", listOf("B"), single = { "hit" }, multi = {
             multiCalls++
             "other"
         })

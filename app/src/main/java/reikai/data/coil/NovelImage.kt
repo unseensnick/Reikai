@@ -162,7 +162,7 @@ private fun stored(
         source.use { s -> cache.fileSystem.write(editor.data) { s.readAll(this) } }
         editor.commitAndOpenSnapshot()
     } catch (e: Exception) {
-        runCatching { editor.abort() }
+        val _ = runCatching { editor.abort() }
         throw e
     }
     return checkNotNull(snapshot) { "The stored picture could not be read back" }

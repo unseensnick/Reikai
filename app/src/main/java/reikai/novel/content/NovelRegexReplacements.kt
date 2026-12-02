@@ -125,7 +125,7 @@ object NovelRegexReplacements {
         val unnamed = (regex.toPattern().matcher("").groupCount() - names.size).coerceAtLeast(0)
         val standIn = names.joinToString("") { "(?<$it>)" } + "()".repeat(unnamed)
         try {
-            Regex(standIn).replace("", replacement)
+            val _ = Regex(standIn).replace("", replacement)
         } catch (e: RuntimeException) {
             // An unknown group number throws IndexOutOfBoundsException, the rest IllegalArgumentException.
             throw InvalidReplacementException(e)

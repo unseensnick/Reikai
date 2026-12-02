@@ -104,7 +104,7 @@ class NovelRefreshTest {
     }
 
     private suspend fun storedChapter(novel: Novel, url: String, number: Double, read: Boolean, page: String = "") {
-        chapters.insert(
+        val _ = chapters.insert(
             NovelChapter(
                 id = -1L, novelId = novel.id, url = url, name = "Chapter $number", read = read, bookmark = false,
                 lastTextProgress = 0L, chapterNumber = number, sourceOrder = 0L,
@@ -139,14 +139,14 @@ class NovelRefreshTest {
     @Test
     fun `a library change made while a refresh runs survives it`() = runTest {
         val novel = storedNovel()
-        novels.update(
+        val _ = novels.update(
             NovelUpdate(novel.id) {
                 favoriteAt = null
                 notes = "x"
             },
         )
 
-        refresh(novel, PagedSource(oneChapter, summary = "New description"))
+        val _ = refresh(novel, PagedSource(oneChapter, summary = "New description"))
 
         novels.getById(novel.id)!!.let { it.favorite to it.notes } shouldBe (false to "x")
     }
@@ -157,7 +157,7 @@ class NovelRefreshTest {
         val novel = storedNovel()
         val source = LockedSource(PagedSource(oneChapter)) { chapters.getByNovelId(novel.id).size }
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         Triple(source.parsedInside, source.rowsAtRelease, source.lockedPaths) shouldBe Triple(true, 1, listOf("/novel"))
     }
@@ -168,7 +168,7 @@ class NovelRefreshTest {
         val novel = storedNovel()
         val source = LockedSource(PagedSource(oneChapter)) { chapters.getByNovelId(novel.id).size }
 
-        refresh(novel.copy(url = "/old"), source)
+        val _ = refresh(novel.copy(url = "/old"), source)
 
         source.parsedPaths shouldBe listOf("/novel")
     }
@@ -177,7 +177,7 @@ class NovelRefreshTest {
     fun `a refresh stores the source's new genres`() = runTest {
         val novel = storedNovel()
 
-        refresh(novel, PagedSource(oneChapter, genres = "Fantasy, Drama"))
+        val _ = refresh(novel, PagedSource(oneChapter, genres = "Fantasy, Drama"))
 
         novels.getById(novel.id)!!.genre shouldBe listOf("Fantasy", "Drama")
     }
@@ -186,7 +186,7 @@ class NovelRefreshTest {
     fun `a library novel keeps its title while titles are not updated to match the source`() = runTest {
         val novel = storedNovel()
 
-        refresh(novel, PagedSource(oneChapter, title = "Renamed"))
+        val _ = refresh(novel, PagedSource(oneChapter, title = "Renamed"))
 
         novels.getById(novel.id)!!.title shouldBe "Novel"
     }
@@ -196,14 +196,14 @@ class NovelRefreshTest {
         val novel = storedNovel()
         val downloads = mockk<NovelDownloadManager>(relaxed = true)
 
-        refresh(
+        val _ = refresh(
             novel,
             PagedSource(oneChapter, title = "Renamed"),
             preferences = updatingTitles,
             downloadManager = downloads,
         )
 
-        coVerify { downloads.renameNovel(match { it.title == "Novel" }, "Renamed", any()) }
+        coVerify { val _ = downloads.renameNovel(match { it.title == "Novel" }, "Renamed", any()) }
     }
 
     // A plugin fills a name its page lacks with a placeholder (webnovel.ts `'No Title Found'`).
@@ -211,7 +211,7 @@ class NovelRefreshTest {
     fun `a refresh whose source sends only a placeholder name keeps the novel's title`() = runTest {
         val novel = storedNovel()
 
-        refresh(novel, PagedSource(oneChapter, title = "No Title Found"), preferences = updatingTitles)
+        val _ = refresh(novel, PagedSource(oneChapter, title = "No Title Found"), preferences = updatingTitles)
 
         novels.getById(novel.id)!!.title shouldBe "Novel"
     }
@@ -226,7 +226,7 @@ class NovelRefreshTest {
     fun `a refresh that finds no chapters still stores the source's details`() = runTest {
         val novel = storedNovel()
 
-        runCatching { refresh(novel, PagedSource(emptyList(), summary = "New description")) }
+        val _ = runCatching { refresh(novel, PagedSource(emptyList(), summary = "New description")) }
 
         novels.getById(novel.id)!!.description shouldBe "New description"
     }
@@ -237,7 +237,7 @@ class NovelRefreshTest {
         val novel = storedNovel(cover = COVER)
         val cached = coverCache.getCoverFile(COVER)!!.apply { writeText("stale") }
 
-        refresh(novel, PagedSource(oneChapter, cover = COVER), manualFetch = true)
+        val _ = refresh(novel, PagedSource(oneChapter, cover = COVER), manualFetch = true)
 
         (cached.exists() to (novels.getById(novel.id)!!.coverLastModified != null)) shouldBe (false to true)
     }
@@ -247,7 +247,7 @@ class NovelRefreshTest {
         val novel = storedNovel(cover = COVER)
         val cached = coverCache.getCoverFile(COVER)!!.apply { writeText("kept") }
 
-        refresh(novel, PagedSource(oneChapter, cover = COVER))
+        val _ = refresh(novel, PagedSource(oneChapter, cover = COVER))
 
         (cached.exists() to novels.getById(novel.id)!!.coverLastModified) shouldBe (true to null)
     }
@@ -302,7 +302,7 @@ class NovelRefreshTest {
     fun `a refreshed paged novel's first page is stored as page one`() = runTest {
         val novel = storedNovel()
 
-        refresh(novel, PagedSource(oneChapter, mapOf("2" to listOf(chapter("/c/2", 2.0)))))
+        val _ = refresh(novel, PagedSource(oneChapter, mapOf("2" to listOf(chapter("/c/2", 2.0)))))
 
         rowsFor(novel, "/c/1").map { it.page } shouldBe listOf("1")
     }
@@ -314,7 +314,7 @@ class NovelRefreshTest {
             mapOf("2" to listOf(chapter("/c/2", 2.0)), "3" to listOf(chapter("/c/3", 3.0))),
         )
 
-        refresh(storedNovel(nextUpdate = Instant.fromEpochMilliseconds(1L)), source, manualFetch = true)
+        val _ = refresh(storedNovel(nextUpdate = Instant.fromEpochMilliseconds(1L)), source, manualFetch = true)
 
         novels.predictions shouldBe 1
     }
@@ -325,7 +325,7 @@ class NovelRefreshTest {
      */
     private suspend fun weeklyNovelUpdatedThreeDaysAgo(): Novel {
         val novel = storedNovel()
-        novels.update(
+        val _ = novels.update(
             NovelUpdate(novel.id) {
                 fetchInterval = -7
                 lastUpdate = Clock.System.now() - 3.days
@@ -347,7 +347,7 @@ class NovelRefreshTest {
     fun `a paged novel's first fetch is not counted as a release`() = runTest {
         val novel = weeklyNovelUpdatedThreeDaysAgo()
 
-        refresh(novel, twoPages)
+        val _ = refresh(novel, twoPages)
 
         daysUntilNextUpdate(novel) shouldBe 4
     }
@@ -358,7 +358,7 @@ class NovelRefreshTest {
         val novel = weeklyNovelUpdatedThreeDaysAgo()
         storedChapter(novel, "/c/2", 2.0, read = false, page = "1")
 
-        refresh(novel, twoPages)
+        val _ = refresh(novel, twoPages)
 
         daysUntilNextUpdate(novel) shouldBe 4
     }
@@ -373,7 +373,7 @@ class NovelRefreshTest {
             mapOf("2" to listOf(chapter("/c/1", 1.0))),
         )
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         daysUntilNextUpdate(novel) shouldBe 7
     }
@@ -415,7 +415,7 @@ class NovelRefreshTest {
         val (novel, source) = novelAfterARelease()
         val before = rowsFor(novel, "/c/76").map { it.id to it.read }
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         rowsFor(novel, "/c/76").map { it.id to it.read } shouldBe before
     }
@@ -423,7 +423,7 @@ class NovelRefreshTest {
     @Test
     fun `a chapter pushed onto the next page is not reported as new there`() = runTest {
         val (novel, source) = novelAfterARelease()
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         syncPage(novel, source, "2").newChapters shouldBe emptyList()
     }
@@ -432,9 +432,9 @@ class NovelRefreshTest {
     fun `a chapter pushed onto the next page moves there once and stays read`() = runTest {
         val (novel, source) = novelAfterARelease()
         val id = rowsFor(novel, "/c/76").single().id
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
-        syncPage(novel, source, "2")
+        val _ = syncPage(novel, source, "2")
 
         rowsFor(novel, "/c/76").map { Triple(it.id, it.read, it.page) } shouldBe listOf(Triple(id, true, "2"))
     }
@@ -467,7 +467,7 @@ class NovelRefreshTest {
     fun `a page that failed during a walk is fetched by the next refresh`() = runTest {
         val novel = threeStoredPages()
         val source = pagesThrough(6, failingOnce = mutableSetOf("5"))
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         refresh(novels.getById(novel.id)!!, source).newChapters.map { it.url } shouldBe listOf("/c/5")
     }
@@ -476,7 +476,7 @@ class NovelRefreshTest {
     fun `a page the source dropped loses its stored chapters`() = runTest {
         val novel = threeStoredPages()
 
-        refresh(novel, pagesThrough(2))
+        val _ = refresh(novel, pagesThrough(2))
 
         chapters.getByNovelId(novel.id).map { it.url }.sorted() shouldBe listOf("/c/1", "/c/2")
     }
@@ -492,7 +492,7 @@ class NovelRefreshTest {
             mapOf("2" to listOf(chapter("/c/2", 2.0), chapter("/c/4", 4.0)), "3" to listOf(chapter("/c/3", 3.0))),
         )
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         rowsFor(novel, "/c/4").map { Triple(it.id, it.read, it.page) } shouldBe listOf(Triple(id, true, "2"))
     }
@@ -503,7 +503,7 @@ class NovelRefreshTest {
         val novel = storedNovel(totalPages = 4L)
         (1..4).forEach { storedChapter(novel, "/c/$it", it.toDouble(), read = false, page = "$it") }
 
-        refresh(novel, pagesThrough(3, failingOnce = mutableSetOf("2")))
+        val _ = refresh(novel, pagesThrough(3, failingOnce = mutableSetOf("2")))
 
         rowsFor(novel, "/c/4").map { it.page } shouldBe listOf("4")
     }
@@ -530,7 +530,7 @@ class NovelRefreshTest {
         val novel = storedPages(mark = 3L, last = 3)
         val before = rowsFor(novel, "/c/3").map { it.id to it.read }
 
-        refresh(novel, listing(3, reported = 0))
+        val _ = refresh(novel, listing(3, reported = 0))
 
         rowsFor(novel, "/c/3").map { it.id to it.read } shouldBe before
     }
@@ -540,7 +540,7 @@ class NovelRefreshTest {
     fun `a parse reporting no page count drops no page past the stored count`() = runTest {
         val novel = storedPages(mark = 2L, last = 4)
 
-        refresh(novel, listing(4, reported = 0))
+        val _ = refresh(novel, listing(4, reported = 0))
 
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4")
     }
@@ -554,7 +554,7 @@ class NovelRefreshTest {
             mapOf("2" to emptyList(), "3" to listOf(chapter("/c/3", 3.0))),
         )
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         rowsFor(novel, "/c/4").map { it.page } shouldBe listOf("4")
     }
@@ -564,7 +564,7 @@ class NovelRefreshTest {
     fun `a page count the next page disproves drops no page`() = runTest {
         val novel = storedPages(mark = 4L, last = 4)
 
-        refresh(novel, listing(4, reported = 2))
+        val _ = refresh(novel, listing(4, reported = 2))
 
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4")
     }
@@ -573,7 +573,7 @@ class NovelRefreshTest {
     fun `a page count the next page disproves keeps the stored count`() = runTest {
         val novel = storedPages(mark = 4L, last = 4)
 
-        refresh(novel, listing(4, reported = 2))
+        val _ = refresh(novel, listing(4, reported = 2))
 
         novels.getById(novel.id)!!.totalPages shouldBe 4L
     }
@@ -582,10 +582,10 @@ class NovelRefreshTest {
     fun `a page count a probe disproved is not probed again`() = runTest {
         val novel = storedPages(mark = 4L, last = 4)
         val source = listing(4, reported = 2)
-        refresh(novel, source)
+        val _ = refresh(novel, source)
         source.fetchedPages.clear()
 
-        refresh(novels.getById(novel.id)!!, source)
+        val _ = refresh(novels.getById(novel.id)!!, source)
 
         source.fetchedPages shouldBe listOf("4")
     }
@@ -593,10 +593,10 @@ class NovelRefreshTest {
     @Test
     fun `a disproved count the source stopped sending does not hide a later real shrink`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
-        refresh(novel, listing(3, reported = 2))
-        refresh(novels.getById(novel.id)!!, listing(3, reported = 3))
+        val _ = refresh(novel, listing(3, reported = 2))
+        val _ = refresh(novels.getById(novel.id)!!, listing(3, reported = 3))
 
-        refresh(novels.getById(novel.id)!!, listing(2, reported = 2))
+        val _ = refresh(novels.getById(novel.id)!!, listing(2, reported = 2))
 
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2")
     }
@@ -614,7 +614,7 @@ class NovelRefreshTest {
             totalPages = 2,
         )
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         source.fetchedPages shouldBe listOf("3")
         storedUrls(novel) shouldContain "/c/3b"
@@ -624,7 +624,7 @@ class NovelRefreshTest {
     fun `a single page count the next page disproves keeps the later pages`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
 
-        refresh(novel, listing(3, reported = 1))
+        val _ = refresh(novel, listing(3, reported = 1))
 
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
     }
@@ -633,7 +633,7 @@ class NovelRefreshTest {
     fun `a novel that shrank to one page loses the rows of its later pages`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
 
-        refresh(novel, listing(1, reported = 1))
+        val _ = refresh(novel, listing(1, reported = 1))
 
         storedUrls(novel) shouldBe listOf("/c/1")
     }
@@ -643,7 +643,7 @@ class NovelRefreshTest {
         val novel = threeStoredPages()
         val source = pagesThrough(3)
 
-        refresh(novel, source)
+        val _ = refresh(novel, source)
 
         source.fetchedPages shouldBe listOf("3")
     }
@@ -680,7 +680,7 @@ class NovelRefreshTest {
     @Test
     fun `the back catalogue on an opened novel's last page is not reported as new`() = runTest {
         val opened = open(twoPages)
-        novels.update(NovelUpdate(opened.id) { favoriteAt = Instant.fromEpochMilliseconds(0L) })
+        val _ = novels.update(NovelUpdate(opened.id) { favoriteAt = Instant.fromEpochMilliseconds(0L) })
 
         refresh(novels.getById(opened.id)!!, twoPages).newChapters shouldBe emptyList()
     }

@@ -17,7 +17,7 @@ class ReadSessionClockTest {
     @Test
     fun `a second save of the same session counts nothing`() {
         val clock = ReadSessionClock().apply { start(now = at(1_000L)) }
-        clock.take(now = at(4_000L))
+        val _ = clock.take(now = at(4_000L))
 
         clock.take(now = at(5_000L)) shouldBe 0L
     }

@@ -30,7 +30,7 @@ class VolumeMoves(private val scope: CoroutineScope, val snackbarHostState: Snac
     }
 
     suspend fun report(context: Context, move: LocalVolumeMove, message: String) {
-        snackbarHostState.reportVolumeMove(context, move, message)
+        val _ = snackbarHostState.reportVolumeMove(context, move, message)
     }
 
     /** Asks the screen to push [route], as soon as one is composed to. */

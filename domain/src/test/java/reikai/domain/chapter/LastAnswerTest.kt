@@ -12,7 +12,7 @@ class LastAnswerTest {
 
     @Test
     fun `equal inputs reuse the last answer without computing`() {
-        memo.get(listOf(1, 2), setOf("a")) { "first" }
+        val _ = memo.get(listOf(1, 2), setOf("a")) { "first" }
 
         memo.get(listOf(1, 2), setOf("a")) { error("computed again") } shouldBe "first"
     }
@@ -20,7 +20,7 @@ class LastAnswerTest {
     @ParameterizedTest(name = "rows {0}, set {1}")
     @CsvSource("3, a", "2, b")
     fun `a change in either input computes again`(lastRow: Int, member: String) {
-        memo.get(listOf(1, 2), setOf("a")) { "first" }
+        val _ = memo.get(listOf(1, 2), setOf("a")) { "first" }
 
         memo.get(listOf(1, lastRow), setOf(member)) { "second" } shouldBe "second"
     }

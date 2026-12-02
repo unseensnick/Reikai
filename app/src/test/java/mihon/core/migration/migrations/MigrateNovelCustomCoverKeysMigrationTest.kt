@@ -32,7 +32,7 @@ class MigrateNovelCustomCoverKeysMigrationTest {
             coEvery { getAll() } returns listOf(Novel.create().copy(id = NOVEL_ID))
         }
 
-        MigrateNovelCustomCoverKeysMigration(novels, coverCache)
+        val _ = MigrateNovelCustomCoverKeysMigration(novels, coverCache)
             .invoke(MigrationContext(dryrun = false, previousVersion = 185))
 
         target.readText() shouldBe "the whole cover"

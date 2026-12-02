@@ -29,7 +29,7 @@ class CheckedCredentialTest {
 
     @Test
     fun `a rejected credential is taken back from the interceptor`() = runTest {
-        runCatching { tracker.storeCheckedCredential("token", sentWith::add) { throw REJECTED } }
+        val _ = runCatching { tracker.storeCheckedCredential("token", sentWith::add) { throw REJECTED } }
 
         sentWith shouldBe listOf("token", null)
     }

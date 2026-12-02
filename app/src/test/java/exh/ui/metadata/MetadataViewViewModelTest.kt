@@ -94,7 +94,7 @@ class MetadataViewViewModelTest {
 
     @Test
     fun `a colour already kept tints the first frame, before the manga is read`() = runTest {
-        EntryId.Manga(MANGA_ID).seedColor(manga.thumbnailUrl, null, inLibrary = true) { COLOR }
+        val _ = EntryId.Manga(MANGA_ID).seedColor(manga.thumbnailUrl, null, inLibrary = true) { COLOR }
 
         val unread = mockk<GetManga> { coEvery { await(MANGA_ID) } coAnswers { awaitCancellation() } }
 
@@ -105,7 +105,7 @@ class MetadataViewViewModelTest {
 
     @Test
     fun `with the cover theme off the page is not tinted`() = runTest {
-        EntryId.Manga(MANGA_ID).seedColor(manga.thumbnailUrl, null, inLibrary = true) { COLOR }
+        val _ = EntryId.Manga(MANGA_ID).seedColor(manga.thumbnailUrl, null, inLibrary = true) { COLOR }
         val viewModel = viewModel(themeCoverBased = false)
         withTimeout(5.seconds) { viewModel.manga.first { it != null } }
 

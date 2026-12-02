@@ -142,7 +142,7 @@ class HttpPageLoaderTest {
         every { chapter.pages } returns listOf(ReaderPage(0, imageUrl = "https://example.com/0.jpg"))
         val loader = loader(chapter, canLoadAhead = false)
 
-        loader.getPages()
+        val _ = loader.getPages()
         loader.recycle()
         advanceUntilIdle()
 
@@ -159,7 +159,7 @@ class HttpPageLoaderTest {
         every { chapter.pages } returns listOf(ReaderPage(0, "/0", "https://example.com/0.jpg"))
         val loader = loader(chapter, canLoadAhead = false)
 
-        loader.getPages()
+        val _ = loader.getPages()
         loader.recycle()
         advanceUntilIdle()
 

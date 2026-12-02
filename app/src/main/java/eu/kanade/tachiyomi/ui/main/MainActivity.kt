@@ -454,7 +454,7 @@ open class MainActivity : BaseActivity() { // RK
     // RK: persist cover-based theming colors
     override fun onPause() {
         super.onPause()
-        mangaCoverMetadata.savePrefs()
+        val _ = mangaCoverMetadata.savePrefs()
     }
 
     @Composable

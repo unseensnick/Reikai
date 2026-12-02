@@ -91,7 +91,7 @@ class PagedChapterNumberingTest {
     private val overrides get() = ChapterNumberOverrideRepositoryImpl(database)
 
     private suspend fun sync(novelId: Long, items: List<ChapterItem>, page: String?) {
-        syncChaptersWithNovelSource(
+        val _ = syncChaptersWithNovelSource(
             items,
             NovelRepositoryImpl(database).getById(novelId)!!,
             NovelChapterRepositoryImpl(database),

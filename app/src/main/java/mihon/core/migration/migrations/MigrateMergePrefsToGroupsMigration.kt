@@ -84,7 +84,9 @@ class MigrateMergePrefsToGroupsMigration(
     ) {
         for (group in groups) {
             val alreadyGrouped = group.any { repo.getGroupId(contentType, it) != null }
-            if (!alreadyGrouped) repo.createGroup(contentType, group)
+            if (!alreadyGrouped) {
+                val _ = repo.createGroup(contentType, group)
+            }
         }
     }
 }

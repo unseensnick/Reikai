@@ -30,7 +30,7 @@ class KitsuEntryIdCopies(
             .takeIf { it.isNotEmpty() }
             ?.let { upsertTrack.awaitAll(it) }
 
-        novelTrackRepository.getTracksAsFlow().first()
+        val _ = novelTrackRepository.getTracksAsFlow().first()
             .filter { isCopy(it.trackerId, it.remoteId, it.libraryId) }
             .map { it.copy(remoteId = mangaId, libraryId = entryId) }
             .takeIf { it.isNotEmpty() }

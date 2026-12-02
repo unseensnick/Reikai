@@ -86,6 +86,7 @@ class FakeMangaLibrary(
     var beforeFiling: suspend () -> Unit = {}
 
     /** Stores [id] in or out of the library, filed under [categories], and answers the stored row. */
+    @IgnorableReturnValue
     fun put(id: Long, favorite: Boolean, categories: List<Long> = emptyList()): Manga {
         filed[id] = categories
         return insert(
@@ -101,6 +102,7 @@ class FakeMangaLibrary(
     }
 
     /** Stores [row] as it is, the way a source result reaches the table. */
+    @IgnorableReturnValue
     fun insert(row: Manga): Manga = row.also { table.update { rows -> rows + (row.id to row) } }
 
     val libraryPreferences: LibraryPreferences = mockk(relaxed = true) {
@@ -211,6 +213,7 @@ class FakeNovelLibrary(
     /** Runs before every category write lands, so a test can hold an add between its favorite and its filing. */
     var beforeFiling: suspend () -> Unit = {}
 
+    @IgnorableReturnValue
     fun put(id: Long, path: String, favorite: Boolean, categories: List<Long> = emptyList()): Novel {
         val row = Novel.create().copy(
             id = id,

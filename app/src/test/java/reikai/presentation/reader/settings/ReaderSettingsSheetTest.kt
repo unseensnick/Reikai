@@ -89,7 +89,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `the appearance tab shows the page rows`() {
         showSheet()
-        openTab("Appearance")
+        val _ = openTab("Appearance")
 
         compose.onNodeWithText("Keep screen on").assertExists()
     }
@@ -97,7 +97,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `the controls tab shows auto-scroll`() {
         showSheet()
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Auto-scroll").assertExists()
     }
@@ -105,7 +105,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `the filters tab shows the colour filters`() {
         showSheet()
-        openTab("Filters")
+        val _ = openTab("Filters")
 
         compose.onNodeWithText("Custom brightness").assertExists()
     }
@@ -114,7 +114,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `the filters tab offers contrast`() {
         showSheet()
-        openTab("Filters")
+        val _ = openTab("Filters")
 
         compose.onNodeWithText("Contrast").assertExists()
     }
@@ -122,7 +122,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `the controls tab offers the volume keys`() {
         showSheet()
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Volume keys").assertExists()
     }
@@ -130,7 +130,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `a scrolling reader offers the volume key scroll amount`() {
         showSheet(probe.volumeKeyPages(paged = false))
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Volume key scroll amount").assertExists()
     }
@@ -139,7 +139,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @Test
     fun `a paged reader offers no volume key scroll amount`() {
         showSheet(probe.volumeKeyPages(paged = true))
-        openTab("Controls")
+        val _ = openTab("Controls")
 
         compose.onNodeWithText("Volume key scroll amount").assertDoesNotExist()
     }

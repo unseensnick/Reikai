@@ -101,7 +101,7 @@ class CoverCacheConformanceTest {
         val cache = indexedCache()
         type.set(cache, "x".byteInputStream())
 
-        type.delete(cache)
+        val _ = type.delete(cache)
 
         type.has(cache) shouldBe false
     }

@@ -156,7 +156,7 @@ class NovelBrowseFilterRoutingTest {
         val model = open(GENRE_FILTERS)
         model.search("shadow")
 
-        model.searchGenre("Action")
+        val _ = model.searchGenre("Action")
 
         model.state.value.pagerInput!!.let { it.query to it.isSearch } shouldBe ("" to true)
     }
@@ -165,7 +165,7 @@ class NovelBrowseFilterRoutingTest {
     fun `a genre the source offers is applied to what the pager reads`() = runTest {
         val model = open(GENRE_FILTERS)
 
-        model.searchGenre("Action")
+        val _ = model.searchGenre("Action")
 
         val applied = model.state.value.appliedFilters as NovelFilterState.Filters
         ((applied.list.single() as Filter.Group<*>).state.single() as Filter.CheckBox).state shouldBe true
@@ -183,7 +183,7 @@ class NovelBrowseFilterRoutingTest {
         val model = open(GENRE_FILTERS)
         model.search("shadow")
 
-        model.searchGenre("Horror")
+        val _ = model.searchGenre("Horror")
 
         model.state.value.query shouldBe "Horror"
     }
@@ -191,9 +191,9 @@ class NovelBrowseFilterRoutingTest {
     @Test
     fun `a genre the source does not offer drops the filters applied before`() = runTest {
         val model = open(GENRE_FILTERS)
-        model.searchGenre("Action")
+        val _ = model.searchGenre("Action")
 
-        model.searchGenre("Horror")
+        val _ = model.searchGenre("Horror")
 
         model.state.value.appliedFilters shouldBe null
     }

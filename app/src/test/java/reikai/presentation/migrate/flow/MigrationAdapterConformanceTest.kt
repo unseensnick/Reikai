@@ -265,7 +265,7 @@ class MigrationAdapterConformanceTest {
         val entries = adapter.loadEntries(listOf(ENTRY_ID))
         val loaded = probe.reads.customInfo
 
-        adapter.applicableFlags(entries)
+        val _ = adapter.applicableFlags(entries)
 
         probe.reads.customInfo shouldBe loaded
     }
@@ -273,7 +273,7 @@ class MigrationAdapterConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `loading a merged entry reads each member's row once`(probe: Probe) = runTest {
-        probe.adapter(siblingTitle = "Sibling").loadEntries(listOf(ENTRY_ID))
+        val _ = probe.adapter(siblingTitle = "Sibling").loadEntries(listOf(ENTRY_ID))
 
         probe.reads.rows shouldBe 2
     }

@@ -46,7 +46,7 @@ class SetEntryTitleTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a new title keeps the entry's other overrides`(type: Type) = runTest {
-        setTitle.await(type.id(1L), "New")
+        val _ = setTitle.await(type.id(1L), "New")
 
         stored(type) shouldBe Triple(1L, "New", "A")
     }
@@ -68,7 +68,7 @@ class SetEntryTitleTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a null title goes back to the source's and keeps the other overrides`(type: Type) = runTest {
-        setTitle.await(type.id(1L), null)
+        val _ = setTitle.await(type.id(1L), null)
 
         stored(type) shouldBe Triple(1L, null, "A")
     }

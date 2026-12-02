@@ -59,7 +59,7 @@ class MangaGroupStitcherTest {
 
     @Test
     fun `checking one group classifies only its own members' sources`() = runTest {
-        stitcher.ranking(GROUP)
+        val _ = stitcher.ranking(GROUP)
 
         looked.sorted() shouldBe listOf(100L, 200L)
     }

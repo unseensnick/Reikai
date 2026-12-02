@@ -117,7 +117,7 @@ class WebGpuRetryRulesTest {
         onlyNew: Boolean,
         retried: Set<String>,
     ) {
-        val retries = TapRetries<String>().apply { take(lastTap, onlyNew = false) }
+        val retries = TapRetries<String>().apply { val _ = take(lastTap, onlyNew = false) }
 
         retries.take(onScreen, onlyNew) shouldBe retried
     }
@@ -125,8 +125,8 @@ class WebGpuRetryRulesTest {
     @Test
     fun `a failure that cleared before a tap is new when it fails again`() {
         val retries = TapRetries<String>()
-        retries.take(setOf("next"), onlyNew = true)
-        retries.take(emptySet(), onlyNew = true)
+        val _ = retries.take(setOf("next"), onlyNew = true)
+        val _ = retries.take(emptySet(), onlyNew = true)
 
         retries.take(setOf("next"), onlyNew = true) shouldBe setOf("next")
     }

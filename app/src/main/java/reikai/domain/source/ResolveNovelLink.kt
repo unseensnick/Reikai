@@ -72,7 +72,7 @@ class ResolveNovelLink(
     private suspend fun sources() = loaded ?: loadedSources().also { loaded = it }
 
     suspend fun byHook(text: String): NovelLinkTarget? {
-        SharedLink.parse(text) ?: return null
+        if (SharedLink.parse(text) == null) return null
         for (source in sources()) {
             val link = source.links?.resolve(text.trim()) ?: continue
             return when (link) {
@@ -143,7 +143,7 @@ class ResolveNovelLink(
         val novel = storedOrOpened(source, link.novelPath) ?: return null
         val chapter = novelChapterRepository.getByUrlAndNovelId(link.chapterPath, novel.id)
             ?: runCatchingCancellable {
-                refreshNovelFromSource(
+                val _ = refreshNovelFromSource(
                     novel,
                     source,
                     novelChapterRepository,

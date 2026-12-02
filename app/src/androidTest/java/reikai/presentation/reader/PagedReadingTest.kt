@@ -382,7 +382,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastLine = topLines.last()
         forwardTap()
         assertEquals("[$renderer] the seam keeps the chapter just read", 1L, visible.lastOrNull() ?: 1L)
@@ -399,7 +399,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastOfFirst = checkNotNull(shownPage.get())
         forwardTap()
         assertEquals("[$renderer] the seam shows the closed chapter's last page", lastOfFirst, shownPage.get())
@@ -415,7 +415,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         repeat(2) { forwardTap() }
         val count = checkNotNull(shownPage.get()).second
         seekPages(2, count)
@@ -430,7 +430,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         forwardTap()
         val count = checkNotNull(shownPage.get()).second
         seekPages(0, count)
@@ -443,7 +443,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         repeat(2) { forwardTap() }
         backTap()
         val count = checkNotNull(shownPage.get()).second
@@ -456,7 +456,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastLineOfFirst = topLines.last()
         repeat(2) { forwardTap() }
         val firstOfSecond = shownPage.get()
@@ -522,7 +522,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"), settings = shortPages(), title = LONG_TITLE)
         append(GAP_ID, short("second"), title = LONG_TITLE)
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastLine = topLines.last()
         val lastOfFirst = shownPage.get()
         forwardTap()
@@ -578,7 +578,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"), settings = shortPages())
         append(2L, short("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastLine = topLines.last()
         forwardTap()
         assertEquals("[$renderer] the seam keeps the closed chapter", lastLine, topLines.last())
@@ -609,7 +609,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastLine = topLines.last()
         val lastPage = shownPage.get()
         forwardTap()
@@ -628,7 +628,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         repeat(2) { forwardTap() }
         val firstOfSecond = shownPage.get()
         backTap()
@@ -808,8 +808,12 @@ class PagedReadingTest(private val renderer: Renderer) {
         val turns = turned.get()
         // A volume key reads on when it comes up, as manga's does.
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
         }
         awaitWhile { turned.get() == turns }
         settle()
@@ -825,8 +829,12 @@ class PagedReadingTest(private val renderer: Renderer) {
         val before = lastPercent()
         val turns = turned.get()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN),
+            )
         }
         awaitWhile { turned.get() == turns }
         settle()
@@ -839,8 +847,8 @@ class PagedReadingTest(private val renderer: Renderer) {
         open(1L, long("first"))
         val toggles = menuToggles.get()
         instrumentation.runOnMainSync {
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU))
         }
         assertEquals("[$renderer] the menu key toggled once", toggles + 1, menuToggles.get())
     }
@@ -855,9 +863,13 @@ class PagedReadingTest(private val renderer: Renderer) {
         repeat(8) { forwardTap() }
 
         instrumentation.runOnMainSync {
-            viewport.applySettings(readerTestSettings.copy(fontSize = readerTestSettings.fontSize + 6))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
-            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val _ = viewport.applySettings(readerTestSettings.copy(fontSize = readerTestSettings.fontSize + 6))
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
+            val _ = (viewport as ReaderViewport).handleKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN),
+            )
         }
         repeat(3) { settle() }
 
@@ -891,7 +903,7 @@ class PagedReadingTest(private val renderer: Renderer) {
     fun aTurnPastTheLastPageStepsToTheNextChapter() {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, long("first"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         forwardTap(expectTurn = false)
         awaitWhile { steps.isEmpty() }
         assertEquals("[$renderer] the last page steps forward", listOf(true), steps.toList())
@@ -1056,7 +1068,7 @@ class PagedReadingTest(private val renderer: Renderer) {
     fun turningBackThroughATallPictureShowsEveryPageOnce() {
         build(NovelPageLayout.PAGED_LTR)
         openTallPicture()
-        pagesTurning { forwardTap() }
+        val _ = pagesTurning { forwardTap() }
 
         val pages = pagesTurning(stopAt = 0) { backTap() }
 
@@ -1310,7 +1322,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         val height = pictureSourceHeightFor(PAGE_SHARE_TALL_PICTURE, spread = false)
         reopen(1L, paragraphs(1) + "<p><img src=\"${borderedPicture(600, height)}\"></p>" + short("after"))
         forwardTap()
-        shownPictureCentre()
+        val _ = shownPictureCentre()
 
         forwardTap()
 
@@ -1356,7 +1368,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         assumeTrue("only the page has a browser menu", renderer == Renderer.WEB)
         build(NovelPageLayout.PAGED_LTR, selectable = true)
         open(1L, "<p><img src=\"${borderedPicture(600, 400)}\"></p>" + short("after"))
-        evalString(
+        val _ = evalString(
             "window.rkMenu = 'none'; document.addEventListener('contextmenu', function (e) {" +
                 " window.rkMenu = e.defaultPrevented ? 'cancelled' : 'shown'; }); ''",
         )
@@ -1488,7 +1500,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         openEvenChapter(1L)
 
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         assertEquals("[$renderer] the last spread's share", 100, lastPercentOf(1L))
     }
@@ -1499,7 +1511,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         openEvenChapter(1L)
         val seenAtOpen = 1L in endsSeen
 
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         settle()
 
         assertEquals(
@@ -1515,7 +1527,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         forwardTap()
 
@@ -1528,7 +1540,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastSpread = shownPage.get()
         val lastLine = topLines.last()
 
@@ -1546,7 +1558,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         repeat(2) { forwardTap() }
 
@@ -1558,7 +1570,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastSpread = shownPage.get()
         repeat(2) { forwardTap() }
         val firstSpread = shownPage.get()
@@ -1576,7 +1588,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, long("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         val lastSpread = shownPage.get()
         forwardTap()
         val (id, line) = topLines.last()
@@ -1661,7 +1673,7 @@ class PagedReadingTest(private val renderer: Renderer) {
     fun turningBackThroughATallPictureShowsEverySpreadOnce() {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         openTallPicture()
-        pagesTurning { forwardTap() }
+        val _ = pagesTurning { forwardTap() }
 
         val pages = pagesTurning(stopAt = 1) { backTap() }
 
@@ -1695,10 +1707,10 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, long("first"))
         append(2L, short("second"))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         repeat(2) { forwardTap() }
-        readToTheEnd(2L)
-        evalString(
+        val _ = readToTheEnd(2L)
+        val _ = evalString(
             "window.rkScrolls = []; addEventListener('scroll', function () { rkScrolls.push(Math.round(scrollY)); }); ''",
         )
 
@@ -1739,7 +1751,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         openOddChapter(1L)
         append(2L, paragraphs(2))
 
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
         settle()
 
         assertTrue("[$renderer] the next chapter's end was seen from a lone page", 2L !in endsSeen)
@@ -1751,7 +1763,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR)
         open(1L, short("first"))
         append(2L, paragraphs(2))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         forwardTap()
         settle()
@@ -1765,7 +1777,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         open(1L, short("first"))
         append(2L, paragraphs(2))
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         forwardTap()
         settle()
@@ -1823,7 +1835,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         build(NovelPageLayout.PAGED_LTR, spread = true)
         openOddChapter(1L)
 
-        readToTheEnd(1L)
+        val _ = readToTheEnd(1L)
 
         assertEquals("[$renderer] text on the left half, then the right", true to false, inkOnHalves())
     }
@@ -1835,7 +1847,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         val zones = NovelTapZones(NovelTapLayout.RIGHT_AND_LEFT, TappingInvertMode.NONE, 12)
         openOddChapter(1L, readerTestSettings.copy(tapZones = zones))
 
-        readToTheEnd(1L, forward = { tapAndAwaitTurn(view.width * 0.1f, view.height * 0.5f) })
+        val _ = readToTheEnd(1L, forward = { tapAndAwaitTurn(view.width * 0.1f, view.height * 0.5f) })
 
         assertEquals("[$renderer] text on the left half, then the right", false to true, inkOnHalves())
     }
@@ -1894,7 +1906,7 @@ class PagedReadingTest(private val renderer: Renderer) {
     private fun reopen(id: Long, html: String, settings: NovelReaderSettings = readerTestSettings) {
         synchronized(progress) { progress.removeAll { it.first == id } }
         open(id, html, settings = settings)
-        lastPercentOf(id)
+        val _ = lastPercentOf(id)
     }
 
     private fun paragraphs(count: Int) =
@@ -2011,7 +2023,9 @@ class PagedReadingTest(private val renderer: Renderer) {
                 val px = dp * instrumentation.targetContext.resources.displayMetrics.density
                 (view as RecyclerView).scrollBy(0, px.toInt())
             }
-            Renderer.WEB -> evalString("window.scrollBy({ top: $dp, behavior: 'instant' }); ''")
+            Renderer.WEB -> {
+                val _ = evalString("window.scrollBy({ top: $dp, behavior: 'instant' }); ''")
+            }
         }
         settle()
         settle()

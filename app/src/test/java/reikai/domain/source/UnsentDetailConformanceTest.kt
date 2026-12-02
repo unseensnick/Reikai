@@ -144,7 +144,7 @@ class MangaRefreshHalf : RefreshHalf {
             seriesLocks = LocalSeriesLocks(NoLocalVolumes).apply { open() },
         )
 
-        update(source, manga, fetchDetails = true).getOrThrow()
+        val _ = update(source, manga, fetchDetails = true).getOrThrow()
 
         return mangas.getMangaById(manga.id).let { Details(it.author, it.description, it.genre, it.status) }
     }
@@ -182,7 +182,7 @@ class NovelRefreshHalf : RefreshHalf {
             )
         }
 
-        refreshNovelFromSource(
+        val _ = refreshNovelFromSource(
             novels.getById(novelId)!!,
             source,
             NovelChapterRepositoryImpl(database),

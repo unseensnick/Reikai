@@ -107,7 +107,7 @@ class NovelFontsViewModel(
             if (novelPreferences.readerFontFamily().get() == font.fileName) {
                 novelPreferences.readerFontFamily().set("")
             }
-            fontManager.delete(font)
+            val _ = fontManager.delete(font)
             refresh()
         }
     }

@@ -43,7 +43,7 @@ class EntryCheckTest {
 
     @Test
     fun `an entry that left the library is skipped without being checked`() = runTest {
-        step(stillInLibrary = false)
+        val _ = step(stillInLibrary = false)
         checked shouldBe emptyList()
     }
 
@@ -54,13 +54,13 @@ class EntryCheckTest {
 
     @Test
     fun `a successful check clears the recorded error`() = runTest {
-        step()
+        val _ = step()
         cleared shouldBe listOf(Unit)
     }
 
     @Test
     fun `a failed check records its message`() = runTest {
-        step(check = { error("Timeout") })
+        val _ = step(check = { error("Timeout") })
         recorded shouldBe listOf("Timeout")
     }
 
@@ -81,19 +81,19 @@ class EntryCheckTest {
 
     @Test
     fun `a run cancelled during a check records nothing`() = runTest {
-        cancelRunMidCheck()
+        val _ = cancelRunMidCheck()
         recorded shouldBe emptyList()
     }
 
     @Test
     fun `with tracking off a failure is not recorded`() = runTest {
-        step(trackErrors = false, check = { error("Timeout") })
+        val _ = step(trackErrors = false, check = { error("Timeout") })
         recorded shouldBe emptyList()
     }
 
     @Test
     fun `with tracking off a success clears nothing`() = runTest {
-        step(trackErrors = false)
+        val _ = step(trackErrors = false)
         cleared shouldBe emptyList()
     }
 

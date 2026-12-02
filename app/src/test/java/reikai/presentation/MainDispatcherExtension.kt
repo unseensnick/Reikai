@@ -28,6 +28,7 @@ class MainDispatcherExtension(
 
     private val scopes = mutableListOf<Job>()
 
+    @IgnorableReturnValue
     fun <T : ViewModel> track(model: T): T = model.also { scopes += it.viewModelScope.coroutineContext.job }
 
     /** An app scope on the test Main, so what a model launches there runs where its own work does, and stops with it. */

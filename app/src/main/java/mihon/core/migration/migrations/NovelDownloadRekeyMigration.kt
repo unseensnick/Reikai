@@ -72,7 +72,7 @@ class NovelDownloadRekeyMigration(
         // A merged-away copy goes last, so a chapter the survivor has keeps the survivor's own download
         moves.sortedBy { it.merged }.forEach { move(it) }
         // Prune the numeric dir once a trusted listing shows everything moved out.
-        novelDirs.forEach { it.deleteIfEmpty(context) }
+        novelDirs.forEach { val _ = it.deleteIfEmpty(context) }
         true
     }
 
@@ -84,7 +84,9 @@ class NovelDownloadRekeyMigration(
             // Named with the hash, as every install this runs on names chapters: the setting saying so is written
             // by ChapterNameSuffixMigration, after this one, and without it two chapters of one name share a file.
             val name = provider.chapterFileName(move.chapter.name, move.chapter.url, enableChapterNameHash = true)
-            if (provider.writeChapter(move.novel, move.chapter, html, name)) move.file.deleteFile()
+            if (provider.writeChapter(move.novel, move.chapter, html, name)) {
+                val _ = move.file.deleteFile()
+            }
         }.onFailure {
             logcat(LogPriority.WARN, it) {
                 "Novel download re-key failed: novel=${move.novel.id} chapter=${move.chapter.id}"

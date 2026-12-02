@@ -47,7 +47,7 @@ class UnparseableSourceKeyTest {
             "INSERT INTO saved_search(source_key, name, query, filters_json) VALUES ('not a source key', 'b', NULL, NULL)",
         ) {
             override suspend fun insertGood(database: Database) {
-                SavedSearchRepositoryImpl(database).insert(GOOD, "Fine", null, null)
+                val _ = SavedSearchRepositoryImpl(database).insert(GOOD, "Fine", null, null)
             }
 
             override suspend fun readSources(database: Database) =
@@ -58,7 +58,7 @@ class UnparseableSourceKeyTest {
                 "VALUES ('not a source key', NULL, 1, 9)",
         ) {
             override suspend fun insertGood(database: Database) {
-                FeedSavedSearchRepositoryImpl(database).insert(GOOD, savedSearchId = null, global = true)
+                val _ = FeedSavedSearchRepositoryImpl(database).insert(GOOD, savedSearchId = null, global = true)
             }
 
             override suspend fun readSources(database: Database) =

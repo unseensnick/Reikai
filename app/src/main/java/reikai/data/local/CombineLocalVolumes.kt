@@ -634,8 +634,8 @@ class CombineLocalVolumes(
                         if (e is CancellationException) throw e
                         return@undo LocalMoveResult.Failed(e)
                     }
-                    removal.restore(tookOut)
-                    joining?.let { removal.await(listOf(it)) }
+                    val _ = removal.restore(tookOut)
+                    val _ = joining?.let { removal.await(listOf(it)) }
                     (relist + leaving).filter { it != joining }.forEach { relist(type, it) }
                     LocalMoveResult.Moved
                 }
@@ -664,9 +664,9 @@ class CombineLocalVolumes(
     private suspend fun addToLibrary(type: StoredType, id: Long) {
         if (type == StoredType.NOVELS) {
             val novel = novelRepository.getById(id) ?: return
-            novelAdder.addToBatch(NovelItem(novel.title, novel.url), LocalNovelSource.ID, emptyList())
+            val _ = novelAdder.addToBatch(NovelItem(novel.title, novel.url), LocalNovelSource.ID, emptyList())
         } else {
-            mangaAdder.addToBatch(id, emptyList())
+            val _ = mangaAdder.addToBatch(id, emptyList())
         }
     }
 
@@ -690,7 +690,7 @@ class CombineLocalVolumes(
         if (type == StoredType.NOVELS) {
             val novel = novelRepository.getById(id) ?: return
             val source = novelSources.get(novel.source) ?: return
-            refreshNovelFromSource(
+            val _ = refreshNovelFromSource(
                 novel,
                 source,
                 novelChapterRepository,
@@ -702,7 +702,7 @@ class CombineLocalVolumes(
                 manualFetch = true,
             )
         } else {
-            updateMangaFromRemote(
+            val _ = updateMangaFromRemote(
                 mangaRepository.getMangaById(id),
                 fetchDetails = true,
                 fetchChapters = true,
@@ -918,7 +918,9 @@ class CombineLocalVolumes(
                 }
             }.also {
                 if (it !is LocalMoveResult.Moved) return@also
-                if (title != null) setEntryTitle.await(entry, titleBefore)
+                if (title != null) {
+                    val _ = setEntryTitle.await(entry, titleBefore)
+                }
                 relist(type, series.id)
             }
         }

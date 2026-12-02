@@ -37,7 +37,7 @@ class SetNovelReadStatusTest {
         val push = mockk<PushNovelUnread>(relaxed = true)
         val read = chapter(1, read = true)
 
-        interactor(pushNovelUnread = push)
+        val _ = interactor(pushNovelUnread = push)
             .await(read = false, chapters = listOf(read, chapter(2, read = false, progress = 5L)))
 
         verify { push.launch(listOf(read)) }
@@ -47,7 +47,7 @@ class SetNovelReadStatusTest {
     fun `a read hands the unread push nothing`() = runTest {
         val push = mockk<PushNovelUnread>(relaxed = true)
 
-        interactor(pushNovelUnread = push).await(read = true, chapters = listOf(chapter(1, read = false)))
+        val _ = interactor(pushNovelUnread = push).await(read = true, chapters = listOf(chapter(1, read = false)))
 
         verify(exactly = 0) { push.launch(any()) }
     }
@@ -56,10 +56,10 @@ class SetNovelReadStatusTest {
     fun `marking read updates only the chapters that are not already read`() = runTest {
         val chapterRepo = mockk<NovelChapterRepository>(relaxed = true)
 
-        interactor(chapterRepository = chapterRepo)
+        val _ = interactor(chapterRepository = chapterRepo)
             .await(read = true, chapters = listOf(chapter(1, read = false), chapter(2, read = true)))
 
-        coVerify { chapterRepo.setReadBulk(listOf(1L), true) }
+        coVerify { val _ = chapterRepo.setReadBulk(listOf(1L), true) }
     }
 
     @Test
@@ -76,7 +76,7 @@ class SetNovelReadStatusTest {
         val chA = chapter(1, novelId = 10L)
         val chB = chapter(2, novelId = 20L)
 
-        interactor(deleteAfterRead = deleteAfterRead).await(read = true, chapters = listOf(chA, chB))
+        val _ = interactor(deleteAfterRead = deleteAfterRead).await(read = true, chapters = listOf(chA, chB))
 
         coVerify { deleteAfterRead.await(listOf(chA.copy(read = true), chB.copy(read = true))) }
     }
@@ -85,7 +85,7 @@ class SetNovelReadStatusTest {
     fun `marking unread never deletes downloads`() = runTest {
         val deleteAfterRead = mockk<DeleteNovelChaptersAfterRead>(relaxed = true)
 
-        interactor(deleteAfterRead = deleteAfterRead)
+        val _ = interactor(deleteAfterRead = deleteAfterRead)
             .await(read = false, chapters = listOf(chapter(1, read = true)))
 
         coVerify(exactly = 0) { deleteAfterRead.await(any()) }

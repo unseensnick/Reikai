@@ -20,6 +20,7 @@ import kotlin.time.Instant
 /** Novel 1 of source `src`, in no group, with [chapters] as its source lists them. */
 object NovelDownloadedTextsFixture {
 
+    @IgnorableReturnValue
     fun chapter(id: Long, order: Long) = NovelChapter(
         id = id,
         novelId = 1L,

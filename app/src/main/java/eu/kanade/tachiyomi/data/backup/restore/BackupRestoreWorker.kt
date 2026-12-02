@@ -54,7 +54,7 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
     @Inject private lateinit var restoreReport: RestoreReportStore // RK
 
     override suspend fun doWork(): Result {
-        Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
+        val _ = Migrator.await() // RK: a WorkManager start has no MainActivity to wait for the migrations first
         graph.inject(this)
 
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()

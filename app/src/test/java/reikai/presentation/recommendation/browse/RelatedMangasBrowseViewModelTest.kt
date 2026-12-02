@@ -253,7 +253,7 @@ class RelatedMangasBrowseViewModelTest {
     @Test
     fun `an added title stays marked in the library when the pool updates`() = runTest {
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()), isComplete = false)
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()), isComplete = false)
         }
         val viewModel = viewModel(cache = cache)
         viewModel.state.first { it.items.isNotEmpty() }
@@ -263,7 +263,10 @@ class RelatedMangasBrowseViewModelTest {
         // cleared selection can land first. Updating the pool before the mark lands races the two.
         viewModel.state.first { it.selectedUrls.isEmpty() && it.items.single().inLibrary }
 
-        cache.put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID), candidate("b", SOURCE_ID)), emptyMap()))
+        val _ = cache.put(
+            MANGA_ID,
+            RelatedPool(listOf(candidate("a", SOURCE_ID), candidate("b", SOURCE_ID)), emptyMap()),
+        )
 
         viewModel.state.first { it.items.size == 2 }
             .items.first { it.candidate.manga.url == "a" }.inLibrary shouldBe true
@@ -272,7 +275,7 @@ class RelatedMangasBrowseViewModelTest {
     @Test
     fun `a related add stamps the default chapter settings`() = runTest {
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()))
         }
         val viewModel = viewModel(cache = cache)
         viewModel.state.first { it.items.isNotEmpty() }
@@ -304,7 +307,7 @@ class RelatedMangasBrowseViewModelTest {
             ),
         )
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
         }
         val viewModel = viewModel(cache = cache, assembly = assemblyFromLibrary())
 
@@ -324,7 +327,7 @@ class RelatedMangasBrowseViewModelTest {
             ),
         )
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
         }
         val viewModel = viewModel(cache = cache, assembly = assemblyFromLibrary())
         viewModel.state.first { it.items.isNotEmpty() }
@@ -349,7 +352,7 @@ class RelatedMangasBrowseViewModelTest {
             ),
         )
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("/series/1", SOURCE_ID, title = "Series")), emptyMap()))
         }
         val viewModel = viewModel(cache = cache, assembly = assemblyFromLibrary())
 
@@ -362,7 +365,7 @@ class RelatedMangasBrowseViewModelTest {
     fun `a title whose library write fails is not counted as added`() = runTest {
         library.refusedFavoriteWrites += 11L
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID), candidate("b", SOURCE_ID)), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID), candidate("b", SOURCE_ID)), emptyMap()))
         }
         val viewModel = viewModel(cache = cache)
         viewModel.state.first { it.items.size == 2 }
@@ -372,7 +375,7 @@ class RelatedMangasBrowseViewModelTest {
         viewModel.addSelectedToLibrary()
 
         advanceUntilIdle()
-        verify { any<Context>().stringResource(MR.strings.bulk_added_with_skipped, 1, 1) }
+        verify { val _ = any<Context>().stringResource(MR.strings.bulk_added_with_skipped, 1, 1) }
     }
 
     /** Grouped, the grid draws a1 a2 under one header and b1 b2 under the next, though the rank interleaves them. */
@@ -381,7 +384,7 @@ class RelatedMangasBrowseViewModelTest {
         val first = RecommendationOrigin.Tracker("first")
         val second = RecommendationOrigin.Tracker("second")
         val cache = RelatedMangaCache().apply {
-            put(
+            val _ = put(
                 MANGA_ID,
                 RelatedPool(
                     listOf(
@@ -411,7 +414,7 @@ class RelatedMangasBrowseViewModelTest {
             categorySortOrder = CategorySortOrder.A_TO_Z,
         )
         val cache = RelatedMangaCache().apply {
-            put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()))
+            val _ = put(MANGA_ID, RelatedPool(listOf(candidate("a", SOURCE_ID)), emptyMap()))
         }
         val viewModel = viewModel(cache = cache)
         viewModel.state.first { it.items.isNotEmpty() }
@@ -447,7 +450,7 @@ class RelatedMangasBrowseViewModelTest {
         LibraryPreferences(store).defaultCategory.set(Y.toInt())
         return viewModel(
             cache = RelatedMangaCache().apply {
-                put(MANGA_ID, RelatedPool(listOf(candidate("b", SOURCE_ID)), emptyMap()))
+                val _ = put(MANGA_ID, RelatedPool(listOf(candidate("b", SOURCE_ID)), emptyMap()))
             },
         )
     }
@@ -473,7 +476,7 @@ class RelatedMangasBrowseViewModelTest {
 
         viewModel.confirmCategories(listOf(row), listOf(Y), skipped = 0)
         advanceUntilIdle()
-        verify { any<Context>().stringResource(MR.strings.bulk_added_to_library, 1) }
+        verify { val _ = any<Context>().stringResource(MR.strings.bulk_added_to_library, 1) }
 
         listOf(library.filed[10L], library.filed[5L]) shouldBe listOf(listOf(X), listOf(X))
     }

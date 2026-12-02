@@ -70,7 +70,7 @@ class NovelImageFetchTest {
     fun `the owner ending before a picture's body is closed cancels its call`() {
         val call = mockk<Call>(relaxed = true)
         val owner = Job()
-        boundBody(call, Buffer().writeUtf8("picture"), owner)
+        val _ = boundBody(call, Buffer().writeUtf8("picture"), owner)
 
         owner.cancel()
 

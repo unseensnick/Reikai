@@ -271,7 +271,7 @@ class LocalOrganizer(
             resolve(root, step.path.dropLast(1))?.createNew(context, step.path.last(), directory = true) != null
         is FileStep.SetAside -> {
             // Never deleted: a folder an organize made holds, once emptied, only what a relist wrote into it.
-            resolve(root, step.path)?.parkIfSpent(context) { it.holdsOnlyDetails() }
+            val _ = resolve(root, step.path)?.parkIfSpent(context) { it.holdsOnlyDetails() }
             true
         }
     }

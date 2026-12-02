@@ -34,7 +34,7 @@ class ForeignKeyEnforcementTest {
     @After
     fun tearDown() {
         opened.forEach { (driver, name) ->
-            runCatching { driver.close() }
+            val _ = runCatching { driver.close() }
             listOf(name, "$name-wal", "$name-shm").forEach { context.getDatabasePath(it).delete() }
         }
     }
@@ -129,6 +129,7 @@ class ForeignKeyEnforcementTest {
             Unit
         }
 
+        @IgnorableReturnValue
         override fun migrate(
             driver: SqlDriver,
             oldVersion: Long,

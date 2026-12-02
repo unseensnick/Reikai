@@ -185,6 +185,7 @@ class NovelReaderViewModelHarness private constructor(
     private var pluginLoadGate = CompletableDeferred(Unit)
 
     /** Holds every plugin load until the returned gate completes, as a slow plugin host does on a device. */
+    @IgnorableReturnValue
     fun holdPluginLoads(): CompletableDeferred<Unit> = CompletableDeferred<Unit>().also { pluginLoadGate = it }
 
     // Plugins are fetched and evaluated by the installer, which is the network; a registered fake
@@ -282,6 +283,7 @@ class NovelReaderViewModelHarness private constructor(
     }
 
     /** A source the plugin host would have loaded, registered under [id]. */
+    @IgnorableReturnValue
     fun source(id: String, name: String = id): FakeNovelSource =
         FakeNovelSource(id, name).also(sourceManager::register)
 
@@ -311,7 +313,7 @@ class NovelReaderViewModelHarness private constructor(
 
     /** Gives [novelId] a new cover, as an edit or a refresh that finds one does. */
     suspend fun changeCover(novelId: Long, url: String) {
-        novelRepo.update(NovelUpdate(novelId) { thumbnailUrl = url })
+        val _ = novelRepo.update(NovelUpdate(novelId) { thumbnailUrl = url })
     }
 
     suspend fun viewerFlagsOf(novelId: Long): Long = novelRepo.getById(novelId)!!.viewerFlags
@@ -320,7 +322,7 @@ class NovelReaderViewModelHarness private constructor(
 
     /** Rewrites [novelId]'s stored row, as a refresh does. */
     suspend fun updateNovel(novelId: Long, block: NovelUpdate.() -> Unit) {
-        novelRepo.update(NovelUpdate(novelId, block))
+        val _ = novelRepo.update(NovelUpdate(novelId, block))
     }
 
     /**
@@ -328,6 +330,7 @@ class NovelReaderViewModelHarness private constructor(
      * of one [number] needs its own [url], and a [sourceOrder] to say which copy the source lists first.
      * A [name] with a title is what the stitch pairs sources on; a bare number pairs nothing.
      */
+    @IgnorableReturnValue
     suspend fun chapter(
         novelId: Long,
         number: Double,
@@ -377,11 +380,12 @@ class NovelReaderViewModelHarness private constructor(
     suspend fun progressOf(chapter: SeededChapter): Long? = chapterRepo.getById(chapter.id)?.lastTextProgress
 
     /** Whether [chapter] is marked read. */
+    @IgnorableReturnValue
     suspend fun isRead(chapter: SeededChapter): Boolean? = chapterRepo.getById(chapter.id)?.read
 
     /** Marks [chapter] read, or unread, as reading it elsewhere or the details screen does. */
     suspend fun markRead(chapter: SeededChapter, read: Boolean = true) {
-        chapterRepo.setReadBulk(listOf(chapter.id), read)
+        val _ = chapterRepo.setReadBulk(listOf(chapter.id), read)
     }
 
     /** Live collectors of the chapter queries details screens hold open while they are shown. */
@@ -419,11 +423,13 @@ class NovelReaderViewModelHarness private constructor(
     }
 
     /** Groups [novelIds] into one merged novel, as the merge dialog does. */
+    @IgnorableReturnValue
     suspend fun merge(vararg novelIds: Long) {
-        groups.createGroup(ContentType.NOVELS, novelIds.toList())
+        val _ = groups.createGroup(ContentType.NOVELS, novelIds.toList())
     }
 
     /** Puts a copy of [chapter] on disk, holding [text]. */
+    @IgnorableReturnValue
     fun download(chapter: SeededChapter, text: String) {
         downloaded[chapter.id] = text
         downloadedUrls += chapter.url
@@ -643,6 +649,7 @@ class NovelReaderViewModelHarness private constructor(
         progressSlot.finishSpoken(chapterId, spokenContext(model))
 
     /** [savedState] is the host's, which a test hands a second model to reopen it as after a process kill. */
+    @IgnorableReturnValue
     fun open(
         novelId: Long,
         chapterId: Long,
@@ -725,6 +732,7 @@ class NovelReaderViewModelHarness private constructor(
      * Dispatchers.IO, which a test points at its scheduler with `virtualDispatchers()`. While [shown],
      * its state is collected for as long as the model lives, as a screen showing it collects it.
      */
+    @IgnorableReturnValue
     fun openDetails(novelId: Long, shown: Boolean = true): NovelDetailsViewModel {
         val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
         val mergeManager = NovelMergeManager(groups, reikaiLibraryPreferences, onMerged = {}) {}
@@ -818,7 +826,7 @@ class NovelReaderViewModelHarness private constructor(
      */
     private fun defaultFollowsIo() {
         val io = Dispatchers.IO
-        runCatching { every { Dispatchers.Default } returns io }
+        val _ = runCatching { every { Dispatchers.Default } returns io }
     }
 
     private fun track(model: ViewModel) {
@@ -886,6 +894,7 @@ class DiskProbeGate {
     fun admit(count: Int = 1) = admitted.release(count)
 
     /** Lets every probe through from here on. */
+    @IgnorableReturnValue
     fun open() = admitted.release(Int.MAX_VALUE / 2)
 
     private companion object {
@@ -945,11 +954,13 @@ class FakeNovelSource(override val id: String, override val name: String) : Nove
         return texts[chapterPath] ?: "<p>From the source: $chapterPath</p>"
     }
 
+    @IgnorableReturnValue
     override suspend fun browse(listing: NovelListing, page: Int, filters: NovelFilterState?): NovelItemsPage =
         unused()
 
     override suspend fun search(query: String, page: Int, filters: NovelFilterState?): NovelItemsPage = unused()
 
+    @IgnorableReturnValue
     override suspend fun parseNovel(novelPath: String): SourceNovel {
         detailsAsked.incrementAndGet()
         return details()

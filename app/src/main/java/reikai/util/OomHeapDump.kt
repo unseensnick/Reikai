@@ -24,6 +24,8 @@ internal fun heapDumpOnOom(
     next: Thread.UncaughtExceptionHandler?,
     dump: () -> Unit,
 ): Thread.UncaughtExceptionHandler = Thread.UncaughtExceptionHandler { thread, e ->
-    if (e.firstCause { it as? OutOfMemoryError } != null) runCatching(dump)
+    if (e.firstCause { it as? OutOfMemoryError } != null) {
+        val _ = runCatching(dump)
+    }
     next?.uncaughtException(thread, e)
 }

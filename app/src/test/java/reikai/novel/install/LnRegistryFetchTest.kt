@@ -83,7 +83,7 @@ class LnRegistryFetchTest {
 
     @Test
     fun `a repo index may be answered from the cache for ten minutes`() = runTest {
-        installerAnswering(code = 200).fetchRepo(repo)
+        val _ = installerAnswering(code = 200).fetchRepo(repo)
 
         sent.single().cacheControl.maxAgeSeconds shouldBe 600
     }

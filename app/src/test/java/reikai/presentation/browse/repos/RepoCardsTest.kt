@@ -145,7 +145,7 @@ class RepoCardsTest {
     fun `an address that reads as a plugin repo is never tried as a store`() = runTest {
         var storeTried = false
 
-        addRepoOfEitherKind(
+        val _ = addRepoOfEitherKind(
             addPluginRepo = { Result.success(Unit) },
             addStore = {
                 storeTried = true

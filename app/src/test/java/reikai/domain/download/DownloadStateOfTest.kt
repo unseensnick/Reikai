@@ -35,7 +35,7 @@ class DownloadStateOfTest {
     @DisplayName("the disk index is not read for a queued chapter")
     fun diskIsNotReadWhenQueued() {
         var diskReads = 0
-        downloadStateOf(Download.State.QUEUE) { diskReads++ > 0 }
+        val _ = downloadStateOf(Download.State.QUEUE) { diskReads++ > 0 }
         diskReads shouldBe 0
     }
 

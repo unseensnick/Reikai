@@ -83,7 +83,7 @@ class CoverEditCapabilityConformanceTest {
         mockIoDispatcher(UnconfinedTestDispatcher(testScheduler))
         val probe = NovelCoverEditProbe()
         val model = probe.model(inLibrary = false, local = true)
-        editable(model)
+        val _ = editable(model)
         // Relaxed for the snackbar's string, which the write does not depend on.
         val context = mockk<Context>(relaxed = true) {
             every { contentResolver.openInputStream(any()) } returns ByteArrayInputStream(byteArrayOf(1))
@@ -92,7 +92,7 @@ class CoverEditCapabilityConformanceTest {
         model.editCover(context, mockk<Uri>())
         runCurrent()
 
-        coVerify { probe.localSource.writeCover("/1", any()) }
+        coVerify { val _ = probe.localSource.writeCover("/1", any()) }
     }
 
     companion object {

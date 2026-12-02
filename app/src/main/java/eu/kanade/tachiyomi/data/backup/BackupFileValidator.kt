@@ -109,7 +109,7 @@ class BackupFileValidator(
      * fetch over the network, which [validate] does only because the restore screen shows its answer.
      */
     suspend fun checkReadable(uri: Uri) {
-        scan(uri)
+        val _ = scan(uri)
     }
 
     // Streams the backup field by field and decodes only what validation reads.
@@ -144,7 +144,7 @@ class BackupFileValidator(
                         }
                     // The rest of what a restore's first pass decodes, read only to refuse a malformed one here
                     // rather than after the user taps Restore.
-                    else -> PASS_ONE_FIELDS[fieldNumber]?.let { parser.decodeFromByteArray(it, data) }
+                    else -> PASS_ONE_FIELDS[fieldNumber]?.let { val _ = parser.decodeFromByteArray(it, data) }
                 }
             }
         } catch (e: CancellationException) {

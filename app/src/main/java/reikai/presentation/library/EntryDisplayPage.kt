@@ -37,7 +37,7 @@ private val displayModes = listOf(
 fun ColumnScope.EntryDisplayPage(viewModel: LibrarySettingsViewModel) {
     val displayMode by viewModel.libraryPreferences.displayMode.collectAsState()
     SettingsChipRow(MR.strings.action_display_mode) {
-        displayModes.map { (titleRes, mode) ->
+        displayModes.forEach { (titleRes, mode) ->
             FilterChip(
                 selected = displayMode == mode,
                 onClick = { viewModel.setDisplayMode(mode) },

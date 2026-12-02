@@ -26,10 +26,10 @@ class RelatedMangaCacheTest {
     @Test
     fun `a streamed snapshot of a refresh does not replace a complete pool`() {
         val cache = RelatedMangaCache()
-        cache.put(ID, pool(full))
+        val _ = cache.put(ID, pool(full))
         val seeded = cache.get(ID)
 
-        cache.put(ID, pool(candidates("x")), isComplete = false)
+        val _ = cache.put(ID, pool(candidates("x")), isComplete = false)
 
         cache.get(ID) shouldBeSameInstanceAs seeded
     }
@@ -37,10 +37,10 @@ class RelatedMangaCacheTest {
     @Test
     fun `an empty refresh keeps the pool and its fetch time, so the next open retries`() {
         val cache = RelatedMangaCache()
-        cache.put(ID, pool(full))
+        val _ = cache.put(ID, pool(full))
         val seeded = cache.get(ID)
 
-        cache.put(ID, RelatedPool.EMPTY)
+        val _ = cache.put(ID, RelatedPool.EMPTY)
 
         cache.get(ID) shouldBeSameInstanceAs seeded
     }
@@ -48,9 +48,9 @@ class RelatedMangaCacheTest {
     @Test
     fun `a complete refresh replaces the pool`() {
         val cache = RelatedMangaCache()
-        cache.put(ID, pool(full))
+        val _ = cache.put(ID, pool(full))
 
-        cache.put(ID, pool(candidates("x")))
+        val _ = cache.put(ID, pool(candidates("x")))
 
         cache.get(ID)?.fullPool shouldBe candidates("x")
     }
@@ -59,7 +59,7 @@ class RelatedMangaCacheTest {
     fun `an empty result is stored when nothing was cached`() {
         val cache = RelatedMangaCache()
 
-        cache.put(ID, RelatedPool.EMPTY)
+        val _ = cache.put(ID, RelatedPool.EMPTY)
 
         cache.get(ID)!!.fullPool.shouldBeEmpty()
     }

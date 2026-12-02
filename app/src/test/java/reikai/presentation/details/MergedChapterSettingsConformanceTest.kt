@@ -79,7 +79,7 @@ class MergedChapterSettingsConformanceTest {
     fun `a source chip shows the owner's setting, not the opened member's`(type: ContentType) = runTest {
         group(type) {
             // A chip is picked from the switcher the merged page shows.
-            val page = open(SIBLING).apply { settled() }
+            val page = open(SIBLING).apply { val _ = settled() }
             page.selectSource(OWNER)
             page.settled(chip = OWNER).showChapterNumberOnly
         } shouldBe true
@@ -90,7 +90,7 @@ class MergedChapterSettingsConformanceTest {
     fun `a setting changed through a sibling is what opening through the owner shows`(type: ContentType) = runTest {
         group(type, ownerShowsNumbers = false) {
             // A page changes its setting once it has loaded one.
-            open(SIBLING).apply { settled() }.showNumbers()
+            open(SIBLING).apply { val _ = settled() }.showNumbers()
             open(OWNER).settled { it.showChapterNumberOnly }.showChapterNumberOnly
         } shouldBe true
     }
@@ -100,7 +100,7 @@ class MergedChapterSettingsConformanceTest {
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `two settings picked at once both land`(type: ContentType) = runTest {
         group(type, ownerShowsNumbers = false) {
-            open(SIBLING).apply { settled() }.apply {
+            open(SIBLING).apply { val _ = settled() }.apply {
                 showNumbers()
                 filterUnread()
             }
@@ -114,7 +114,7 @@ class MergedChapterSettingsConformanceTest {
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `two filters picked at once both land`(type: ContentType) = runTest {
         group(type) {
-            open(SIBLING).apply { settled() }.apply {
+            open(SIBLING).apply { val _ = settled() }.apply {
                 filterUnread()
                 filterBookmarked()
             }
@@ -127,7 +127,7 @@ class MergedChapterSettingsConformanceTest {
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `opened through a sibling, a later change to the owner's setting shows`(type: ContentType) = runTest {
         group(type, ownerShowsNumbers = false) {
-            val page = open(SIBLING).apply { settled() }
+            val page = open(SIBLING).apply { val _ = settled() }
             ownerShowsNumbers()
             page.settled { it.showChapterNumberOnly }.showChapterNumberOnly
         } shouldBe true
@@ -206,7 +206,7 @@ class MergedChapterSettingsConformanceTest {
         val mangas = MangaRepositoryImpl(database)
         listOf(OWNER, SIBLING).forEach { driver.seedManga(it, chapterId = it * 10, sourceId = it) }
         val display = if (ownerShowsNumbers) Manga.CHAPTER_DISPLAY_NUMBER else Manga.CHAPTER_DISPLAY_NAME
-        mangas.update(MangaUpdate(OWNER) { chapterFlags = display })
+        val _ = mangas.update(MangaUpdate(OWNER) { chapterFlags = display })
         val store = ViewModelStore()
         val models = mutableListOf<MangaViewModel>()
         try {
@@ -221,7 +221,7 @@ class MergedChapterSettingsConformanceTest {
 
                 override suspend fun ownerShowsNumbers() {
                     val flags = mangas.getMangaById(OWNER).chapterFlags
-                    mangas.update(MangaUpdate(OWNER) { chapterFlags = flags or Manga.CHAPTER_DISPLAY_NUMBER })
+                    val _ = mangas.update(MangaUpdate(OWNER) { chapterFlags = flags or Manga.CHAPTER_DISPLAY_NUMBER })
                 }
 
                 override suspend fun ownerFilters(): Set<String> = mangas.getMangaById(OWNER).let {

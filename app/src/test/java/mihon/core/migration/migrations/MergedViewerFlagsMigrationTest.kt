@@ -70,7 +70,7 @@ class MergedViewerFlagsMigrationTest {
 
     private suspend fun migrate(type: ContentType) {
         val managers = TestMergeManagers(mapOf(type to linkedMapOf(1L to 7L, 2L to 7L, 3L to 7L)), mergingOn = true)
-        MergedViewerFlagsMigration(
+        val _ = MergedViewerFlagsMigration(
             GatherGroupViewerFlags(
                 managers.manga,
                 mangaRepository,

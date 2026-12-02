@@ -81,7 +81,12 @@ class NovelChapterImageInlinerTest {
             ),
         )
 
-        inlineChapterImages("""<img src="https://attacker.example/p.png">""", "https://site.example/chapter/1", guarded)
+        val _ =
+            inlineChapterImages(
+                """<img src="https://attacker.example/p.png">""",
+                "https://site.example/chapter/1",
+                guarded,
+            )
 
         tokensSentElsewhere shouldBe listOf(null)
     }
@@ -95,7 +100,7 @@ class NovelChapterImageInlinerTest {
 
     @Test
     fun `an image with only a srcset is stored from its widest candidate`() = runTest {
-        inlined("""<p><img srcset="/a-800.jpg 800w, /a-1600.jpg 1600w"></p>""")
+        val _ = inlined("""<p><img srcset="/a-800.jpg 800w, /a-1600.jpg 1600w"></p>""")
 
         fetched shouldBe listOf("https://site.example/a-1600.jpg")
     }
@@ -155,14 +160,14 @@ class NovelChapterImageInlinerTest {
         ],
     )
     fun `a lazy-load placeholder in src is stored as the picture its srcset names`(html: String) = runTest {
-        inlined(html)
+        val _ = inlined(html)
 
         fetched shouldBe listOf("https://site.example/ill-800.jpg")
     }
 
     @Test
     fun `a lazy-loaded picture is stored as its real address`() = runTest {
-        inlined("""<img src="/spinner.gif" data-src="/ill.jpg">""")
+        val _ = inlined("""<img src="/spinner.gif" data-src="/ill.jpg">""")
 
         fetched shouldBe listOf("https://site.example/ill.jpg")
     }
@@ -189,35 +194,35 @@ class NovelChapterImageInlinerTest {
 
     @Test
     fun `a protocol-relative picture from a source with no site is stored as both readers show it`() = runTest {
-        inlineChapterImages("""<img src="//cdn.example/a.jpg">""", "", images)
+        val _ = inlineChapterImages("""<img src="//cdn.example/a.jpg">""", "", images)
 
         fetched shouldBe listOf("https://cdn.example/a.jpg")
     }
 
     @Test
     fun `a backslash in a picture's address is stored as both readers show it`() = runTest {
-        inlined("""<img src="\a.jpg">""")
+        val _ = inlined("""<img src="\a.jpg">""")
 
         fetched shouldBe listOf("https://site.example/a.jpg")
     }
 
     @Test
     fun `a relative picture from a source with no web site is left as it came`() = runTest {
-        inlineChapterImages("""<img src="/a.jpg">""", "file:///sdcard/", images)
+        val _ = inlineChapterImages("""<img src="/a.jpg">""", "file:///sdcard/", images)
 
         fetched shouldBe emptyList()
     }
 
     @Test
     fun `an image already stored inline is left as it is`() = runTest {
-        inlined("""<img src="data:image/png;base64,AQID">""")
+        val _ = inlined("""<img src="data:image/png;base64,AQID">""")
 
         fetched shouldBe emptyList()
     }
 
     @Test
     fun `a stored image is fetched with its source's image headers`() = runTest {
-        inlined("""<img src="/a.jpg">""")
+        val _ = inlined("""<img src="/a.jpg">""")
 
         referers shouldBe listOf("https://site.example/")
     }
@@ -225,7 +230,7 @@ class NovelChapterImageInlinerTest {
     /** OkHttp's own cache would keep a failed answer, which downloading the chapter again then reads back. */
     @Test
     fun `a stored image is fetched past the network cache`() = runTest {
-        inlined("""<img src="/a.jpg">""")
+        val _ = inlined("""<img src="/a.jpg">""")
 
         noStore shouldBe listOf(true)
     }
@@ -277,7 +282,7 @@ class NovelChapterImageInlinerTest {
 
         save.set(
             launch {
-                inlineChapterImages(
+                val _ = inlineChapterImages(
                     """<img src="/a.png"><img src="/b.png">""",
                     "https://site.example/chapter/1",
                     NovelImageClient(cancelling, headersOf()),

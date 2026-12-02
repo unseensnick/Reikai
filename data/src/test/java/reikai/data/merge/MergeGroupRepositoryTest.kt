@@ -86,7 +86,7 @@ class MergeGroupRepositoryTest {
         insertEntry(type, 1)
         insertEntry(type, 2)
         insertEntry(type, 3)
-        repository.createGroup(type, listOf(1, 2, 3))
+        val _ = repository.createGroup(type, listOf(1, 2, 3))
         setFavorite(type, 2, false)
 
         repository.getLibraryMembershipsAsFlow(type).first().keys shouldBe setOf(1L, 3L)
@@ -97,7 +97,7 @@ class MergeGroupRepositoryTest {
     @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
     fun `member covers list the library members in the group's order`(type: ContentType) = runTest {
         (1L..4L).forEach { insertEntry(type, it) }
-        repository.materializeGroup(type, listOf(3, 1, 4, 2), false)
+        val _ = repository.materializeGroup(type, listOf(3, 1, 4, 2), false)
         setFavorite(type, 4, false)
 
         val covers = when (type) {
@@ -151,7 +151,7 @@ class MergeGroupRepositoryTest {
         insertEntry(type, 1)
         insertEntry(type, 2)
         insertEntry(type, 3)
-        repository.createGroup(type, listOf(1, 2))!!
+        val _ = repository.createGroup(type, listOf(1, 2))!!
 
         // Entry 1 is already a member; its UNIQUE member column rejects re-grouping it into another group.
         shouldThrow<Exception> { repository.createGroup(type, listOf(1, 3)) }
@@ -231,9 +231,9 @@ class MergeGroupRepositoryTest {
         val groupId = repository.createGroup(ContentType.MANGA, listOf(1, 2, 3))!!
         repository.setSourceOrder(ContentType.MANGA, groupId, listOf(1, 2, 3))
         // Leaves 1 at priority 0 and 3 at priority 2, with the 1 slot free.
-        repository.removeFromGroup(ContentType.MANGA, listOf(2))
+        val _ = repository.removeFromGroup(ContentType.MANGA, listOf(2))
 
-        repository.merge(ContentType.MANGA, listOf(1, 4))
+        val _ = repository.merge(ContentType.MANGA, listOf(1, 4))
 
         // Without the renumber the newcomer takes the default priority and sorts into the hole.
         repository.getMembers(ContentType.MANGA, groupId) shouldBe listOf(1L, 3L, 4L)
@@ -309,7 +309,7 @@ class MergeGroupRepositoryTest {
         insertManga(1)
         insertManga(2)
         val handedOut = mutableListOf<List<Long>>()
-        repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
 
         // Migrating onto a sibling really does break the group up, so each member has to be handed
         // its own copy of the shared tracker binding first. The hook sees the PRE-state, including
@@ -326,8 +326,8 @@ class MergeGroupRepositoryTest {
         insertManga(3)
         insertManga(4)
         val handedOut = mutableListOf<List<Long>>()
-        repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
-        repository.createGroup(ContentType.MANGA, listOf(3, 4))!!
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
+        val _ = repository.createGroup(ContentType.MANGA, listOf(3, 4))!!
 
         repository.replaceInGroup(ContentType.MANGA, oldId = 1, newId = 3) { handedOut += it }
 
@@ -369,7 +369,7 @@ class MergeGroupRepositoryTest {
         insertEntry(type, 1)
         insertEntry(type, 2)
         insertEntry(type, 3)
-        repository.createGroup(type, listOf(1, 2, 3))!!
+        val _ = repository.createGroup(type, listOf(1, 2, 3))!!
 
         repository.dissolve(type, 2)
 
@@ -383,7 +383,7 @@ class MergeGroupRepositoryTest {
         insertManga(2)
         insertNovel(1)
         insertNovel(2)
-        repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 2))!!
         val novelGroup = repository.createGroup(ContentType.NOVELS, listOf(1, 2))!!
 
         repository.clearAll(ContentType.MANGA)
@@ -495,7 +495,7 @@ class MergeGroupRepositoryTest {
         // What the details screen does: capture the group, split the middle source out, then Undo
         // materialises the captured group. Not a merge: a merge appends, so it would return the
         // split member to the end instead of the middle it came from.
-        repository.removeFromGroup(ContentType.MANGA, listOf(1))
+        val _ = repository.removeFromGroup(ContentType.MANGA, listOf(1))
         val restored = repository.materializeGroup(ContentType.MANGA, before, overrideSourceRanking = true)!!
 
         repository.getMembers(ContentType.MANGA, restored) shouldBe before
@@ -513,7 +513,7 @@ class MergeGroupRepositoryTest {
         // The discriminating shape: a pair shrinks below two members, so the group ROW is deleted and
         // the flag goes with it. Anything that reads the flag after the split reads nothing, which is
         // why the caller has to have captured it first.
-        repository.removeFromGroup(ContentType.MANGA, listOf(1))
+        val _ = repository.removeFromGroup(ContentType.MANGA, listOf(1))
         repository.getGroup(groupId).shouldBeNull()
         val restored = repository.materializeGroup(ContentType.MANGA, before, overrideSourceRanking = true)!!
 
@@ -525,7 +525,7 @@ class MergeGroupRepositoryTest {
     @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
     fun `materializeGroup replaces a prior grouping rather than folding into it`(type: ContentType) = runTest {
         (1L..3L).forEach { insertEntry(type, it) }
-        repository.createGroup(type, listOf(1, 2))!!
+        val _ = repository.createGroup(type, listOf(1, 2))!!
 
         // Stating the whole group is the point: a merge would have absorbed 2 as a hidden member.
         val materialized = repository.materializeGroup(type, listOf(3, 1), false)!!

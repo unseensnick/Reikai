@@ -30,7 +30,7 @@ class NovelResetViewerFlagsTest {
             Novel.create().copy(source = "a", url = "/n", title = "N", viewerFlags = 16L, notes = "kept"),
         )!!
 
-        repository.resetViewerFlags()
+        val _ = repository.resetViewerFlags()
 
         repository.getById(id)!!.let { it.viewerFlags to it.notes } shouldBe (0L to "kept")
     }

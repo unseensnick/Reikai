@@ -144,7 +144,7 @@ class NovelWebViewportGateTest {
         val asked = CompletableDeferred<ReadAloudPosition?>()
         instrumentation.runOnMainSync {
             scope.launch {
-                viewport.readAloud.paragraphs(1L)
+                val _ = viewport.readAloud.paragraphs(1L)
                 asked.complete(viewport.readAloud.firstVisibleParagraph())
             }
             // Undispatched, so the caller the load releases resumes inside it: started the usual way, the load

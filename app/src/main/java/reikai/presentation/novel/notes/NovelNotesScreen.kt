@@ -41,7 +41,7 @@ data class NovelNotesRoute(val novelId: Long) : NavKey {
             viewModelScope,
             appScope,
             load = { novelRepository.getById(novelId)?.let { it.title to it.notes } },
-            write = { content -> novelRepository.update(NovelUpdate(novelId) { notes = content }) },
+            write = { content -> val _ = novelRepository.update(NovelUpdate(novelId) { notes = content }) },
         )
 
         @AssistedFactory

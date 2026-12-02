@@ -68,7 +68,7 @@ class ImportGroupCardTest {
 
     private fun lines(label: String): Int {
         val results = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(
+        val _ = compose.onNodeWithText(
             label,
         ).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         return results.single().lineCount

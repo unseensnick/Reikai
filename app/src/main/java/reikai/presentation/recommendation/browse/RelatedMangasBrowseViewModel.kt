@@ -87,7 +87,9 @@ class RelatedMangasBrowseViewModel(
     private var selectionState = SelectionState<String>()
 
     init {
-        libraryPreferences.trackBrowseColumns(viewModelScope) { columns -> state.update { it.copy(columns = columns) } }
+        val _ = libraryPreferences.trackBrowseColumns(viewModelScope) { columns ->
+            state.update { it.copy(columns = columns) }
+        }
         // Read by id with Edit info applied, as the details page shows it, on a restored page as on an open one.
         viewModelScope.launchIO {
             getManga.subscribe(mangaId).combine(getCustomMangaInfo.subscribe(mangaId)) { manga, custom ->

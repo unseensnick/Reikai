@@ -53,14 +53,14 @@ class TrackChapterTest {
 
     @Test
     fun `a chapter read on a sibling source is not pushed to the server`() = runTest {
-        trackChapter.await(mockk<Context>(relaxed = true), WEB_COPY, 40.0)
+        val _ = trackChapter.await(mockk<Context>(relaxed = true), WEB_COPY, 40.0)
 
         pushedToServer.shouldBeEmpty()
     }
 
     @Test
     fun `a chapter read on the source the server serves is pushed to it`() = runTest {
-        trackChapter.await(mockk<Context>(relaxed = true), SERVER_COPY, 40.0)
+        val _ = trackChapter.await(mockk<Context>(relaxed = true), SERVER_COPY, 40.0)
 
         pushedToServer shouldContainExactly listOf(40.0)
     }

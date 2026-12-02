@@ -57,7 +57,7 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `the chapter moves to the other series, still read, with its number correction`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
 
         regroup(type.storedType)
 
@@ -67,9 +67,9 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a regroup moves every chapter of the volumes it names and none of another folder`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
-        exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 2, 'C/c2'"))
-        exec(type.tombstone(2, "B/c3"))
+        type.seed.forEach { val _ = exec(it) }
+        val _ = exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 2, 'C/c2'"))
+        val _ = exec(type.tombstone(2, "B/c3"))
 
         regroup(type.storedType)
 
@@ -80,10 +80,10 @@ class LocalChapterMoveRepositoryTest {
     @EnumSource(Type::class)
     fun `a chapter goes to the series the table now names for its volume, and one held all along stays`(type: Type) =
         runTest {
-            type.seed.forEach { exec(it) }
+            type.seed.forEach { val _ = exec(it) }
             // A holds B's volume v and a loose chapter of B; the table gives B's folder whole to C but v to A.
-            exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 1, 'B/v/c2'"))
-            exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(12, 1, 'B/c3'"))
+            val _ = exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 1, 'B/v/c2'"))
+            val _ = exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(12, 1, 'B/c3'"))
 
             repository().regroup(
                 type.storedType,
@@ -100,9 +100,12 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a regroup writes which series lists the volumes in its own transaction`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
         val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
-        exec("INSERT INTO local_volume_owner(content_type, folder, volume_key, owner) VALUES ($dbType, 'X', '', 'B')")
+        val _ =
+            exec(
+                "INSERT INTO local_volume_owner(content_type, folder, volume_key, owner) VALUES ($dbType, 'X', '', 'B')",
+            )
 
         repository().regroup(
             type.storedType,
@@ -121,9 +124,9 @@ class LocalChapterMoveRepositoryTest {
     @EnumSource(Type::class)
     fun `a chapter moving onto a row already at its address folds its read state onto that row`(type: Type) =
         runTest {
-            type.seed.forEach { exec(it) }
-            exec(type.unreadChapter(id = 20, owner = 1, url = "B/c1"))
-            exec(type.override(owner = 1, url = "B/c1", number = 7.0))
+            type.seed.forEach { val _ = exec(it) }
+            val _ = exec(type.unreadChapter(id = 20, owner = 1, url = "B/c1"))
+            val _ = exec(type.override(owner = 1, url = "B/c1", number = 7.0))
 
             regroup(type.storedType)
 
@@ -133,8 +136,8 @@ class LocalChapterMoveRepositoryTest {
 
     @Test
     fun `a moved manga chapter's history follows it`() = runTest {
-        Type.MANGA.seed.forEach { exec(it) }
-        exec("INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES (2, 10, 0, 0)")
+        Type.MANGA.seed.forEach { val _ = exec(it) }
+        val _ = exec("INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES (2, 10, 0, 0)")
 
         regroup(StoredType.MANGA)
 
@@ -144,8 +147,8 @@ class LocalChapterMoveRepositoryTest {
     /** The default keeps no row, so the setting a gone series left at the new name must not pass to this one. */
     @Test
     fun `a manga series renamed with the default Loose files setting drops one left at the new name`() = runTest {
-        Type.MANGA.seed.forEach { exec(it) }
-        exec("INSERT INTO local_manga_loose(series, mode) VALUES ('Bee', 2)")
+        Type.MANGA.seed.forEach { val _ = exec(it) }
+        val _ = exec("INSERT INTO local_manga_loose(series, mode) VALUES ('Bee', 2)")
 
         repository().rename(StoredType.MANGA, SeriesRename(2, "B", "Bee", emptyMap()), ::toBee)
 
@@ -156,12 +159,12 @@ class LocalChapterMoveRepositoryTest {
     @EnumSource(Type::class)
     fun `a renamed series takes its new address, its chapters', and its volumes' names and picked chip`(type: Type) =
         runTest {
-            type.seed.forEach { exec(it) }
+            type.seed.forEach { val _ = exec(it) }
             val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
-            exec(
+            val _ = exec(
                 "INSERT INTO local_volume(content_type, series, volume_key, position, label) VALUES ($dbType, 'B', 'v1', 0, 'One')",
             )
-            exec("INSERT INTO local_volume_pick(content_type, entry_id, volume_key) VALUES ($dbType, 2, 'v1')")
+            val _ = exec("INSERT INTO local_volume_pick(content_type, entry_id, volume_key) VALUES ($dbType, 2, 'v1')")
 
             repository().rename(type.storedType, SeriesRename(2, "B", "Bee", mapOf("v1" to "Vol. 1")), ::toBee)
 
@@ -175,7 +178,7 @@ class LocalChapterMoveRepositoryTest {
 
     @Test
     fun `a moved volume takes its saved order and name to its new series and key`() = runTest {
-        exec(
+        val _ = exec(
             "INSERT INTO local_volume(content_type, series, volume_key, position, label) VALUES (0, 'B', 'v1', 0, 'One')",
         )
 
@@ -187,10 +190,10 @@ class LocalChapterMoveRepositoryTest {
 
     @Test
     fun `a volume moving onto the saved row of a deleted one replaces it`() = runTest {
-        exec(
+        val _ = exec(
             "INSERT INTO local_volume(content_type, series, volume_key, position, label) VALUES (0, 'A', 'v1', 9, 'Old')",
         )
-        exec(
+        val _ = exec(
             "INSERT INTO local_volume(content_type, series, volume_key, position, label) VALUES (0, 'B', 'v1', 0, 'One')",
         )
 
@@ -203,10 +206,10 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a regroup that fails part way writes nothing`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
 
         // Placing the chapters fails after the owner rows are written.
-        runCatching {
+        val _ = runCatching {
             repository().regroup(
                 type.storedType,
                 SERIES,
@@ -223,10 +226,10 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a rename onto the saved rows of deleted files replaces them`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
         val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
         listOf("('B', 'v1', 0, 'One')", "('B', 'Vol. 1', 9, 'Old')", "('Bee', 'v9', 9, 'Old')").forEach {
-            exec(
+            val _ = exec(
                 "INSERT INTO local_volume(content_type, series, volume_key, position, label) VALUES ($dbType, ${it.drop(
                     1,
                 )}",
@@ -242,9 +245,11 @@ class LocalChapterMoveRepositoryTest {
     @EnumSource(Type::class)
     fun `deleted volumes forget their saved order and the chip left on them`(type: Type) = runTest {
         val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
-        exec("INSERT INTO local_volume(content_type, series, volume_key, position) VALUES ($dbType, 'B', 'v1', 0)")
-        exec("INSERT INTO local_volume(content_type, series, volume_key, position) VALUES ($dbType, 'B', 'v2', 1)")
-        exec("INSERT INTO local_volume_pick(content_type, entry_id, volume_key) VALUES ($dbType, 2, 'v1')")
+        val _ =
+            exec("INSERT INTO local_volume(content_type, series, volume_key, position) VALUES ($dbType, 'B', 'v1', 0)")
+        val _ =
+            exec("INSERT INTO local_volume(content_type, series, volume_key, position) VALUES ($dbType, 'B', 'v2', 1)")
+        val _ = exec("INSERT INTO local_volume_pick(content_type, entry_id, volume_key) VALUES ($dbType, 2, 'v1')")
 
         repository().forgetVolumes(type.storedType, 2, "B", mapOf("v1" to "B/v1/"))
 
@@ -257,11 +262,11 @@ class LocalChapterMoveRepositoryTest {
     fun `deleted volumes drop their kept reading state, other volumes' kept, and leave the rows to the listing`(
         type: Type,
     ) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
         // The seeded chapter is B/c1; a chapter of volume v1 beside it, and tombstones of both volumes.
-        exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 2, 'B/v1/c2'"))
-        exec(type.tombstone(2, "B/v1/c3"))
-        exec(type.tombstone(2, "B/v10/c4"))
+        val _ = exec(type.seed.first { "'B/c1', 'C'" in it }.replace("(10, 2, 'B/c1'", "(11, 2, 'B/v1/c2'"))
+        val _ = exec(type.tombstone(2, "B/v1/c3"))
+        val _ = exec(type.tombstone(2, "B/v10/c4"))
 
         repository().forgetVolumes(type.storedType, 2, "B", mapOf("v1" to "B/v1/"))
 
@@ -272,8 +277,8 @@ class LocalChapterMoveRepositoryTest {
     @EnumSource(Type::class)
     fun `a moved chapter's kept reading state moves with it`(type: Type) = runTest {
         // The chapter's file is gone, so it has no row, only its kept state at the old address.
-        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { exec(it) }
-        exec(type.tombstone(2, "B/c1", read = 1))
+        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { val _ = exec(it) }
+        val _ = exec(type.tombstone(2, "B/c1", read = 1))
 
         regroup(type.storedType)
 
@@ -285,14 +290,14 @@ class LocalChapterMoveRepositoryTest {
     fun `a kept state landing where a row already is folds onto the row and is spent`(type: Type) = runTest {
         // The row is at the destination already, unread, and the old address holds only the kept state, as a
         // refresh that slipped in between the files and the rows leaves them.
-        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { exec(it) }
-        exec(
+        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { val _ = exec(it) }
+        val _ = exec(
             type.seed.first { "'B/c1', 'C'" in it }
                 .replace("(10, 2, 'B/c1'", "(11, 1, 'B/c1'")
                 .replace("'C', NULL, 1,", "'C', NULL, 0,")
                 .replace("'C', 1, 0,", "'C', 0, 0,"),
         )
-        exec(type.tombstone(2, "B/c1", read = 1))
+        val _ = exec(type.tombstone(2, "B/c1", read = 1))
 
         regroup(type.storedType)
 
@@ -302,9 +307,9 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a kept state landing on another folds onto it`(type: Type) = runTest {
-        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { exec(it) }
-        exec(type.tombstone(2, "B/c1", read = 1, progress = 3))
-        exec(type.tombstone(1, "B/c1", read = 0, progress = 9))
+        type.seed.filterNot { "'B/c1', 'C'" in it }.forEach { val _ = exec(it) }
+        val _ = exec(type.tombstone(2, "B/c1", read = 1, progress = 3))
+        val _ = exec(type.tombstone(1, "B/c1", read = 0, progress = 9))
 
         regroup(type.storedType)
 
@@ -314,15 +319,15 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a regroup settles only the keys it wrote`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
         // A row and a kept state at one key elsewhere in the owner, as a restore in flight leaves them.
-        exec(
+        val _ = exec(
             type.seed.first { "'B/c1', 'C'" in it }
                 .replace("(10, 2, 'B/c1'", "(11, 1, 'A/X/c5'")
                 .replace("'C', NULL, 1,", "'C', NULL, 0,")
                 .replace("'C', 1, 0,", "'C', 0, 0,"),
         )
-        exec(type.tombstone(1, "A/X/c5", read = 1))
+        val _ = exec(type.tombstone(1, "A/X/c5", read = 1))
 
         regroup(type.storedType)
 
@@ -332,9 +337,9 @@ class LocalChapterMoveRepositoryTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a renamed series takes its kept reading state along, found by the rename itself`(type: Type) = runTest {
-        type.seed.forEach { exec(it) }
+        type.seed.forEach { val _ = exec(it) }
         // A chapter with no row, only its kept state, which no caller names: the row step must find it.
-        exec(type.tombstone(2, "B/c9"))
+        val _ = exec(type.tombstone(2, "B/c9"))
 
         repository().rename(type.storedType, RENAME, ::toBee)
 

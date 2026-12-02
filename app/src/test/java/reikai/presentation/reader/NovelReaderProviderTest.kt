@@ -111,7 +111,7 @@ class NovelReaderProviderTest {
         advanceUntilIdle()
         val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
 
-        provider.chapterWebUrl(chapter.id)
+        val _ = provider.chapterWebUrl(chapter.id)
 
         builtOn shouldBe background
     }

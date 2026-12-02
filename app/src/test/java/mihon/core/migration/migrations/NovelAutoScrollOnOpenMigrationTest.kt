@@ -18,7 +18,7 @@ class NovelAutoScrollOnOpenMigrationTest {
     fun `a switch left on becomes start on open`() = runTest {
         store.getBoolean(DEAD_READER_AUTO_SCROLL_KEY, false).set(true)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
 
         novelPreferences.readerAutoScrollOnOpen().get() shouldBe true
     }
@@ -27,14 +27,14 @@ class NovelAutoScrollOnOpenMigrationTest {
     fun `the retired switch is cleared once it has been carried over`() = runTest {
         store.getBoolean(DEAD_READER_AUTO_SCROLL_KEY, false).set(true)
 
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
 
         store.getBoolean(DEAD_READER_AUTO_SCROLL_KEY, false).isSet() shouldBe false
     }
 
     @Test
     fun `an untouched switch leaves start on open at its default`() = runTest {
-        migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
+        val _ = migration.invoke(MigrationContext(dryrun = false, previousVersion = 196))
 
         novelPreferences.readerAutoScrollOnOpen().isSet() shouldBe false
     }

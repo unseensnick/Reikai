@@ -67,7 +67,7 @@ class RemovedChapterQueueConformanceTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a sync that drops nothing cancels nothing`(type: Type) = runTest {
-        type.seed(database, driver)
+        val _ = type.seed(database, driver)
 
         type.cancelledOnSync(database, listOf(KEPT, DROPPED)) shouldBe emptyList()
     }
@@ -102,7 +102,7 @@ class RemovedChapterQueueConformanceTest {
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: DownloadManager) {
                 val preferences = LibraryPreferences(InMemoryPreferenceStore())
-                SyncChaptersWithSource(
+                val _ = SyncChaptersWithSource(
                     downloadManager = downloads,
                     downloadProvider = DownloadProvider(mockk(), mockk(), preferences),
                     chapterRepository = ChapterRepositoryImpl(database),
@@ -149,7 +149,7 @@ class RemovedChapterQueueConformanceTest {
             }
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: NovelDownloadManager) {
-                syncChaptersWithNovelSource(
+                val _ = syncChaptersWithNovelSource(
                     urls.mapIndexed { i, url ->
                         ChapterItem(name = "Chapter $url", path = url, chapterNumber = i + 1.0)
                     },

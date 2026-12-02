@@ -140,7 +140,7 @@ open class EntryMergeManager(
 
     /** Put a captured group back exactly: same members, same order, same ranking. */
     override suspend fun restoreGroup(snapshot: GroupSnapshot) {
-        repository.materializeGroup(contentType, snapshot.orderedMemberIds, snapshot.overrideSourceRanking)
+        val _ = repository.materializeGroup(contentType, snapshot.orderedMemberIds, snapshot.overrideSourceRanking)
     }
 
     override fun membershipChanges(): Flow<Map<Long, Long>> =
@@ -154,7 +154,7 @@ open class EntryMergeManager(
     override suspend fun removeFromGroup(targetIds: List<Long>) {
         val groupId = targetIds.firstNotNullOfOrNull { repository.getGroupId(contentType, it) } ?: return
         onBeforeDissolve(repository.getFavoriteMembers(contentType, groupId))
-        repository.removeFromGroup(contentType, targetIds)
+        val _ = repository.removeFromGroup(contentType, targetIds)
     }
 
     /**

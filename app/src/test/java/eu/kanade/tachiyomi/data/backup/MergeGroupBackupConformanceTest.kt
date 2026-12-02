@@ -94,7 +94,7 @@ abstract class MergeRoundTrip(private val contentType: ContentType) {
                 every { openOutputStream() } returns out
                 every { this@mockk.uri } returns uri
             }
-            BackupCreator(
+            val _ = BackupCreator(
                 isAutoBackup = false,
                 context = mockk(relaxed = true),
                 parser = ProtoBuf,

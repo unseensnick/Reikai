@@ -223,7 +223,7 @@ class KitsuApi(
         return withIOContext {
             // RK --> mihonapp/mihon#4054: a challenge on the token POST cannot be solved, so pass one on a GET first
             try {
-                client.newCall(GET("https://kitsu.app/")).awaitSuccess()
+                val _ = client.newCall(GET("https://kitsu.app/")).awaitSuccess()
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Kitsu: Failed to pre-clear Cloudflare" }
             }

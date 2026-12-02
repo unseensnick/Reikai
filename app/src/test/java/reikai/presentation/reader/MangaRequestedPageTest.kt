@@ -74,7 +74,7 @@ class MangaRequestedPageTest {
             val current = model.state.value.viewerChapters!!.currChapter
             model.onPageSelected(loadedPages(current, 10)[5])
             model.setMangaReadingMode(ReadingMode.WEBTOON)
-            reloaded(model)
+            val _ = reloaded(model)
             current.requestedPage
         } shouldBe 5
     }
@@ -85,7 +85,7 @@ class MangaRequestedPageTest {
             val current = model.state.value.viewerChapters!!.currChapter
             model.onPageSelected(loadedPages(current, 10)[5])
             model.setMangaOrientationType(ReaderOrientation.PORTRAIT)
-            reloaded(model)
+            val _ = reloaded(model)
             current.requestedPage
         } shouldBe 5
     }
@@ -101,7 +101,7 @@ class MangaRequestedPageTest {
                 model.onPageSelected(loadedPages(current, 10)[5])
                 currentCoroutineContext()[TestCoroutineScheduler]!!.advanceUntilIdle()
                 model.setMangaReadingMode(ReadingMode.WEBTOON)
-                reloaded(model)
+                val _ = reloaded(model)
                 current.requestedPage
             }
         } shouldBe 5

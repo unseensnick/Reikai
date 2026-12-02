@@ -43,7 +43,7 @@ class MigrationFlowIdTest {
         val stack = testNavigator(OtherTestRoute)
         val entry = migrationEntry(4)
 
-        openDeepPicker(stack, entry, "7", "query", flowId = 9137L)
+        val _ = openDeepPicker(stack, entry, "7", "query", flowId = 9137L)
 
         (stack.current as EntryCatalogueRoute).migrateFor shouldBe MigrationPickFor(entry.id, 9137L)
     }

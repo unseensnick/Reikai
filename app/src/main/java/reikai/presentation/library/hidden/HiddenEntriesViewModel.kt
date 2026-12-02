@@ -143,16 +143,20 @@ class HiddenEntriesViewModel(
 
     fun rangeSelection(id: EntryId) = selectionStore.update { EntrySelection.rangeOrToggle(it, id, orderedIds()) }
 
-    fun selectAll() = selectionStore.update { EntrySelection.selectAll(it, orderedIds()) }
+    fun selectAll() {
+        selectionStore.update { EntrySelection.selectAll(it, orderedIds()) }
+    }
 
-    fun clearSelection() = selectionStore.update { EntrySelection.clear() }
+    fun clearSelection() {
+        selectionStore.update { EntrySelection.clear() }
+    }
 
     private fun orderedIds(): List<EntryId> = shownRows.value?.rows.orEmpty().map { it.entryId }
 
     /** Shows the selected series in the library again, every library member of each one's group. */
     fun unhideSelected() {
         val ids = selectionStore.selection.value
-        clearSelection()
+        val _ = clearSelection()
         if (ids.isNotEmpty()) appScope.launchIO { hideSeries.unhide(ids) }
     }
 

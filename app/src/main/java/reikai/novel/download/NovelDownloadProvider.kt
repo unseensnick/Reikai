@@ -195,12 +195,12 @@ class NovelDownloadProvider(
     /** Deletes [chapters]' files, all [novel]'s, each the first of its names found, as Mihon's findChapterDirs picks. */
     fun deleteChapters(novel: Novel, chapters: List<NovelChapter>) {
         val find = findNovelDir(novel)?.chapterFileLookup(chapters.size) ?: return
-        chapters.forEach { chapter -> validChapterFileNames(chapter).firstNotNullOfOrNull(find)?.deleteFile() }
+        chapters.forEach { chapter -> val _ = validChapterFileNames(chapter).firstNotNullOfOrNull(find)?.deleteFile() }
     }
 
     /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
     fun deleteNovel(novel: Novel) {
-        findNovelDir(novel)?.deleteTree()
+        val _ = findNovelDir(novel)?.deleteTree()
         deleteSourceDirIfEmpty(novel.source)
     }
 

@@ -29,11 +29,11 @@ class AddNovelTrack(
     suspend fun bind(tracker: Tracker, item: DbTrack, novelId: Long) = withIOContext {
         val allChapters = novelChapterRepository.getByNovelId(novelId)
         val hasReadChapters = allChapters.any { it.read }
-        tracker.bind(item, hasReadChapters)
+        val _ = tracker.bind(item, hasReadChapters)
 
         item.manga_id = novelId
         var track = item.toNovelTrack(idRequired = false) ?: return@withIOContext
-        upsertNovelTrack.await(track)
+        val _ = upsertNovelTrack.await(track)
 
         val backfill = bindBackfill(
             allChapters.map { BindChapter(it.chapterNumber, it.read) },

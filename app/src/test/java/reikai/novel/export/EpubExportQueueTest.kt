@@ -33,14 +33,17 @@ class EpubExportQueueTest {
         val second = UUID.randomUUID()
 
         launch {
-            NovelEpubExportWorker.queueExport(ids, first, listOf(1L), { unfinished.toSet() }) {
+            val _ = NovelEpubExportWorker.queueExport(ids, first, listOf(1L), { unfinished.toSet() }) {
                 firstEnqueued.await()
                 unfinished += first
             }
         }
         runCurrent()
         launch {
-            NovelEpubExportWorker.queueExport(ids, second, listOf(2L), { unfinished.toSet() }) { unfinished += second }
+            val _ = NovelEpubExportWorker.queueExport(ids, second, listOf(2L), { unfinished.toSet() }) {
+                unfinished +=
+                    second
+            }
         }
         runCurrent()
         firstEnqueued.complete(Unit)

@@ -212,7 +212,7 @@ private fun ColumnScope.AutoScrollRows(running: Boolean, onToggle: () -> Unit, s
 internal fun ColumnScope.EntryRotationRow(flagValue: Int?, onChange: (ReaderOrientation) -> Unit) {
     val selected = ReaderOrientation.fromPreference(flagValue)
     SettingsChipRow(MR.strings.rotation_type) {
-        ReaderOrientation.entries.map {
+        ReaderOrientation.entries.forEach {
             FilterChip(
                 selected = it == selected,
                 onClick = { onChange(it) },
@@ -341,7 +341,7 @@ internal fun ColumnScope.ReaderFlashRows(flash: ReaderFlash) {
     )
     val flashColor by flash.color.collectAsState()
     SettingsChipRow(MR.strings.pref_flash_with) {
-        readerFlashColors.map { (labelRes, value) ->
+        readerFlashColors.forEach { (labelRes, value) ->
             FilterChip(
                 selected = flashColor == value,
                 onClick = { flash.color.set(value) },
