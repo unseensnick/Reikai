@@ -81,7 +81,16 @@ tap "Next"
 tap "Get started"
 shot onboarded
 
-for tab in Library Updates History Browse More; do
+# Onboarding ends on Library, and a tap on the selected tab opens its filter sheet, which covers a tablet's
+# rail; so Library is only waited for, and the other tabs are tapped.
+for _ in $(seq 1 30); do
+  alive
+  [ -n "$(bounds_of Library)" ] && break
+  sleep 1
+done
+[ -n "$(bounds_of Library)" ] || fail "\"Library\" never showed"
+shot Library
+for tab in Updates History Browse More; do
   tap "$tab"
   shot "$tab"
 done
