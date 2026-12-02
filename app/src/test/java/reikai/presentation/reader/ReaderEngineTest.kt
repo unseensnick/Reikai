@@ -467,6 +467,23 @@ class ReaderEngineTest {
         engine.keepScreenOn.value shouldBe true
     }
 
+    /** A scroll the reader makes itself is no activity to the system, so auto-scroll holds the screen on. */
+    @ParameterizedTest(name = "setting={0}, auto-scroll={1}")
+    @CsvSource("false, false, false", "true, false, true", "false, true, true", "true, true, true")
+    fun `the screen stays on for the setting or a running auto-scroll`(
+        setting: Boolean,
+        autoScroll: Boolean,
+        screenOn: Boolean,
+    ) {
+        val provider = FakeReaderProvider()
+        provider.autoScrollOnOpen.set(autoScroll)
+        val engine = engine(provider)
+
+        engine.setKeepScreenOn(setting)
+
+        engine.holdsScreenOn.value shouldBe screenOn
+    }
+
     /**
      * The scrub reaches the installed viewport carrying the session's own unit, so a percentage can
      * never arrive somewhere that would read it as a page number.
@@ -738,6 +755,59 @@ class ReaderEngineTest {
         advance(3.seconds)
 
         stepped.advances shouldBe 0
+    }
+
+    private fun key(keyAction: Int, repeats: Int = 0): KeyEvent = mockk {
+        every { keyCode } returns KeyEvent.KEYCODE_VOLUME_DOWN
+        every { action } returns keyAction
+        every { repeatCount } returns repeats
+    }
+
+    /** A hold: the press, two repeats, then the release. */
+    private fun ReaderEngine.hold(): List<Boolean> = listOf(
+        key(KeyEvent.ACTION_DOWN),
+        key(KeyEvent.ACTION_DOWN, repeats = 1),
+        key(KeyEvent.ACTION_DOWN, repeats = 2),
+        key(KeyEvent.ACTION_UP),
+    ).map(::dispatchKey)
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource("1", "-1")
+    fun `a held key runs the scroller at its held speed until it comes up`(direction: Int) {
+        val continuous = FakeContinuous()
+        val engine = engine()
+        engine.installViewport(FakeViewport(autoScroll = continuous.shape, keyDirection = direction))
+
+        engine.hold()
+        advance()
+
+        continuous.runs shouldBe listOf(direction * 3f, 0f)
+    }
+
+    /** The press alone is the viewport's, as a single press is; the repeats and the release are the hold's. */
+    @Test
+    fun `a hold leaves only its press to the viewport`() {
+        val calls = mutableListOf<String>()
+        val engine = engine()
+        engine.installViewport(FakeViewport(calls, FakeContinuous().shape, keyDirection = 1))
+
+        engine.hold()
+
+        calls shouldBe listOf("key")
+    }
+
+    @Test
+    fun `a held key takes the scroller from auto-scroll and hands it back`() {
+        val continuous = FakeContinuous()
+        val engine = engine()
+        engine.installViewport(FakeViewport(autoScroll = continuous.shape, keyDirection = 1))
+        engine.toggleAutoScroll()
+        advance()
+
+        engine.hold()
+        advance()
+
+        continuous.runs shouldBe listOf(2f, 0f, 3f, 0f, 2f)
     }
 
     @Test
@@ -1166,11 +1236,11 @@ private class FakeStepped(ready: Boolean = true) {
     }
 }
 
-/** A continuous viewport at speed 2, recording every speed it was run at. */
+/** A continuous viewport at speed 2 and a held key's 3, recording every speed it was run at. */
 private class FakeContinuous {
     val runs = mutableListOf<Float>()
 
-    val shape = ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 2f)) { runs += it }
+    val shape = ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 2f), { 3f }) { runs += it }
 }
 
 /** The colour the fake's cover answers with, so a test can tell it from the off case's null. */
@@ -1369,7 +1439,8 @@ private class FakeChapterList : ReaderChapterList {
 private class FakeViewport(
     private val calls: MutableList<String> = mutableListOf(),
     override val autoScroll: ViewportAutoScroll =
-        ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 0f)) {},
+        ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 0f), { 0f }) {},
+    private val keyDirection: Int = 0,
 ) : ReaderViewport {
     var sought: ChapterProgress? = null
         private set
@@ -1387,7 +1458,12 @@ private class FakeViewport(
         calls += "destroy"
     }
 
-    override fun handleKeyEvent(event: KeyEvent) = false
+    override fun handleKeyEvent(event: KeyEvent): Boolean {
+        calls += "key"
+        return true
+    }
+
+    override fun keyDirection(event: KeyEvent) = keyDirection
 
     override fun handleGenericMotionEvent(event: MotionEvent) = false
 

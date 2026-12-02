@@ -20,10 +20,10 @@ class GetLanguagesWithSources(
         return combine(
             preferences.enabledLanguages.changes(),
             preferences.disabledSources.changes(),
-            repository.getOnlineSources(),
-        ) { enabledLanguage, disabledSource, onlineSources ->
+            repository.getSources(),
+        ) { enabledLanguage, disabledSource, sources ->
             // RK --> the sources filter's order, which the novel half of the screen sorts by too
-            val sortedSources = onlineSources.sortedWith(
+            val sortedSources = sources.sortedWith(
                 sourcesFilterSourceOrder({ it.id.toString() in disabledSource }, Source::name),
             )
 

@@ -524,7 +524,7 @@ data object SettingsNovelReaderScreen : SearchableSettings {
     private fun getTapGroup(novelPreferences: NovelPreferences, paged: Boolean): Preference.PreferenceGroup {
         val tapLayout by novelPreferences.readerTapLayout(paged).collectAsState()
         return Preference.PreferenceGroup(
-            title = stringResource(if (paged) MR.strings.pager_viewer else MR.strings.pref_category_scrolling),
+            title = stringResource(if (paged) MR.strings.pager_viewer else MR.strings.webtoon_viewer),
             preferenceItems = listOfNotNull(
                 Preference.PreferenceItem.ListPreference(
                     preference = novelPreferences.readerTapLayout(paged),
@@ -576,6 +576,7 @@ data object SettingsNovelReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = useVolumeButtonsPref,
                     title = stringResource(MR.strings.pref_read_with_volume_keys),
+                    subtitle = stringResource(MR.strings.pref_read_with_volume_keys_summary),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = novelPreferences.readerVolumeButtonsInverted(),

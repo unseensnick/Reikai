@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import android.content.Context
+import android.view.KeyEvent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
@@ -366,6 +367,14 @@ class ReaderEngine(
 
     fun setKeepScreenOn(enabled: Boolean) = provider.setKeepScreenOn(enabled)
 
+    /**
+     * Whether the window keeps the screen on: the setting, or auto-scroll running, since a scroll the
+     * reader makes itself is no activity to the system, which would time the screen out mid-read.
+     */
+    val holdsScreenOn: StateFlow<Boolean> =
+        combine(keepScreenOn, autoScrollRunning) { setting, running -> setting || running }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, keepScreenOn.value || autoScrollRunning.value)
+
     // Dialogs: one slot, so raising a dialog is also how the previous one closes.
 
     val dialog: StateFlow<ReaderDialog?>
@@ -433,12 +442,14 @@ class ReaderEngine(
      * folding that in here would mean nothing could exercise the swap without inventing a host.
      */
     fun installViewport(viewport: ReaderViewport) {
+        heldKeys.cancel { heldKey.value = 0 }
         this.viewport.value?.let(::release)
         this.viewport.value = viewport
     }
 
     /** Called when the host goes away, since the viewport holds its view tree. */
     fun destroyViewport() {
+        heldKeys.cancel { heldKey.value = 0 }
         viewport.value?.let(::release)
         viewport.value = null
     }
@@ -448,35 +459,69 @@ class ReaderEngine(
         viewport.destroy()
     }
 
+    private val heldKeys = HeldKeys()
+
+    /** The way a held key scrolls, 1 on, -1 back, 0 while none is held. */
+    private val heldKey = MutableStateFlow(0)
+
+    /**
+     * Every key the reader gets. A key held in a viewport that scrolls runs its auto-scroller at
+     * [ViewportAutoScroll.Continuous.heldKeySpeed] until it comes up, for both content types; anything
+     * else is the viewport's own.
+     */
+    fun dispatchKey(event: KeyEvent): Boolean {
+        val viewport = viewport.value ?: return false
+        val scrolls = viewport.autoScroll is ViewportAutoScroll.Continuous
+        val direction = if (scrolls) viewport.keyDirection(event) else 0
+        if (heldKeys.take(event, direction, onRepeat = { heldKey.value = it }, onRelease = { heldKey.value = 0 })) {
+            return true
+        }
+        return viewport.handleKeyEvent(event)
+    }
+
     // Auto-scroll's one driver, below the viewport slot it reads, since an init block runs in declaration
     // order. A new viewport, a pause or a stop cancels the running drive, which is what restarts a
     // stepped countdown from full and sends a continuous one its 0. Any dialog in the slot pauses it
-    // too: the page sheet opens with the menu hidden and the settings sheet can hide it.
+    // too: the page sheet opens with the menu hidden and the settings sheet can hide it. A held key takes
+    // the scroller over whatever else holds, so the hold and auto-scroll never fight over it.
     init {
         viewModelScope.launch {
             combine(
                 autoScrollRunning,
                 viewport,
-                combine(autoScrollPause, dialog) { pause, raised -> pause to (raised != null) },
+                combine(autoScrollPause, dialog, heldKey) { pause, raised, key -> Triple(pause, raised != null, key) },
                 readAloudState,
                 seekHeld,
-            ) { running, viewport, (pause, dialogOpen), readAloud, held ->
+            ) { running, viewport, (pause, dialogOpen, key), readAloud, held ->
+                val continuous = viewport?.autoScroll as? ViewportAutoScroll.Continuous
+                if (key != 0 && continuous != null) return@combine AutoScrollDrive(continuous, false, key)
                 val shape = if (running) viewport?.autoScroll else null
                 val paused = pause.menuVisible || !pause.onScreen || pause.touching || dialogOpen ||
                     readAloud.playback == TtsPlayback.Playing ||
                     (held && shape is ViewportAutoScroll.Continuous)
-                AutoScrollDrive(shape, paused)
+                AutoScrollDrive(shape, paused, 0)
             }
-                .distinctUntilChanged { old, new -> old.shape === new.shape && old.paused == new.paused }
+                .distinctUntilChanged { old, new ->
+                    old.shape === new.shape && old.paused == new.paused && old.heldKey == new.heldKey
+                }
                 .collectLatest(::drive)
         }
     }
 
-    private class AutoScrollDrive(val shape: ViewportAutoScroll?, val paused: Boolean)
+    private class AutoScrollDrive(val shape: ViewportAutoScroll?, val paused: Boolean, val heldKey: Int)
 
     private suspend fun drive(drive: AutoScrollDrive) {
         if (drive.paused) return
-        when (val shape = drive.shape) {
+        val shape = drive.shape
+        if (drive.heldKey != 0 && shape is ViewportAutoScroll.Continuous) {
+            try {
+                shape.run(drive.heldKey * shape.heldKeySpeed())
+                awaitCancellation()
+            } finally {
+                shape.run(0f)
+            }
+        }
+        when (shape) {
             null -> Unit
             // Each new page, or the one on screen becoming ready, starts the count over.
             is ViewportAutoScroll.Stepped -> combine(

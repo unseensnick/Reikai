@@ -55,6 +55,7 @@ import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.displayName
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.util.view.setIncognito
 import exh.source.configurableSource
@@ -93,7 +94,7 @@ fun SourcePreferencesScreen(sourceKey: SourceKey) {
             is SourceKey.Manga -> {
                 val mangaSource = graph.sourceManager.getOrStub(sourceKey.id)
                 source = mangaSource.configurableSource()
-                title = mangaSource.toString()
+                title = mangaSource.displayName
                 hiddenKeys = emptySet()
             }
             is SourceKey.Novel -> {

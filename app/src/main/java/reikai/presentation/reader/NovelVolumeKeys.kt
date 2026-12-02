@@ -18,9 +18,9 @@ object NovelVolumeKeys {
         keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
 
     /**
-     * Both novel renderers' key handling: a volume press [move]s by [scrollFraction] on its press, other keys go
-     * through [handleReaderKey], and a [held] page (the resume veil) takes every key without acting. A volume
-     * key is consumed on release too, so the system volume UI never shows during a press.
+     * Both novel renderers' key handling: a volume press [move]s by [scrollFraction] on its release, as manga's
+     * does, other keys go through [handleReaderKey], and a [held] page (the resume veil) takes every key without
+     * acting. A volume key's press is consumed too, so the system volume UI never shows.
      */
     fun handleKey(
         event: KeyEvent,
@@ -33,11 +33,31 @@ object NovelVolumeKeys {
     ): Boolean {
         if (!isVolumeKey(event.keyCode)) return handleReaderKey(event, rtl, held, perform)
         if (!active() || settings == null) return false
-        if (event.action == KeyEvent.ACTION_DOWN && !held) {
+        // On release, as manga's does, so a held key scrolls smoothly from the start instead of jumping first.
+        if (event.action == KeyEvent.ACTION_UP && !held) {
             move(scrollFraction(event.keyCode, settings.volumeButtonsInverted, settings.volumeButtonsFraction))
         }
         return true
     }
+
+    /** Both novel renderers' [readerKeyDirection]: a [held] page (the resume veil) moves for no key. */
+    fun keyDirection(
+        event: KeyEvent,
+        rtl: Boolean,
+        held: Boolean,
+        active: () -> Boolean,
+        settings: NovelReaderSettings?,
+    ): Int =
+        if (held) {
+            0
+        } else {
+            readerKeyDirection(
+                event,
+                rtl,
+                volumeActive = active() && settings != null,
+                volumeInverted = settings?.volumeButtonsInverted ?: false,
+            )
+        }
 
     fun scrollFraction(keyCode: Int, inverted: Boolean, fraction: Float): Float {
         val forward = volumeKeyReadsOn(keyCode, inverted)

@@ -10,7 +10,7 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
-import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.isLocalOrStub
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -64,7 +64,7 @@ class MangaMigrationFlowAdapter(
     override suspend fun enabledSources(): List<MigrationSourceUi> {
         val enabled = EnabledMangaSources(sourcePreferences)
         return sourceManager.getAll()
-            .filterIsInstance<HttpSource>()
+            .filterNot { it.isLocalOrStub() }
             .filter(enabled::isEnabled)
             .map { source ->
                 MigrationSourceUi(

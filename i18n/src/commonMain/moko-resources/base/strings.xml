@@ -989,7 +989,6 @@
     <string name="pref_category_paragraphs">Paragraphs</string>
     <string name="pref_category_margins">Margins</string>
     <string name="pref_category_page">Page</string>
-    <string name="pref_category_scrolling">Scrolling</string>
     <string name="pref_category_gestures">Gestures</string>
     <string name="pref_category_playback">Playback</string>
     <string name="pref_category_highlight">Highlight</string>
@@ -1038,6 +1037,8 @@
     <string name="pref_reader_preload_size">Pages to load ahead off Wi-Fi</string><!-- RK -->
     <string name="pref_reader_navigation">Navigation</string>
     <string name="pref_read_with_volume_keys">Volume keys</string>
+    <!-- RK: reworded from upstream's -->
+    <string name="pref_read_with_volume_keys_summary">Turn pages with them, or hold one to scroll a long strip</string>
     <string name="pref_read_with_volume_keys_inverted">Invert volume keys</string>
     <!-- RK: volume-key scroll distance (fraction of the screen per press); novel reader + long-strip manga --><string name="pref_volume_keys_scroll_amount">Volume key scroll amount</string>
     <!-- RK: clarifies the manga volume scroll amount applies to long-strip modes, not paged --><string name="pref_volume_keys_scroll_amount_long_strip">Long strip modes only</string>

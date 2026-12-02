@@ -355,11 +355,13 @@ private class FakeTextViewport : ReaderViewport, TextViewport {
 
     override fun onChapterStepped() = Unit
 
-    override val autoScroll = ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 0f)) {}
+    override val autoScroll = ViewportAutoScroll.Continuous(EmittingPreferenceStore().getFloat("speed", 0f), { 0f }) {}
 
     override fun destroy() = Unit
 
     override fun handleKeyEvent(event: KeyEvent) = false
+
+    override fun keyDirection(event: KeyEvent) = 0
 
     override fun handleGenericMotionEvent(event: MotionEvent) = false
 

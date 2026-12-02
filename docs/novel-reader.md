@@ -56,13 +56,13 @@ A novel can keep its own mode from the reader's settings sheet, under **For this
   decoding="async"
 />
 
-* **Scrolling** <Badge type="info" text="Default" /> scrolls the chapter as one long column.
+* **Long strip** <Badge type="info" text="Default" /> scrolls the chapter as one long column.
 * **Paged (left to right)** shows one screen of whole lines at a time. Tap the right side or swipe to the left to turn the page, as in the manga reader's paged mode, and the page slides across. The slider above the buttons shows the page you are on out of the chapter's pages.
 * **Paged (right to left)** turns the pages the other way, so the left edge and a swipe to the right read on.
 
 A page never cuts a line in half, and both rendering modes break pages in the same places. The marker between two chapters is a page of its own. Your place is the first line on the page, so after rotating or changing the text size you land on the page that holds it.
 
-A picture is kept whole on one page: one that does not fit what is left of a page starts the next, and one taller than a page is shrunk to fit, unless that would make it narrower than half its size, in which case it keeps its width and continues across pages. Long-press a picture to open it full screen (in scrolling mode a tap does it), where you can zoom, turn it with **Rotate**, share it or save it. A saved picture goes into a folder named after the novel when **Save pages into separate folders** is on in the manga reader settings.
+A picture is kept whole on one page: one that does not fit what is left of a page starts the next, and one taller than a page is shrunk to fit, unless that would make it narrower than half its size, in which case it keeps its width and continues across pages. Long-press a picture to open it full screen (in **Long strip** a tap does it), where you can zoom, turn it with **Rotate**, share it or save it. A saved picture goes into a folder named after the novel when **Save pages into separate folders** is on in the manga reader settings.
 
 **Dual page view**, on the same tab while reading a page at a time, shows two pages side by side like an open book: **Always**, or **When wide** while the screen is wider than it is tall, as in the manga reader. A turn moves both pages, the slider shows the right one, and the marker between two chapters takes the whole width on its own. **Space between pages** sets the gap between the two. Reading right to left, the first page of the two is on the right. Text cannot be selected while two pages show.
 

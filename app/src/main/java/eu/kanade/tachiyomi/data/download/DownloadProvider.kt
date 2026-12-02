@@ -6,6 +6,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.displayName
 import eu.kanade.tachiyomi.util.lang.Hash.md5
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.Dispatchers
@@ -203,7 +204,7 @@ class DownloadProvider(
      */
     fun getSourceDirName(source: Source): String {
         return DiskUtil.buildValidFilename(
-            source.toString(),
+            source.displayName,
             disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames.get(),
         )
     }

@@ -54,7 +54,53 @@ class ReaderKeysTest {
         handleReaderKey(key(KeyEvent.KEYCODE_A, KeyEvent.ACTION_UP), rtl = false, held = false) {} shouldBe false
     }
 
+    @ParameterizedTest(name = "{0} active={1} inverted={2} -> {3}")
+    @MethodSource("directions")
+    fun `a key reads on or back, a volume key only while active`(
+        code: Int,
+        volumeActive: Boolean,
+        volumeInverted: Boolean,
+        expected: Int,
+    ) {
+        readerKeyDirection(key(code, KeyEvent.ACTION_DOWN), rtl = false, volumeActive, volumeInverted) shouldBe expected
+    }
+
+    /** A key let go while the reader lost focus never comes up, so the next press must end the hold. */
+    @Test
+    fun `a fresh press ends a hold whose release never came`() {
+        val held = HeldKeys()
+        val releases = mutableListOf<Unit>()
+        held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) { releases += Unit }
+
+        val taken = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN), 1, {}) { releases += Unit }
+
+        (taken to releases.size) shouldBe (false to 1)
+    }
+
+    /** The menu can take the volume keys mid-hold, and the scroll must still stop when the key comes up. */
+    @Test
+    fun `the held key's release ends the hold whatever it reads by then`() {
+        val held = HeldKeys()
+        val releases = mutableListOf<Unit>()
+        held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, repeats = 1), 1, {}) { releases += Unit }
+
+        val taken = held.take(key(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP), 0, {}) { releases += Unit }
+
+        (taken to releases.size) shouldBe (true to 1)
+    }
+
     companion object {
+        @JvmStatic
+        fun directions() = listOf(
+            Arguments.of(KeyEvent.KEYCODE_VOLUME_DOWN, true, false, 1),
+            Arguments.of(KeyEvent.KEYCODE_VOLUME_DOWN, true, true, -1),
+            Arguments.of(KeyEvent.KEYCODE_VOLUME_UP, true, false, -1),
+            Arguments.of(KeyEvent.KEYCODE_VOLUME_DOWN, false, false, 0),
+            Arguments.of(KeyEvent.KEYCODE_PAGE_DOWN, false, false, 1),
+            Arguments.of(KeyEvent.KEYCODE_DPAD_UP, false, false, -1),
+            Arguments.of(KeyEvent.KEYCODE_MENU, false, false, 0),
+        )
+
         @JvmStatic
         fun keys() = listOf(
             Arguments.of(KeyEvent.KEYCODE_DPAD_RIGHT, false, false, Action.FORWARD),
@@ -72,8 +118,9 @@ class ReaderKeysTest {
     }
 }
 
-private fun key(code: Int, keyAction: Int, meta: Int = 0): KeyEvent = mockk {
+private fun key(code: Int, keyAction: Int, meta: Int = 0, repeats: Int = 0): KeyEvent = mockk {
     every { keyCode } returns code
     every { action } returns keyAction
     every { metaState } returns meta
+    every { repeatCount } returns repeats
 }

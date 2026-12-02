@@ -13,13 +13,13 @@ class FrameScroller(private val density: Float, private val scrollBy: (Int) -> B
     private val carry = ScrollCarry()
     private var pxPerSecond = 0f
 
-    /** Scrolls at [pixelsPerFrame]; 0 stops. */
+    /** Scrolls at [pixelsPerFrame], back when negative (a held key); 0 stops. */
     fun run(pixelsPerFrame: Float) {
         val rate = pixelsPerFrame * FRAMES_PER_SECOND * density
         if (rate == pxPerSecond) return
-        val wasRunning = pxPerSecond > 0f
+        val wasRunning = pxPerSecond != 0f
         pxPerSecond = rate
-        if (rate <= 0f) {
+        if (rate == 0f) {
             Choreographer.getInstance().removeFrameCallback(frames)
         } else if (!wasRunning) {
             carry.reset()
@@ -29,7 +29,7 @@ class FrameScroller(private val density: Float, private val scrollBy: (Int) -> B
 
     private val frames = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            if (pxPerSecond <= 0f) return
+            if (pxPerSecond == 0f) return
             carry.onFrame(frameTimeNanos, pxPerSecond, scrollBy)
             Choreographer.getInstance().postFrameCallback(this)
         }

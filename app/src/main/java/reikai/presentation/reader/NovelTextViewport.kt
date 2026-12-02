@@ -1291,7 +1291,11 @@ class NovelTextViewport(
     override val autoScroll: ViewportAutoScroll = if (paged) {
         ViewportAutoScroll.Stepped(autoScrollInterval, shownPage) { turnPage(forward = true, byReader = false) }
     } else {
-        ViewportAutoScroll.Continuous(autoScrollSpeed, autoScroller::run)
+        ViewportAutoScroll.Continuous(
+            autoScrollSpeed,
+            heldKeySpeed = { heldKeySpeed(recycler.height, context.resources.displayMetrics.density) },
+            run = autoScroller::run,
+        )
     }
 
     override fun destroy() {
@@ -1320,6 +1324,9 @@ class NovelTextViewport(
             recycler.smoothScrollBy(0, if (fraction > 0) step else -step)
         }
     }
+
+    override fun keyDirection(event: KeyEvent): Int =
+        NovelVolumeKeys.keyDirection(event, pageLayout.isRtl, resumeVeil.isUp, callbacks.volumeKeysActive, settings)
 
     @Composable
     override fun Content(modifier: Modifier) = ViewportHost(view, modifier)

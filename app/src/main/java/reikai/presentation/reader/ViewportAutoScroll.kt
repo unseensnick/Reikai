@@ -22,14 +22,25 @@ sealed interface ViewportAutoScroll {
     ) : ViewportAutoScroll
 
     /**
-     * Scrolls at [speed], in CSS pixels a frame at 60Hz, while [run] is given it; 0 stops. Called with
-     * 0 after the viewport may already be destroyed, so that call must be safe then.
+     * Scrolls at [speed], in CSS pixels a frame at 60Hz, while [run] is given it; 0 stops, and a negative
+     * speed scrolls back, which a held key asks for. Called with 0 after the viewport may already be
+     * destroyed, so that call must be safe then. [heldKeySpeed] is a held key's rate in the same unit.
      */
     class Continuous(
         val speed: Preference<Float>,
+        val heldKeySpeed: () -> Float,
         val run: (Float) -> Unit,
     ) : ViewportAutoScroll
 }
 
 /** The page a stepped scroll is counting on. [key] changes when a different page, or a reload, shows. */
 data class ShownPage(val key: Any, val ready: Boolean)
+
+/**
+ * A held key's scrolling rate for a viewport [heightPx] tall at [density]: a screen every five seconds, in
+ * [ViewportAutoScroll.Continuous]'s unit. Every scrolling viewport of both content types reads it.
+ */
+fun heldKeySpeed(heightPx: Int, density: Float): Float =
+    heightPx / density / HELD_KEY_SECONDS_A_SCREEN / FrameScroller.FRAMES_PER_SECOND
+
+private const val HELD_KEY_SECONDS_A_SCREEN = 5f

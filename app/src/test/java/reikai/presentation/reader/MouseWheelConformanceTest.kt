@@ -13,7 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
-import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
+import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelInput
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -56,10 +56,11 @@ class MouseWheelConformanceTest(private val notch: Float, private val expected: 
     fun `a notch turns the manga page the way the parameter names`() {
         val moves = mutableListOf<String>()
         val viewer = mockk<Viewer> {
+            every { isScrollable } returns false
             every { moveForward() } answers { moves += FORWARD }
             every { moveBackward() } answers { moves += BACKWARD }
         }
-        compose.setContent { Box(Modifier.size(100.dp).testTag("page").mouseWheelPaging(viewer)) }
+        compose.setContent { Box(Modifier.size(100.dp).testTag("page").mouseWheelInput(viewer)) }
 
         compose.onNodeWithTag("page").performMouseInput {
             moveTo(Offset(10f, 10f))

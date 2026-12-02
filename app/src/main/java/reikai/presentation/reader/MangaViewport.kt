@@ -95,8 +95,11 @@ class MangaViewport(
     }
 
     private fun continuous(scrollBy: (Int) -> Boolean): ViewportAutoScroll {
-        val scroller = FrameScroller(Resources.getSystem().displayMetrics.density, scrollBy)
-        return ViewportAutoScroll.Continuous(speed, scroller::run)
+        val metrics = Resources.getSystem().displayMetrics
+        val scroller = FrameScroller(metrics.density, scrollBy)
+        return ViewportAutoScroll.Continuous(speed, {
+            heldKeySpeed(metrics.heightPixels, metrics.density)
+        }, scroller::run)
     }
 
     override fun destroy() = viewer.destroy()
@@ -121,6 +124,13 @@ class MangaViewport(
         return true
     }
 
+    override fun keyDirection(event: KeyEvent): Int = readerKeyDirection(
+        event,
+        rtl = input.navigation?.isReversed ?: false,
+        volumeActive = volumeKeysActive(input.volumeKeysEnabled, input.menuVisible),
+        volumeInverted = input.volumeKeysInverted,
+    )
+
     /** What a tap or a key asked for. */
     fun perform(action: Action) = when (action) {
         Action.MENU -> input.toggleMenu()
@@ -128,7 +138,7 @@ class MangaViewport(
         Action.BACKWARD -> viewer.moveBackward()
     }
 
-    // The viewers take the wheel in Compose, through `mouseWheelPaging`.
+    // The viewers take the wheel in Compose, through `mouseWheelInput`.
     override fun handleGenericMotionEvent(event: MotionEvent): Boolean = false
 }
 

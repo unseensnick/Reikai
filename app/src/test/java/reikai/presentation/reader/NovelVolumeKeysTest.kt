@@ -51,10 +51,10 @@ class NovelVolumeKeysTest {
     }
 
     @Test
-    fun `a volume press moves by its fraction`() {
+    fun `a volume key moves by its fraction on release`() {
         val moves = mutableListOf<Float>()
 
-        handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, held = false, moves = moves)
+        handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, held = false, moves = moves)
 
         moves shouldBe listOf(0.5f)
     }
@@ -69,12 +69,12 @@ class NovelVolumeKeysTest {
         moves shouldBe emptyList()
     }
 
-    /** Consumed on release too, or the system volume UI would show after every press. */
+    /** Its press is taken too, or the system volume UI would show; it moves on release, as manga's does. */
     @Test
-    fun `a volume release is taken without moving`() {
+    fun `a volume press is taken without moving`() {
         val moves = mutableListOf<Float>()
 
-        val handled = handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, held = false, moves = moves)
+        val handled = handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, held = false, moves = moves)
 
         handled shouldBe true
         moves shouldBe emptyList()
@@ -82,10 +82,10 @@ class NovelVolumeKeysTest {
 
     /** The resume veil holds every key, since a move would cancel the landing it waits on. */
     @Test
-    fun `a held page takes a volume press without moving`() {
+    fun `a held page takes a volume key without moving`() {
         val moves = mutableListOf<Float>()
 
-        val handled = handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, held = true, moves = moves)
+        val handled = handle(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, held = true, moves = moves)
 
         handled shouldBe true
         moves shouldBe emptyList()

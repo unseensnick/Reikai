@@ -17,8 +17,8 @@ Most of these can also be changed while reading: open a chapter, tap the middle 
 ### Chapter display <Badge type="info" text="Native text" />
 How a chapter is drawn. **Native text** lays the text out in the app. **WebView** renders the chapter as a web page, which keeps more of its own formatting and unlocks the styling options under **Chapter text**; its CSS and JavaScript snippets sit under **WebView mode** whichever you pick. A novel can keep its own choice from the reader's settings sheet, under **For this series**, where **Default** follows this setting. Changing it either way rebuilds the reader at the same place in the chapter.
 
-### Reading mode <Badge type="info" text="Scrolling" />
-**Scrolling** scrolls the chapter. **Paged (left to right)** and **Paged (right to left)** show a screen of whole lines at a time and turn it with a tap, a swipe or a volume key, in that direction. A novel can keep its own choice from the reader's settings sheet, under **For this series**, or from the **Reading mode** button once you add it under **Bottom bar buttons**; **Default** follows this setting. Changing it either way rebuilds the reader at the same place in the chapter.
+### Reading mode <Badge type="info" text="Long strip" />
+**Long strip** scrolls the chapter. **Paged (left to right)** and **Paged (right to left)** show a screen of whole lines at a time and turn it with a tap, a swipe or a volume key, in that direction. A novel can keep its own choice from the reader's settings sheet, under **For this series**, or from the **Reading mode** button once you add it under **Bottom bar buttons**; **Default** follows this setting. Changing it either way rebuilds the reader at the same place in the chapter.
 
 ### Dual page view <Badge type="info" text="Never" />
 Shown for the **Paged** reading modes. **Always** shows two pages side by side, and **When wide** does so only while the screen is wider than it is tall.
@@ -42,7 +42,7 @@ How far into a chapter you have to read before the next one appears below it. A 
 Briefly show the current reading mode when the reader is opened. Separate from the manga reader's switch.
 
 ### Show tap zones overlay <Badge type="info" text="Off" />
-Briefly shows the tap zones when the reader opens. The overlay always shows when you change the layout you are reading with; this only adds it on opening. Hidden while both the **Paged** and the **Scrolling** tap zones are **Disabled**.
+Briefly shows the tap zones when the reader opens. The overlay always shows when you change the layout you are reading with; this only adds it on opening. Hidden while both the **Paged** and the **Long strip** tap zones are **Disabled**.
 
 ### Skip chapters marked read <Badge type="info" text="Off" />
 Skips over already read chapters while reading.
@@ -113,14 +113,14 @@ How a tap on the page is read. **Right and Left** turns the page back from the l
 Flips the zones horizontally, vertically or both. Hidden for layouts it would not change: **Disabled**, **Center** and **Large center**. **Top and bottom** and **Bottom** only flip vertically, and **Right and left** only horizontally.
 
 ### Bottom zone height <Badge type="info" text="12%" />
-How tall the menu zone is. Only shown for the **Bottom** layout. One height serves both **Paged** and **Scrolling**.
+How tall the menu zone is. Only shown for the **Bottom** layout. One height serves both **Paged** and **Long strip**.
 
 ### Animate page transitions <Badge type="info" text="On" />
 Slides each page across as it turns, as the manga reader does. Turn it off for instant turns, which suit e-ink screens.
 
-## Scrolling
+## Long strip
 
-What a tap does while **Reading mode** is **Scrolling**.
+What a tap does while **Reading mode** is **Long strip**.
 
 ### Tap zones <Badge type="info" text="Disabled" />
 How a tap on the page is read. **Disabled** shows or hides the menu wherever you tap.

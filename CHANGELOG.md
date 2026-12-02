@@ -187,6 +187,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Downloads from a few extensions no longer move to a new folder each time Reikai starts (from Mihon).** Upstream: mihon d16a3867f.
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
 - **A novel chapter queued just as the previous downloads finished now downloads instead of waiting for Resume.**
 - **Changing the download queue's sort twice in quick succession now leaves the queue in the order the sort sheet shows.**
@@ -230,7 +231,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Novel read aloud keeps going after you leave the reader, and its notification reopens the reader where it is speaking.** With Continue to the next chapter on it reads on through the next chapters; left paused for half an hour with the reader closed, it stops.
 - **Long-press a chapter in the reader's chapter list to select chapters and mark, bookmark, download or delete them, or mark everything before one as read.** The same bar as on the series screen.
 - **A novel can keep its own reading mode and chapter display, set from the reader settings sheet's For this series.** Settings -> Novel reader sets them for every other novel.
-- **Long-press a picture in a novel chapter to open it full screen, where you can zoom, rotate, share or save it.** In scrolling mode a tap opens it.
+- **Long-press a picture in a novel chapter to open it full screen, where you can zoom, rotate, share or save it.** In Long strip a tap opens it.
 - **Paged novels keep each picture whole on one page, shrinking a tall one to fit while it stays readable.** A very tall picture keeps its width and continues across pages.
 - **Paged novels can show two pages side by side, from Dual page view on the reader settings' Reading tab.** Never, Always or When wide, as in the manga reader.
 - **Two-page spreads in novels, and in manga with the high quality renderer, can now have space between the pages, from Space between pages in the reader settings.** Up to 20% of a page's width, and a single page beside a spread stays the same size.
@@ -245,10 +246,14 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Either reader's Edit bottom bar can fill the on/off buttons while they are on, so you can tell they are on with a black-and-white screen.**
 - **The manga reader's settings sheet now has Volume keys, Invert volume keys and the scroll amount.**
 - **Keyboards and page-turner remotes now turn novel pages and open the reader menu.**
+- **Holding a volume key or an arrow key now keeps a long strip scrolling until you let go, in manga and novels.** Auto scroll pauses while you hold it.
+- **Ctrl and the mouse wheel now zoom manga pages, and the wheel scrolls a long strip smoothly instead of jumping a page per notch (from Mihon).** Upstream: mihon 9668cbaf6.
 - **Novels can show their reading mode as they open, from Settings -> Novel reader -> Show reading mode, and add the Reading mode button to the reader's bottom bar, as manga can.**
 
 #### Changed
 
+- **The novel reader's Scrolling mode is now called Long strip, as in the manga reader.**
+- **Novel volume keys now move when you let go of them, as manga's do, so holding one in a paged novel no longer flips page after page.**
 - **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).**
 - **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Image filter settings that are on or off, or a choice of named options, now show as a switch or a list on the high quality renderer.**
@@ -264,6 +269,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **The screen no longer turns off while auto scroll runs.**
 - **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).**
 - **The high quality renderer shows fewer seams between the tiles of a large page.**
 - **Scrolling a long strip with the high quality renderer no longer jumps back or forward when a page just above finishes loading.**
@@ -448,6 +454,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Sources from a few extensions that were missing from the language filter and migration now show there (from Mihon).** Upstream: mihon 1c8c1a932.
 - **Sites in WebView that need third-party cookies, such as embedded logins or captchas, now work as they do in Chrome (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **Fewer sites tell WebView apart from Chrome and block it or show extra checks (from Mihon).** Upstream: mihonapp/mihon#4372.
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).**
@@ -647,6 +654,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, kotlinx.serialization, Lifecycle, Metro, Navigation 3 and the WebGPU manga viewer (from Mihon).
 - The launcher icon is now drawn as vector shapes instead of a set of images per screen density.
 - Moved navigation to Navigation 3, the library Mihon now uses (from Mihon).
+- The default user agent now follows the installed WebView's Chrome version (from Mihon). Upstream: mihonapp/mihon#4224.
 - Light-novel plugins can now use LNReader's error helpers, so a plugin that adopts them still loads (from LNReader).
 
 ## [0.5.1]

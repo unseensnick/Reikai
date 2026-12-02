@@ -56,5 +56,11 @@ interface ReaderViewport {
 
     fun handleKeyEvent(event: KeyEvent): Boolean
 
+    /**
+     * Which way [event]'s key reads here, by [readerKeyDirection]: 1 on, -1 back, 0 for none. The engine
+     * asks it to scroll a held key on through a [ViewportAutoScroll.Continuous] viewport.
+     */
+    fun keyDirection(event: KeyEvent): Int
+
     fun handleGenericMotionEvent(event: MotionEvent): Boolean
 }

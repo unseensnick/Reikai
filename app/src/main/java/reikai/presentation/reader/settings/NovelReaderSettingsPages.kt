@@ -327,7 +327,7 @@ private fun ColumnScope.NovelChapterTextRows(preferences: NovelPreferences, rend
 @Composable
 internal fun ColumnScope.NovelControlsPage(pages: ReaderSettingsPages.Novel) {
     val preferences = pages.preferences
-    HeadingItem(MR.strings.pref_category_scrolling)
+    HeadingItem(MR.strings.webtoon_viewer)
     val seamless by preferences.readerSeamlessChapters().collectAsState()
     if (seamless) {
         val autoLoadPref = preferences.readerAutoLoadNextAt()

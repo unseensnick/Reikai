@@ -426,6 +426,15 @@ class NovelWebViewport(
         perform = ::perform,
     ) { fraction -> if (paged) turnPage(forward = fraction > 0) else scrollByFraction(fraction) }
 
+    override fun keyDirection(event: KeyEvent): Int =
+        NovelVolumeKeys.keyDirection(
+            event,
+            pageLayout.isRtl,
+            resumeVeil.isUp,
+            callbacks.volumeKeysActive,
+            documentSettings,
+        )
+
     @Composable
     override fun Content(modifier: Modifier) = ViewportHost(view, modifier)
 
@@ -601,14 +610,18 @@ class NovelWebViewport(
     override val autoScroll: ViewportAutoScroll = if (paged) {
         ViewportAutoScroll.Stepped(autoScrollInterval, shownPage) { turnPage(forward = true, byReader = false) }
     } else {
-        ViewportAutoScroll.Continuous(autoScrollSpeed) { pixelsPerFrame ->
+        ViewportAutoScroll.Continuous(
+            autoScrollSpeed,
+            heldKeySpeed = { heldKeySpeed(webView.height, context.resources.displayMetrics.density) },
+        ) { pixelsPerFrame ->
             autoScrollPixelsPerFrame = pixelsPerFrame
             if (scope.isActive) pushAutoScroll()
         }
     }
 
     private fun pushAutoScroll() {
-        val js = if (autoScrollPixelsPerFrame > 0f) {
+        // Negative scrolls back, for a held key.
+        val js = if (autoScrollPixelsPerFrame != 0f) {
             "if (window.rkReader) rkReader.autoScrollStart($autoScrollPixelsPerFrame);"
         } else {
             "if (window.rkReader) rkReader.autoScrollStop();"

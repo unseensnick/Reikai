@@ -1029,7 +1029,7 @@ class ReaderActivity : BaseActivity() {
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val handled = engine.viewport.value?.handleKeyEvent(event) ?: false
+        val handled = engine.dispatchKey(event)
         // RK: a key the page takes scrolls it, which is the reader moving it.
         if (handled) engine.provider.onReaderMoved()
         return handled || super.dispatchKeyEvent(event)
@@ -1516,8 +1516,8 @@ class ReaderActivity : BaseActivity() {
                 .launchIn(lifecycleScope)
 
             // RK: off the engine, since each content type keeps its own flag and either can flip it
-            // from the bar.
-            engine.keepScreenOn
+            // from the bar, and auto-scroll holds the screen on while it runs.
+            engine.holdsScreenOn
                 .onEach(::setKeepScreenOn)
                 .launchIn(lifecycleScope)
 
