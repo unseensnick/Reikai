@@ -920,15 +920,9 @@ class ReaderActivity : BaseActivity() {
                 target == null -> openInBrowser(url.toUri())
                 chapterIntent != null -> startActivity(chapterIntent)
                 else -> {
-                    // Leaving the series page reopens this chapter where it is, which incognito and a search
-                    // preview save nowhere else.
-                    val back = ReaderReturn(
-                        novelViewModel.novelId,
-                        engine.currentChapterId.value,
-                        novelViewModel.sourceScoped,
-                        novelViewModel.progress.value.hundredths,
-                        preview = novelViewModel.isPreviewing,
-                    )
+                    // Leaving the series page reopens this chapter, with its place only where incognito or a
+                    // search preview saves none.
+                    val back = novelViewModel.readerReturn(engine.currentChapterId.value)
                     startActivity(linkedDetailsIntent(this@ReaderActivity, target.entry, back))
                     // Its clear-top would remove this reader without finish(), which runs the deferred deletions;
                     // a reader that is its task's root stays, and the return clears the main screen above it.

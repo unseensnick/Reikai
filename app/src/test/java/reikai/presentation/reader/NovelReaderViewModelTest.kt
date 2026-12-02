@@ -23,6 +23,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelRenderingMode
@@ -426,6 +428,31 @@ class NovelReaderViewModelTest {
         reopened.loadState.first { it == ReaderLoadState.Idle }
 
         reopened.chapter.value?.chapterId shouldBe first.id
+    }
+
+    /**
+     * Leaving a series a chapter link opened comes back with the position only where nothing else keeps it: a
+     * recorded chapter reopens at its saved place, which reading on since the tap may have moved past.
+     */
+    @ParameterizedTest(name = "incognito={0}, preview={1}")
+    @CsvSource("false, false, false", "true, false, true", "false, true, true")
+    fun `a chapter link's return carries the position only where nothing saves it`(
+        incognito: Boolean,
+        preview: Boolean,
+        carriesPosition: Boolean,
+    ) = readerTest { harness ->
+        harness.incognito.set(incognito)
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(
+            novel,
+            chapter.id,
+            startPosition = ChapterProgress.Percent.ofWhole(40).takeIf { preview },
+            searchPreview = preview,
+        )
+        model.awaitIdleOn(chapter)
+
+        (model.readerReturn(chapter.id).position != null) shouldBe carriesPosition
     }
 
     /** A search preview is a peek at a match, so leaving it without moving reads nothing into History. */

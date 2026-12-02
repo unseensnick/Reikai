@@ -103,6 +103,7 @@ import reikai.domain.reader.ReaderProgressWrites
 import reikai.domain.reader.neighbourChapters
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.source.SourceKey
+import reikai.navigation.ReaderReturn
 import reikai.novel.download.NovelDownload
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
@@ -309,8 +310,21 @@ class NovelReaderViewModel(
     @Volatile
     private var searchPreview = false
 
-    /** Whether the chapter open is still a search preview, which a return from a linked series carries back. */
-    val isPreviewing: Boolean get() = searchPreview
+    /**
+     * Where leaving a series a chapter link opened brings the reader back: [chapterId], and the position only where
+     * nothing else keeps it (a search preview, or an incognito chapter). A recorded chapter reopens at its saved
+     * place, which a read on in the meantime moved past the moment of the tap.
+     */
+    suspend fun readerReturn(chapterId: Long): ReaderReturn {
+        val keptElsewhere = !searchPreview && isRecorded(currentNovelId)
+        return ReaderReturn(
+            novelId,
+            chapterId,
+            sourceScoped,
+            position = progress.value.hundredths.takeUnless { keptElsewhere },
+            preview = searchPreview,
+        )
+    }
 
     /** Loading until the first chapter renders, so the host shows a spinner rather than a blank page.
      *  Declared above the init block that calls load(), which would otherwise write it before it exists. */

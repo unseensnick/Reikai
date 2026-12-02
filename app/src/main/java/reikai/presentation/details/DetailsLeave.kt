@@ -30,7 +30,7 @@ fun rememberDetailsLeave(route: NavKey, readerReturn: ReaderReturn?): () -> Unit
                         back.novelId,
                         back.chapterId,
                         back.sourceScoped,
-                        startPosition = ChapterProgress.Percent(back.position),
+                        startPosition = back.position?.let(ChapterProgress::Percent),
                         searchPreview = back.preview,
                     ),
                 )

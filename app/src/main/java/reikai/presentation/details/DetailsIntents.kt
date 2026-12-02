@@ -21,7 +21,7 @@ internal fun linkedDetailsIntent(context: Context, entry: EntryId, back: ReaderR
         .putExtra(EXTRA_RETURN_NOVEL, back.novelId)
         .putExtra(EXTRA_RETURN_CHAPTER, back.chapterId)
         .putExtra(EXTRA_RETURN_SOURCE_SCOPED, back.sourceScoped)
-        .putExtra(EXTRA_RETURN_POSITION, back.position)
+        .apply { back.position?.let { putExtra(EXTRA_RETURN_POSITION, it) } }
         .putExtra(EXTRA_RETURN_PREVIEW, back.preview)
         .toOwnTask()
 
@@ -33,7 +33,7 @@ internal fun Intent.readerReturn(): ReaderReturn? {
         novelId,
         chapterId,
         getBooleanExtra(EXTRA_RETURN_SOURCE_SCOPED, false),
-        getLongExtra(EXTRA_RETURN_POSITION, 0L),
+        getLongExtra(EXTRA_RETURN_POSITION, -1L).takeIf { hasExtra(EXTRA_RETURN_POSITION) },
         getBooleanExtra(EXTRA_RETURN_PREVIEW, false),
     )
 }
