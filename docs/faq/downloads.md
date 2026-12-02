@@ -44,13 +44,11 @@ Downloads might not be detected due to multiple factors:
   > See the next question.
 
 ## Why do downloaded novels show as not downloaded?
-Reikai reads a light novel source's downloads from one folder in `novel_downloads`, named after the source's id: `id [Name]`, or just the id, as older versions named it. Chapters in a source folder under any other name are not read, so they show as not downloaded. That happens to a folder renamed by hand, and to folders named `Source Name (LANG)` or `plugin-id (Plugin Name)`, which some earlier development builds made. The files are still on your storage, and you can move them yourself:
+Reikai reads a light novel source's downloads from one folder in `novel_downloads`, named after the source's id: `id [Name]`, or just the id. Chapters in a source folder under any other name are not read, so they show as not downloaded. The files are still on your storage, and you can move them:
 
 1. Download one chapter of any novel from that source, so Reikai makes the source's folder in `novel_downloads`.
 2. In a file manager, move each novel's folder from the old source folder into the new one. If the new folder already has a folder for that novel, move the chapter files into it instead.
 3. Tap **Reindex downloads** in <nav to="advanced">.
-
-For a folder named `plugin-id (Plugin Name)` you can instead rename it, changing the round brackets to square ones (`plugin-id [Plugin Name]`), then tap **Reindex downloads**.
 
 ## How do I manage what's downloading?
 Navigate to <nav to="download-queue"> to interact with queued downloads.
