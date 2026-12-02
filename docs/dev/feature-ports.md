@@ -202,3 +202,15 @@ Two live relationships, not shaped like the two above:
 - **The LNReader backup format guard.** Taken 2026-11-21 @ `d072339a` (LNReader/lnreader#2132): a backup whose `Version.json` `formatVersion` is above their `SUPPORTED_BACKUP_FORMAT_VERSION` (2) is refused with a message, and one recording none reads as format 1, as their `parseBackupManifest`. Not taken: the rest of that change (empty sections on old Android, bounded native zip reads, in-place local restore), which concerns their own restore.
 
 **The plugins are LNReader's own.** Reikai runs the plugins from whatever repo a user adds, which is normally LNReader's (`refs/lnreader-plugins`). The [`reikai-lnreader-plugins`](https://github.com/unseensnick/reikai-lnreader-plugins) fork is not maintained and has fallen far behind upstream, so it is not a reference for what plugins do now.
+
+## Reference clones
+
+The clones live at `../refs/<name>` from the repo root. What each is for:
+
+- `refs/mihon/`: the live upstream **base**. Ported by hand on an ongoing basis; the process + running ledger live in [docs/dev/upstream-sync.md](docs/dev/upstream-sync.md). Do not credit (it is the base).
+- `refs/mihon-website/`: **Mihon's docs site** (`mihonapp/website`), the upstream for Reikai's own site at `../Reikai-website`. Everything lives under `website/` in that clone, so their pages are `refs/mihon-website/website/src/`. Ported by hand; the ledger sits with the site, at [../Reikai-website/UPSTREAM-SYNC.md](../Reikai-website/UPSTREAM-SYNC.md).
+- `refs/komikku/`: **Komikku**, a healthy Mihon fork; the source of borrowed **feature ports** into Reikai (the EXH/adult subsystem, the MD enhanced source, the edit-info dialog's fields and tracker fill (its Compose form is TachiyomiSY's), library tag search, and more). Compare implementation, not surface; credit like the other ports.
+- `refs/lnreader-main/` (+ `refs/lnreader-2.0.3-Pre-release/`, `refs/lnreader-plugins/`): **LNReader**; the origin of the retired **novel reader** engine (the vendored `core.js`, deleted at the reader cutover) and of the LN plugin ecosystem.
+- `refs/tsundoku/`: **Tsundoku**, an Apache-2.0 Mihon fork built for novels; the reference for **novel-reader features**, and the source of the native text renderer now in the shared reader. See [docs/dev/subsystems/novel-reader-rendering.md](docs/dev/subsystems/novel-reader-rendering.md).
+- `refs/tachiyomisy/`: **TachiyomiSY**, the Mihon/Tachiyomi fork Komikku itself forked from, and the origin of features Komikku inherited rather than wrote (saved searches and the feed being the clearest). Read it when a Komikku port has an upstream ancestor worth comparing; Komikku stays the primary reference, since it is the maintained one.
+- Other clones are mostly self-evident from their names. Non-obvious: `refs/tachiyomi-extension/` is the **Suwayomi** extension repo (`Suwayomi/tachiyomi-extension`, for connecting Reikai to a self-hosted Suwayomi server as an in-app source), NOT the archived `tachiyomiorg/tachiyomi-extensions`.
