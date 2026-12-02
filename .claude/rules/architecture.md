@@ -1,4 +1,11 @@
 ---
+paths:
+  - "**/*.kt"
+  - "**/*.kts"
+  - "**/*.pro"
+---
+
+---
 alwaysApply: true
 ---
 

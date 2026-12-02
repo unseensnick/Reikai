@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/*.kt"
+---
+
 # Performance
 
 The main thread draws every frame, so anything that holds it longer than a few milliseconds drops

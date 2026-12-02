@@ -1,4 +1,12 @@
 ---
+paths:
+  - "**/*.kt"
+  - "**/*.kts"
+  - "**/*.sq"
+  - "**/*.sqm"
+---
+
+---
 alwaysApply: true
 ---
 

@@ -1,4 +1,12 @@
 ---
+paths:
+  - "**/*.kt"
+  - "docs/dev/subsystems/**"
+  - "docs/dev/plans/**"
+  - "ROADMAP.md"
+---
+
+---
 alwaysApply: true
 ---
 

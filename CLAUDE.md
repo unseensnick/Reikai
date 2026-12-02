@@ -40,7 +40,7 @@ Every Reikai screen ported onto or added to Mihon follows Mihon's conventions: a
 
 ## Unified content UI (active initiative)
 
-Reikai is collapsing the near-duplicate manga and novel stacks into one Reikai-owned layer over a neutral `Entry` vocabulary, one surface at a time. **The rules that bind are [.claude/rules/content-layer.md](.claude/rules/content-layer.md)**, which loads every session: the write-once rule (a user-visible change lands for both content types in the same commit, and only a named mechanism the type cannot support excuses it), the per-surface seam-depth table (every surface is at a different depth, and assuming one is deeper than it is, is the usual way this work gets mis-planned), the ownership rules, the parity rule, the delete-and-manifest policy, and the bar a takeover has to clear to count as finished. How the layer is built and why lives in [docs/dev/subsystems/content-layer.md](docs/dev/subsystems/content-layer.md); read it before designing anything forward-looking.
+Reikai is collapsing the near-duplicate manga and novel stacks into one Reikai-owned layer over a neutral `Entry` vocabulary, one surface at a time. **The rules that bind are [.claude/rules/content-layer.md](.claude/rules/content-layer.md)**, which loads once a Kotlin file, a subsystem doc, a plan or ROADMAP.md is opened (read it first when planning from scratch): the write-once rule (a user-visible change lands for both content types in the same commit, and only a named mechanism the type cannot support excuses it), the per-surface seam-depth table (every surface is at a different depth, and assuming one is deeper than it is, is the usual way this work gets mis-planned), the ownership rules, the parity rule, the delete-and-manifest policy, and the bar a takeover has to clear to count as finished. How the layer is built and why lives in [docs/dev/subsystems/content-layer.md](docs/dev/subsystems/content-layer.md); read it before designing anything forward-looking.
 
 ## Code change defaults
 
@@ -80,6 +80,8 @@ Build in Android Studio. Gradle: JDK 21 (Temurin 21.0.11; matches `.github/.java
 - [DESIGN.md](DESIGN.md): once seeded, holds visual tokens (color, typography, motion, components).
 
 ## Where things live
+
+Path-scoped rules load only when a matching file is opened: architecture, code-quality, content-layer, performance and screen-conventions (Kotlin), database, roadmap-plans and security. The rest load every session.
 
 - [.claude/rules/architecture.md](.claude/rules/architecture.md): Compose + Navigation 3, Metro DI (and the two Injekt survivors), PreferenceStore, coroutines, domain models, module layout, `// RK` markers, R8/minification.
 - [.claude/rules/content-layer.md](.claude/rules/content-layer.md): the manga/novel content layer: write-once and its forward-only scope, how deep the seam goes per surface, engine ownership, capability slots, parity as the default, the pin-once ladder, decline expiry, delete-and-manifest, and when a takeover counts as finished.

@@ -1,4 +1,9 @@
 ---
+paths:
+  - "app/src/**/*.kt"
+---
+
+---
 alwaysApply: true
 ---
 
