@@ -116,6 +116,7 @@ check "catches a link to no symbol"       1 kdoc '+/** Hands off to [NoSuchSymbo
 check "catches a dotted link's last part" 1 kdoc '+// see [LibraryViewModel.noSuchMemberXyz]\n'
 check "passes a live symbol"              0 kdoc '+/** Resolved by [LibraryViewModel]. */\n'
 check "passes a qualified live member"    0 kdoc '+// see [reikai.presentation.library.GallerySearchIndex.matches]\n'
+check "skips a member of a library class" 0 kdoc '+// see [ImagePage.NoSuchNestedXyz]\n'
 check "passes a symbol the diff declares" 0 kdoc '+/** See [brandNewThingXyz]. */\n+fun brandNewThingXyz() = 1\n'
 check "passes a parameter name"           0 kdoc '+/** Scales [factorXyzParam]. */\n+fun scale(factorXyzParam: Int) = 1\n'
 check "skips a markdown link"             0 kdoc '+// [NoSuchLinkTextXyz](https://example.com)\n'

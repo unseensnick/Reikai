@@ -378,16 +378,26 @@ case "$cmd" in
     # Kotlin anywhere in the tree (main and test, any module), which also covers a documented
     # function's own parameter names, since a signature is code. In --stdin mode the added code lines
     # count too, so a symbol the same diff declares resolves. Skipped: [text](url) links, the label of
-    # [label][Symbol] (the symbol is checked), and an index such as list[i], whose '[' follows a name.
+    # [label][Symbol] (the symbol is checked), an index such as list[i], whose '[' follows a name, and a
+    # dotted reference qualified by a class imported from outside the repo's own packages, whose members
+    # live in a library the tree cannot show (Mihon's [ImagePage.Render]).
     # Scope: Kotlin under app/src, domain/src, data/src, core and source-api. --stdin reads a unified
     # diff and fails; --tree reports only.
     mode="${1:---stdin}"
     ids=$(mktemp)
     git ls-files -z -- '*.kt' '*.kts' | xargs -0 awk "$COMMENT_SPLIT"'
-      { c = code_of($0); while (match(c, /[A-Za-z_][A-Za-z0-9_]*/)) { seen[substr(c, RSTART, RLENGTH)] = 1; c = substr(c, RSTART + RLENGTH) } }
-      END { for (k in seen) print k }' | sort -u > "$ids"
+      { c = code_of($0)
+        if (c ~ /^[ \t]*import[ \t]/) {
+          n = split(c, w, /[ \t]+/); i = (w[1] == "") ? 2 : 1; path = w[i + 1]; split(path, seg, ".")
+          if (seg[1] !~ /^(reikai|eu|tachiyomi|exh|mihon|app)$/) {
+            name = (w[i + 2] == "as") ? w[i + 3] : seg[split(path, seg, ".")]
+            ext[name] = 1
+          }
+        }
+        while (match(c, /[A-Za-z_][A-Za-z0-9_]*/)) { seen[substr(c, RSTART, RLENGTH)] = 1; c = substr(c, RSTART + RLENGTH) } }
+      END { for (k in seen) print k; for (k in ext) print "@ext:" k }' | sort -u > "$ids"
     kdoc_awk="$COMMENT_SPLIT"'
-      BEGIN { while ((getline t < ENVIRON["KDOC_IDS"]) > 0) ids[t] = 1 }
+      BEGIN { while ((getline t < ENVIRON["KDOC_IDS"]) > 0) { if (t ~ /^@ext:/) ext[substr(t, 6)] = 1; else ids[t] = 1 } }
       function boundary() {}
       '"$DIFF_WALK"'
       {
@@ -402,6 +412,7 @@ case "$cmd" in
           t = substr(t, RSTART + RLENGTH)
           if (pre ~ /[A-Za-z0-9_)>]/ || post == "(" || post == "[") continue
           sub(/\.+$/, "", name); n = split(name, part, ".")
+          if (n > 1 && (part[1] in ext)) continue
           nr++; ref[nr] = part[n]; at[nr] = where; whole[nr] = name
         }
       }
