@@ -631,6 +631,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
         val before = scrollOffset()
         instrumentation.runOnMainSync {
             (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
         }
         awaitScrollStill()
         val after = scrollOffset()
@@ -649,6 +650,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
         val before = scrollOffset()
         instrumentation.runOnMainSync {
             (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
         }
         awaitScrollStill()
         val moved = (scrollOffset() - before) / viewportHeight()
@@ -700,6 +702,7 @@ class TextViewportContractTest(private val renderer: Renderer) {
         scrolls.clear()
         instrumentation.runOnMainSync {
             (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
         }
         awaitScrollStill()
         assertEquals(emptyList<Int>(), scrolls.toList())

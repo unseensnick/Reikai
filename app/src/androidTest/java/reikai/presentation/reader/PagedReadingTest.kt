@@ -806,9 +806,10 @@ class PagedReadingTest(private val renderer: Renderer) {
         open(1L, long("first"))
         val before = lastPercent()
         val turns = turned.get()
+        // A volume key reads on when it comes up, as manga's does.
         instrumentation.runOnMainSync {
-            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)
-            (viewport as ReaderViewport).handleKeyEvent(down)
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
         }
         awaitWhile { turned.get() == turns }
         settle()
@@ -856,6 +857,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         instrumentation.runOnMainSync {
             viewport.applySettings(readerTestSettings.copy(fontSize = readerTestSettings.fontSize + 6))
             (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+            (viewport as ReaderViewport).handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN))
         }
         repeat(3) { settle() }
 
