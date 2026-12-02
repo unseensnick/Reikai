@@ -14,7 +14,7 @@ Suggestions come from the source you are reading, from public tracker recommenda
 The row is then reordered toward your taste, and can hide things you have already seen.
 
 ::: info Manga only
-Light novels have no equivalent yet.
+Light novels do not have a Related row.
 :::
 
 ## Where it appears

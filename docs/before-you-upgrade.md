@@ -68,4 +68,4 @@ Not every fork has been tested, so check the other app's own docs too.
 A backup made in Reikai restores in Mihon and the forks above with your manga only.
 Your light novels are saved in a part of the file those apps do not read.
 
-Reikai 0.3.2 and older restore a backup made by this version without the details you edited yourself.
+Reikai 0.3.2 and older restore a backup made by Reikai 0.4.0 or later without the details you edited yourself.

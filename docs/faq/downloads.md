@@ -40,19 +40,17 @@ Downloads might not be detected due to multiple factors:
   > Adjust the folder title to the updated name.
 * Chapters added or removed outside the app.
   > Reikai checks the downloads folder for those changes on a schedule, set by **Recheck downloads folder** in <nav to="downloads">: from **Every hour**, the default, to **Daily**, or **Manual**, which checks only when you tap **Reindex downloads** in <nav to="advanced">. The setting covers manga and novels. To see a change straight away, tap **Reindex downloads**.
-* Light novels downloaded with a nightly build from 9 November 2026 to early December 2026.
+* A light novel source's folder under a name Reikai does not read.
   > See the next question.
 
-## Why do novels I downloaded on a nightly build show as not downloaded?
-Nightly builds from 9 November 2026 to early December 2026 named light novel source folders `Source Name (LANG)` for a novel extension app and `plugin-id (Plugin Name)` for a plugin. Newer builds name them `id [Name]` and no longer read the old names, so chapters in those folders show as not downloaded. The files are still on your storage, and you can move them yourself:
+## Why do downloaded novels show as not downloaded?
+Reikai reads a light novel source's downloads from one folder in `novel_downloads`, named after the source's id: `id [Name]`, or just the id, as older versions named it. Chapters in a source folder under any other name are not read, so they show as not downloaded. That happens to a folder renamed by hand, and to folders named `Source Name (LANG)` or `plugin-id (Plugin Name)`, which some earlier development builds made. The files are still on your storage, and you can move them yourself:
 
-1. Download one chapter of any novel from that source, so Reikai makes the source's new folder in `novel_downloads`.
+1. Download one chapter of any novel from that source, so Reikai makes the source's folder in `novel_downloads`.
 2. In a file manager, move each novel's folder from the old source folder into the new one. If the new folder already has a folder for that novel, move the chapter files into it instead.
 3. Tap **Reindex downloads** in <nav to="advanced">.
 
-For a plugin you can instead rename its old folder, changing the round brackets to square ones (`plugin-id [Plugin Name]`), then tap **Reindex downloads**.
-
-Stable releases never used these names, so a stable install's novel downloads are read as before.
+For a folder named `plugin-id (Plugin Name)` you can instead rename it, changing the round brackets to square ones (`plugin-id [Plugin Name]`), then tap **Reindex downloads**.
 
 ## How do I manage what's downloading?
 Navigate to <nav to="download-queue"> to interact with queued downloads.

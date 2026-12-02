@@ -117,7 +117,7 @@ Keeps the screen from going to sleep.
 Shows the current page number at the bottom of the screen.
 
 ### Show time left in chapter <Badge type="info" text="Off" />
-Shows how long the rest of the chapter should take, from how long you spent on the pages of chapters you finished. It reads **Learning reading speed** until you have finished three chapters.
+Shows how long the rest of the chapter should take at your own reading speed. It reads **Learning reading speed** until it has measured your pace, which takes a few pages of steady reading. Once a series has three finished chapters, it uses that series' own pace.
 
 ### Progress size <Badge type="info" text="Default" />
 How large the progress line at the bottom of the screen draws, from **Default** up to 2.5×. The novel reader has its own copy of this setting.

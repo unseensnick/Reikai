@@ -89,7 +89,7 @@ Keeps the screen from going to sleep while reading a novel.
 Shows how far through the chapter you are.
 
 ### Show time left in chapter <Badge type="info" text="Off" />
-Shows how long the rest of the chapter should take, from your reading speed in the chapters you finished. It reads **Learning reading speed** until you have finished three chapters opened after updating, since a chapter's length is counted when you open it. While read aloud plays, it counts down at the voice's speed instead: the speed it learned from chapters you mostly listened to, then the one it measures within a minute of pressing play. With neither yet, it reads **Learning listening speed**.
+Shows how long the rest of the chapter should take at your own reading speed. It reads **Learning reading speed** until it has measured your pace, which takes a few pages of steady reading. Once a series has three finished chapters, it uses that series' own pace. While read aloud plays, it counts down at the voice's speed instead: the speed it learned from chapters you mostly listened to, then the one it measures within a minute of pressing play. With neither yet, it reads **Learning listening speed**.
 
 ### Progress size <Badge type="info" text="Default" />
 How large the progress line at the bottom of the screen draws, from **Default** up to 2.5×. The manga reader has its own copy of this setting.

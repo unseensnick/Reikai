@@ -179,7 +179,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
-- **Novels downloaded on a nightly build since 9 November show as not downloaded until you [move them into the source's new folder](https://reikai.app/preview/docs/faq/downloads#why-do-novels-i-downloaded-on-a-nightly-build-show-as-not-downloaded).** The files stay on your storage; stable installs are not affected.
+- **Novels downloaded on a nightly build since 9 November show as not downloaded until you [move them into the source's new folder](https://reikai.app/preview/docs/faq/downloads#why-do-downloaded-novels-show-as-not-downloaded).** The files stay on your storage; stable installs are not affected.
 - **New novel download folders now carry the source's name after its id, where extension sources showed only a long number.** Existing folders keep their names and are still read.
 
 #### Fixed
