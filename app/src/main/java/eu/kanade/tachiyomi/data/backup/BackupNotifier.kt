@@ -94,6 +94,7 @@ class BackupNotifier(
     // RK: the restorers run in parallel on one builder, and clearActions / addAction racing threw
     // ConcurrentModificationException and failed the restore (from TachiyomiSY)
     @Synchronized
+    @IgnorableReturnValue
     fun showRestoreProgress(
         content: String = "",
         progress: Int = 0,

@@ -23,6 +23,7 @@ class LocalCoverManager(
         return fileSystem.getFilesInMangaDirectory(mangaUrl).localCover()
     }
 
+    @IgnorableReturnValue
     fun update(
         manga: SManga,
         inputStream: InputStream,

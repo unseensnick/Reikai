@@ -23,7 +23,7 @@ class MyAnimeListInterceptor(
         val originalRequest = chain.request()
 
         if (oauth?.isExpired() == true) {
-            refreshToken(chain)
+            val _ = refreshToken(chain)
         }
 
         if (oauth == null) {

@@ -74,7 +74,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -362,7 +362,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         ensureActive()
 
         updatingManga.remove(manga)
-        completed.incrementAndFetch()
+        completed += 1
         notifier.showProgressNotification(
             updatingManga,
             completed.load(),

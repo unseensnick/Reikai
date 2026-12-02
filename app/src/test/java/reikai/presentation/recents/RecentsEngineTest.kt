@@ -478,6 +478,8 @@ class RecentsEngineTest {
      */
     @Test
     fun `a selected row a section cap dropped leaves the selection`() = runTest {
+        // Read rows only reach a combined mode with show read on, and the cap is what these cases test
+        sourcePreferences.recentsShowRead.set(true)
         val items = (1..12).map { n ->
             val entry = EntryId.Manga(n.toLong())
             item(entry, at = 100L - n, lane = RecentsLane.Read(ChapterRef(entry, chapterId = n.toLong())))
@@ -498,6 +500,8 @@ class RecentsEngineTest {
 
     @Test
     fun `a row a section cap dropped stays out when another is picked`() = runTest {
+        // Read rows only reach a combined mode with show read on, and the cap is what these cases test
+        sourcePreferences.recentsShowRead.set(true)
         val items = (1..12).map { n ->
             val entry = EntryId.Manga(n.toLong())
             item(entry, at = 100L - n, lane = RecentsLane.Read(ChapterRef(entry, chapterId = n.toLong())))

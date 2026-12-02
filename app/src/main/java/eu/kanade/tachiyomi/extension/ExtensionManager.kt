@@ -556,9 +556,11 @@ class ExtensionManager(
      */
     fun trust(extension: Extension.NotLoaded) {
         val reason = extension.reason as? Extension.NotLoaded.Reason.Untrusted ?: return
-        notLoadedExtensionMapFlow.value[extension.pkgName]
-            ?: notLoadedNovelExtensionMapFlow.value[extension.pkgName] // RK
-            ?: return
+        if (extension.pkgName !in notLoadedExtensionMapFlow.value &&
+            extension.pkgName !in notLoadedNovelExtensionMapFlow.value // RK
+        ) {
+            return
+        }
 
         // Loading it again is left to the reload triggered by the trust change
         trustExtension.trust(extension.pkgName, reason.signatureHash) // RK: trusted per signing key, not version

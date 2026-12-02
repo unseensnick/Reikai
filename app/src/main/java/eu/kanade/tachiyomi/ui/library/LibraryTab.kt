@@ -433,8 +433,8 @@ fun LibraryTab() {
                         // from each category header's sort in the single-list view.
                         engine.openSettingsDialog(libraryContentType, categoryId = null, LibrarySettingsTab.FILTER)
                     },
-                    onClickRefresh = { scope.launch { onClickRefresh(currentRealCategory()) } },
-                    onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                    onClickRefresh = { scope.launch { val _ = onClickRefresh(currentRealCategory()) } },
+                    onClickGlobalUpdate = { scope.launch { val _ = onClickRefresh(null) } },
                     // RK: follows the content-type chip.
                     onClickOpenRandomManga = { onOpenRandom(currentBucket()?.key) },
                     // RK: library-wide tracker refresh, both content types at once, so it does not
@@ -645,7 +645,7 @@ fun LibraryTab() {
                                         LibrarySettingsTab.SORT,
                                     )
                                 },
-                                onRefreshCategory = { category -> scope.launch { onClickRefresh(category) } },
+                                onRefreshCategory = { category -> scope.launch { val _ = onClickRefresh(category) } },
                                 onSelectAllInCategory = { bucket -> engine.selectAllInCategory(entriesOf(bucket)) },
                                 // RK: the header shows each category's EFFECTIVE sort, its own override or
                                 // the global sort it follows, decoded the same way on both content types.

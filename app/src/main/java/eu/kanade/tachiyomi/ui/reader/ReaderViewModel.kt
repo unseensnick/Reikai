@@ -714,6 +714,7 @@ class ReaderViewModel(
      * Loads the given [chapter] with this [loader] and updates the currently active chapters.
      * Callers must handle errors.
      */
+    @IgnorableReturnValue
     private suspend fun loadChapter(
         loader: MergedChapterLoader, // RK: loads each merged chapter from its own source
         chapter: ReaderChapter,

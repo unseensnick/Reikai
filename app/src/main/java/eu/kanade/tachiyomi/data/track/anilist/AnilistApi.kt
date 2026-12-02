@@ -127,7 +127,7 @@ class AnilistApi(
         val libraryId = track.libraryId
         requireNotNull(libraryId) { "AniList cannot delete track with null library_id" }
 
-        graphQlClient
+        val deletion = graphQlClient
             .mutation(
                 AniListDeleteMangaMutation(library_id = libraryId.toInt()),
             )
@@ -143,7 +143,7 @@ class AnilistApi(
                     }
                 }
             }
-            ?: throw Exception("Failed to delete manga")
+        if (deletion == null) throw Exception("Failed to delete manga")
     }
 
     // RK: novel picks Reikai's novel operation, since upstream's query hardcodes the novel exclusion

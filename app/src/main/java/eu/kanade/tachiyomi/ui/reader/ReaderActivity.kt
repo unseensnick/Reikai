@@ -1140,7 +1140,7 @@ class ReaderActivity : BaseActivity() {
             // RK: from the engine, so the bar names the entry whichever content type is open.
             mangaTitle = chrome.entryTitle,
             chapterTitle = chrome.chapterTitle,
-            navigateUp = onBackPressedDispatcher::onBackPressed,
+            navigateUp = ::navigateUp,
             // RK: the entry that is open, not manga's model. A novel launch never fills that model,
             // so the whole title row rippled and did nothing.
             onClickTopAppBar = ::openEntryScreen,
@@ -1306,6 +1306,15 @@ class ReaderActivity : BaseActivity() {
         loadingIndicator = ReaderProgressIndicator(this, seedColor = viewModel.coverSeedColor)
 
         startPostponedEnterTransition()
+    }
+
+    private fun navigateUp() {
+        if (isTaskRoot) {
+            openEntryScreen() // RK: the open entry's details, whichever content type
+            finish()
+        } else {
+            onBackPressedDispatcher.onBackPressed()
+        }
     }
 
     // RK --> the app bar's title opens the entry's own details page, which the session addresses.

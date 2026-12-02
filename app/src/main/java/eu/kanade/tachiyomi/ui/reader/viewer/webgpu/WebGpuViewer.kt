@@ -1691,7 +1691,7 @@ open class WebGpuViewer(
                 if (!f.partial) return f
                 // A partial views the decoder's canvas, valid only until the next step.
                 f.use { if (onPartial != null && previewing) onPartial(it) }
-                feed()
+                val _ = feed()
             }
         }
 

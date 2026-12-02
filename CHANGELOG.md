@@ -262,6 +262,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
 - **In incognito, deleting chapters after reading no longer removes another source's unread copy in a merged series, for manga and novels.**
 - **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
@@ -442,6 +443,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
+- **Browse -> Extensions now says so when the extension language list fails to load (from Mihon).**
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **Batch add no longer crashes partway through some imports.**
 - **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.
@@ -617,6 +619,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Logging in to MyAnimeList, MangaBaka, the MDList tracker or the Comick tracker now completes when Android closes Reikai while you sign in (partly from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
 - **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).**
 - **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
+- **A Komga, Kavita or Suwayomi tracker's status and dates now show in Reikai as soon as it is bound or refreshed (from Mihon).**
 - **Refreshing trackers while a chapter's progress is being sent no longer puts the older progress back in the tracker sheet.**
 - **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
 - **Setting the first chapter read by hand in the tracker sheet now fills in the start date (from Mihon).** Upstream: mihonapp/mihon#3930.
@@ -630,7 +633,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ### Other
 
-- Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, kotlinx.serialization, Lifecycle, Metro and the WebGPU manga viewer (from Mihon).
+- Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, Kotlin, kotlinx.serialization, Lifecycle, Metro and the WebGPU manga viewer (from Mihon).
 - The launcher icon is now drawn as vector shapes instead of a set of images per screen density.
 - Moved navigation to Navigation 3, the library Mihon now uses (from Mihon). Upstream: mihonapp/mihon#3984.
 - The default user agent now follows the installed WebView's Chrome version (from Mihon). Upstream: mihonapp/mihon#4224.

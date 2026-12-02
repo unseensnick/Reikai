@@ -30,7 +30,7 @@ class AddTracks(
     suspend fun bind(tracker: Tracker, item: Track, mangaId: Long) = withIOContext {
         val allChapters = getChaptersByMangaId.await(mangaId)
         val hasReadChapters = allChapters.any { it.read }
-        tracker.bind(item, hasReadChapters)
+        val _ = tracker.bind(item, hasReadChapters)
 
         var track = item.toDomainTrack(idRequired = false) ?: return@withIOContext
 
@@ -61,7 +61,7 @@ class AddTracks(
         // RK --> the routine novels bind through too; which trackers take part is the capability's call
         bindOnAdd(AutoBindEntry.Manga(manga, source), autoBindTrackers.loggedIn()) { candidate, track ->
             track.manga_id = manga.id
-            candidate.tracker.bind(track)
+            val _ = candidate.tracker.bind(track)
             upsertTrack.await(track.toDomainTrack(idRequired = false)!!)
 
             syncChapterProgressWithTrack.await(

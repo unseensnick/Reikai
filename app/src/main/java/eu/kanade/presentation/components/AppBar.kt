@@ -202,7 +202,7 @@ fun AppBarActions(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    actions.filterIsInstance<AppBar.Action>().map {
+    actions.filterIsInstance<AppBar.Action>().forEach {
         // RK: an icon and its own menu share a Box, so the menu opens from the icon, not the whole row
         Box {
             TooltipBox(
@@ -259,7 +259,7 @@ fun AppBarActions(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
             ) {
-                overflowActions.map {
+                overflowActions.forEach {
                     DropdownMenuItem(
                         onClick = {
                             it.onClick()

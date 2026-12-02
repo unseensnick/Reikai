@@ -102,7 +102,7 @@ class MigrateMangaUseCase(
 
             // RK: guarded, see skipTargetRefresh above.
             if (!skipTargetRefresh) {
-                updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
+                val _ = updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
             }
 
             // Update chapters read, bookmark and dateFetch

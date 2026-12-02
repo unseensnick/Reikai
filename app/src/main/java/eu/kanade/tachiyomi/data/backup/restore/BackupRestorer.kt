@@ -99,6 +99,7 @@ import java.util.Locale
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.plusAssign
 
 @OptIn(ExperimentalAtomicApi::class)
 @AssistedInject
@@ -767,7 +768,7 @@ class BackupRestorer(
             }
             restoreReport.restored(section, batch.size - failed.size)
             restoreReport.save()
-            restoreProgress.addAndFetch(batch.size)
+            restoreProgress += batch.size
 
             val last = batch.last()
             notifier.showRestoreProgress(
@@ -792,7 +793,7 @@ class BackupRestorer(
                 // Any failure, not only the serializer's: decoding runs no suspension, so nothing here is a cancel.
             } catch (e: Exception) {
                 restoreReport.fail(section, "$kind entry $read could not be read: ${e.message}")
-                restoreProgress.addAndFetch(1)
+                restoreProgress += 1
                 return@read
             }
             batch.add(entry)
@@ -824,6 +825,7 @@ class BackupRestorer(
         runCatchingCancellable { block() }.onFailure { restoreReport.fail(section, "$phase: ${it.message}") }
     }
 
+    @IgnorableReturnValue
     private fun CoroutineScope.restoreAppPreferences(
         preferences: List<BackupPreference>,
         categories: List<BackupCategory>?,
@@ -847,6 +849,7 @@ class BackupRestorer(
     }
 
     // RK: restoreExtensionStores is replaced by restoreExtensions, see the constructor's note
+    @IgnorableReturnValue
     private fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) = launch {
         ensureActive()
         preferenceRestorer.restoreSource(preferences)

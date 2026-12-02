@@ -634,9 +634,9 @@ class MangaViewModel(
     }
         // Composition would otherwise build these on first read, on the main thread, for every new state
         .onEach {
-            it.processedChapters
-            it.chapterListItems
-            it.missingChapterCount // RK
+            val _ = it.processedChapters
+            val _ = it.chapterListItems
+            val _ = it.missingChapterCount // RK
         }
         // RK: a missing row's seeded inputs never emit, so it says so in place of the list
         .let { loaded -> merge<State>(loaded, flow { if (seed.await() == null) emit(State.NotFound) }) }

@@ -586,6 +586,7 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     // RK: suspend, so the import check queries the providers off Main
+    @IgnorableReturnValue
     private suspend fun handleIntentAction(
         intent: Intent,
         navigator: Navigator,

@@ -11,6 +11,7 @@ class SetMangaChapterFlags(
     private val mangaRepository: MangaRepository,
 ) {
 
+    @IgnorableReturnValue
     suspend fun awaitSetDownloadedFilter(manga: Manga, flag: Long): Boolean {
         return mangaRepository.update(
             MangaUpdate(manga.id) {
@@ -19,6 +20,7 @@ class SetMangaChapterFlags(
         )
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetUnreadFilter(manga: Manga, flag: Long): Boolean {
         return mangaRepository.update(
             MangaUpdate(manga.id) {
@@ -27,6 +29,7 @@ class SetMangaChapterFlags(
         )
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetBookmarkFilter(manga: Manga, flag: Long): Boolean {
         return mangaRepository.update(
             MangaUpdate(manga.id) {
@@ -35,6 +38,7 @@ class SetMangaChapterFlags(
         )
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetDisplayMode(manga: Manga, flag: Long): Boolean {
         return mangaRepository.update(
             MangaUpdate(manga.id) {
@@ -43,6 +47,7 @@ class SetMangaChapterFlags(
         )
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetSortingModeOrFlipOrder(manga: Manga, flag: Long): Boolean {
         // RK --> the flip-or-ascending rule is ChapterSortPick, which the novel chapter settings share
         val descending = ChapterSortPick.descendingAfter(manga.sorting, manga.sortDescending(), flag)
@@ -57,6 +62,7 @@ class SetMangaChapterFlags(
         )
     }
 
+    @IgnorableReturnValue
     suspend fun awaitSetAllFlags(
         mangaIds: List<Long>,
         unreadFilter: Long,

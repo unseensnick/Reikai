@@ -73,7 +73,7 @@ class ExtensionUpdateRun(
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
     /** Adds [tasks] to the run, starting one if none is going; an update already in the run is not added twice. */
-    fun start(tasks: List<ExtensionUpdateTask>) = synchronized(lock) {
+    fun start(tasks: List<ExtensionUpdateTask>): Unit = synchronized(lock) {
         val fresh = tasks.distinctBy { it.key }.filter { it.key !in unfinished }
         if (fresh.isEmpty()) return
         pending += fresh

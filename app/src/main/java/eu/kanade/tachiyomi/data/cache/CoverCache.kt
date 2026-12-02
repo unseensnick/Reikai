@@ -110,6 +110,7 @@ class CoverCache(
      * @param deleteCustomCover whether the custom cover should be deleted.
      * @return number of files that were deleted.
      */
+    @IgnorableReturnValue
     fun deleteFromCache(manga: Manga, deleteCustomCover: Boolean = false): Int {
         var deleted = 0
 
@@ -130,6 +131,7 @@ class CoverCache(
      * @param mangaId the manga id.
      * @return whether the cover was deleted.
      */
+    @IgnorableReturnValue
     fun deleteCustomCover(mangaId: Long?): Boolean {
         return deleteIndexedCustomCover(getCustomCoverFile(mangaId)) // RK: the delete novels share
     }

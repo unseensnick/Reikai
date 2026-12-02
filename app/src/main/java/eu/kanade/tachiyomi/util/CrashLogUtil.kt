@@ -34,6 +34,7 @@ class CrashLogUtil(
     private val lnPluginInstaller: LnPluginInstaller,
 ) {
 
+    @IgnorableReturnValue
     suspend fun dumpLogs(exception: Throwable? = null) = withIOContext {
         try {
             val file = context.createFileInCacheDir("reikai_crash_logs.txt") // RK: Reikai-branded crash dump name

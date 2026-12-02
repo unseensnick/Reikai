@@ -110,7 +110,7 @@ class GlobalSearchEngine(
 
     // Guarded because the tab strip and the toolbar call this from the UI while the opening search
     // runs on a background thread, and deciding whether to re-run is a read followed by a write.
-    fun search(query: String) = synchronized(searchGuard) {
+    fun search(query: String): Unit = synchronized(searchGuard) {
         val filter = state.value.sourceFilter
         val contentType = state.value.contentType
         if (query.isBlank()) {

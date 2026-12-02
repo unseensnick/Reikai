@@ -452,7 +452,7 @@ class LibraryViewModel(
         val memberIds = state.value.memberIdsFor(ids)
         appScope.launch {
             resolveSelectedGroupManga(memberIds).forEach { manga ->
-                setReadStatus.await(
+                val _ = setReadStatus.await(
                     manga = manga,
                     read = read,
                 )
