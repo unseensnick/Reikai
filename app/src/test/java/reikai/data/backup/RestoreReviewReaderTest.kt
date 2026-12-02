@@ -16,6 +16,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
+import kotlin.time.Instant
 
 class RestoreReviewReaderTest {
 
@@ -36,40 +37,58 @@ class RestoreReviewReaderTest {
         selectRestoreReviewCandidates(entries, restored, blocked).toList().shouldBeEmpty()
     }
 
-    @Test
-    fun `the restore's added ids decide which copy is the restored one`() = runTest {
-        val rows =
-            rows(
-                listOf(EXISTING, RESTORED).map {
-                    RestoreReviewRow(it.id.rawId, it.source, it.title, it.author, false)
-                },
-            )
+    // The added ids pick the restored copy; a purge frees the top ids, so one joined after the run ended is not it.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restoredCopies")
+    fun `the restore's added ids and end decide which copy is the restored one`(
+        case: String,
+        favoriteAt: Long?,
+        endedAt: Long?,
+        paired: Boolean,
+    ) = runTest {
+        val rows = rows(
+            listOf(
+                RestoreReviewRow(EXISTING.id.rawId, EXISTING.source, EXISTING.title, EXISTING.author, false, null),
+                RestoreReviewRow(
+                    RESTORED.id.rawId,
+                    RESTORED.source,
+                    RESTORED.title,
+                    RESTORED.author,
+                    false,
+                    favoriteAt?.let(Instant::fromEpochMilliseconds),
+                ),
+            ),
+        )
 
-        reader(rows).review(mapOf(StoredType.MANGA to 2L..2L)) shouldBe
-            listOf(RestoreReviewCandidate(RESTORED.id, EXISTING.id, "Test Series"))
+        reader(rows).review(
+            mapOf(StoredType.MANGA to 2L..2L),
+            endedAt = endedAt?.let(Instant::fromEpochMilliseconds),
+        ) shouldBe if (paired) listOf(RestoreReviewCandidate(RESTORED.id, EXISTING.id, "Test Series")) else emptyList()
     }
 
     @Test
     fun `a row whose title was too long to read is left out`() = runTest {
         val rows = rows(
             listOf(
-                RestoreReviewRow(EXISTING.id.rawId, EXISTING.source, null, EXISTING.author, false),
-                RestoreReviewRow(RESTORED.id.rawId, RESTORED.source, RESTORED.title, RESTORED.author, false),
+                RestoreReviewRow(EXISTING.id.rawId, EXISTING.source, null, EXISTING.author, false, null),
+                RestoreReviewRow(RESTORED.id.rawId, RESTORED.source, RESTORED.title, RESTORED.author, false, null),
             ),
         )
 
-        reader(rows).review(mapOf(StoredType.MANGA to 2L..2L)) shouldBe emptyList()
+        reader(rows).review(mapOf(StoredType.MANGA to 2L..2L), endedAt = null) shouldBe emptyList()
     }
 
     @Test
     fun `the review is unavailable rather than comparing part of a large library`() = runTest {
         val rows = mockk<RestoreReviewRows> {
             coEvery { favorites(StoredType.MANGA, any(), any()) } answers {
-                List(secondArg<Long>().toInt()) { RestoreReviewRow(it.toLong(), SourceKey.Manga(1), "T", "A", false) }
+                List(secondArg<Long>().toInt()) {
+                    RestoreReviewRow(it.toLong(), SourceKey.Manga(1), "T", "A", false, null)
+                }
             }
         }
 
-        reader(rows).review(mapOf(StoredType.MANGA to 2L..2L)) shouldBe null
+        reader(rows).review(mapOf(StoredType.MANGA to 2L..2L), endedAt = null) shouldBe null
     }
 
     @Test
@@ -77,11 +96,11 @@ class RestoreReviewReaderTest {
         val rows =
             rows(
                 listOf(EXISTING, RESTORED).map {
-                    RestoreReviewRow(it.id.rawId, it.source, it.title, it.author, false)
+                    RestoreReviewRow(it.id.rawId, it.source, it.title, it.author, false, null)
                 },
             )
 
-        reader(rows, merging = false).review(mapOf(StoredType.MANGA to 2L..2L)) shouldBe emptyList()
+        reader(rows, merging = false).review(mapOf(StoredType.MANGA to 2L..2L), endedAt = null) shouldBe emptyList()
     }
 
     private fun rows(favorites: List<RestoreReviewRow>) = mockk<RestoreReviewRows> {
@@ -96,6 +115,15 @@ class RestoreReviewReaderTest {
     private companion object {
         val EXISTING = RestoreReviewEntry(EntryId.Manga(1), SourceKey.Manga(41), "test series", " author ")
         val RESTORED = RestoreReviewEntry(EntryId.Manga(2), SourceKey.Manga(42), "  Test Series  ", "Author")
+
+        @JvmStatic
+        fun restoredCopies() = listOf(
+            Arguments.of("no end known", null, null, true),
+            Arguments.of("no library date known", null, 1_000L, true),
+            Arguments.of("favourited before the run ended", 999L, 1_000L, true),
+            Arguments.of("favourited as the run ended", 1_000L, 1_000L, true),
+            Arguments.of("favourited after the run ended", 1_001L, 1_000L, false),
+        )
 
         @JvmStatic
         fun notPairs() = listOf(

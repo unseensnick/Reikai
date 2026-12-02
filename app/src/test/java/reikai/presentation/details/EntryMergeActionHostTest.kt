@@ -183,11 +183,15 @@ class EntryMergeActionHostTest {
 
     @Test
     fun `leaving the screen during the undo window drops the covers`() = runTest {
-        host.removeSourcesFromLibrary(SOURCES)
+        val screen = CoroutineScope(SupervisorJob())
+        val closing = host(screen)
+        restubDefaultDispatcher()
+        closing.removeSourcesFromLibrary(SOURCES)
         snackbarShown.await()
-        scope.coroutineContext.job.cancelAndJoin()
+        screen.coroutineContext.job.cancelAndJoin()
+        removal.allCoversDropped.await()
 
-        removal.coversDropped shouldBe SOURCES
+        removal.coversDropped.sorted() shouldBe SOURCES
     }
 
     @Test
@@ -226,6 +230,21 @@ class EntryMergeActionHostTest {
         removal.takenOut.await()
 
         removal.favoriteAt shouldBe mapOf(1L to null, 2L to null)
+    }
+
+    @Test
+    fun `a removal its screen closes on part way still finishes`() = runTest {
+        val screen = CoroutineScope(SupervisorJob())
+        val gate = CompletableDeferred<Unit>()
+        val closing = host(screen, splitGate = gate)
+        restubDefaultDispatcher()
+        closing.removeSourcesFromLibrary(SOURCES)
+        writeStarted.await()
+        screen.coroutineContext.job.cancel()
+        gate.complete(Unit)
+        removal.allCoversDropped.await()
+
+        removal.coversDropped.sorted() shouldBe SOURCES
     }
 
     @Test

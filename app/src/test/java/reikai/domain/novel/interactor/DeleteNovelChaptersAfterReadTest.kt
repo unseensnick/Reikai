@@ -85,13 +85,14 @@ class DeleteNovelChaptersAfterReadTest {
         verify { manager.deleteChapters(listOf(chapter(1))) }
     }
 
+    /** A mark that deletes nothing must not build the manager either, which would read the saved queue for nothing. */
     @Test
-    fun `an uncategorized novel keeps its downloads when Default is excluded`() = runTest {
+    fun `a mark whose chapters an excluded category keeps never builds the download manager`() = runTest {
         preferences.removeAfterMarkedAsRead().set(true)
         preferences.removeExcludeCategories().set(setOf("0"))
 
         interactor.await(listOf(chapter(1)))
 
-        verify(exactly = 0) { manager.deleteChapters(any()) }
+        managerBuilds shouldBe 0
     }
 }

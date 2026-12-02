@@ -29,9 +29,16 @@ import reikai.presentation.testNavigator
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class DetailsLeaveTest(private val case: Case) {
 
-    enum class Case(val byArrow: Boolean, val fromLink: Boolean, val sheetOnTop: Boolean, val reopens: Boolean) {
+    enum class Case(
+        val byArrow: Boolean,
+        val fromLink: Boolean,
+        val sheetOnTop: Boolean,
+        val reopens: Boolean,
+        val preview: Boolean = false,
+    ) {
         BackFromLink(byArrow = false, fromLink = true, sheetOnTop = false, reopens = true),
         ArrowFromLink(byArrow = true, fromLink = true, sheetOnTop = false, reopens = true),
+        BackFromPreviewLink(byArrow = false, fromLink = true, sheetOnTop = false, reopens = true, preview = true),
         BackUnderSheet(byArrow = false, fromLink = true, sheetOnTop = true, reopens = false),
         BackNotFromLink(byArrow = false, fromLink = false, sheetOnTop = false, reopens = false),
         ArrowNotFromLink(byArrow = true, fromLink = false, sheetOnTop = false, reopens = false),
@@ -49,7 +56,8 @@ class DetailsLeaveTest(private val case: Case) {
             ComposeTestHost(navigator = navigator) {
                 // Composed first, so it stands for the app's own Back and only answers what the page leaves.
                 BackHandler { backElsewhere = true }
-                val leave = rememberDetailsLeave(OtherTestRoute, BACK.takeIf { case.fromLink })
+                val back = BACK.copy(preview = case.preview).takeIf { case.fromLink }
+                val leave = rememberDetailsLeave(OtherTestRoute, back)
                 TextButton(onClick = leave) { Text("Up") }
             }
         }
@@ -66,15 +74,19 @@ class DetailsLeaveTest(private val case: Case) {
             started.component?.className shouldBe ReaderActivity::class.java.name
             started.getLongExtra("chapter", -1L) shouldBe BACK.chapterId
             started.getLongExtra("novel_start_position", -1L) shouldBe BACK.position
+            started.getBooleanExtra("novel_search_preview", false) shouldBe case.preview
             navigator.routes shouldBe listOf(TestRootRoute)
         } else {
             started shouldBe null
             backElsewhere shouldBe !case.byArrow
+            // The arrow leaves the page all the same; Back left to the app moves nothing here.
+            navigator.routes shouldBe if (case.byArrow) listOf(TestRootRoute) else stack
         }
     }
 
     companion object {
-        private val BACK = ReaderReturn(novelId = 3L, chapterId = 7L, sourceScoped = false, position = 4_200L)
+        private val BACK =
+            ReaderReturn(novelId = 3L, chapterId = 7L, sourceScoped = false, position = 4_200L, preview = false)
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

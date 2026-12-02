@@ -12,9 +12,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import logcat.LogPriority
 import reikai.domain.download.hasRoomToCopy
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.File
 import java.io.IOException
@@ -62,11 +64,20 @@ class StagedRestoreFiles(private val context: Context) {
      * holds 10 KB, which a backup listing some 55 repos overflows, and a backup can be anyone's file.
      */
     fun keepTrusted(uri: Uri, trusted: ApprovedRepos) {
-        trustedFile(uri).writeText(Json.encodeToString(trusted))
+        try {
+            trustedFile(uri).writeText(Json.encodeToString(trusted))
+        } catch (e: IOException) {
+            // The restore still starts, installing from no backup repo, rather than never starting at all.
+            logcat(LogPriority.ERROR, e) { "Could not keep the trusted repos for the restore" }
+        }
     }
 
-    /** The repos kept for the staged [uri], or none. */
-    fun trustedFor(uri: Uri): ApprovedRepos {
+    /**
+     * The repos kept for the staged [uri], or none. A restore Reikai 0.5.x queued carries them in its own
+     * input instead, as [queuedInput].
+     */
+    fun trustedFor(uri: Uri, queuedInput: String?): ApprovedRepos {
+        if (queuedInput != null) return Json.decodeFromString(queuedInput)
         val file = uri.takeIf(::isStaged)?.let(::trustedFile)?.takeIf { it.exists() } ?: return ApprovedRepos()
         return Json.decodeFromString(file.readText())
     }

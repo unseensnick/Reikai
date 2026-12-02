@@ -36,11 +36,16 @@ class NovelMergedChapterProvider(
 
     /** The member novel ids in trunk order (first = trunk), for ordering the manage-sources rows. Ranks each
      *  member's stored source, installed or not, over its whole chapter list, as the stitch does;
-     *  [memberRanking] is the group's override (empty = the global ranking wins). */
-    suspend fun rankedMemberIds(memberIds: List<Long>, memberRanking: List<Long>): List<Long> =
+     *  [memberRanking] is the group's override (empty = the global ranking wins); [chaptersOf] lets a caller that
+     *  already read the lists hand them over. */
+    suspend fun rankedMemberIds(
+        memberIds: List<Long>,
+        memberRanking: List<Long>,
+        chaptersOf: suspend (Long) -> List<NovelChapter> = { chapters.getByNovelId(it) },
+    ): List<Long> =
         NovelChapterAggregation.ranking.rankIds(
             memberIds,
-            { chapters.getByNovelId(it) },
+            chaptersOf,
             { novels.getById(it)?.source.orEmpty() },
             preferences.preferredNovelSources.get(),
             memberRanking,

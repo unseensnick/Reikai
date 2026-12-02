@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -64,7 +63,7 @@ class NovelDownloadCache(
         .onStart { emit(Unit) }
         .shareIn(scope, SharingStarted.Lazily, 1)
 
-    /** source dir name -> (novel dir name -> chapter file names on disk). Swapped whole (copy-on-write). */
+    /** source key ([NovelDownloadProvider.sourceFolderKey]) -> (novel dir -> chapter file names). Copy-on-write. */
     @Volatile
     private var tree: Map<String, Map<String, Set<String>>> = emptyMap()
 
@@ -93,8 +92,6 @@ class NovelDownloadCache(
     init {
         // Re-scan when the storage location moves: the files relocate under the new root.
         storageManager.changes.onEach { invalidate() }.launchIn(scope)
-        // A source renamed has had its folder renamed by the time this emits, so a rescan finds its downloads.
-        provider.sourceFolders.drop(1).onEach { invalidate() }.launchIn(scope)
         scope.launch {
             restoreIndex()
             renewIfStale()
@@ -104,6 +101,7 @@ class NovelDownloadCache(
     /** Throw the index away and rescan, for a restore or the Settings action that asks for it. */
     fun invalidate() {
         invalidations.incrementAndGet()
+        provider.dropFolderMap()
         lastRenew = 0L
         // Deleted on the scope, as the manga cache does, so a caller on the main thread never touches the disk
         scope.launch {
@@ -114,7 +112,7 @@ class NovelDownloadCache(
 
     fun isChapterDownloaded(source: String, title: String, chapterName: String, chapterUrl: String): Boolean {
         renewIfStale()
-        val names = tree[provider.sourceDirName(source)]?.get(provider.novelDirName(title)) ?: return false
+        val names = tree[provider.sourceFolderKey(source)]?.get(provider.novelDirName(title)) ?: return false
         return provider.validChapterFileNames(chapterName, chapterUrl).any { it in names }
     }
 
@@ -127,7 +125,7 @@ class NovelDownloadCache(
     fun downloadedChapterIds(novel: Novel, chapters: List<NovelChapter>): Set<Long> {
         if (chapters.isEmpty()) return emptySet()
         renewIfStale()
-        val names = tree[provider.sourceDirName(novel.source)]?.get(provider.novelDirName(novel.title))
+        val names = tree[provider.sourceFolderKey(novel.source)]?.get(provider.novelDirName(novel.title))
             ?: return emptySet()
         return chapters
             .filter { ch -> provider.validChapterFileNames(ch.name, ch.url).any { it in names } }
@@ -136,12 +134,12 @@ class NovelDownloadCache(
 
     fun getDownloadCount(novel: Novel): Int {
         renewIfStale()
-        return tree[provider.sourceDirName(novel.source)]?.get(provider.novelDirName(novel.title))?.size ?: 0
+        return tree[provider.sourceFolderKey(novel.source)]?.get(provider.novelDirName(novel.title))?.size ?: 0
     }
 
     /** Optimistically record a just-written chapter so the UI reflects it without waiting for a scan. */
     fun addChapter(novel: Novel, chapter: NovelChapter) {
-        val source = provider.sourceDirName(novel)
+        val source = provider.sourceFolderKey(novel.source)
         val novelDir = provider.novelDirName(novel)
         val file = provider.chapterFileName(chapter)
         scope.launch {
@@ -158,7 +156,7 @@ class NovelDownloadCache(
      * the novel's page and the library.
      */
     fun removeChapters(novel: Novel, chapters: List<NovelChapter>) {
-        val source = provider.sourceDirName(novel)
+        val source = provider.sourceFolderKey(novel.source)
         val novelDir = provider.novelDirName(novel)
         val names = chapters.flatMapTo(HashSet()) { provider.validChapterFileNames(it) }
         scope.launch {
@@ -171,7 +169,7 @@ class NovelDownloadCache(
 
     /** Drop a whole novel's downloads from the index (its dir was deleted). */
     fun removeNovel(novel: Novel) {
-        val source = provider.sourceDirName(novel)
+        val source = provider.sourceFolderKey(novel.source)
         val novelDir = provider.novelDirName(novel)
         scope.launch {
             mutex.withLock {
@@ -183,7 +181,7 @@ class NovelDownloadCache(
 
     /** Follow a chapter's on-disk rename in the index: drop the old file name, add the new one. */
     fun renameChapter(novel: Novel, oldChapter: NovelChapter, newChapter: NovelChapter) {
-        val source = provider.sourceDirName(novel)
+        val source = provider.sourceFolderKey(novel.source)
         val novelDir = provider.novelDirName(novel)
         val oldNames = provider.validChapterFileNames(oldChapter).toSet()
         val newName = provider.chapterFileName(newChapter)
@@ -203,7 +201,7 @@ class NovelDownloadCache(
 
     /** Follow a novel's folder rename in the index. */
     fun renameNovel(novel: Novel, newTitle: String) {
-        val source = provider.sourceDirName(novel)
+        val source = provider.sourceFolderKey(novel.source)
         val oldDir = provider.novelDirName(novel)
         val newDir = provider.novelDirName(newTitle)
         scope.launch {
@@ -224,6 +222,8 @@ class NovelDownloadCache(
     private suspend fun renew() {
         // A scan already running rescans on its own if an invalidate lands meanwhile.
         if (!renewing.compareAndSet(false, true)) return
+        // The provider's source folders are read again too, so a folder added or deleted outside the app is seen
+        provider.dropFolderMap()
         val scannedAt = invalidations.get()
         try {
             if (lastRenew == 0L) _isInitializing.value = true
@@ -248,9 +248,8 @@ class NovelDownloadCache(
 
     private fun scan(root: UniFile?): Map<String, Map<String, Set<String>>> = buildMap {
         // A source or novel folder a killed case-only rename left in flight is put back before it is read.
-        recoverInFlightRenames(root?.listFiles().orEmpty().toList())
-            .filter { it.isDirectory && !it.name.isNullOrBlank() }
-            .forEach { sourceDir ->
+        sourceFoldersById(recoverInFlightRenames(root?.listFiles().orEmpty().toList()))
+            .forEach { (key, sourceDir) ->
                 val novels = buildMap<String, Set<String>> {
                     recoverInFlightRenames(sourceDir.listFiles().orEmpty().toList())
                         .filter { it.isDirectory && !it.name.isNullOrBlank() }
@@ -262,11 +261,13 @@ class NovelDownloadCache(
                             if (files.isNotEmpty()) put(novelDir.name!!, files)
                         }
                 }
-                if (novels.isNotEmpty()) put(sourceDir.name!!, novels)
+                if (novels.isNotEmpty()) put(key, novels)
             }
     }
 
     private suspend fun restoreIndex() {
+        // v1 keyed each source by its folder's full name, which no lookup asks by any more
+        File(context.cacheDir, OLD_INDEX_FILE).takeIf { it.exists() }?.delete()
         val saved = try {
             indexFile.takeIf { it.exists() }?.readText()?.let { json.decodeFromString<SavedIndex>(it) }
         } catch (e: Exception) {
@@ -337,7 +338,8 @@ class NovelDownloadCache(
     )
 
     private companion object {
-        const val INDEX_FILE = "novel_dl_index_v1.json"
+        const val INDEX_FILE = "novel_dl_index_v2.json"
+        const val OLD_INDEX_FILE = "novel_dl_index_v1.json"
         val json = Json { ignoreUnknownKeys = true }
     }
 }

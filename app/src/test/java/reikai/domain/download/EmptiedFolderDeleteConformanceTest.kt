@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +41,6 @@ import reikai.storage.FakeSafProvider.ChildListingFault
 import reikai.util.AppScopeRule
 import reikai.util.byIdsFromById
 import reikai.util.realTimeSourceContacts
-import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -81,7 +81,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
     fun `deleting a chapter while the series folder lists short keeps the series' other chapter`() = runTest {
         half.chapter(downloads, "Ch 1")
         half.chapter(downloads, "Ch 2")
-        FakeSafProvider.faultedFolder = File(downloads, "src (EN)/Title")
+        FakeSafProvider.faultedFolder = File(downloads, "${half.sourceFolder}/Title")
         FakeSafProvider.childListingFaults += ChildListingFault.Throw
 
         half.deleteChapter(context, picked(), "Ch 1")
@@ -95,20 +95,20 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
 
         half.deleteChapter(context, picked(), "Ch 1")
 
-        File(downloads, "src (EN)/Title").exists() shouldBe false
+        File(downloads, "${half.sourceFolder}/Title").exists() shouldBe false
     }
 
     @Test
     fun `deleting a series while the source folder lists short keeps the source's other series`() = runTest {
         half.chapter(downloads, "Ch 1")
-        File(downloads, "src (EN)/Other/Ch 1").mkdirs()
-        FakeSafProvider.faultedFolder = File(downloads, "src (EN)")
+        val sourceFolder = File(downloads, half.sourceFolder)
+        File(sourceFolder, "Other/Ch 1").mkdirs()
+        FakeSafProvider.faultedFolder = sourceFolder
         FakeSafProvider.childListingFaults += ChildListingFault.Throw
 
         half.deleteSeries(context, picked())
 
-        (File(downloads, "src (EN)/Title").exists() to File(downloads, "src (EN)/Other").exists()) shouldBe
-            (false to true)
+        (File(sourceFolder, "Title").exists() to File(sourceFolder, "Other").exists()) shouldBe (false to true)
     }
 
     // Folders are named by sanitized title and found ignoring case, so "TITLE" lands in Title's folder.
@@ -125,6 +125,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
     // Two sources of one name and language write into one source folder, so their series folders meet too.
     @Test
     fun `deleting a series whose folder a same-named source's entry shares keeps that entry's chapters`() = runTest {
+        assumeTrue("novel source folders are named by id, so no two sources share one", half.sharesSourceFolder)
         half.chapter(downloads, "Ch 1")
         half.chapter(downloads, "Ch 2")
 
@@ -139,7 +140,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
 
         half.deleteSeries(context, picked())
 
-        File(downloads, "src (EN)").exists() shouldBe false
+        File(downloads, half.sourceFolder).exists() shouldBe false
     }
 
     companion object {
@@ -148,8 +149,14 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
         fun halves() = listOf(arrayOf(MangaHalf()), arrayOf(NovelHalf()))
     }
 
-    /** One engine over the folder `src (EN)/Title` under the picked downloads root. */
+    /** One engine over the folder `<sourceFolder>/Title` under the picked downloads root. */
     interface Half {
+        /** The source's folder, as the engine names it. */
+        val sourceFolder: String
+
+        /** Whether a second source of the same name and language writes into the same source folder. */
+        val sharesSourceFolder: Boolean
+
         fun chapter(downloads: File, name: String)
         fun hasChapter(downloads: File, name: String): Boolean
         suspend fun deleteChapter(context: Context, downloads: UniFile, name: String)
@@ -168,15 +175,17 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
 
     class MangaHalf : Half {
         override fun toString() = "manga"
+        override val sourceFolder = "src (EN)"
+        override val sharesSourceFolder = true
 
         private val manga = Manga.create().copy(id = 1L, source = 1L, title = "Title")
         private val source: Source = StubSource(id = 1L, lang = "en", name = "src")
 
         override fun chapter(downloads: File, name: String) {
-            File(downloads, "src (EN)/Title/$name/001.jpg").apply { parentFile!!.mkdirs() }.writeText("page")
+            File(downloads, "$sourceFolder/Title/$name/001.jpg").apply { parentFile!!.mkdirs() }.writeText("page")
         }
 
-        override fun hasChapter(downloads: File, name: String) = File(downloads, "src (EN)/Title/$name").exists()
+        override fun hasChapter(downloads: File, name: String) = File(downloads, "$sourceFolder/Title/$name").exists()
 
         override suspend fun deleteChapter(context: Context, downloads: UniFile, name: String) {
             manager(context, downloads).deleteChapters(listOf(chapterRow(name)), manga, source)
@@ -233,6 +242,8 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
 
     class NovelHalf : Half {
         override fun toString() = "novel"
+        override val sourceFolder = "tachiyomi_1 [src EN]"
+        override val sharesSourceFolder = false
 
         private val novel = Novel.create().copy(id = 1L, source = "tachiyomi:1", url = "/n", title = "Title")
 
@@ -240,10 +251,13 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
         override fun chapter(downloads: File, name: String) {
-            File(downloads, "src (EN)/Title/$name.html").apply { parentFile!!.mkdirs() }.writeText("<p>text</p>")
+            File(downloads, "$sourceFolder/Title/$name.html").apply { parentFile!!.mkdirs() }.writeText("<p>text</p>")
         }
 
-        override fun hasChapter(downloads: File, name: String) = File(downloads, "src (EN)/Title/$name.html").exists()
+        override fun hasChapter(downloads: File, name: String) = File(
+            downloads,
+            "$sourceFolder/Title/$name.html",
+        ).exists()
 
         override suspend fun deleteChapter(context: Context, downloads: UniFile, name: String) {
             manager(context, downloads).deleteChapters(listOf(chapterRow(name)))
@@ -290,7 +304,6 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 scope = scope,
                 context = appContext,
                 provider = NovelDownloadProvider(
-                    scope = testAppScope(),
                     context = context,
                     storageManager = mockk<StorageManager> {
                         every { getNovelDownloadsDirectory() } returns downloads
@@ -299,7 +312,6 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                     downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
                     libraryPreferences = libraryPreferences,
                     novelPreferences = novelPreferences,
-                    sourceTitles = mockk(relaxed = true),
                 ),
                 cache = mockk(relaxed = true),
                 chapterRepo = mockk { coEvery { getByNovelId(1L) } returns listOf(chapterRow("Ch 1")) },

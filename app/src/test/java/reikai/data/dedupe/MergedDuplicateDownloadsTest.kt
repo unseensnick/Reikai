@@ -39,7 +39,6 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.download.NovelDownloadStore
 import reikai.util.stubUniFileStatics
-import reikai.util.testAppScope
 import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -79,13 +78,11 @@ class MergedDuplicateDownloadsTest {
     private val downloadProvider = DownloadProvider(mockk(), storageManager, libraryPreferences)
     private val novelProvider =
         NovelDownloadProvider(
-            testAppScope(),
             mockk(),
             storageManager,
             downloadProvider,
             libraryPreferences,
             NovelPreferences(InMemoryPreferenceStore()),
-            mockk(relaxed = true),
         )
 
     private val sourceManager = mockk<SourceManager> {

@@ -166,7 +166,7 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
         val provider = mockk<NovelDownloadProvider>(relaxed = true) {
             every { deleteChapters(any(), any()) } answers { removed += secondArg<List<NovelChapter>>().map { it.id } }
             // Asked once every chapter has gone, so it marks the delete as finished.
-            every { isNovelDirEmpty(any()) } answers { false.also { done.complete(Unit) } }
+            every { deleteNovelIfEmpty(any()) } answers { false.also { done.complete(Unit) } }
         }
         val context = mockk<Context>(relaxed = true) {
             every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

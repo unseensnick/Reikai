@@ -109,7 +109,12 @@ class MangaRestorer(
         }
         // RK --> a local series' volume order and names, by its folder, as the novel restore keeps them, and its
         // Loose files mode unless the device chose one of its own (the default stores no row)
-        val deviceLoose = localVolumes.loadedLooseFiles()
+        // Read only when a series carries a mode, since this runs once per restored series.
+        val deviceLoose = if (backupMangas.any { it.looseFiles != null }) {
+            localVolumes.loadedLooseFiles()
+        } else {
+            emptyMap()
+        }
         backupMangas.forEach {
             it.restoreLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, it.url)
             val mode = it.looseFiles

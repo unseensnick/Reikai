@@ -11,6 +11,7 @@ import exh.source.getMainSource
 import logcat.LogPriority
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.source.EnabledMangaSources
 import reikai.presentation.browse.MangaLibraryAdder
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -42,18 +43,17 @@ class GalleryAdder(
     sourcePreferences: SourcePreferences,
 ) {
 
-    private val enabledLangs: Set<String> = sourcePreferences.enabledLanguages.get()
-    private val disabledSources: Set<String> = sourcePreferences.disabledSources.get()
+    private val enabledSources = EnabledMangaSources(sourcePreferences)
 
     suspend fun pickSource(url: String): List<UrlImportableSource> {
         val uri = url.toUri()
         val matches = sourceManager.getOnlineSources()
             .mapNotNull { it.getMainSource<UrlImportableSource>() }
-            .filter { it.id.toString() !in disabledSources && runCatching { it.matchesUri(uri) }.getOrDefault(false) }
+            .filter { !enabledSources.isTurnedOff(it) && runCatching { it.matchesUri(uri) }.getOrDefault(false) }
         // Prefer sources whose language is enabled (E-Hentai registers one per language, so this
         // keeps the picker to the user's languages); fall back to every host match so an explicitly
         // shared link still imports when that source's language isn't enabled in Browse.
-        return matches.filter { it.lang in enabledLangs }.ifEmpty { matches }
+        return matches.filter(enabledSources::isEnabled).ifEmpty { matches }
     }
 
     suspend fun addGallery(

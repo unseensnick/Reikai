@@ -433,7 +433,12 @@ class NovelReaderViewModelTest {
     fun `a search preview left without moving puts nothing in History`() = readTimeTest { harness, clock ->
         val novel = harness.novel(harness.source("src"))
         val previewed = harness.chapter(novel, 1.0)
-        val model = harness.open(novel, previewed.id, startPosition = ChapterProgress.Percent.ofWhole(40))
+        val model = harness.open(
+            novel,
+            previewed.id,
+            startPosition = ChapterProgress.Percent.ofWhole(40),
+            searchPreview = true,
+        )
         model.awaitIdleOn(previewed)
         clock.advance(10.minutes)
 
@@ -447,7 +452,12 @@ class NovelReaderViewModelTest {
     fun `a search preview the reader moves in is put in History`() = readTimeTest { harness, clock ->
         val novel = harness.novel(harness.source("src"))
         val previewed = harness.chapter(novel, 1.0)
-        val model = harness.open(novel, previewed.id, startPosition = ChapterProgress.Percent.ofWhole(40))
+        val model = harness.open(
+            novel,
+            previewed.id,
+            startPosition = ChapterProgress.Percent.ofWhole(40),
+            searchPreview = true,
+        )
         model.awaitIdleOn(previewed)
         model.rendererLanded(model.window.value.generation)
         model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
@@ -459,6 +469,51 @@ class NovelReaderViewModelTest {
         advanceUntilIdle()
 
         harness.historyOf(novel) shouldBe listOf(previewed.id)
+    }
+
+    /** Leaving a preview stops its clock, or the time away ran on and the first save after a move counted it. */
+    @Test
+    fun `a search preview moved in after time away counts only the time since the move`() =
+        readTimeTest { harness, clock ->
+            val novel = harness.novel(harness.source("src"))
+            val previewed = harness.chapter(novel, 1.0)
+            val model = harness.open(
+                novel,
+                previewed.id,
+                startPosition = ChapterProgress.Percent.ofWhole(40),
+                searchPreview = true,
+            )
+            model.awaitIdleOn(previewed)
+            clock.advance(10.minutes)
+            model.saveHistory()
+            advanceUntilIdle()
+            clock.advance(1.hours)
+            model.restartReadTimer()
+            model.rendererLanded(model.window.value.generation)
+            model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
+            model.readerMoved()
+            model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(45))
+
+            clock.advance(5.minutes)
+            model.saveHistory()
+            advanceUntilIdle()
+
+            harness.readTimeOf(novel, previewed) shouldBe 5.minutes.inWholeMilliseconds
+        }
+
+    /** A return from a linked series lands where the reader was, and reading it there without moving is reading. */
+    @Test
+    fun `an open at a position that is not a preview counts the time read`() = readTimeTest { harness, clock ->
+        val novel = harness.novel(harness.source("src"))
+        val returned = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, returned.id, startPosition = ChapterProgress.Percent.ofWhole(40))
+        model.awaitIdleOn(returned)
+        clock.advance(10.minutes)
+
+        model.saveHistory()
+        advanceUntilIdle()
+
+        harness.readTimeOf(novel, returned) shouldBe 10.minutes.inWholeMilliseconds
     }
 
     /** The chapter and its position are one saved value, so neither can come from another moment than the other. */

@@ -13,9 +13,13 @@ import coil3.memory.MemoryCache
 import coil3.request.Options
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.network.awaitSuccess
+import kotlinx.coroutines.Job
+import okhttp3.Call
 import okio.Buffer
 import okio.BufferedSource
 import okio.FileSystem
+import okio.ForwardingSource
+import okio.buffer
 import org.jsoup.Jsoup
 import reikai.novel.content.NovelChapterAddress
 import reikai.novel.content.NovelImageSources
@@ -70,6 +74,8 @@ suspend fun fetchNovelImage(
     diskCache: DiskCache?,
     readCache: Boolean,
     writeCache: Boolean,
+    /** Ends the transfer when it ends, if the body is still open: see [boundBody]. */
+    owner: Job? = null,
 ): SourceFetchResult {
     val key = novelImageCacheKey(image.url, image.sourceId)
     val isLocalPicture = LocalNovelSource.isPictureAddress(image.url)
@@ -83,9 +89,28 @@ suspend fun fetchNovelImage(
         val picture = requests.localPicture(image.url, image.sourceId) ?: throw noLocalPicture()
         return stored(cache, key, picture.mime, DataSource.DISK, Buffer().write(picture.bytes))
     }
-    val response = requests.forSource(image.sourceId).newCall(image.url).awaitSuccess()
+    val call = requests.forSource(image.sourceId).newCall(image.url)
+    val response = call.awaitSuccess()
     val mimeType = response.header("Content-Type")?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
-    return stored(cache, key, mimeType, DataSource.NETWORK, response.body.source())
+    val body = response.body.source().let { if (owner == null) it else boundBody(call, it, owner) }
+    return stored(cache, key, mimeType, DataSource.NETWORK, body)
+}
+
+/**
+ * [body], whose [call] is cancelled if [owner] ends before the body is closed. A read blocked on the socket
+ * does not see a cancelled coroutine, and closing an okio source from another thread is unsafe, so neither
+ * could end it before the network timed out. Cancelling the call is the thread-safe way.
+ */
+internal fun boundBody(call: Call, body: BufferedSource, owner: Job): BufferedSource {
+    // A child job, so the owner's cancellation reaches it at once, and a close lets it go without cancelling.
+    val lease = Job(owner)
+    lease.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
+    return object : ForwardingSource(body) {
+        override fun close() {
+            lease.complete()
+            super.close()
+        }
+    }.buffer()
 }
 
 /**

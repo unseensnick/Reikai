@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.data.local.CombinableSeries
 import reikai.data.local.CombineLocalVolumes
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.VolumePickRepository
@@ -60,7 +61,8 @@ class UnfinishedOrganizeWiringTest {
     }
 
     private fun combineWaiting(waits: Boolean) = mockk<CombineLocalVolumes>(relaxed = true).also {
-        coEvery { it.series(any(), any()) } returns listOf(mockk(relaxed = true))
+        coEvery { it.series(any(), any()) } returns listOf(OTHER)
+        coEvery { it.series(StoredType.MANGA, listOf(PAGE_ID)) } returns listOf(OWN)
         coEvery { it.waitsForRepair(any(), any()) } returns waits
     }
 
@@ -75,7 +77,7 @@ class UnfinishedOrganizeWiringTest {
         compose.waitForIdle()
 
         coVerifyOrder {
-            combine.forgetUnfinished(StoredType.MANGA, any())
+            combine.forgetUnfinished(StoredType.MANGA, OWN)
             behavior.refresh()
         }
     }
@@ -91,5 +93,10 @@ class UnfinishedOrganizeWiringTest {
 
     private companion object {
         const val BANNER = "An unfinished organize holds this series"
+
+        // The page's own entry, from loadedDetails; any other id answers OTHER, so forgetting the wrong entry fails.
+        const val PAGE_ID = 100L
+        val OWN = CombinableSeries(PAGE_ID, "Series", "own")
+        val OTHER = CombinableSeries(7L, "Other", "other")
     }
 }

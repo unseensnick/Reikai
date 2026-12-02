@@ -486,6 +486,19 @@ class PagedReadingTest(private val renderer: Renderer) {
         assertTrue("[$renderer] the turn was not said before the seam's report: $events", turnAt in 0..<reportAt)
     }
 
+    /** A search preview holds its place until the reader moves, so a tap zone's scroll has to say so first. */
+    @Test
+    fun aTapZoneScrollSaysTheReaderTurnedBeforeItReportsWhereItWent() {
+        build(NovelPageLayout.SCROLL)
+        openScrolled(1L, long("first"))
+        events.clear()
+        forwardTap(expectTurn = false)
+        awaitWhile { "progress 1" !in events }
+        val turnAt = events.indexOf("turn")
+        val reportAt = events.indexOf("progress 1")
+        assertTrue("[$renderer] the scroll was not said before its report: $events", turnAt in 0..<reportAt)
+    }
+
     @Test
     fun anAutoScrollTurnIsNotTheReaders() {
         build(NovelPageLayout.PAGED_LTR)

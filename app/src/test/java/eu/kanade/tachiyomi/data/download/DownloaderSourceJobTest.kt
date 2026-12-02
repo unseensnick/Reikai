@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -25,12 +24,16 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -73,19 +76,19 @@ class DownloaderSourceJobTest {
         // A page image never finishes arriving.
         coEvery { getImage(any(), any()) } coAnswers { awaitCancellation() }
     }
-    private val folder: UniFile = mockk(relaxed = true) {
-        every { createDirectory(any()) } returns this
-        every { findFile(any()) } returns null
-        every { listFiles() } returns emptyArray()
-    }
+    private val folder = emptyFolderFake()
     private val context = mockk<Context>(relaxed = true)
     private val mangaPreferences = MangaPreferences(EmittingPreferenceStore())
 
     // The downloader waits on its parallel-source setting, which an in-memory preference never emits.
     private val downloadPreferences = DownloadPreferences(EmittingPreferenceStore())
 
+    @BeforeEach
+    fun stubStatics() = stubUniFileStatics()
+
     @AfterEach
     fun tearDown() {
+        unstubUniFileStatics()
         Dispatchers.resetMain()
         unmockkStatic(Dispatchers::class)
     }

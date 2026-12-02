@@ -2,7 +2,6 @@ package reikai.domain.download
 
 import android.app.NotificationManager
 import android.content.Context
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.DownloadStore
@@ -31,6 +30,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -47,9 +47,12 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
+import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -68,8 +71,12 @@ class ParallelSourceLimitConformanceTest {
 
     private val preferences = DownloadPreferences(EmittingPreferenceStore())
 
+    @BeforeEach
+    fun stubStatics() = stubUniFileStatics()
+
     @AfterEach
     fun tearDown() {
+        unstubUniFileStatics()
         Dispatchers.resetMain()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
@@ -106,11 +113,7 @@ class ParallelSourceLimitConformanceTest {
                 }
             }
         }
-        val folder = mockk<UniFile>(relaxed = true) {
-            every { createDirectory(any()) } returns this
-            every { findFile(any()) } returns null
-            every { listFiles() } returns emptyArray()
-        }
+        val folder = emptyFolderFake()
         val context = mockk<Context>(relaxed = true)
         val downloader = Downloader(
             scope = testAppScope(),

@@ -220,13 +220,11 @@ class NovelRecoveryHalf : RecoveryHalf {
     private fun provider(root: File): NovelDownloadProvider {
         val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
         return NovelDownloadProvider(
-            scope = testAppScope(),
             context = mockk(),
             storageManager = storageManager(root),
             downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
             libraryPreferences = libraryPreferences,
             novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-            sourceTitles = mockk(relaxed = true),
         )
     }
 

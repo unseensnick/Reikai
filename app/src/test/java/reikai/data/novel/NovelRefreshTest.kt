@@ -4,6 +4,7 @@ import android.content.Context
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.coVerify
 import io.mockk.every
@@ -590,13 +591,33 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `a disproved count the source stopped sending does not hide a later real shrink`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        refresh(novel, listing(3, reported = 2))
+        refresh(novels.getById(novel.id)!!, listing(3, reported = 3))
+
+        refresh(novels.getById(novel.id)!!, listing(2, reported = 2))
+
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2")
+    }
+
+    @Test
     fun `the page a probe fetched is synced without fetching it again`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
-        val source = listing(3, reported = 2)
+        // The probed page also lists a chapter not stored yet, which only a sync of the probe's own fetch can add.
+        val source = PagedSource(
+            listOf(chapter("/c/1", 1.0)),
+            mapOf(
+                "2" to listOf(chapter("/c/2", 2.0)),
+                "3" to listOf(chapter("/c/3", 3.0), chapter("/c/3b", 3.5)),
+            ),
+            totalPages = 2,
+        )
 
         refresh(novel, source)
 
         source.fetchedPages shouldBe listOf("3")
+        storedUrls(novel) shouldContain "/c/3b"
     }
 
     @Test

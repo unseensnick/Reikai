@@ -62,18 +62,21 @@ data class LnCallResult(
 )
 
 /**
- * The values of a plugin's `getFilterSuggestions` answer, the first [limit] usable ones. The value is what a
- * MultiText filter stores and shows, so an option's label goes unused. Anything off-spec reads as no
- * suggestions rather than a failure, so a plugin's odd answer never slows the lookup's retries.
+ * The values of a plugin's `getFilterSuggestions` answer, the first [FILTER_SUGGESTION_LIMIT] usable ones. The
+ * value is what a MultiText filter stores and shows, so an option's label goes unused. Anything off-spec reads as
+ * no suggestions rather than a failure, so a plugin's odd answer never slows the lookup's retries.
  */
-internal fun filterSuggestionsOf(raw: JsonElement, limit: Int = 6): List<String> =
+internal fun filterSuggestionsOf(raw: JsonElement): List<String> =
     (raw as? JsonArray).orEmpty().asSequence()
         .mapNotNull { option ->
             ((option as? JsonObject)?.get("value") as? JsonPrimitive)
                 ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
         }
-        .take(limit)
+        .take(FILTER_SUGGESTION_LIMIT)
         .toList()
+
+/** As many as LNReader shows. */
+private const val FILTER_SUGGESTION_LIMIT = 6
 
 @Serializable
 data class NovelItem(

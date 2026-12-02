@@ -2,7 +2,6 @@ package reikai.domain.download
 
 import android.app.NotificationManager
 import android.content.Context
-import com.hippo.unifile.UniFile
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -60,10 +59,13 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
+import reikai.util.emptyFolderFake
 import reikai.util.resetVirtualDispatchers
 import reikai.util.restubDefaultDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
@@ -91,6 +93,7 @@ class ChapterDownloadActionsConformanceTest {
         mockkObject(DownloadWorker.Companion)
         mockkStatic(Context::activeNetworkState)
         every { any<Context>().activeNetworkState() } returns NetworkState(true, true, true)
+        stubUniFileStatics()
         // Mihon's Downloader restores its saved queue on the main dispatcher as it is built, so Main is unconfined.
         virtualDispatchers(UnconfinedTestDispatcher())
     }
@@ -98,6 +101,7 @@ class ChapterDownloadActionsConformanceTest {
     @AfterEach
     fun tearDown() {
         resetVirtualDispatchers()
+        unstubUniFileStatics()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkObject(DownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
@@ -269,10 +273,7 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
         }
     }
     private val context = mockk<Context>(relaxed = true)
-    private val folder: UniFile = mockk(relaxed = true) {
-        every { createDirectory(any()) } returns this
-        every { findFile(any()) } returns null
-    }
+    private val folder = emptyFolderFake()
     private val provider = DownloadProvider(
         context,
         mockk<StorageManager> { every { getDownloadsDirectory() } returns folder },

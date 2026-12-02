@@ -95,7 +95,8 @@ internal fun UniFile.createFresh(context: Context, listed: List<UniFile>, name: 
         ?: throw IOException("Could not create $name in ${this.name}")
     val got = made.name.orEmpty()
     val fresh = if (directory) made.listOrNull(context)?.isEmpty() == true else made.length() == 0L
-    if (got != name && got.substringBeforeLast('.') != name.substringBeforeLast('.')) {
+    // A file's provider may change its extension by MIME type; a folder has none, so Dr. Stone (1) is a dodge
+    if (got != name && (directory || got.substringBeforeLast('.') != name.substringBeforeLast('.'))) {
         if (fresh) made.delete()
         throw FileExistsException("$name was taken in ${this.name} meanwhile")
     }
@@ -251,6 +252,38 @@ fun UniFile.findFolderRecovering(name: String): UniFile? {
     findFile(name)?.let { return it }
     findFile(name + IN_FLIGHT_SUFFIX) ?: return null
     return recoverInFlightRenames(listFiles().orEmpty().toList()).firstOrNull { it.name == name }
+}
+
+/**
+ * This folder's subfolder [name], made only when a trusted listing ([listOrNull]) shows it missing: a picked folder
+ * answers a failed lookup as absent, and the device's provider then makes "name (1)" beside the real folder, which
+ * [createFresh] deletes again. A lookup that finds it is believed, so a present folder costs no listing. Read twice,
+ * since a listing that changed while read or a folder another caller made first both settle on the next read.
+ * Null when neither read settles, or when a file holds the name.
+ */
+fun UniFile.findOrMakeFolder(context: Context, name: String): UniFile? {
+    findFolderRecovering(name)?.let { return it.takeUnless(UniFile::isFile) }
+    repeat(2) {
+        val listed = listOrNull(context) ?: return@repeat
+        listed.folderRecovering(name)?.let { return it.takeUnless(UniFile::isFile) }
+        try {
+            return createFresh(context, listed, name, directory = true)
+        } catch (e: IOException) {
+            // Taken meanwhile, or dodged and deleted again: the next read finds whoever made it
+        }
+    }
+    return null
+}
+
+/**
+ * The entry named [name] in this folder's trusted listing ([listOrNull]), in any letter case, recovered as
+ * [findFolderRecovering] does. Absent here means absent, where a picked folder's [UniFile.findFile] answers a failed
+ * query as absent too.
+ */
+fun List<UniFile>.folderRecovering(name: String): UniFile? {
+    fun named(wanted: String) = firstOrNull { it.name.equals(wanted, ignoreCase = true) }
+    if (named(name) == null && named(name + IN_FLIGHT_SUFFIX) != null) recoverInFlightRenames(this)
+    return named(name)
 }
 
 /**

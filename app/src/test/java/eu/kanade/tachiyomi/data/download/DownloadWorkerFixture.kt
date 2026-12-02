@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.NetworkState
@@ -31,9 +30,12 @@ import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
+import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
+import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -70,10 +72,7 @@ class DownloadWorkerFixture(
             inFlight.await()
         }
     }
-    private val folder: UniFile = mockk(relaxed = true) {
-        every { createDirectory(any()) } returns this
-        every { findFile(any()) } returns null
-    }
+    private val folder = emptyFolderFake()
     private val app = mockk<Application>(relaxed = true, moreInterfaces = arrayOf(GraphProvider::class))
     private val provider = DownloadProvider(
         app,
@@ -90,6 +89,7 @@ class DownloadWorkerFixture(
         // its downloads on IO, which here is the test's own clock.
         Dispatchers.setMain(UnconfinedTestDispatcher(test.testScheduler))
         mockIoDispatcher(StandardTestDispatcher(test.testScheduler))
+        stubUniFileStatics()
         mockkObject(DownloadWorker.Companion)
         every { DownloadWorker.start(any()) } answers { events += "enqueued" }
         mockkStatic(Context::activeNetworkState)
@@ -172,6 +172,7 @@ class DownloadWorkerFixture(
     }
 
     override fun close() {
+        unstubUniFileStatics()
         downloaderScope.cancel()
         Dispatchers.resetMain()
         unmockkStatic(Dispatchers::class)

@@ -2,13 +2,14 @@ package reikai.novel.download
 
 import com.hippo.unifile.UniFile
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -50,16 +51,15 @@ class NovelDownloadCacheRenewTest {
         }
     }
     private val sourceDir = mockk<UniFile> {
-        every { isDirectory } returns true
+        every { isFile } returns false
         every { name } returns "src"
         every { listFiles() } returns arrayOf(novelDir)
     }
 
     private val provider = mockk<NovelDownloadProvider> {
-        every { sourceFolders } returns MutableStateFlow(emptyMap())
-        every { sourceDirName(any<Novel>()) } returns "src"
         every { novelDirName(any<Novel>()) } returns "Novel"
-        every { sourceDirName(any<String>()) } returns "src"
+        every { sourceFolderKey(any()) } returns "src"
+        every { dropFolderMap() } just Runs
         every { novelDirName(any<String>()) } returns "Novel"
         every { chapterFileName(any<NovelChapter>()) } answers { "${firstArg<NovelChapter>().name}.html" }
         every { validChapterFileNames(any<String>(), any()) } answers { listOf("${firstArg<String>()}.html") }

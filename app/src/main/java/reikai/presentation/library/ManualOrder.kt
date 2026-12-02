@@ -52,6 +52,10 @@ class ManualOrder internal constructor(private val haptic: HapticFeedback) {
     // rows it captured can be ones the library has since replaced.
     private val latest = HashMap<Any, List<LibraryItem>>()
     private var moved: LibraryItem? = null
+
+    // The section [moved] is being dragged in: only its order carries over rows that came again, since another
+    // section's kept order may be one an Undo has since replaced.
+    private var movedIn: Any? = null
     private var downAt = Offset.Zero
     private var travel = 0f
 
@@ -69,7 +73,7 @@ class ManualOrder internal constructor(private val haptic: HapticFeedback) {
         val (base, order) = orders[section] ?: return rows
         return when {
             base === rows -> order
-            moved != null -> order.rebasedOnto(section, rows)
+            moved != null && section == movedIn -> order.rebasedOnto(section, rows)
             else -> rows
         }
     }
@@ -91,6 +95,7 @@ class ManualOrder internal constructor(private val haptic: HapticFeedback) {
         val to = current.indexOfFirst { manualOrderKey(section, it) == toKey }
         if (from < 0 || to < 0) return
         moved = current[from]
+        movedIn = section
         orders[section] = rows to current.toMutableList().apply { add(to, removeAt(from)) }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }

@@ -78,7 +78,8 @@ class NovelFontRestoreTest {
             preferenceRestorer = preferences,
         )
 
-        order.first() shouldBe "entry"
+        // The whole order, so a restore that skipped the fonts beside a library could not pass.
+        order shouldBe listOf("entry", "settings", "font")
     }
 
     @Test

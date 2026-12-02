@@ -230,6 +230,10 @@ class NovelRepositoryImpl(
         database.novel_disproved_page_countQueries.setReportedPages(novelId, reportedPages)
     }
 
+    override suspend fun clearDisprovedPageCountUnless(novelId: Long, reportedPages: Long) {
+        database.novel_disproved_page_countQueries.clearUnlessReported(novelId, reportedPages)
+    }
+
     private suspend fun write(update: NovelUpdate) = with(update) {
         database.novelsQueries.partialUpdate(
             title = title,

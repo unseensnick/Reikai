@@ -7,185 +7,72 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.util.storage.DiskUtil
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import logcat.LogPriority
-import mihon.core.metro.AppCoroutineScope
-import reikai.data.dedupe.DownloadFolderMerge
-import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.chapterFileLookup
-import reikai.domain.download.movesDownloadFolder
-import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.domain.source.SourceTitlesRepository
 import reikai.novel.source.isNovelAppSourceId
 import reikai.storage.deleteFile
 import reikai.storage.deleteIfEmpty
 import reikai.storage.deleteTree
 import reikai.storage.findFolderRecovering
+import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
-import reikai.storage.parkIfSpent
+import reikai.storage.recoverInFlightRenames
 import reikai.storage.rename
 import reikai.storage.replace
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
+import java.util.Locale
 
 /**
  * Resolves on-disk locations for downloaded novel chapter text, mirroring the manga [DownloadProvider]:
  * `<novel downloads dir>/<source>/<novel title>/<chapter name>[_<url hash>].html`, the chapter part named by
  * manga's rule, hash setting included. Derived from stable metadata rather than numeric DB ids, so a download
- * survives reinstall, restore and storage moves. The `<source>` segment is [sourceFolderLabels], renamed with its
- * source ([sourceFolders]). One self-contained HTML file per chapter, written to a temp name and renamed on success.
+ * survives reinstall, restore and storage moves. The `<source>` folder is found by the source's id
+ * ([sourceFoldersById]) and named once, when it is made ([sourceDirName]); a source renamed later keeps it.
+ * One self-contained HTML file per chapter, written to a temp name and renamed on success.
  */
 @Inject
 @SingleIn(AppScope::class)
 class NovelDownloadProvider(
-    @AppCoroutineScope private val scope: CoroutineScope,
     private val context: Context,
     private val storageManager: StorageManager,
     private val downloadProvider: DownloadProvider,
     private val libraryPreferences: LibraryPreferences,
-    novelPreferences: NovelPreferences,
-    private val sourceTitles: SourceTitlesRepository,
+    private val novelPreferences: NovelPreferences,
 ) {
 
     // Read fresh, as Mihon's DownloadProvider reads its root, so a storage change reaches every caller at once
     private val downloadsDir: UniFile?
         get() = storageManager.getNovelDownloadsDirectory()
 
-    // Where each source's folder is on disk, read once per change rather than per lookup, since the download
-    // cache names a source for every library row. Before any label was stored it is the seen record's.
-    private val appliedLabels = novelPreferences.downloadFolderLabels()
-
-    @Volatile
-    private var folderLabels = appliedLabels.takeIf { it.isSet() }?.get()
-        ?: novelPreferences.seenNovelSources().get().let(::sourceFolderLabels)
-
-    // Held by a rename with its label swap and by a chapter write, so a write between the two never makes a
-    // folder under the old label the cache no longer reads.
-    private val folderLock = Any()
-
-    /**
-     * Each source's folder label, emitted only once a source whose label changed has had its folder renamed,
-     * so the download cache can rescan on it and find every download where it now is.
-     */
-    val sourceFolders: StateFlow<Map<String, String>> = novelPreferences.seenNovelSources().changes()
-        .map(::sourceFolderLabels)
-        .onEach { labels ->
-            val renamed = labels.keys.filter { folderLabels[it] != labels[it] }
-            val leaving = titlesLeavingSharedFolders(renamed, labels)
-            synchronized(folderLock) {
-                renameSourceFolders(renamed, from = { folderLabels[it] ?: it }, to = { labels.getValue(it) }, leaving)
-                folderLabels = labels
-                if (renamed.isNotEmpty() || !appliedLabels.isSet()) appliedLabels.set(labels)
-            }
-        }
-        .stateIn(scope, SharingStarted.Eagerly, folderLabels)
-
     // Name derivation. The string overloads are the real API (so callers with denormalized rows, e.g.
     // the Updates screen, don't need to rebuild a Novel); the typed overloads are thin shims. Source is
     // novel-specific (plugin id); title + chapter reuse the manga provider so both content types produce
     // byte-identical folder/file names for the same inputs.
 
-    fun sourceDirName(source: String): String = folderName(sourceFolderLabel(source))
-
-    /** What [source]'s folder is called before it is made a valid file name: see [sourceFolderLabels]. */
-    fun sourceFolderLabel(source: String): String = folderLabels[source] ?: source
-
-    /** [source] and every seen source whose folder is the same one, as two catalogues of one name and language are. */
-    fun sourcesSharingFolder(source: String): Set<String> {
-        val folder = sourceDirName(source)
-        return folderLabels.keys.filterTo(hashSetOf(source)) { sourceDirName(it).equals(folder, ignoreCase = true) }
-    }
+    /** The id [source]'s folder is found by, whatever name follows it: see [sourceFoldersById]. */
+    fun sourceFolderKey(source: String): String = folderName(source)
 
     /**
-     * Moves each of [sources]' folders from its bare id to its label, merging it into a folder of that name already
-     * taken, as an upgrade from id-named folders needs. Under [folderLock], so a label swap cannot land between
-     * reading a source's label and moving its folder there.
+     * The name a new folder for [source] takes: its id, then its name as the seen record holds it now, an app
+     * catalogue's with its language (`tachiyomi_123 [Novel Site EN]`, `plugin [Plugin Site]`). The bare id when no
+     * name is recorded. The name goes in brackets, which file names keep under either non-ASCII setting, so preview
+     * builds' `Name (LANG)` and `id (Name)` folders read as no source's, but for the residue downloads.md records.
      */
-    fun moveIdFolders(sources: Collection<String>) = synchronized(folderLock) {
-        renameSourceFolders(sources, from = { it }, to = ::sourceFolderLabel)
-        mergeSourceFolders(sources, from = { it }, to = ::sourceFolderLabel)
+    fun sourceDirName(source: String): String {
+        val key = sourceFolderKey(source)
+        val identity = novelPreferences.seenNovelSources().get()[source]
+        val name = identity?.name?.takeIf { it.isNotBlank() && it != source } ?: return key
+        val lang = identity.lang?.takeIf { isNovelAppSourceId(source) && it.isNotBlank() }?.uppercase(Locale.ROOT)
+        return folderName(if (lang != null) "$key [$name $lang]" else "$key [$name]")
     }
 
-    /**
-     * Moves each of [sources]' folders from the label [from] gives it to the one [to] gives it, where the old one
-     * exists and the new one is free; a taken name leaves the folder where it is, its downloads unread but kept. A
-     * source in [leavingShared] shares its folder with one that stays, so only its own titles move, those named.
-     */
-    fun renameSourceFolders(
-        sources: Collection<String>,
-        from: (String) -> String,
-        to: (String) -> String,
-        leavingShared: Map<String, List<String>> = emptyMap(),
-    ) {
-        val root = downloadsDir ?: return
-        sources.forEach { source ->
-            val target = folderName(to(source))
-            val folder = root.findFolderRecovering(folderName(from(source)))?.takeIf { it.isDirectory }
-                ?: return@forEach
-            if (folder.name == target) return@forEach
-            leavingShared[source]?.let { titles ->
-                DownloadFolderMerge.moveTitles(context, root, from = folder, target = target, titles = titles)
-                return@forEach
-            }
-            // No other entry is named onto a source folder, so only a taken name keeps it in place
-            if (!movesDownloadFolder(folder, target, emptyList())) return@forEach
-            folder.rename(target)
-        }
-    }
-
-    /**
-     * The folder names of each renamed source's own titles, for a source whose folder another source still reads
-     * from after the rename, as two catalogues of one name and language do. Read from the database, since the
-     * folder itself cannot tell whose title is whose.
-     */
-    private suspend fun titlesLeavingSharedFolders(
-        renamed: List<String>,
-        labels: Map<String, String>,
-    ): Map<String, List<String>> {
-        fun before(source: String) = folderName(folderLabels[source] ?: source)
-        fun after(source: String) = folderName(labels[source] ?: source)
-        return renamed.filter { source ->
-            folderLabels.keys.any {
-                it != source && before(it).equals(before(source), true) && !after(it).equals(after(source), true)
-            }
-        }.associateWith { source -> sourceTitles.otherNovelTitles(listOf(source), NO_NOVEL).map(::novelDirName) }
-    }
-
-    /**
-     * Merges each of [sources]' folders at [from]'s label into the folder at [to]'s, where [renameSourceFolders] left
-     * it because that name was taken: two catalogues of one name and language share one folder, as manga's do. A
-     * title both hold gets the chapters it lacks, and a chapter both hold stays in both. The old folder is set aside,
-     * never deleted, once nothing in it is left visible.
-     */
-    fun mergeSourceFolders(sources: Collection<String>, from: (String) -> String, to: (String) -> String) {
-        val root = downloadsDir ?: return
-        sources.forEach { source ->
-            val target = folderName(to(source))
-            val name = folderName(from(source))
-            if (name.equals(target, ignoreCase = true)) return@forEach
-            val folder = root.findFolderRecovering(name)?.takeIf { it.isDirectory } ?: return@forEach
-            val into = root.findFolderRecovering(target)?.takeIf { it.isDirectory } ?: return@forEach
-            DownloadFolderMerge.merge(context, from = folder, into = into)
-            // The titles both hold, which the merge above leaves; one it set aside is no title any more
-            val merged = folder.listFiles().orEmpty().filter { it.isDirectory }.map { title ->
-                val titleName = title.name?.takeIf(DownloadIndexRules::isIndexed) ?: return@map false
-                val twin = into.findFile(titleName)?.takeIf { it.isDirectory } ?: return@map false
-                DownloadFolderMerge.merge(context, from = title, into = twin).changed
-            }
-            if (merged.any { it }) folder.parkIfSpent(context)
-        }
-    }
-
+    /** [label] made a valid file name under the current non-ASCII setting. */
     private fun folderName(label: String): String =
         DiskUtil.buildValidFilename(label, disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames.get())
 
@@ -210,21 +97,71 @@ class NovelDownloadProvider(
     fun validChapterFileNames(chapterName: String, chapterUrl: String): List<String> =
         downloadProvider.getChapterNameVariants(chapterName, null, chapterUrl).map { it + HTML_EXT }
 
-    fun sourceDirName(novel: Novel): String = sourceDirName(novel.source)
     fun novelDirName(novel: Novel): String = novelDirName(novel.title)
     fun chapterFileName(chapter: NovelChapter): String = chapterFileName(chapter.name, chapter.url)
     fun validChapterFileNames(chapter: NovelChapter): List<String> =
         validChapterFileNames(chapter.name, chapter.url)
 
-    private fun novelDir(novel: Novel): UniFile? =
-        downloadsDir?.madeFolder(sourceDirName(novel))?.madeFolder(novelDirName(novel))
+    // The root's source folders by id, kept until the root changes or a folder is made or deleted here, since a
+    // listing is two queries on a picked folder and a chapter read or write asks for it each time
+    @Volatile
+    private var folderMap: Pair<String, Map<String, UniFile>>? = null
 
-    /** [name] here, made when missing; one a killed rename left in flight is taken back rather than twinned. */
-    private fun UniFile.madeFolder(name: String): UniFile? = findFolderRecovering(name) ?: createDirectory(name)
+    // Bumped by every drop, so a listing taken before one is never stored after it; both under mapLock
+    private var folderMapGeneration = 0
+    private val mapLock = Any()
+
+    /** Forgets the source folders read, for the download index's rescan, which may follow a change made elsewhere. */
+    fun dropFolderMap() = synchronized(mapLock) {
+        folderMapGeneration++
+        folderMap = null
+    }
+
+    /**
+     * The source folders of [root] from a trusted listing, since a picked folder's failed listing reads as no folder
+     * and a write would make a second one beside it. Null when the listing cannot be trusted.
+     */
+    private fun sourceFolders(root: UniFile): Map<String, UniFile>? {
+        val rootKey = root.uri.toString()
+        folderMap?.takeIf { it.first == rootKey }?.let { return it.second }
+        val generation = synchronized(mapLock) { folderMapGeneration }
+        val listed = root.listOrNull(context) ?: return null
+        val folders = sourceFoldersById(recoverInFlightRenames(listed))
+        synchronized(mapLock) { if (folderMapGeneration == generation) folderMap = rootKey to folders }
+        return folders
+    }
+
+    private fun findSourceDir(root: UniFile, source: String): UniFile? =
+        sourceFolders(root)?.get(sourceFolderKey(source))
+
+    // Held while a folder is found or made, so a page save and a download making one at once never make "X (1)"
+    private val folderLock = Any()
+
+    /**
+     * The novel's series folder, found or made with its source folder under the one lock every folder made here
+     * takes. Null when the root's listing cannot be trusted, so a source never gets a second folder.
+     */
+    private fun novelDir(novel: Novel): UniFile? = synchronized(folderLock) {
+        val root = downloadsDir ?: return null
+        // A miss, or a folder that makes nothing, may be a map gone stale since it was read (a folder made or
+        // deleted outside the app), so the root is read once more before a source folder is made
+        repeat(2) { attempt ->
+            val known = (sourceFolders(root) ?: return null)[sourceFolderKey(novel.source)]
+            if (known == null && attempt == 0) {
+                dropFolderMap()
+                return@repeat
+            }
+            val sourceDir =
+                known ?: root.findOrMakeFolder(context, sourceDirName(novel.source)).also { dropFolderMap() }
+            sourceDir?.findOrMakeFolder(context, novelDirName(novel))?.let { return it }
+            dropFolderMap()
+        }
+        null
+    }
 
     /** The novel's download directory, or null when nothing has been downloaded yet. */
     fun findNovelDir(novel: Novel): UniFile? =
-        downloadsDir?.findFolderRecovering(sourceDirName(novel))?.findFolderRecovering(novelDirName(novel))
+        downloadsDir?.let { findSourceDir(it, novel.source) }?.findFolderRecovering(novelDirName(novel))
 
     fun findChapterFile(novel: Novel, chapter: NovelChapter): UniFile? {
         val dir = findNovelDir(novel) ?: return null
@@ -246,6 +183,7 @@ class NovelDownloadProvider(
         html: String,
         finalName: String = chapterFileName(chapter),
     ): Boolean = synchronized(folderLock) {
+        // Under the folder lock, so a delete of a folder found empty can never land between making it and the write
         val dir = novelDir(novel) ?: return false
         runCatchingCancellable {
             dir.replace(context, finalName) { it.bufferedWriter().use { writer -> writer.write(html) } }
@@ -263,7 +201,22 @@ class NovelDownloadProvider(
     /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
     fun deleteNovel(novel: Novel) {
         findNovelDir(novel)?.deleteTree()
-        downloadsDir?.findFile(sourceDirName(novel))?.deleteIfEmpty(context)
+        deleteSourceDirIfEmpty(novel.source)
+    }
+
+    /**
+     * Deletes the novel's folder, as [deleteNovel], when [deleteIfEmpty] finds nothing left in it, checked and
+     * deleted under the folder lock so a chapter written meanwhile keeps it. True when it went.
+     */
+    fun deleteNovelIfEmpty(novel: Novel): Boolean = synchronized(folderLock) {
+        if (findNovelDir(novel)?.deleteIfEmpty(context) != true) return false
+        deleteSourceDirIfEmpty(novel.source)
+        true
+    }
+
+    // Under the folder lock: a picked folder's delete takes everything in it, so a write must not land between
+    private fun deleteSourceDirIfEmpty(source: String) = synchronized(folderLock) {
+        if (downloadsDir?.let { findSourceDir(it, source) }?.deleteIfEmpty(context) == true) dropFolderMap()
     }
 
     /**
@@ -279,9 +232,6 @@ class NovelDownloadProvider(
 
     /** Free bytes on the volume novel downloads go to, or -1 when it cannot be read. */
     fun availableSpace(): Long = downloadsDir?.let(DiskUtil::getAvailableStorageSpace) ?: -1L
-
-    /** Whether nothing is left in the novel's folder, by a trusted listing, since a failed one reads as empty too. */
-    fun isNovelDirEmpty(novel: Novel): Boolean = findNovelDir(novel)?.listOrNull(context)?.isEmpty() == true
 
     /**
      * Rename a downloaded chapter's file when its title changes, so the stable-name path follows the new
@@ -299,23 +249,19 @@ class NovelDownloadProvider(
 
     companion object {
         private const val HTML_EXT = ".html"
-
-        // No novel row has this id, so otherNovelTitles answers every title of the sources it is given
-        private const val NO_NOVEL = -1L
     }
 }
 
 /**
- * The folder label of every source the seen record names: an app catalogue as manga's `Source.toString()` names
- * one, `Name (LANG)`; a plugin by the id its updates keep, with its name beside it to tell the folders apart.
+ * Each source's download folder in [listed], the novel download root's listing, keyed by the source id it is named
+ * by ([NovelDownloadProvider.sourceFolderKey]): the bare id, as 0.5.1 named it, or the id followed by " [" and a
+ * name. The key ends at the first " [", so `tachiyomi_12` never reads `tachiyomi_123 [Novel Site]`, and an id holding
+ * " [" itself would never be found (no plugin or app id does). Where one id has two folders the bare one wins, then
+ * the first by name, so every reader picks the same one. Only a known file is left out: a folder whose own query
+ * fails answers false to isDirectory too, and leaving it out would make a second folder for its source.
  */
-internal fun sourceFolderLabels(seen: Map<String, LnSourceIdentity>): Map<String, String> =
-    seen.mapValues { (id, identity) ->
-        val name = identity.name.takeIf { it.isNotBlank() && it != id }
-        when {
-            isNovelAppSourceId(id) && name != null ->
-                identity.lang?.takeIf { it.isNotBlank() }?.let { "$name (${it.uppercase()})" } ?: name
-            name != null -> "$id ($name)"
-            else -> id
-        }
-    }
+internal fun sourceFoldersById(listed: List<UniFile>): Map<String, UniFile> =
+    listed.filter { !it.isFile && !it.name.isNullOrBlank() }
+        .sortedBy { it.name }
+        .groupBy { it.name!!.substringBefore(" [") }
+        .mapValues { (_, folders) -> folders.first() }

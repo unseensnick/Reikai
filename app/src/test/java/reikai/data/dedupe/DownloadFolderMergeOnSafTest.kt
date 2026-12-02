@@ -85,6 +85,64 @@ class DownloadFolderMergeOnSafTest {
             (true to listOf("001.jpg", "002.jpg") to 0)
     }
 
+    /** A failed listing reads as empty, which would report every chapter in the title as moved. */
+    @Test
+    fun `a title whose listing fails is left to move with every chapter in place`() {
+        FakeSafProvider.faultedFolder = from
+        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
+
+        val carry = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
+
+        (carry.finished to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
+    /** The first listing sizes the copy; the second is the one that decides the chapter. */
+    @Test
+    fun `a chapter folder whose listing fails is left to move`() {
+        FakeSafProvider.faultedFolder = File(from, "Ch 1")
+        FakeSafProvider.childListingFaults += listOf(ChildListingFault.Healthy, ChildListingFault.Short(0))
+
+        val carry = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
+
+        (carry.finished to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
+    /** Nothing in it can be lost, and counting it as left would retry it on every launch. */
+    @Test
+    fun `a chapter folder that is truly empty counts as done`() {
+        File(from, "Ch 1").listFiles()!!.forEach(File::delete)
+
+        DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        ).finished shouldBe true
+    }
+
+    /** A failed listing of the survivor would read as no chapters of its own, so none count as already there. */
+    @Test
+    fun `a merge whose survivor listing fails is left to move`() {
+        File(into, "Ch 9/001.jpg").apply { parentFile!!.mkdirs() }.writeText("nine")
+        FakeSafProvider.faultedFolder = into
+        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
+
+        val carry = DownloadFolderMerge.merge(
+            context,
+            FakeSafProvider.picked(context, from),
+            FakeSafProvider.picked(context, into),
+        )
+
+        (carry.finished to File(from, "Ch 1").list()!!.sorted()) shouldBe (false to listOf("001.jpg", "002.jpg"))
+    }
+
     /** An earlier run set its placed chapter aside in the folder; the retry that places the rest finishes the tidy. */
     @Test
     fun `a retry that places the last chapter sets aside the folder an earlier run began emptying`() {

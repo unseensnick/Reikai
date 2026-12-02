@@ -650,6 +650,7 @@ class NovelReaderViewModelHarness private constructor(
         savedState: SavedStateHandle = SavedStateHandle(),
         followSession: Boolean = false,
         startPosition: ChapterProgress.Percent? = null,
+        searchPreview: Boolean = false,
     ): NovelReaderViewModel {
         val context = mockk<Context>(relaxed = true)
         return NovelReaderViewModel(
@@ -657,6 +658,7 @@ class NovelReaderViewModelHarness private constructor(
             launchNovelId = novelId,
             initialChapterId = chapterId,
             startPosition = startPosition,
+            opensSearchPreview = searchPreview,
             launchSourceScoped = sourceScoped,
             savedState = savedState,
             followSession = followSession,

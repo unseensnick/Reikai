@@ -15,9 +15,12 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.content.RenderTarget
 import reikai.novel.network.NovelImageClient
@@ -97,9 +100,62 @@ class NovelChapterImageInlinerTest {
         fetched shouldBe listOf("https://site.example/a-1600.jpg")
     }
 
+    /** Every address the host was asked for; [oversized] answers past the 5 MB cap, [gone] with a 404. */
+    private val asked = mutableListOf<String>()
+
+    private suspend fun storedWith(html: String, oversized: String = "", gone: String = ""): Element {
+        val host = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val path = chain.request().url.encodedPath
+                asked += path
+                val answer = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                when (path) {
+                    oversized -> answer.code(200).message("OK").body(ByteArray(5 * 1024 * 1024 + 1).toResponseBody())
+                        .build()
+                    gone -> answer.code(404).message("Gone").body(ByteArray(0).toResponseBody()).build()
+                    else -> chain.proceed(chain.request())
+                }
+            }
+            .addInterceptor(client.interceptors.single())
+            .build()
+        val stored = inlineChapterImages(html, "https://site.example/chapter/1", NovelImageClient(host, headersOf()))
+        return Jsoup.parse(stored).selectFirst("img")!!
+    }
+
     @Test
-    fun `a lazy-load placeholder in src is stored as the picture its srcset names`() = runTest {
-        inlined("""<img src="data:image/gif;base64,R0lGOD" srcset="/ill-800.jpg 800w">""")
+    fun `an image whose widest candidate is over the cap is stored from the next one`() = runTest {
+        val img = storedWith("""<img srcset="/a-800.jpg 800w, /a-1600.jpg 1600w">""", oversized = "/a-1600.jpg")
+
+        (asked to img.attr("src").startsWith("data:")) shouldBe (listOf("/a-1600.jpg", "/a-800.jpg") to true)
+    }
+
+    /** A loader that fills only src leaves its placeholder in the srcset, which is no picture to prefer. */
+    @Test
+    fun `a srcset of placeholders beside a real src is stored from src`() = runTest {
+        val img = storedWith("""<img data-src="/real.jpg" srcset="data:image/gif;base64,R0lGOD">""")
+
+        (asked to img.attr("src").startsWith("data:image/png")) shouldBe (listOf("/real.jpg") to true)
+    }
+
+    /** A loader that fills only the srcset leaves a spinner in src, which must never replace the picture. */
+    @Test
+    fun `an image none of whose candidates store keeps its srcset and is never stored from src`() = runTest {
+        val img = storedWith("""<img src="/spinner.gif" srcset="/a-800.jpg 800w">""", gone = "/a-800.jpg")
+
+        (asked to img.attributes().associate { it.key to it.value }) shouldBe
+            (listOf("/a-800.jpg") to mapOf("src" to "/spinner.gif", "srcset" to "/a-800.jpg 800w"))
+    }
+
+    /** Both readers show a srcset over src, and a lazy loader leaves its placeholder in src. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """<img src="data:image/gif;base64,R0lGOD" srcset="/ill-800.jpg 800w">""",
+            """<img src="/spinner.gif" data-srcset="/ill-800.jpg 800w">""",
+        ],
+    )
+    fun `a lazy-load placeholder in src is stored as the picture its srcset names`(html: String) = runTest {
+        inlined(html)
 
         fetched shouldBe listOf("https://site.example/ill-800.jpg")
     }

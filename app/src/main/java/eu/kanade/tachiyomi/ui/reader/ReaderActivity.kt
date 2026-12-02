@@ -125,6 +125,7 @@ import reikai.presentation.details.linkedDetailsIntent // RK
 import reikai.presentation.reader.ACTION_OPEN_NOVEL
 import reikai.presentation.reader.EXTRA_FOLLOW_SESSION
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
+import reikai.presentation.reader.EXTRA_NOVEL_SEARCH_PREVIEW
 import reikai.presentation.reader.EXTRA_NOVEL_START_POSITION
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
 import reikai.presentation.reader.LocalPageColorAdjust
@@ -218,6 +219,7 @@ class ReaderActivity : BaseActivity() {
             sourceScoped: Boolean = false,
             followSession: Boolean = false,
             startPosition: ChapterProgress.Percent? = null,
+            searchPreview: Boolean = false,
         ): Intent {
             return Intent(context, ReaderActivity::class.java).apply {
                 putExtra("chapter", chapterId)
@@ -226,6 +228,7 @@ class ReaderActivity : BaseActivity() {
                 // chapter would otherwise stop it at.
                 if (followSession) putExtra(EXTRA_FOLLOW_SESSION, true)
                 startPosition?.let { putExtra(EXTRA_NOVEL_START_POSITION, it.hundredths) }
+                if (searchPreview) putExtra(EXTRA_NOVEL_SEARCH_PREVIEW, true)
                 putEntryId(EntryId.Novel(novelId))
                 action = ACTION_OPEN_NOVEL
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -319,6 +322,7 @@ class ReaderActivity : BaseActivity() {
                         followSession = intent.getBooleanExtra(EXTRA_FOLLOW_SESSION, false),
                         io = Dispatchers.IO,
                         startPosition = intent.novelStartPosition(),
+                        opensSearchPreview = intent.getBooleanExtra(EXTRA_NOVEL_SEARCH_PREVIEW, false),
                     )
             }
         }
@@ -923,6 +927,7 @@ class ReaderActivity : BaseActivity() {
                         engine.currentChapterId.value,
                         novelViewModel.sourceScoped,
                         novelViewModel.progress.value.hundredths,
+                        preview = novelViewModel.isPreviewing,
                     )
                     startActivity(linkedDetailsIntent(this@ReaderActivity, target.entry, back))
                     // Its clear-top would remove this reader without finish(), which runs the deferred deletions;

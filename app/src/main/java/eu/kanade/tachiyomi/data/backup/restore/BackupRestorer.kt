@@ -38,10 +38,12 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import reikai.data.backup.ApprovedRepos
@@ -754,13 +756,17 @@ class BackupRestorer(
         val batch = ArrayList<B>(RESTORE_CHUNK)
         suspend fun flush() {
             if (batch.isEmpty()) return
-            val failed = restoreBatch(batch, transactions, restore)
+            // Part of the batch may have committed, entry by entry too, so its repair runs even when stopped.
+            val failed = try {
+                restoreBatch(batch, transactions, restore)
+            } finally {
+                withContext(NonCancellable) { afterBatch() }
+            }
             failed.forEach { (entry, e) ->
                 restoreReport.fail(section, "${title(entry)} [${sourceName(entry)}]: ${e.message}")
             }
             restoreReport.restored(section, batch.size - failed.size)
             restoreReport.save()
-            afterBatch()
             restoreProgress.addAndFetch(batch.size)
 
             val last = batch.last()
@@ -775,8 +781,8 @@ class BackupRestorer(
         }
 
         var read = 0
-        BackupProtoReader(context).read(uri) { field, data ->
-            if (field != fieldNumber) return@read
+        // The other type's entries and the fonts are skipped unbuffered, since the three streams run at once.
+        BackupProtoReader(context).read(uri, wants = { it == fieldNumber }) { _, data ->
             currentCoroutineContext().ensureActive()
             read++
             // The summary pass reads only a few fields of each entry, so one unreadable elsewhere shows up here,
@@ -799,8 +805,7 @@ class BackupRestorer(
     // An unreadable one is skipped as an unreadable entry is, so the fonts after it still restore.
     private suspend fun restoreNovelFonts(uri: Uri) {
         var read = 0
-        BackupProtoReader(context).read(uri) { field, data ->
-            if (field != BackupFields.NOVEL_FONTS) return@read
+        BackupProtoReader(context).read(uri, wants = { it == BackupFields.NOVEL_FONTS }) { _, data ->
             read++
             val font = try {
                 parser.decodeFromByteArray(BackupNovelFont.serializer(), data)

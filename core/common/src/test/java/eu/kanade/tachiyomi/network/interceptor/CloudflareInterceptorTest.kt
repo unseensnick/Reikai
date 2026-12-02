@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -43,6 +44,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.concurrent.thread
 
 /**
@@ -56,6 +58,7 @@ class CloudflareInterceptorTest {
     private var clearance: String? = null
     private val solves = AtomicInteger()
     private val missedMeeting = AtomicBoolean(false)
+    private val strandedCaller = AtomicBoolean(false)
     private lateinit var interceptor: CloudflareInterceptor
 
     @BeforeEach
@@ -96,6 +99,7 @@ class CloudflareInterceptorTest {
     fun tearDown() {
         unmockkAll()
         missedMeeting.get() shouldBe false
+        strandedCaller.get() shouldBe false
     }
 
     private fun solveWith(block: () -> Unit) {
@@ -178,9 +182,46 @@ class CloudflareInterceptorTest {
         failWebViewSolve()
         val respond = allChallenged(4, ::server)
 
-        runAll(4) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
+        val results = runAll(4) { interceptor.intercept(chain("https://site.example/page/$it", respond)).close() }
 
         solves.get() shouldBe 1
+        results.shouldAllFailTheBypass()
+    }
+
+    @Test
+    fun `a GET queued behind a failed solve of a POST the server cannot carry is answered by the server`() {
+        setFetcher(challengedFetcher())
+        val postSolving = CountDownLatch(1)
+        setServer(
+            mockk {
+                every { handles(any()) } answers { firstArg<Request>().method == "GET" }
+                // The GET's first look at the server's route, before its write lock: held until the POST's solve
+                // holds that lock, so the GET queues behind it with the failure still ahead of it.
+                every { shouldSkipWebView(any()) } answers {
+                    if (!postSolving.await(5, TimeUnit.SECONDS)) missedMeeting.set(true)
+                    false
+                }
+                every { markWebViewUnsolvable(any()) } returns Unit
+                every { resolve(any(), any()) } answers { ok(firstArg()) }
+            },
+        )
+        every { interceptor["resolveWithWebView"](any<Request>(), any<HttpUrl>(), any<String>()) } answers {
+            postSolving.countDown()
+            throw bypassFailure()
+        }
+        val respond = allChallenged(2, ::server)
+        val post = Request.Builder().url("https://site.example/api/search").post("q=x".toRequestBody()).build()
+        val postChain = mockk<Interceptor.Chain> {
+            every { request() } returns post
+            every { proceed(any()) } answers { respond(firstArg()) }
+            every { cookieJar } returns CookieJar.NO_COOKIES
+        }
+
+        val results = runAll(2) {
+            interceptor.intercept(if (it == 0) postChain else chain("https://site.example/page", respond))
+        }
+
+        results[1]?.getOrNull()?.code shouldBe 200
     }
 
     @Test
@@ -202,9 +243,10 @@ class CloudflareInterceptorTest {
         )
         failWebViewSolve()
 
-        runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it")).close() }
+        val results = runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it")).close() }
 
         solves.get() shouldBe 1
+        results.shouldAllFailTheBypass()
     }
 
     @Test
@@ -371,16 +413,25 @@ class CloudflareInterceptorTest {
         }
     }
 
-    private fun runAll(count: Int, call: (Int) -> Unit) {
+    // Each caller's outcome by index. One still blocked after the join fails the test in tearDown.
+    private fun <T> runAll(count: Int, call: (Int) -> T): List<Result<T>?> {
         val start = CountDownLatch(1)
+        val results = AtomicReferenceArray<Result<T>?>(count)
         val workers = List(count) {
             thread(isDaemon = true) {
                 start.await()
-                runCatching { call(it) }
+                results.set(it, runCatching { call(it) })
             }
         }
         start.countDown()
         workers.forEach { it.join(TimeUnit.SECONDS.toMillis(5)) }
+        if (workers.any { it.isAlive }) strandedCaller.set(true)
+        return List(count) { results.get(it) }
+    }
+
+    // Every caller got the bypass failure a solve that gives up throws, not some other error.
+    private fun List<Result<*>?>.shouldAllFailTheBypass() = forEach { result ->
+        result?.exceptionOrNull().shouldBeInstanceOf<CloudflareBypassIOException>()
     }
 
     @Test

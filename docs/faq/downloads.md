@@ -35,11 +35,24 @@ Downloads might not be detected due to multiple factors:
 * Inaccessibility of the download location.
   > Ensure the SD card is properly detected if in use.
 * Source name changes.
-  > Rename the source's folder to match the new name. Reikai renames a light novel source's folder for you when the source changes its name.
+  > Reikai renames a manga source's folder for you when an installed source changes its name; if that did not happen, rename the folder to match. A light novel source's folder starts with the source's id, which a new name never changes, so it is still read.
 * Series title modified by the source.
   > Adjust the folder title to the updated name.
 * Chapters added or removed outside the app.
   > Reikai checks the downloads folder for those changes on a schedule, set by **Recheck downloads folder** in <nav to="downloads">: from **Every hour**, the default, to **Daily**, or **Manual**, which checks only when you tap **Reindex downloads** in <nav to="advanced">. The setting covers manga and novels. To see a change straight away, tap **Reindex downloads**.
+* Light novels downloaded with a nightly build from 9 November 2026 to early December 2026.
+  > See the next question.
+
+## Why do novels I downloaded on a nightly build show as not downloaded?
+Nightly builds from 9 November 2026 to early December 2026 named light novel source folders `Source Name (LANG)` for a novel extension app and `plugin-id (Plugin Name)` for a plugin. Newer builds name them `id [Name]` and no longer read the old names, so chapters in those folders show as not downloaded. The files are still on your storage, and you can move them yourself:
+
+1. Download one chapter of any novel from that source, so Reikai makes the source's new folder in `novel_downloads`.
+2. In a file manager, move each novel's folder from the old source folder into the new one. If the new folder already has a folder for that novel, move the chapter files into it instead.
+3. Tap **Reindex downloads** in <nav to="advanced">.
+
+For a plugin you can instead rename its old folder, changing the round brackets to square ones (`plugin-id [Plugin Name]`), then tap **Reindex downloads**.
+
+Stable releases never used these names, so a stable install's novel downloads are read as before.
 
 ## How do I manage what's downloading?
 Navigate to <nav to="download-queue"> to interact with queued downloads.
@@ -79,7 +92,7 @@ A quick solution is to create the `.nomedia` file yourself, name it as such, and
 
 ## How are downloads organized on the filesystem?
 They are stored as `downloads/Source Name (LANG)/Manga Name/Chapter Name_abcdef.cbz`, where the six characters after the underscore are a hash of the chapter's address.
-Light novels use a folder of their own, `novel_downloads/Source/Novel Name/`, with each chapter saved as `Chapter Name_abcdef.html`. A novel extension app's source folder is named like a manga source's, `Source Name (EN)`. A [plugin](/docs/faq/browse/extensions#extension-apps-and-plugins)'s folder is its id followed by its name, `id (Name)`, since an update can rename a plugin but never change its id. When a source is renamed, its folder is renamed with it.
+Light novels use a folder of their own, `novel_downloads/Source/Novel Name/`, with each chapter saved as `Chapter Name_abcdef.html`. The source folder is the source's id followed by its name, such as `plugin-id [Plugin Name]` for a [plugin](/docs/faq/browse/extensions#extension-apps-and-plugins) or `tachiyomi_123 [Source Name EN]` for a novel extension app. It is named once, when it is made, so a source renamed later keeps its folder, and a folder named by the id alone is still read.
 The `abcdef` string is the first 6 hexadecimal digits of the MD5 hash of the URL of the chapter, so that if two chapters have the same name, they won't try to write to the same filename.
 **Enable chapter name hash suffix** in <nav to="advanced"> decides whether chapter names carry it, for manga and novels alike. It is off on a fresh install and stays on for an install that had it before. With it off, only the first of two chapters that share a name can be downloaded; the other counts as downloaded and opens that one's copy.
 For a manga chapter with a scanlator, it is `Scanlator Name_Chapter Name` instead of just `Chapter Name`. Novel chapters never carry a scanlator prefix.

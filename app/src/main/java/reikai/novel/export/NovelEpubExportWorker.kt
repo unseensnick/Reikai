@@ -61,6 +61,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.IOException
 import java.io.OutputStream
+import java.util.UUID
 import mihon.icons.materialsymbols.R as MaterialSymbolsR
 
 /**
@@ -167,18 +168,15 @@ class NovelEpubExportWorker(
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not export novel ${novel.id}" } }
             if (outcome.getOrDefault(false)) written++ else failed += novel
         }
-        context.notify(Notifications.ID_EPUB_EXPORT_RESULT, Notifications.CHANNEL_COMMON) {
-            setSmallIcon(MaterialSymbolsR.drawable.rounded_book)
-            setContentTitle(
-                when {
-                    failed.isEmpty() -> context.pluralStringResource(MR.plurals.export_epub_done, written, written)
-                    failed.any { it.id in hidden } ->
-                        context.pluralStringResource(MR.plurals.export_epub_failed_count, failed.size, failed.size)
-                    else -> context.stringResource(MR.strings.export_epub_failed, failed.joinToString { it.title })
-                },
-            )
-            setAutoCancel(true)
-        }
+        notifyResult(
+            context,
+            when {
+                failed.isEmpty() -> context.pluralStringResource(MR.plurals.export_epub_done, written, written)
+                failed.any { it.id in hidden } ->
+                    context.pluralStringResource(MR.plurals.export_epub_failed_count, failed.size, failed.size)
+                else -> context.stringResource(MR.strings.export_epub_failed, failed.joinToString { it.title })
+            },
+        )
         return if (written > 0 || failed.isEmpty()) Result.success() else Result.failure()
     }
 
@@ -293,20 +291,57 @@ class NovelEpubExportWorker(
                     ),
                 )
                 .build()
-            // On the app scope, since the ids are written to disk first and the caller is on Main. Locked with
-            // the enqueue awaited, so the next export's prune sees this one's work and keeps its ids.
+            // On the app scope, since the ids are written to disk first and the caller is on Main.
             context.appGraph.appCoroutineScope.launchIO {
-                startLock.withLock {
-                    val workManager = context.workManager
-                    val unfinished = workManager.getWorkInfosByTagFlow(WORK_NAME).first()
-                        .filterNot { it.state.isFinished }
-                        .mapTo(HashSet()) { it.id }
-                    EpubExportIds(context).apply {
-                        prune(unfinished)
-                        write(request.id, novelIds)
-                    }
-                    workManager.enqueue(request).await()
+                val workManager = context.workManager
+                val queued = queueExport(
+                    EpubExportIds(context),
+                    request.id,
+                    novelIds,
+                    unfinished = {
+                        workManager.getWorkInfosByTagFlow(WORK_NAME).first()
+                            .filterNot { it.state.isFinished }
+                            .mapTo(HashSet()) { it.id }
+                    },
+                    enqueue = { workManager.enqueue(request).await() },
+                )
+                // The library already cleared its selection, so this notice is all that says the export never began.
+                if (!queued) {
+                    notifyResult(
+                        context,
+                        context.pluralStringResource(MR.plurals.export_epub_failed_count, novelIds.size, novelIds.size),
+                    )
                 }
+            }
+        }
+
+        /**
+         * Writes [novelIds] for [work] and enqueues it, locked with the enqueue awaited, so the next export's prune
+         * sees this one unfinished and keeps its ids. False, with nothing queued, when the ids cannot be written.
+         */
+        internal suspend fun queueExport(
+            ids: EpubExportIds,
+            work: UUID,
+            novelIds: List<Long>,
+            unfinished: suspend () -> Set<UUID>,
+            enqueue: suspend () -> Unit,
+        ): Boolean = startLock.withLock {
+            val unfinishedWork = unfinished()
+            runCatchingCancellable {
+                ids.prune(unfinishedWork)
+                ids.write(work, novelIds)
+            }
+                .onFailure { logcat(LogPriority.ERROR, it) { "Could not save an EPUB export's novels" } }
+                .getOrNull() ?: return@withLock false
+            enqueue()
+            true
+        }
+
+        private fun notifyResult(context: Context, title: String) {
+            context.notify(Notifications.ID_EPUB_EXPORT_RESULT, Notifications.CHANNEL_COMMON) {
+                setSmallIcon(MaterialSymbolsR.drawable.rounded_book)
+                setContentTitle(title)
+                setAutoCancel(true)
             }
         }
     }

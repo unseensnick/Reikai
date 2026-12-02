@@ -19,3 +19,10 @@ fun wheelForward(event: MotionEvent): Boolean? {
  */
 fun novelWheelTurn(event: MotionEvent, paged: Boolean, veiled: Boolean): Boolean? =
     if (!paged || veiled) null else wheelForward(event)
+
+/**
+ * Whether a novel's wheel [event] scrolls its own column, which is the reader moving the page, as a drag is: no
+ * finger touches, so nothing else says so. A paged novel turns instead ([novelWheelTurn]). Both renderers ask this.
+ */
+fun novelWheelScrolls(event: MotionEvent, paged: Boolean, veiled: Boolean): Boolean =
+    !paged && !veiled && wheelForward(event) != null

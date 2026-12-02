@@ -68,29 +68,70 @@ class NovelDownloadCacheRemoveTest {
     }
     private val provider by lazy {
         NovelDownloadProvider(
-            scope = testAppScope(),
             context = mockk(),
             storageManager = storageManager,
             downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
             libraryPreferences = libraryPreferences,
             novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-            sourceTitles = mockk(relaxed = true),
         )
     }
 
     /** A cache over four downloaded chapters, returned once its first scan has indexed them. */
     private suspend fun TestScope.scannedCache(): NovelDownloadCache {
         (removed + kept).forEach { provider.writeChapter(novel, it, "<p>${it.name}</p>") }
-        val cache = NovelDownloadCache(
-            scope = testAppScope(),
-            context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRemoveTest.cacheDir },
-            storageManager = storageManager,
-            provider = provider,
-            downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
-        )
+        val cache = cache()
         advanceUntilIdle()
         cache.getDownloadCount(novel) shouldBe 4
         return cache
+    }
+
+    private fun cache() = NovelDownloadCache(
+        scope = testAppScope(),
+        context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRemoveTest.cacheDir },
+        storageManager = storageManager,
+        provider = provider,
+        downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
+    )
+
+    /** The provider keeps the source folders it read, so a folder made outside the app waits for an invalidate. */
+    @Test
+    fun `a source folder made outside the app is found once the index is invalidated`() = runTest {
+        val cache = cache()
+        advanceUntilIdle()
+        provider.findNovelDir(novel)
+        File(root, "src/Novel").mkdirs()
+
+        cache.invalidate()
+
+        (provider.findNovelDir(novel) != null) shouldBe true
+    }
+
+    /**
+     * The v1 index keyed a source by its folder's full name: a preview build's label, which would read as fresh and
+     * wrong, or 0.5.1's bare id, which still matches but is dropped with the rest and rescanned once.
+     */
+    @Test
+    fun `a v1 index is deleted unread`() = runTest {
+        val tree = """{"src":{"Novel":["${provider.chapterFileName(kept)}"]}}"""
+        val v1 = File(cacheDir, "novel_dl_index_v1.json")
+        v1.writeText("""{"sources":$tree,"lastRenew":${System.currentTimeMillis()}}""")
+
+        val cache = cache()
+        advanceUntilIdle()
+
+        (cache.isOnDevice(novel, kept) to v1.exists()) shouldBe (false to false)
+    }
+
+    /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
+    @Test
+    fun `a chapter in a source folder named after its id and name is indexed`() = runTest {
+        File(root, "src [Src Site]/Novel").mkdirs()
+        File(root, "src [Src Site]/Novel/${provider.chapterFileName(kept)}").writeText("<p>text</p>")
+
+        val cache = cache()
+        advanceUntilIdle()
+
+        cache.isOnDevice(novel, kept) shouldBe true
     }
 
     @Test

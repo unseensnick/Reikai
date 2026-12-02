@@ -8,6 +8,9 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelTrackRepository
@@ -57,11 +60,12 @@ class AddNovelTrackTest {
     }
 
     // The site makes the entry Reading rather than Planned from this, so it is the novel's own reading
-    @Test
-    fun `the site is told the novel has chapters read`() = runTest {
-        bindAfterReading(false, true)
+    @ParameterizedTest(name = "read {0}: {1}")
+    @MethodSource("readStates")
+    fun `the site is told whether the novel has chapters read`(read: List<Boolean>, hasRead: Boolean) = runTest {
+        bindAfterReading(*read.toBooleanArray())
 
-        coVerify { tracker.bind(any(), true) }
+        coVerify { tracker.bind(any(), hasRead) }
     }
 
     @Test
@@ -78,8 +82,14 @@ class AddNovelTrackTest {
         coVerify { updater.setRemoteStartDate(tracker, any(), FIRST_READ_AT) }
     }
 
-    private companion object {
-        const val NOVEL_ID = 7L
-        const val FIRST_READ_AT = 1_700_000_000_000L
+    companion object {
+        private const val NOVEL_ID = 7L
+        private const val FIRST_READ_AT = 1_700_000_000_000L
+
+        @JvmStatic
+        fun readStates() = listOf(
+            Arguments.of(listOf(false, true), true),
+            Arguments.of(listOf(false, false), false),
+        )
     }
 }

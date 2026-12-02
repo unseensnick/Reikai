@@ -155,7 +155,6 @@ class NovelTitleRenameHalf : TitleRenameHalf {
                 every { getSystemService(NotificationManager::class.java) } returns mockk(relaxed = true)
             },
             provider = NovelDownloadProvider(
-                scope = testAppScope(),
                 context = mockk(),
                 storageManager = mockk<StorageManager> {
                     every { getNovelDownloadsDirectory() } returns downloads
@@ -164,7 +163,6 @@ class NovelTitleRenameHalf : TitleRenameHalf {
                 downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
                 libraryPreferences = libraryPreferences,
                 novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-                sourceTitles = mockk(relaxed = true),
             ),
             cache = mockk(relaxed = true),
             chapterRepo = mockk(),

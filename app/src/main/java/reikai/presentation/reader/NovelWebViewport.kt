@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -252,6 +253,7 @@ class NovelWebViewport(
                 context.imageLoader.diskCache,
                 readCache = !fresh,
                 writeCache = true,
+                owner = scope.coroutineContext.job,
             )
         }
         // The stylesheet and engine are inlined into the document, so this mode needs no file origin at
@@ -313,7 +315,10 @@ class NovelWebViewport(
             }
             touchHeld
         }
-        setOnGenericMotionListener { _, _ -> resumeVeil.isUp }
+        setOnGenericMotionListener { _, event ->
+            if (novelWheelScrolls(event, paged, veiled = resumeVeil.isUp)) callbacks.onReaderTurned()
+            resumeVeil.isUp
+        }
         setOnScrollChangeListener { _, _, y, _, oldY ->
             if (fingerDown && y != oldY) callbacks.onReaderTurned()
             callbacks.onScrolled(y - oldY, fingerDown)

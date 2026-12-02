@@ -180,6 +180,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga downloads can now wait between chapters, globally or per source, from Settings -> Downloads -> Download speed.** Off by default; the per-source list has a search, a type filter and a reset.
 - **Settings -> Downloads -> Recheck downloads folder sets how often the app notices chapters added or removed outside it, from hourly to daily or only on Reindex downloads (from Komikku).** Covers manga and novels; hourly stays the default.
 
+#### Changed
+
+- **Novels downloaded on a nightly build since 9 November show as not downloaded until you [move them into the source's new folder](https://reikai.app/preview/docs/faq/downloads#why-do-novels-i-downloaded-on-a-nightly-build-show-as-not-downloaded).** The files stay on your storage; stable installs are not affected.
+- **New novel download folders now carry the source's name after its id, where extension sources showed only a long number.** Existing folders keep their names and are still read.
+
 #### Fixed
 
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
@@ -187,13 +192,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Changing the download queue's sort twice in quick succession now leaves the queue in the order the sort sheet shows.**
 - **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
+- **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Deleting a series' downloads no longer deletes those of another series on its source whose title differs only in capitals or symbols.** For manga and novels alike.
-- **Deleting or retitling a series no longer deletes or moves the downloads of a same-titled series on another source of the same name.** For manga and novels alike.
-- **A source renamed by an extension update no longer takes the downloads of another source of the same name and language with it.** For manga and novels alike.
+- **Deleting or retitling a manga no longer deletes or moves the downloads of a same-titled manga on another source of the same name.**
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
-- **Novel download folders now carry each source's name, where extension sources showed only a long number.** Existing folders are renamed on update.
 - **A queued novel chapter whose source was uninstalled now fails at once with the reason, and is gone after a restart.**
 - **A queued novel chapter removed from its series now fails at once with a reason, instead of after three retries with none.**
 - **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**

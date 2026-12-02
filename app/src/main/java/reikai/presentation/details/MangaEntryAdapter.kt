@@ -239,11 +239,9 @@ class MangaEntryAdapter(
     private fun MangaViewModel.State.Success.visibleSelection(): Set<Long> =
         chapters.filter { it.selected }.mapTo(HashSet()) { it.id }
 
-    private fun selectedItems(): List<ChapterList.Item> {
-        val state = successState() ?: return emptyList()
-        val ids = state.visibleSelection()
-        return state.chapters.filter { it.id in ids }
-    }
+    // From the live selection, as novels read theirs: the state's flags lag a cleared selection, so a second
+    // tap of a verb would act on rows the first already took.
+    private fun selectedItems(): List<ChapterList.Item> = model.selectedChapterRows()
 
     private fun selectedChapters(): List<Chapter> = selectedItems().map { it.chapter }
 

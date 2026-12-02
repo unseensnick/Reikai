@@ -205,10 +205,13 @@ class CategoryViewModel(
         updatePending { it + (batch to PendingDelete(ids)) }
     }
 
-    private fun updatePending(transform: (Map<Long, PendingDelete>) -> Map<Long, PendingDelete>) {
-        val pending = pendingDelete.updateAndGet(transform)
-        savedState[SAVED_PENDING_DELETES] = pending.values.mapTo(ArrayList()) { it.ids.toLongArray() }
-    }
+    // A commit finishes on IO while Main arms the next delete: the update and its save happen as one, so
+    // an older map can never be saved over a newer one.
+    private fun updatePending(transform: (Map<Long, PendingDelete>) -> Map<Long, PendingDelete>) =
+        synchronized(pendingDelete) {
+            val pending = pendingDelete.updateAndGet(transform)
+            savedState[SAVED_PENDING_DELETES] = pending.values.mapTo(ArrayList()) { it.ids.toLongArray() }
+        }
 
     /** Undo one armed delete: its rows return and the DB was never touched. A committing one is past undoing. */
     fun undoPendingDelete(batch: Long) {

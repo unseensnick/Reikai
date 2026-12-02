@@ -405,9 +405,9 @@ class NovelDownloadManager(
         return sharesDownloadFolder(folder, otherFolderNames(novel))
     }
 
-    // Every other novel named into the novel's source folder, which a source of the same label shares
+    // Every other novel named into the novel's source folder, which holds that one source alone
     private suspend fun otherFolderNames(novel: Novel): List<String> =
-        sourceTitles.otherNovelTitles(provider.sourcesSharingFolder(novel.source), novel.id).map(provider::novelDirName)
+        sourceTitles.otherNovelTitles(setOf(novel.source), novel.id).map(provider::novelDirName)
 
     /**
      * Drops [ids] from the live queue and the saved one in one step under [storeLock], which the launch
@@ -442,10 +442,7 @@ class NovelDownloadManager(
         provider.deleteChapters(novel, chapters)
         cache.removeChapters(novel, chapters)
         // A novel left with nothing downloaded loses its folder, as a manga does.
-        if (provider.isNovelDirEmpty(novel)) {
-            provider.deleteNovel(novel)
-            cache.removeNovel(novel)
-        }
+        if (provider.deleteNovelIfEmpty(novel)) cache.removeNovel(novel)
     }
 
     /**

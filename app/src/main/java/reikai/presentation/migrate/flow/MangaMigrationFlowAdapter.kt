@@ -23,6 +23,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.source.EnabledMangaSources
 import reikai.domain.source.listedManga
 import reikai.presentation.migrate.PickMember
 import reikai.util.runCatchingCancellable
@@ -61,11 +62,10 @@ class MangaMigrationFlowAdapter(
     override val contentType = ContentType.MANGA
 
     override suspend fun enabledSources(): List<MigrationSourceUi> {
-        val languages = sourcePreferences.enabledLanguages.get()
-        val disabled = sourcePreferences.disabledSources.get()
+        val enabled = EnabledMangaSources(sourcePreferences)
         return sourceManager.getAll()
             .filterIsInstance<HttpSource>()
-            .filter { it.lang in languages && "${it.id}" !in disabled }
+            .filter(enabled::isEnabled)
             .map { source ->
                 MigrationSourceUi(
                     key = "${source.id}",

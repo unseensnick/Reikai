@@ -20,6 +20,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
 import reikai.domain.source.SourceKey
+import reikai.novel.host.loggableUrl
 import tachiyomi.core.common.util.system.logcat
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -118,7 +119,7 @@ class ExtensionUpdateRun(
     private suspend fun run() = taskProgress.during(AppTask.EXTENSION_UPDATE) {
         val self = currentCoroutineContext()[Job]
         try {
-            runQueue()
+            runQueue(self)
         } finally {
             // Still marked running only if this run failed: an ordinary end and Cancel all clear it, and a newer
             // run holds a different job. A failed run must not leave every later Update all queued behind it.
@@ -132,7 +133,7 @@ class ExtensionUpdateRun(
         }
     }
 
-    private suspend fun runQueue() {
+    private suspend fun runQueue(self: Job?) {
         synchronized(lock) {
             // A child cancelled before it ran never reached its decrement; the last run's job has ended by now.
             inFlight = 0
@@ -152,7 +153,10 @@ class ExtensionUpdateRun(
             while (true) {
                 slots.acquire()
                 // Picked when a slot frees, so an update added mid-run still goes by its use.
+                // A cancelled run reaches here when nothing it ran suspended, and must not take a newer run's update:
+                // its launch would never run, leaving the update marked unfinished for good.
                 val next = synchronized(lock) {
+                    if (job !== self) return@synchronized null
                     pending.maxByOrNull { task -> task.sources.sumOf { uses[it] ?: 0L } }
                         ?.also { pending.remove(it) }
                         ?.also { inFlight++ }
@@ -203,7 +207,8 @@ class ExtensionUpdateRun(
         throw e
     } catch (e: Throwable) {
         // Throwable, as a single plugin install catches: an Error from the plugin host is one update failing.
-        logcat(LogPriority.ERROR, e) { "Extension update failed: ${task.key}" }
+        // A plugin's key is its URL, whose query can carry a token.
+        logcat(LogPriority.ERROR, e) { "Extension update failed: ${loggableUrl(task.key)}" }
         InstallStep.Error.from(e)
     }
 

@@ -226,15 +226,17 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
         type.synced(type.listed(1), type.listed(2))
         val id = type.chapterId(driver, type.url(2))
 
-        runCatching {
+        val failure = runCatching {
             ChapterTombstoneRepositoryImpl(database).capturing(type.storedType, OWNER, listOf(id), emptyList()) {
                 // In a transaction of its own, as the sync's write is, so the failure after it must undo a nested commit
                 database.transactionWithResult { type.deleteRow(database, id) }
-                error("the write failed after the delete")
+                error(WRITE_FAILED)
             }
-        }
+        }.exceptionOrNull()
 
-        (type.rowCount(driver) to type.tombstoneCount(driver)) shouldBe (2L to 0L)
+        // The message proves the write reached its own failure, after the delete, rather than failing earlier.
+        listOf(failure?.message, type.rowCount(driver), type.tombstoneCount(driver)) shouldBe
+            listOf(WRITE_FAILED, 2L, 0L)
     }
 
     @Test
@@ -540,6 +542,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
 
     companion object {
         private const val OWNER = 1L
+        private const val WRITE_FAILED = "the write failed after the delete"
 
         // How the tables store a content type.
         private val StoredType.db get() = if (this == StoredType.NOVELS) 1L else 0L

@@ -1,6 +1,7 @@
 package reikai.presentation.novel.details
 
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockkStatic
@@ -74,6 +75,7 @@ class NovelDetailsViewModelSubscriptionTest {
                 model.toggleSelection(hidden, fromLongPress = false, shown = listOf(hidden))
                 model.hideSelected()
                 advanceUntilIdle()
+                (model.state.value as NovelDetailsState.Loaded).chapters.map { it.id } shouldNotContain hidden
                 val opened = harness.chapterQueryStarts.get()
 
                 model.toggleShowHidden()

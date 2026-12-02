@@ -6,6 +6,8 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerializationException
 import okio.buffer
 import okio.gzip
@@ -21,9 +23,14 @@ class BackupProtoReader(
 ) {
     /**
      * Reads the gzipped backup at [uri] field by field, invoking [onField] with each top-level
-     * field's number and its length-delimited bytes. Non-length-delimited fields are skipped.
+     * field's number and its length-delimited bytes. Non-length-delimited fields are skipped, and so is a field
+     * [wants] refuses, unbuffered: the restore's streams run side by side, each wanting only its own field.
      */
-    suspend fun read(uri: Uri, onField: suspend (fieldNumber: Int, data: ByteArray) -> Unit) {
+    suspend fun read(
+        uri: Uri,
+        wants: (fieldNumber: Int) -> Boolean = { true },
+        onField: suspend (fieldNumber: Int, data: ByteArray) -> Unit,
+    ) {
         withIOContext {
             val stream = context.contentResolver.openInputStream(uri)
                 ?: throw FileNotFoundException(context.stringResource(MR.strings.invalid_backup_file_unreadable))
@@ -44,6 +51,8 @@ class BackupProtoReader(
                 }
 
                 while (true) {
+                    // A caller whose field is a no-op never suspends, so a closed preview would read on to the end.
+                    currentCoroutineContext().ensureActive()
                     val tag = orInvalid { readVarint(payloadSource) } ?: break
                     val wireType = (tag and 0x07).toInt()
                     val fieldNumber = (tag ushr 3).toInt()
@@ -60,6 +69,10 @@ class BackupProtoReader(
                                 ?: throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
                             if (length !in 0..MAX_FIELD_BYTES) {
                                 throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
+                            }
+                            if (!wants(fieldNumber)) {
+                                orInvalid { payloadSource.skip(length) }
+                                continue
                             }
                             val bytes = orInvalid { payloadSource.readByteArray(length) }
                             // The same mapping Mihon's whole-file BackupDecoder made for a bad entry.

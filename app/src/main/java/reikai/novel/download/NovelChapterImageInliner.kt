@@ -33,35 +33,43 @@ suspend fun inlineChapterImages(html: String, baseSite: String, images: NovelIma
     NovelImageSources.unwrapPictures(document)
 
     for (img in document.select("img")) {
-        // With no src, the widest candidate, since a stored copy is read at whatever width the device has.
-        // A data: src beside a srcset is a lazy-load placeholder, and the srcset holds the picture.
-        val widest = NovelImageSources.srcsetCandidate(img, Int.MAX_VALUE).orEmpty()
-        val given = img.attr("src")
-        val src = if (given.isBlank() || NovelChapterAddress.isDataAddress(given)) widest else given
-        if (src.isBlank()) continue
-        val absolute = NovelChapterAddress.absolute(baseSite, src)
-        // Suspending, so a pause cancels the fetch in flight and ends the loop, rather than fetching
-        // every picture left for a result the cancelled drain throws away.
-        runCatchingCancellable {
-            images.newCall(absolute).await().use { response ->
-                if (!response.isSuccessful) return@use
-                val body = response.body
-                // Bound the read itself, not just the post-read size: a lying or unknown (-1)
-                // content-length would otherwise let body.bytes() pull an arbitrarily large image
-                // fully into memory before any size check could reject it.
-                if (body.contentLength() > MAX_INLINE_BYTES) return@use
-                val source = body.source()
-                source.request(MAX_INLINE_BYTES + 1)
-                if (source.buffer.size > MAX_INLINE_BYTES) return@use
-                val mime = response.header("Content-Type")?.substringBefore(';')?.takeIf { it.startsWith("image/") }
-                val address = inlinedImageAddress(source.readByteArray(), mime) ?: return@use
-                img.attr("src", address)
-                dropCandidates(img)
-            }
+        // The srcset wins over src, as in both readers, since a lazy loader leaves a placeholder in src. Widest
+        // first, because a stored copy is read at whatever width the device has, then narrower when one is over the
+        // cap or gone. Never src beside a srcset, which can be a spinner: a picture nothing stores stays remote.
+        // A srcset of placeholders alone (a data: entry, an address no web request can reach) counts as none.
+        val reachable = { address: String ->
+            NovelChapterAddress.absolute(baseSite, address).takeIf(NovelChapterAddress::isWebAddress)
         }
+        NovelImageSources.srcsetWidestFirst(img).mapNotNull(reachable)
+            .ifEmpty { listOfNotNull(reachable(img.attr("src"))) }
+            .distinct()
+            .firstOrNull { inline(img, it, images) }
     }
     return document.body().html()
 }
+
+/** Stores the picture at [address] in [img] as a `data:` address; false, leaving [img] as it was, when it cannot. */
+private suspend fun inline(img: Element, address: String, images: NovelImageClient): Boolean =
+    // Suspending, so a pause cancels the fetch in flight and ends the loop, rather than fetching
+    // every picture left for a result the cancelled drain throws away.
+    runCatchingCancellable {
+        images.newCall(address).await().use { response ->
+            if (!response.isSuccessful) return@use false
+            val body = response.body
+            // Bound the read itself, not just the post-read size: a lying or unknown (-1)
+            // content-length would otherwise let body.bytes() pull an arbitrarily large image
+            // fully into memory before any size check could reject it.
+            if (body.contentLength() > MAX_INLINE_BYTES) return@use false
+            val source = body.source()
+            source.request(MAX_INLINE_BYTES + 1)
+            if (source.buffer.size > MAX_INLINE_BYTES) return@use false
+            val mime = response.header("Content-Type")?.substringBefore(';')?.takeIf { it.startsWith("image/") }
+            val inlined = inlinedImageAddress(source.readByteArray(), mime) ?: return@use false
+            img.attr("src", inlined)
+            dropCandidates(img)
+            true
+        }
+    }.getOrDefault(false)
 
 /**
  * A picture as a `data:` address a chapter carries in itself, or null when it is empty or over the cap a
