@@ -1,5 +1,6 @@
 package reikai.presentation.browse.extension.details
 
+import androidx.lifecycle.ViewModelStore
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -11,11 +12,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.host.LnPluginInfo
 import reikai.novel.install.LnPluginHarness
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 
 /** A plugin's page clears its site's cookies, as an extension's page does, and the site storage holding the same sign-in. */
 class NovelPluginClearCookiesTest {
@@ -27,6 +32,21 @@ class NovelPluginClearCookiesTest {
     }
 
     private val jar = mockk<AndroidCookieJar>(relaxed = true)
+
+    // With no Main the model's scope falls back to the real Default pool, where its state sharing would outlive
+    // the test and run into whichever test mocks Dispatchers next.
+    private val models = ViewModelStore()
+
+    @BeforeEach
+    fun setUp() {
+        virtualDispatchers()
+    }
+
+    @AfterEach
+    fun tearDown() {
+        models.clear()
+        resetVirtualDispatchers()
+    }
 
     @Test
     fun `clearing cookies drops the plugin site's cookies and the sign-in it captured`() = runTest {
@@ -43,7 +63,7 @@ class NovelPluginClearCookiesTest {
             SourcePreferences(EmittingPreferenceStore()),
             mockk(relaxed = true),
             { harness.host },
-        )
+        ).also { models.put("details", it) }
         backgroundScope.launch { model.state.collect {} }
         model.state.first { it is NovelPluginDetailsViewModel.State.Success }
 

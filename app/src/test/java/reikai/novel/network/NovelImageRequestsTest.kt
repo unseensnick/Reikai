@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.Headers
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -42,6 +43,12 @@ private const val ON_SITE = "https://apk.example/x"
 
 /** Every novel picture is fetched with its own source's client and headers, whatever format it comes in. */
 class NovelImageRequestsTest {
+
+    // One client, closed after each test: an unclosed one leaves its engine running on the IO pool.
+    private val ktor = HttpClient()
+
+    @AfterEach
+    fun closeClient() = ktor.close()
 
     // A lookalike host that merely ends in the site's name must not get the site's login headers.
     @ParameterizedTest(name = "{0}")
@@ -249,7 +256,7 @@ class NovelImageRequestsTest {
             every { getListings() } returns emptyList()
             every { baseUrl } returns "https://ir.example"
             every { getCoverRequest(any()) } answers {
-                HttpClient() to HttpRequestBuilder().apply { headers.append("Referer", "https://ir.example/") }
+                ktor to HttpRequestBuilder().apply { headers.append("Referer", "https://ir.example/") }
             }
         }
         return novelApp(IReaderSourceHolder(catalogue)).copy(kind = Extension.Kind.IREADER)

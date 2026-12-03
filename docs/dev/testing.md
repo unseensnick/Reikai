@@ -65,6 +65,14 @@ There is no shared test-fixtures module, so these live beside the tests that use
   `@RegisterExtension val main = MainDispatcherExtension()` and pass each ViewModel to `track(model)`:
   Main is reset only after every tracked model's `viewModelScope` has been cancelled and joined, so a
   coroutine parked off Main by `flowOn` cannot resume into the next test.
+- **Nothing a test starts may outlive it on a real thread.** A ViewModel built with no Main set runs its
+  `viewModelScope` on the real Default pool (androidx falls back there quietly), and an unclosed Ktor
+  `HttpClient` keeps a coroutine on the IO pool. Such work wakes later in another test, and if that test is
+  mocking `Dispatchers` (`virtualDispatchers`, `mockIoDispatcher`), a read of a getter in the moment between
+  `mockkStatic` and its stubs reaches kotlin-reflect, which throws on those getters. The failure lands in
+  whichever test runs then, never alone. Set Main (`virtualDispatchers` or `MainDispatcherExtension`), clear
+  the models, and close what the test opened. To find a leak, list live coroutines with kotlinx-coroutines-debug's
+  `DebugProbes` where `mockIoDispatcher` mocks, over a full run.
 - **`testAppScope()`** (`app/src/test/java/reikai/util/`): the scope to pass where a test builds an
   app singleton that takes `@AppCoroutineScope`. It is the graph's scope without the release builds'
   exception handler, so an uncaught failure still reaches the test runner.

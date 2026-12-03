@@ -5,7 +5,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -15,15 +14,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.source.SavedSearchRepository
 import reikai.domain.source.SourceKey
 import reikai.domain.source.model.SavedSearch
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 
 /**
  * The model's own rule: a search worth keeping has a name and something in it. Everything else about a
@@ -34,22 +33,28 @@ class SavedSearchViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val sourceKey = SourceKey.Novel("novelbin")
     private lateinit var repository: FakeSavedSearchRepository
-    private val appScope = CoroutineScope(SupervisorJob())
+    private lateinit var appScope: CoroutineScope
+    private val models = mutableListOf<SavedSearchViewModel>()
 
+    // IO and the app scope on the test's scheduler, so nothing a model starts outlives the test on a real thread.
     @BeforeEach
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
+        appScope = CoroutineScope(SupervisorJob() + virtualDispatchers(dispatcher))
         repository = FakeSavedSearchRepository()
     }
 
     @AfterEach
     fun tearDown() {
-        Dispatchers.resetMain()
+        models.forEach { it.viewModelScope.cancel() }
+        appScope.cancel()
+        resetVirtualDispatchers()
     }
+
+    private fun model() = SavedSearchViewModel(sourceKey, repository, appScope).also(models::add)
 
     @Test
     fun `a search with a query and filters is saved`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
 
         model.awaitingSave { save("Completed", SavedSearchDraft("sword", """{"a":1}""")) }
 
@@ -66,7 +71,7 @@ class SavedSearchViewModelTest {
 
     @Test
     fun `a search holding nothing is not saved`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
 
         model.awaitingSave { save("Empty", SavedSearchDraft(query = null, filtersJson = null)) }
 
@@ -75,7 +80,7 @@ class SavedSearchViewModelTest {
 
     @Test
     fun `a search with a blank name is not saved`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
 
         model.awaitingSave { save("   ", SavedSearchDraft(query = "sword", filtersJson = null)) }
 
@@ -84,7 +89,7 @@ class SavedSearchViewModelTest {
 
     @Test
     fun `a saved name is stored without its surrounding spaces`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
 
         model.awaitingSave { save("  Completed  ", SavedSearchDraft("sword", filtersJson = null)) }
 
@@ -93,7 +98,7 @@ class SavedSearchViewModelTest {
 
     @Test
     fun `a deleted search goes`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
         model.awaitingSave { save("Completed", SavedSearchDraft("sword", filtersJson = null)) }
 
         model.awaitingSave { delete(repository.rows.value.single().id) }
@@ -120,7 +125,7 @@ class SavedSearchViewModelTest {
     // A dialog's confirm closes it, and leaving the screen right after must not drop the write.
     @Test
     fun `a search saved as the screen closes is still stored`() = runTest(dispatcher) {
-        val model = SavedSearchViewModel(sourceKey, repository, appScope)
+        val model = model()
         model.viewModelScope.cancel()
 
         model.awaitingSave { save("Completed", SavedSearchDraft("sword", filtersJson = null)) }
@@ -151,15 +156,13 @@ class SavedSearchViewModelTest {
         if (repository.rows.value.isEmpty()) {
             val _ = repository.insert(sourceKey, "Completed", "sword", null)
         }
-        return SavedSearchViewModel(sourceKey, repository, appScope)
-            .also { model -> model.state.first { it.isNotEmpty() } }
+        return model().also { model -> model.state.first { it.isNotEmpty() } }
     }
 
     /**
      * Runs [block] and waits only for what it launched on the app scope. The guard runs before the
      * launch, so a refused draft leaves no new child and this returns at once, which is what makes a
-     * negative case deterministic: the write itself is on the IO dispatcher, where advancing a test
-     * dispatcher reaches nothing.
+     * negative case deterministic.
      */
     private suspend fun SavedSearchViewModel.awaitingSave(block: SavedSearchViewModel.() -> Unit) {
         val job = appScope.coroutineContext[Job]!!
