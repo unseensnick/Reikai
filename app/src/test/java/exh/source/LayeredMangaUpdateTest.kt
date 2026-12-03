@@ -2,6 +2,7 @@ package exh.source
 
 import android.net.Uri
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
@@ -106,6 +107,38 @@ class LayeredMangaUpdateTest {
         updated.manga.title shouldBe "From the extension"
     }
 
+    /** An extension may return details and chapters whatever it was asked for; only what was asked is saved. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("wrappers")
+    fun `a chapters-only refresh keeps the stored details the extension answers anyway`(
+        name: String,
+        wrap: (HttpSource) -> MetadataSource<*, *>,
+        body: String,
+    ) = runTest {
+        val updated = refreshDetails(wrap, body, fetchDetails = false, fetchChapters = true) {
+            title = "From the extension"
+        }
+
+        updated.manga.title shouldBe "Stored"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("wrappers")
+    fun `a details-only refresh keeps the stored chapters the extension answers anyway`(
+        name: String,
+        wrap: (HttpSource) -> MetadataSource<*, *>,
+        body: String,
+    ) = runTest {
+        val updated = refreshDetails(
+            wrap,
+            body,
+            storedChapters = listOf(SChapter.create().apply { url = "/stored" }),
+            extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
+        )
+
+        updated.chapters.map { it.url } shouldBe listOf("/stored")
+    }
+
     @Test
     fun `Lanraragi reads its metadata from the archive api`() = runTest {
         val requested = mutableListOf<String>()
@@ -119,6 +152,10 @@ class LayeredMangaUpdateTest {
         wrap: (HttpSource) -> MetadataSource<*, *>,
         body: String,
         requested: MutableList<String> = mutableListOf(),
+        fetchDetails: Boolean = true,
+        fetchChapters: Boolean = false,
+        storedChapters: List<SChapter> = emptyList(),
+        extensionChapters: List<SChapter> = emptyList(),
         fromExtension: SManga.() -> Unit = { update_strategy = UpdateStrategy.ONLY_FETCH_ONCE },
     ): SMangaUpdate {
         val delegate = mockk<HttpSource>(relaxed = true) {
@@ -133,9 +170,9 @@ class LayeredMangaUpdateTest {
             }.build()
             every { mangaDetailsRequest(any()) } returns GET("https://example.org/reader?id=$ARCHIVE_ID")
             // An extension's details parse leaves the url and title unset.
-            coEvery { getMangaUpdate(any(), any(), true, any()) } returns SMangaUpdate(
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } returns SMangaUpdate(
                 SManga.create().apply(fromExtension),
-                emptyList(),
+                extensionChapters,
             )
         }
         val source = spyk(wrap(delegate)) {
@@ -147,7 +184,7 @@ class LayeredMangaUpdateTest {
             url = "/reader?id=$ARCHIVE_ID"
             title = "Stored"
         }
-        return source.getMangaUpdate(stored, emptyList(), fetchDetails = true, fetchChapters = false)
+        return source.getMangaUpdate(stored, storedChapters, fetchDetails, fetchChapters)
     }
 
     companion object {
