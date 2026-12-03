@@ -8,6 +8,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ## [Unreleased]
 
+### Browse & sources
+
+#### Fixed
+
+- **Manga extensions using QuickJS (such as Comix) now load properly instead of failing with a missing `QuickJsException` or mismatched JavaScript return types.**
+
 ## [0.5.1]
 
 ### Reader
