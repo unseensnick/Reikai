@@ -43,6 +43,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A local manga with one damaged chapter archive now still takes its details from the ComicInfo in its other archives (from Komikku).** A ComicInfo.xml whose copy fails partway is no longer left behind.
 - **A local manga whose folder can't be fully read, such as on a removed SD card, no longer loses chapters and read progress when the library updates.** The update fails for that series instead, as it does for local novels.
 - **Setting a smaller cover on a local manga no longer leaves part of the old picture's file behind.**
 - **Opening or sharing a book, comic, backup or link into Reikai from another app no longer leaves an extra Reikai card in Recents.** It opens in Reikai itself.

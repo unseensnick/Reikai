@@ -46,6 +46,7 @@ import reikai.source.local.localVolumeChapterName
 import reikai.source.local.volumeExtras
 import reikai.storage.listOrNull
 import reikai.storage.localCover
+import reikai.storage.replace
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -221,14 +222,13 @@ class LocalSource(
                     }
                     // Replace with ComicInfo.xml file
                     val comicInfo = manga.getComicInfo()
-                    mangaDir
-                        .createFile(COMIC_INFO_FILE)
-                        ?.openOutputStream()
-                        ?.use {
-                            val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
-                            it.write(comicInfoString.toByteArray())
-                            legacyJsonDetailsFile.delete()
-                        }
+                    // RK --> written whole or not at all, since every later refresh reads ComicInfo.xml first
+                    mangaDir.replace(context, COMIC_INFO_FILE) {
+                        val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
+                        it.write(comicInfoString.toByteArray())
+                    }
+                    legacyJsonDetailsFile.delete()
+                    // RK <--
                 }
 
                 // Copy ComicInfo.xml from chapter archive to top level if found
@@ -237,10 +237,12 @@ class LocalSource(
                         // RK: a series kept only in volume folders has its chapter archives one level down
                         .ifEmpty { mangaDirFiles.filter(::isChapterFile).flatMap { it.volumeArchives() } }
 
-                    val copiedFile = copyComicInfoFileFromChapters(chapterArchives, mangaDir)
+                    // RK --> .noxml waits for a scan that read every archive, so one unreadable now is tried again
+                    val (copiedFile, unreadable) = copyComicInfoFileFromChapters(chapterArchives, mangaDir)
                     if (copiedFile != null) {
                         setMangaDetailsFromComicInfoFile(copiedFile.openInputStream(), manga)
-                    } else {
+                    } else if (!unreadable) {
+                        // RK <--
                         // Avoid re-scanning
                         mangaDir.createFile(".noxml")
                     }
@@ -263,23 +265,32 @@ class LocalSource(
         }
     }
 
-    private fun copyComicInfoFileFromChapters(chapterArchives: List<UniFile>, folder: UniFile): UniFile? {
+    // RK --> one unreadable archive is skipped rather than ending the scan, and reported so .noxml waits
+    private fun copyComicInfoFileFromChapters(
+        chapterArchives: List<UniFile>,
+        folder: UniFile,
+    ): Pair<UniFile?, Boolean> {
+        var unreadable = false
         for (chapter in chapterArchives) {
-            val file = getComicInfoForChapter(chapter) f@{ stream ->
-                return@f copyComicInfoFile(stream, folder)
+            val file = try {
+                getComicInfoForChapter(chapter) f@{ stream ->
+                    return@f copyComicInfoFile(stream, folder)
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Couldn't read ComicInfo from ${chapter.name}" }
+                unreadable = true
+                null
             }
-            if (file != null) return file
+            if (file != null) return file to unreadable
         }
-        return null
+        return null to unreadable
     }
 
-    private fun copyComicInfoFile(comicInfoFileStream: InputStream, folder: UniFile): UniFile? {
-        return folder.createFile(COMIC_INFO_FILE)?.apply {
-            openOutputStream().use { outputStream ->
-                comicInfoFileStream.use { it.copyTo(outputStream) }
-            }
+    private fun copyComicInfoFile(comicInfoFileStream: InputStream, folder: UniFile): UniFile =
+        folder.replace(context, COMIC_INFO_FILE) { outputStream ->
+            comicInfoFileStream.use { it.copyTo(outputStream) }
         }
-    }
+    // RK <--
 
     private fun parseComicInfo(stream: InputStream): ComicInfo {
         return xml.decodeComicInfo(stream) // RK: the decode the import shares
