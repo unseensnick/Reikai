@@ -70,7 +70,7 @@ The hide toggles remove a row rather than filter it, checked when the search lan
 
 `commitMigration` is the one commit path: `resolve`, then `migrate` with `targetJustSynced` set from `syncedNow` so the engine skips a second identical fetch. The adapters call `MigrateMangaUseCase` and `MigrateNovelUseCase`, which do the same work:
 
-- Refresh the target's chapters unless told it was just synced; a failed refresh fails the row.
+- Refresh the target's chapters unless told it was just synced. A failed refresh or a novel target with no stored chapters fails the row before carrying state or deleting downloads.
 - Under the chapter flag, carry read, bookmark and fetch date by recognized chapter number, mark everything at or below the highest read number read, and raise page progress, never lower it (manga `lastPageRead`, novels `lastTextProgress`). Each matched chapter's history merges onto the target's through `mergedHistory`. The chapter carry and the history carry are each one checked write, so a half-carried state fails the row.
 - Custom info under its flag, before the swap as the cover carry is, through `CarryCustomInfo`: the source's whole Edit info row, alternative titles included, replaces the target's, and a source with none leaves the target's own row. It is offered only when an entry has custom info (`custom_entry_info`), read once with the entries (`MigrationEntry.hasCustomInfo`), and the custom cover stays with the cover flag.
 - Categories, notes and a custom cover under their flags; trackers always, through one checked write (enhanced manga trackers through `migrateTrack`); chapter and viewer flags always.

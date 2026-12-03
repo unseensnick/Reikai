@@ -20,9 +20,11 @@ import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterSyncRules
+import reikai.data.novel.PagedSource
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -72,6 +74,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.model.History
@@ -132,6 +135,22 @@ class MigrateEngineConformanceTest {
         val outcome = engine.migrate(Setup(), replace = true, skipTargetRefresh = false)
 
         outcome.error.shouldBeInstanceOf<Injected>()
+    }
+
+    @Test
+    fun `a novel migration to an empty paged target preserves the original and its downloads`() = runTest {
+        val source = PagedSource(emptyList(), otherPages = mapOf("2" to emptyList()))
+
+        val outcome = NovelEngine(source).migrate(
+            Setup(targetChapters = emptyList()),
+            replace = true,
+            flags = setOf(Flag.REMOVE_DOWNLOAD),
+            skipTargetRefresh = false,
+        )
+
+        outcome.error.shouldBeInstanceOf<NoChaptersException>()
+        outcome.swap shouldBe null
+        outcome.downloadsDeleted shouldBe emptyList()
     }
 
     // The favorite swap
@@ -633,7 +652,7 @@ data class Hist(val chapterId: Long, val readAt: Long, val duration: Long)
 /** What the stored world looks like before the migration, and which write to break. */
 data class Setup(
     val sourceChapters: List<Ch> = emptyList(),
-    val targetChapters: List<Ch> = emptyList(),
+    val targetChapters: List<Ch> = listOf(Ch(10, 1.0)),
     /** Stored history rows, on either entry's chapters. */
     val history: List<Hist> = emptyList(),
     val group: LongArray = longArrayOf(),
@@ -1047,7 +1066,7 @@ class MangaEngine : MigrateEngine {
     )
 }
 
-class NovelEngine : MigrateEngine {
+class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine {
     override fun toString() = "novel"
 
     override fun entryId(id: Long) = EntryId.Novel(id)
@@ -1069,7 +1088,7 @@ class NovelEngine : MigrateEngine {
             setup.sourceChapters.map { it.toChapter(MigrateEngineConformanceTest.SOURCE) } +
                 setup.targetChapters.map { it.toChapter(MigrateEngineConformanceTest.TARGET) }
             ).associateBy { it.id }.toMutableMap()
-        val source = mockk<NovelSource>(relaxed = true) {
+        val source = targetSource ?: mockk<NovelSource>(relaxed = true) {
             // Reached only when a case lets the refresh run, which is the case that breaks it.
             coEvery { parseNovel(any()) } throws Injected()
         }

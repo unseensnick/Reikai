@@ -549,6 +549,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Novel migration keeps the original in your library, with its downloads, when the new source has no chapters.**
 - **Stopping a migration just after an entry moves no longer marks it Failed or leaves the new entry out of its categories.**
 - **A migration that cannot read or carry an entry's tracker links or reading history now shows that entry as failed, so Retry can finish it.**
 - **A migration whose database write fails now shows as failed instead of reporting success.**
