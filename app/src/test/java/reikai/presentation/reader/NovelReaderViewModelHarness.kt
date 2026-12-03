@@ -558,7 +558,10 @@ class NovelReaderViewModelHarness private constructor(
 
     // Only the Downloaded only switch; BasePreferences itself cannot be built on the JVM.
     private val basePreferences by lazy {
-        mockk<BasePreferences> { every { downloadedOnly } returns this@NovelReaderViewModelHarness.downloadedOnly }
+        mockk<BasePreferences> {
+            every { downloadedOnly } returns this@NovelReaderViewModelHarness.downloadedOnly
+            every { incognitoMode } returns this@NovelReaderViewModelHarness.incognito
+        }
     }
 
     /** Every voice read aloud built, the latest last; each starts once a test says so. */
@@ -617,6 +620,7 @@ class NovelReaderViewModelHarness private constructor(
             readingLog = NoReadingLog,
             paceRepository = paceRepository,
             getIncognitoState = getIncognitoState,
+            basePreferences = basePreferences,
             adultChecker = mockk { coEvery { adultNovelIdsAmong(any()) } returns emptySet() },
             getNextNovelChapter = getNextNovelChapter,
             deleteChaptersBehindReader = deleteChaptersBehindReader,
@@ -635,6 +639,7 @@ class NovelReaderViewModelHarness private constructor(
         stitch = emptyList(),
         orderedIds = emptyList(),
         incognito = ChapterIncognito(
+            privateAtStart = incognito.get(),
             sourceOf = { owner -> novelRepo.getById(owner)?.source?.let(SourceKey::Novel) },
             isIncognito = getIncognitoState::await,
         ),

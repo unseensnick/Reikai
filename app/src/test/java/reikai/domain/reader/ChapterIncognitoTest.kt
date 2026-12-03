@@ -2,6 +2,7 @@ package reikai.domain.reader
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.source.SourceKey
@@ -20,6 +21,7 @@ class ChapterIncognitoTest {
     }
 
     private fun incognito(sources: Sources, asked: MutableList<SourceKey?> = mutableListOf()) = ChapterIncognito(
+        privateAtStart = false,
         sourceOf = { sources.ownerSource[it] },
         isIncognito = { source ->
             asked += source
@@ -52,9 +54,21 @@ class ChapterIncognitoTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("sources")
     fun `an owner with no source falls back to the global answer`(sources: Sources) = runTest {
-        val incognito = ChapterIncognito(sourceOf = { sources.ownerSource[it] }, isIncognito = { it == null })
+        val incognito = ChapterIncognito(
+            privateAtStart = false,
+            sourceOf = { sources.ownerSource[it] },
+            isIncognito = { it == null },
+        )
 
         incognito.of(99L) shouldBe true
+    }
+
+    /** A relaunch turns the global switch off behind the user; a session begun in it stays private. */
+    @Test
+    fun `a session begun in incognito stays private after the switch turns off`() = runTest {
+        val incognito = ChapterIncognito(privateAtStart = true, sourceOf = { null }, isIncognito = { false })
+
+        incognito.of(1L) shouldBe true
     }
 
     companion object {

@@ -312,6 +312,7 @@ class MangaReaderViewModelHarness private constructor(
                     every { base.downloadedOnly } returns mockk<Preference<Boolean>> {
                         every { get() } returns downloadedOnly
                     }
+                    every { base.incognitoMode } returns mockk<Preference<Boolean>> { every { get() } returns false }
                 },
                 downloadPreferences = downloadPreferences,
                 trackPreferences = TrackPreferences(prefs),

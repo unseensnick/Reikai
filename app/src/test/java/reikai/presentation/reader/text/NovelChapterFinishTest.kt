@@ -80,7 +80,7 @@ class NovelChapterFinishTest {
     private val latch = NovelCompletionLatch()
     private val setNovelReadStatus =
         SetNovelReadStatus(repo, deleteAfterRead, mockk(relaxed = true), mockk(relaxed = true), latch)
-    private val incognito = ChapterIncognito(sourceOf = { null }, isIncognito = { false })
+    private val incognito = ChapterIncognito(privateAtStart = false, sourceOf = { null }, isIncognito = { false })
 
     private suspend fun NovelChapterFinish.finish(
         chapter: NovelChapter,

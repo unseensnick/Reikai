@@ -247,6 +247,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
+- **Read aloud now stops when you turn incognito off, as the reader already closes.**
 - **Online manga chapters now download the page you are reading first, starting from the page they open on (from Mihon).** Upstream: mihonapp/mihon#4297.
 - **Only the manga chapter you are reading loads pages ahead, so it loads sooner; the next chapter downloads only the pages near you (from Mihon).**
 - **Failed pages and chapter transitions now look the same in every manga reading mode (from Mihon).** Upstream: mihonapp/mihon#4193.
@@ -262,6 +263,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Reading or listening in incognito now stays out of your history and progress after Reikai reopens, for manga and novels.**
 - **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
 - **In incognito, deleting chapters after reading no longer removes another source's unread copy in a merged series, for manga and novels.**

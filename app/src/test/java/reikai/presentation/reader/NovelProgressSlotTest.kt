@@ -55,7 +55,7 @@ class NovelProgressSlotTest {
         memberIds = listOf(1L),
         stitch = emptyList(),
         orderedIds = listOf(1L, 2L),
-        incognito = ChapterIncognito(sourceOf = { null }, isIncognito = { incognito }),
+        incognito = ChapterIncognito(privateAtStart = false, sourceOf = { null }, isIncognito = { incognito }),
     )
 
     private fun TestScope.slot() = NovelProgressSlot(

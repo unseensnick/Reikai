@@ -246,6 +246,7 @@ class NovelReaderViewModel(
 
     /** Asked for the owner of each chapter written, since a merged novel's members can differ. */
     private val incognito = ChapterIncognito(
+        privateAtStart = basePreferences.incognitoMode.get(),
         sourceOf = { owner -> novelRepo.getById(owner)?.source?.let(SourceKey::Novel) },
         isIncognito = getIncognitoState::await,
     )

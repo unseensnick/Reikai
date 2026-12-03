@@ -250,6 +250,25 @@ class NovelReaderViewModelTest {
         harness.queued shouldBe listOf(second.id)
     }
 
+    /** A relaunch turns incognito off behind the user, so a reader opened in it keeps its answer. */
+    @Test
+    fun `a reader opened in incognito saves no position after incognito turns off`() = readerTest { harness ->
+        val novel = harness.novel(harness.source("alpha"))
+        val opened = harness.chapter(novel, 1.0)
+        harness.incognito.set(true)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+
+        harness.incognito.set(false)
+        // The first report is where the landing put the reader; a second that moved is theirs.
+        model.saveProgress(opened.id, ChapterProgress.Percent.ofWhole(40))
+        model.saveProgress(opened.id, ChapterProgress.Percent.ofWhole(45))
+        advanceUntilIdle()
+
+        harness.progressOf(opened) shouldBe 0L
+    }
+
     /** The window holds the chapter above the open one, so its position arrives while the open
      *  chapter, from the public member, is still the current one. */
     @Test

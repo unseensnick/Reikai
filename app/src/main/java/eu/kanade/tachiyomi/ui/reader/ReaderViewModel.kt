@@ -567,6 +567,7 @@ class ReaderViewModel(
     // RK --> asked per chapter written, from its own source: a merged group's members can differ, and
     // upstream's one flag read at load came from the series the reader was opened from.
     private val incognito = ChapterIncognito(
+        privateAtStart = basePreferences.incognitoMode.get(),
         sourceOf = { owner -> SourceKey.Manga(mangaForChapterId(owner).source) },
         isIncognito = getIncognitoState::await,
     )

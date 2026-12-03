@@ -549,9 +549,25 @@ class ReadAloudSessionTest {
         harness.notification.last?.title shouldBe "Chapter 1.0"
     }
 
-    /** Incognito turned on while read aloud plays keeps what it reads next out of History. */
+    /** As Mihon's reader finishes on incognito off, which a relaunch turns off behind the user. */
     @Test
-    fun `incognito turned on mid-session keeps the chapter read aloud reaches out of History`() =
+    fun `incognito turned off ends a session begun in it with nothing written`() = sessionTest { harness ->
+        harness.incognito.set(true)
+        val reading = reading(harness)
+        closeReader(harness, reading)
+        advanceTimeBy(1.seconds)
+
+        harness.incognito.set(false)
+        advanceUntilIdle()
+
+        harness.readAloudSession.state.value.speech.playback shouldBe TtsPlayback.Stopped
+        harness.historyOf(reading.novel) shouldBe emptyList()
+        harness.progressOf(reading.chapters[0]) shouldBe 0L
+    }
+
+    /** Decided as the session starts, as Mihon's reader decides as it opens. */
+    @Test
+    fun `incognito turned on mid-session leaves a session begun outside it recording`() =
         sessionTest { harness ->
             val reading = reading(harness)
             closeReader(harness, reading)
@@ -561,7 +577,7 @@ class ReadAloudSessionTest {
             harness.incognito.set(true)
             finishParagraph(harness)
 
-            harness.historyOf(reading.novel).contains(reading.chapters[1].id) shouldBe false
+            harness.historyOf(reading.novel).contains(reading.chapters[1].id) shouldBe true
         }
 
     /** An Updates row or a new-chapter notification opens the novel's own source, which is no follow. */

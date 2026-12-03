@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -17,6 +18,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -155,6 +159,7 @@ class ReadAloudSession(
     private val readingLog: ReadingLogRepository,
     private val paceRepository: ReadingPaceRepository,
     private val getIncognitoState: GetIncognitoState,
+    private val basePreferences: BasePreferences,
     private val adultChecker: AdultContentChecker,
     private val getNextNovelChapter: GetNextNovelChapter,
     private val deleteChaptersBehindReader: DeleteNovelChaptersBehindReader,
@@ -273,11 +278,9 @@ class ReadAloudSession(
         val job = SupervisorJob(appScope.coroutineContext[Job])
         val scope = CoroutineScope(appScope.coroutineContext + job + Dispatchers.Main.immediate)
 
-        /**
-         * Asked afresh for every write, since a session runs for hours and incognito turned on meanwhile
-         * must keep what follows out of History, the read marks and the trackers.
-         */
-        fun incognito() = ChapterIncognito(
+        /** Decided as the session starts, as Mihon's reader decides as it opens, and kept for every write. */
+        val incognito = ChapterIncognito(
+            privateAtStart = basePreferences.incognitoMode.get(),
             sourceOf = { owner -> novelRepo.getById(owner)?.source?.let(SourceKey::Novel) },
             isIncognito = getIncognitoState::await,
         )
@@ -341,6 +344,14 @@ class ReadAloudSession(
 
         init {
             controller.state.onEach(::record).launchIn(scope)
+            // Ends as the reader finishes on incognito off (ReaderActivity). Deduplicated, since the preference
+            // also fires on a write of the same value, which a relaunch makes every time.
+            basePreferences.incognitoMode.changes()
+                .distinctUntilChanged()
+                .drop(1)
+                .filter { !it }
+                .onEach { controller.stop() }
+                .launchIn(scope)
             scope.launchIO {
                 val novel = try {
                     val (_, novel, owner) = getNextNovelChapter.ownReaderRows(series.novelId)
@@ -355,7 +366,7 @@ class ReadAloudSession(
         }
 
         private fun writeContext(order: NovelReadingOrder) =
-            NovelWriteContext(order.memberIds, order.stitch, order.orderedIds, incognito())
+            NovelWriteContext(order.memberIds, order.stitch, order.orderedIds, incognito)
 
         /** Writes waiting on the order; while any is, later ones queue behind it, so none lands out of turn. */
         private var waiting = 0
@@ -477,7 +488,7 @@ class ReadAloudSession(
             lastStamp = now
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
-                if (incognito().of(owner)) return@launch
+                if (incognito.of(owner)) return@launch
                 upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
                 readingLog.record(ContentType.NOVELS, chapterId, now, duration)
             }
@@ -486,7 +497,7 @@ class ReadAloudSession(
         fun credit(chapterId: Long, ms: Long) {
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
-                if (!incognito().of(owner)) paceRepository.addListenedTime(chapterId, ms)
+                if (!incognito.of(owner)) paceRepository.addListenedTime(chapterId, ms)
             }
         }
 
@@ -524,7 +535,7 @@ class ReadAloudSession(
                 } catch (e: EmptyChapterException) {
                     throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
                 }
-                if (!incognito().of(row.novelId)) {
+                if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
                 }
                 withContext(Dispatchers.Default) { text.paragraphs(html, baseUrl) }
@@ -540,7 +551,7 @@ class ReadAloudSession(
                     val owner = chapterRepo.getById(chapterId)?.also { titles[chapterId] = it.name }?.novelId
                     // History is what a process kill reopens on, so the chapter reached is stamped now when no
                     // reader shows it; with no read time, which the clock writes on the next pause.
-                    if (stampArrival && owner != null && !incognito().of(owner)) {
+                    if (stampArrival && owner != null && !incognito.of(owner)) {
                         upsertNovelHistory.await(NovelHistoryUpdate(chapterId, arrivedAt, 0L))
                     }
                     reached?.let { orderResolver.downloadAhead(it, chapterId, downloadManagerProvider()) }

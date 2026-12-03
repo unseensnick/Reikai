@@ -29,7 +29,7 @@ import kotlin.time.Instant
 class DeleteNovelChaptersBehindReaderTest {
 
     private val order = listOf(1L, 2L, 3L, 4L, 5L)
-    private val publicSource = ChapterIncognito(sourceOf = { null }, isIncognito = { false })
+    private val publicSource = ChapterIncognito(privateAtStart = false, sourceOf = { null }, isIncognito = { false })
 
     private fun chapter(id: Long, read: Boolean = true) = NovelChapter(
         id = id,
