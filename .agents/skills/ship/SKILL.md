@@ -17,7 +17,7 @@ allowed-tools:
   - Agent
 ---
 
-Ship the current changes through commit, push, and PR creation. Confirm with the user before each step using the AskUserQuestion tool.
+Ship the current changes through commit, push, and PR creation. Use Codex's user-input tool to get the owner's approval before each step.
 
 ## Step 1: Scan
 

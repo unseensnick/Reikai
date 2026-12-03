@@ -7,7 +7,7 @@ allowed-tools:
   - Bash(git *)
 ---
 
-Tighten the file(s) at `$ARGUMENTS` so a maintainer or contributor skimming them learns the same things in less time, with no vital info lost. **This skill always enters plan mode before editing.** It never deletes content silently.
+Tighten the file(s) at `$ARGUMENTS` so a maintainer or contributor skimming them learns the same things in less time, with no vital info lost. **Get approval for the plan before editing.** It never deletes content silently.
 
 ## When to use this
 
@@ -31,7 +31,7 @@ Reject the run early if any of these apply:
 
 - The path points inside a released CHANGELOG section. Tell the user; suggest pointing at the `[Unreleased]` block instead.
 - The path is a code file but the user didn't explicitly ask for comments/KDoc tightening. Ask before touching code.
-- The path is a generated file, vendored copy, or `refs/yokai/` (read-only reference clone, never edit).
+- The path is a generated file, vendored copy, or `../refs/yokai/` (read-only reference clone, never edit).
 
 Pull `git log -10 -- <path>` for each target. If a file was just rewritten in the last few commits, ask the user whether it's really stale or just unfamiliar; tightening a freshly-written doc is often premature.
 
@@ -55,21 +55,19 @@ Keep a running tally per class. The plan in Step 3 cites these counts so the use
 
 ## Step 3: Plan before editing
 
-Use `EnterPlanMode`. The plan structure:
+Present this plan to the owner for approval:
 
 1. **Scope**: file(s) targeted, total lines / paragraphs in scope, the motivating reason (one sentence). If a directory, list every file you'll touch and the per-file delta.
 2. **Tally**: counts per classification from Step 2. Example: `Vital, verbose: 6 paragraphs → tighten. Journey: 2 paragraphs → cut. WHAT comment: 3 → cut. Redundant: 1 → link to <canonical>. Stale: 1 → confirm before cut.`
 3. **Before / after per change**: for non-trivial edits, show the original prose and the proposed rewrite side by side. Trivial cuts (a single sentence, a dead TODO) can be listed without diff.
-4. **Open questions**: anything ambiguous. Examples: "This paragraph documents an edge case I can't reproduce from current code; cut it, keep it, or verify first?" Use `AskUserQuestion` for these before exiting plan mode.
+4. **Open questions**: anything ambiguous. Examples: "This paragraph documents an edge case I can't reproduce from current code; cut it, keep it, or verify first?" Resolve these with the owner's input before editing.
 5. **Out of scope**: explicitly name what you noticed but won't touch (released CHANGELOG entries, code-level refactors, files outside the user's path).
-
-Call `ExitPlanMode` after the user approves.
 
 ## Step 4: Apply
 
 After approval:
 
-- Edit with `Edit` (not `Write` for partial changes). One logical change per edit; do not batch unrelated tightenings into a single `replace_all`.
+- Patch the approved passages one file at a time. Keep unrelated passages intact.
 - Re-read the file when done. If the tightened version reads worse than the original (lost continuity, broken markdown, orphaned anchor), revert that specific edit and re-plan.
 - Run a quick sanity grep for any references the file used to make that other files relied on. Example: if you cut a heading that other docs linked to, those links are now broken.
 
@@ -93,12 +91,11 @@ Do NOT commit. This skill stops short of committing; the owner reviews the resul
 
 - Never silently delete. Every cut shows up in the plan, classified.
 - Never touch a released CHANGELOG entry. `[Unreleased]` is fair game; everything below is history.
-- Never edit `refs/yokai/`, `refs/tachiyomi-extension/`, or any vendored copy.
+- Never edit `../refs/yokai/`, `../refs/tachiyomi-extension/`, or any vendored copy.
 - Never widen scope mid-run. If the file in scope references a sibling that also needs tightening, surface it as a follow-up; do not pull it in.
 - Vital info is sacred. If you can't tell whether a sentence is vital, ask the user; do not cut on a hunch.
 - WHY not WHAT, every time. A comment that restates the code is dead weight; a comment that explains why the obvious approach was rejected is gold.
 - Module-boundary KDoc (public APIs of `source-api`, repository interfaces) gets more room than internal helpers. Don't over-trim documentation that serves as the public contract.
 - No em dashes in the rewritten prose. Commas, parentheses, periods, colons.
 - No AI watermarks anywhere.
-- One file per Edit call when feasible; do not batch unrelated tightenings.
 - If the file is shorter than ~50 lines and the user invokes the skill anyway, push back once: small files rarely need a tightening pass.

@@ -11,7 +11,7 @@ allowed-tools:
 
 ## Running this as Codex
 
-Codex has no `Agent` tool, so read each `Agent` call below as one of your own subagents where delegation is available, or as a sequential pass over that area where it is not. The area cap (about 40 files or 6k lines) binds either way: a pass that would exceed it is split. Skeptics stay separate from finders: a fresh subagent, or a fresh pass that sees only the claims and their citations, never the finder's report. `model: "opus"` means your strongest model.
+Use Codex subagents where available and sequential passes otherwise. Split each area at about 40 files or 6,000 lines. Give each skeptic only the claims, citations, and deferred list. Follow the model mapping in [AGENTS.md](../../../AGENTS.md).
 
 Investigate the task described by `$ARGUMENTS` deeply enough that the resulting plan cannot contain hallucinated functions, stale memories, or assumed framework behavior. Output is a findings report **and the plan that follows from it**. **This skill never edits files and never writes code**: it proposes, the owner approves, implementation is a separate step.
 
@@ -25,13 +25,13 @@ These are the behavior on every invocation. The owner should never have to prepe
 - **Completeness.** Keep investigating until every unknown is resolved. Do not stop at the first coherent story, and do not fill a gap with an assumption to finish the report.
 - **Open questions get asked, not guessed.** Anything that cannot be settled from the code becomes an explicit numbered question, answered before implementation starts.
 - **Adversarial verification is mandatory.** Re-read the claims that would most distort the plan if wrong, including claims from `Handoff.md`, plan docs, memories, and subagent findings.
-- **Output format** follows [.claude/rules/plan-output.md](../../rules/plan-output.md).
+- **Output format** follows [.claude/rules/plan-output.md](../../../.claude/rules/plan-output.md).
 
 ## When to use this
 
 Use `/scout` for non-trivial work where shallow context is expensive:
 
-- Porting an upstream change from Mihon (`refs/mihon/`), or a Reikai feature from the `design/library-compose` branch (the old Yōkai base) re-typed onto Mihon's models.
+- Porting an upstream change from Mihon (`../refs/mihon/`), or a Reikai feature from the `design/library-compose` branch (the old Yōkai base) re-typed onto Mihon's models.
 - Adding or reworking a Compose screen and its route in an unfamiliar area.
 - Touching cross-cutting infrastructure (DI modules, preferences, theme bridges, coroutine helpers).
 - Working in modules the recent session hasn't touched.
@@ -52,7 +52,7 @@ If the user invokes it for trivial work, push back once and ask if they really n
 
 Echo the task you parsed from `$ARGUMENTS` in one sentence so the user can correct misreadings before you spend agent tokens.
 
-If the task is vague (`"library stuff"`, `"fix settings"`), use `AskUserQuestion` to narrow:
+If the task is vague (`"library stuff"`, `"fix settings"`), ask the owner to narrow it:
 
 - Which screen / module / surface?
 - Port from upstream, add or rework a screen, a content-layer takeover, fix a behavior, or add a new feature?
@@ -83,12 +83,12 @@ Decide which of these areas the task touches. Skip the ones that don't apply, br
 | Area | When relevant | What to brief |
 |---|---|---|
 | Current Reikai code | Always | Target files, callers, callees, related ViewModel, tests. |
-| Reference source | Ports, parity checks | Upstream port: the matching Mihon file(s) + history (`git -C refs/mihon log -- <path>`). If the Mihon file has no local counterpart, check `docs/dev/off-path-manifest.md`: a deleted-and-manifested file's change lands in its Reikai twin instead. Reikai-feature port: the Yōkai-era source on `design/library-compose`. API differences from current code. |
+| Reference source | Ports, parity checks | Upstream port: the matching Mihon file(s) + history (`git -C ../refs/mihon log -- <path>`). If the Mihon file has no local counterpart, check `docs/dev/off-path-manifest.md`: a deleted-and-manifested file's change lands in its Reikai twin instead. Reikai-feature port: the Yōkai-era source on `design/library-compose`. API differences from current code. |
 | Framework bridges | Theme, Compose, Navigation 3, DI | The relevant layer (e.g., a route's entry lifecycle, `PreferenceStore`, the Metro graph). Specifically: what's mapped, what isn't, what falls through. |
-| Existing helpers (DRY) | Always | For every symbol the plan may add, the existing equivalent (`file:line`) or the searches run: name stem, receiver and return type, the rule it encodes, across all modules, the `reikai/domain/**` kernels and `refs/mihon`. |
+| Existing helpers (DRY) | Always | For every symbol the plan may add, the existing equivalent (`file:line`) or the searches run: name stem, receiver and return type, the rule it encodes, across all modules, the `reikai/domain/**` kernels and `../refs/mihon`. |
 | Test coverage | Behavior changes, refactors | What's tested, what isn't, which test class to extend. |
 
-For each area, spawn one `Agent` call with `subagent_type: Explore` (read-only is enough). Run them in parallel in a single message.
+Start one read-only explorer per area before waiting for findings.
 
 **Keep every agent's area small enough to read without compacting.** An agent that fills its context compacts and loses what it read first, so an area is about 40 files or 6k lines at most; split a bigger one by subdirectory or by data flow rather than handing one agent the lot. Size areas on the main thread with a cheap `Glob` or `wc -l` before spawning.
 
@@ -105,7 +105,7 @@ Brief each as a smart colleague who hasn't seen this conversation:
 
 Explore agents locate and summarize; they do not verify. Verification runs in skeptic agents rather than on the main thread, so the main context holds verdicts instead of re-read files.
 
-Pick the claims that would most distort the plan if wrong (the load-bearing ones, the surprising ones, every "X doesn't exist" and "nothing calls X"), plus any load-bearing claim carried in from `Handoff.md`, a plan doc or a memory. Group them by area, at most five per skeptic, and spawn the skeptics in parallel in one message, each `subagent_type: general-purpose` with `model: "opus"`. A skeptic gets only its claims, their citations and the deferred list, never the finder's whole report, and is told:
+Pick the claims that would most distort the plan if wrong (the load-bearing ones, the surprising ones, every "X doesn't exist" and "nothing calls X"), plus any load-bearing claim carried in from `Handoff.md`, a plan doc or a memory. Group them by area, at most five per skeptic, and start independent skeptics in parallel using the strongest available model. A skeptic gets only its claims, their citations and the deferred list, never the finder's whole report, and is told:
 
 - Try to refute each claim, defaulting to refuted when the code does not plainly support it. Read the cited lines, their callers and callees, and run a read-only command (a whole-tree grep, `git log`, `git show`) wherever one can settle it; a search that returns zero is re-run another way before it is believed.
 - Return per claim: `holds` or `refuted`, a one-line reason, and the `file:line` it rests on. Under about 300 words in all.
@@ -121,7 +121,7 @@ Claims inherited from `Handoff.md`, plan docs and memories go to the skeptics on
 
 ## Step 5: Synthesize the report and the plan
 
-Into the conversation, not a file unless asked, in the structure defined by [.claude/rules/plan-output.md](../../rules/plan-output.md): headline, findings graded High / Medium / Low, stale docs, the plan, open questions.
+Into the conversation, not a file unless asked, in the structure defined by [.claude/rules/plan-output.md](../../../.claude/rules/plan-output.md): headline, findings graded High / Medium / Low, stale docs, the plan, open questions.
 
 The findings still carry the areas from Step 3, now graded by importance rather than grouped by area: what current code does, how the reference source differs, which framework bridge constrains the approach, which existing helper the plan should reuse instead of inventing one, and what the tests cover.
 
@@ -140,15 +140,15 @@ End with one of:
 2. **"Open questions block implementation."** The blocking ones from the last section, asked plainly.
 3. **"Investigation incomplete."** Name what is still unchecked and ask whether to spawn more agents or proceed with the gap documented.
 
-Then stop. Do not start editing and do not call `EnterPlanMode`. The owner answers the open questions, approves the plan, and implementation follows as a separate step.
+Hand the plan to the owner. Implementation starts after the owner answers blocking questions and approves the plan.
 
 ## Rules
 
-- This skill proposes a plan but never edits files, never writes code, and never calls `EnterPlanMode`.
+- Keep this skill read-only.
 - Every claim cites `file:line` from current code. Memory, Handoff and plan-doc claims are hypotheses until cited from current code.
 - If a memory or Handoff is stale, surface it; let the user decide whether to prune.
 - Never fill an unresolved gap with an assumption. Investigate it or surface it as an open question.
-- Cap each subagent at ~500 words. Output follows [.claude/rules/plan-output.md](../../rules/plan-output.md), including its word cap; a bigger task needs decomposition, not a longer report.
+- Cap each subagent at ~500 words. Output follows [.claude/rules/plan-output.md](../../../.claude/rules/plan-output.md), including its word cap; a bigger task needs decomposition, not a longer report.
 - No interim narration: one sentence when the agents are spawned, then nothing until the report.
 - No em dashes in the report. Commas, parentheses, periods, colons.
 - No assumptions about framework defaults. If the report relies on a framework behavior, the citation points to the source of that behavior (Compose library, Material3, Navigation 3) or to a project-side test that verifies it.

@@ -3,13 +3,19 @@
 Claude Code and Codex both work in this repository. The project's rules are written once, for both:
 
 - **[CLAUDE.md](CLAUDE.md)** is the entry point. Read it first and follow it as if it were this file.
-- **[.claude/rules/](.claude/rules/)** holds the binding rules it links to. Read every file there before your
-  first change: `architecture.md`, `content-layer.md`, `code-quality.md`, `testing.md`, `workflow.md`,
-  `performance.md`, `screen-conventions.md`, `database.md`, `security.md`, `plan-output.md`,
-  `prose-style.md`, `roadmap-plans.md` and `tool-output.md`.
+- **[.claude/rules/](.claude/rules/)** holds the binding rules. Read unscoped rules at the start of
+  the session. For scoped rules, use the `paths` in the first front matter block and read each rule
+  when investigating, planning or changing matching files. This includes
+  [versioning.md](.claude/rules/versioning.md) for app version changes and migrations.
 
 Where this file and those disagree, those win: they are the source of truth, and this file only adds
 what Claude gets from its own tooling and Codex does not.
+
+Use Codex's planning and user-input tools for Claude's plan mode and questions. When the shared
+instructions call for Sonnet lookups, use a fast available model. For Opus skeptics and deep-audit
+finders, use the strongest available model. Keep the shared approval and independent-review steps.
+Reference clones are read-only siblings under `../refs/`. See
+[Reference clones](docs/dev/feature-ports.md#reference-clones) for what each clone is for.
 
 ## What Claude's hooks enforce, which you follow by hand
 
@@ -20,6 +26,10 @@ support a hook's "ask" decision, so what Claude Code asks about runs unprompted 
 `.claude/settings.json` and content that looks like a secret. Those, and everything below, are on you
 whether or not a hook fires. The git hooks in `.githooks/` (commit message and pre-commit checks) run
 for every agent, since git runs them; never bypass them (`--no-verify` is forbidden).
+
+Claude's format-on-save and reuse nudges expect Claude edit payloads. In Codex, follow the project's
+[formatting instructions](CLAUDE.md#build) and run the
+[reuse search](.claude/rules/code-quality.md#coding-principles-project-wide) before adding Kotlin declarations.
 
 `.codex/config.toml` is per machine (its sandbox roots, JDK and Gradle paths) and stays untracked.
 

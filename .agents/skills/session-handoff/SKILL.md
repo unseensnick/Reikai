@@ -19,7 +19,7 @@ Write the handoff and bring the durable records in line with it, so the next ses
 1. **Rewrite `Handoff.md`** to the structure below.
 2. **Update `ROADMAP.md`**: close out what shipped, add what this session surfaced, re-scope what changed.
 3. **Update dependent docs** that this session's work contradicts or completes (the set is listed under "The doc set").
-4. **Sync the memory store and the handoff copy**, then commit and push the memories repo.
+4. **Sync the memory store and the handoff copy** in the shared memories repo. Get explicit approval before pushing.
 
 `$ARGUMENTS`, when present, narrows that scope (for example "handoff only", "skip the roadmap"). It never widens it. An unrecognized argument is a scope hint, not a topic: still do the full sweep, biased toward what it names.
 
@@ -55,7 +55,7 @@ Reikai keeps its durable record in several places, each with a different job. Up
 | File | Holds | Convention |
 |---|---|---|
 | `Handoff.md` (root) | Session state | **Gitignored. Edit on disk, never `git add` it.** |
-| `../reikai-Codex-memories/handoff/Handoff.md` | The synced copy | Must be written too, then committed and pushed in that repo |
+| `../reikai-claude-memories/handoff/Handoff.md` | The synced copy | Write and commit the copy there. Push only with the owner's explicit approval. |
 | `ROADMAP.md` | Forward backlog only | One-line items, size tag, area grouping, never a log of what shipped |
 | `docs/dev/subsystems/*.md` | How each area works now | Rewritten in place, never appended to; no dates, SHAs or Status section |
 | `docs/dev/plans/*.md` | Design still in flight | Goal / Why / Approach / Key files / Open questions / Decisions; folded into its subsystem doc and deleted once it lands |
@@ -68,8 +68,8 @@ Reikai keeps its durable record in several places, each with a different job. Up
 
 ## Step 4: Sync and verify
 
-1. Copy `Handoff.md` to `../reikai-Codex-memories/handoff/Handoff.md`.
-2. Commit and push the memories repo (its own git repo, `main`). Memory writes do not sync without this.
+1. Copy `Handoff.md` to `../reikai-claude-memories/handoff/Handoff.md`.
+2. Commit in the memories repo, which uses its own `main`. Push only with the owner's explicit approval.
 3. Commit tracked app-repo doc changes (`ROADMAP.md`, subsystem docs, plans, CHANGELOG) with a `docs(...)` subject. `Handoff.md` is never in that commit.
 4. Report the final branch state so the owner knows whether anything is left to push.
 

@@ -34,7 +34,7 @@ Run `git diff --name-only` for changed files. Read each, grep for related patter
 
 ## Compose and screen conventions
 
-Screen conventions live in `.Codex/rules/screen-conventions.md`; the ones worth flagging in a diff:
+Screen conventions live in `.claude/rules/screen-conventions.md`; the ones worth flagging in a diff:
 
 - Any DI resolution, or a `PreferenceStore` / `*Preferences` read, inside a `@Composable` body. A hoisted `remember { context.appGraph }` at the top is the sanctioned shape.
 - Business logic, repository calls, or load-state branching inline in a composable instead of the ViewModel / `LaunchedEffect`.
@@ -54,7 +54,7 @@ Screen conventions live in `.Codex/rules/screen-conventions.md`; the ones worth 
 ## Reuse and write-once
 
 - For every new function, class, extension or composable in the diff, grep the whole tree (not just the diff) for an existing equivalent by name stem, receiver and return type. A duplicate is a finding: name the existing symbol at file:line.
-- A rule added or changed for one content type, with no matching change for the other and no cited mechanism (the write-once rule in `.Codex/rules/content-layer.md`).
+- A rule added or changed for one content type, with no matching change for the other and no cited mechanism (the write-once rule in `.claude/rules/content-layer.md`).
 - A new `twin of` / `mirrors` comment that names no pin. The fixed spelling is `twin of X, pinned by Y` or `twin of X, type only`.
 - A private upstream helper copied instead of shared.
 - A commit adding a non-private top-level declaration under `reikai/` or `exh/` without a `Reuse:` footer.
@@ -68,7 +68,7 @@ Screen conventions live in `.Codex/rules/screen-conventions.md`; the ones worth 
 ## Tests
 
 - Changed behavior without a corresponding test change, where the logic is pure enough to test (`:domain` especially).
-- Tests asserting mock call counts where output values would do (see `.Codex/rules/testing.md`).
+- Tests asserting mock call counts where output values would do (see `.claude/rules/testing.md`).
 - `runBlocking` in tests instead of `runTest`, outside `app/src/androidTest` (owner-ruled exemption, testing.md).
 
 ## What NOT to flag

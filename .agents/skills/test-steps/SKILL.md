@@ -87,4 +87,4 @@ Put `⚑` on a step title when it covers a known regression, a fix made this ses
 - **No progress log.** Do the reachability reads silently; the output is the script, not the investigation.
 - **The owner runs it, not you.** Never report a step as passed or failed. Hand over the script and stop.
 - Cite nothing in the output. The `file:line` reads happen in Step 0 to decide what is reachable; they do not belong in a checklist the owner ticks on a phone.
-- **Write the step and outcome lines like a human**, per [.claude/rules/prose-style.md](../../rules/prose-style.md): plain verbs, no inflated stakes, no trailing "-ing" significance clauses, no em dashes. An outcome reads "range between them selects", not "the range is selected, ensuring correct behaviour".
+- **Write the step and outcome lines like a human**, per [.claude/rules/prose-style.md](../../../.claude/rules/prose-style.md): plain verbs, no inflated stakes, no trailing "-ing" significance clauses, no em dashes. An outcome reads "range between them selects", not "the range is selected, ensuring correct behaviour".

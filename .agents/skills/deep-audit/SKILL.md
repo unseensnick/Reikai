@@ -1,6 +1,6 @@
 ---
 name: deep-audit
-description: Read-only, many-agent audit of a whole range of work (default the current branch against main) for bugs, misconfiguration, missing wiring, dead code, duplicated code, rule violations and manga/novel drift. Runs a Workflow that slices the range, points fourteen lenses at it (including two-ends tracing, where independent agents start at the write side and the read side of one value and a third compares them), refutes high and medium findings before they count, and reports. A --quick mode reads the same range with far fewer agents and verifies only high findings. Never edits code; it reports, and fixing is a separate step. Use when the user asks for a broad audit, a pre-release audit, or "check that all the changes work together". With --against <ref>, audits a ported feature for behavioural parity with the reference it came from (the Yōkai branch, Komikku, Tsundoku). NOT for one diff (/pr-review).
+description: Read-only, many-agent audit of a whole range of work (default the current branch against main) for bugs, misconfiguration, missing wiring, dead code, duplicated code, rule violations and manga/novel drift. Uses the shared workflow prompts to slice the range and apply fourteen lenses (including two-ends tracing, where independent agents start at the write side and the read side of one value and a third compares them), refutes high and medium findings before they count, and reports. A --quick mode reads the same range with far fewer agents and verifies only high findings. Never edits code; it reports, and fixing is a separate step. Use when the user asks for a broad audit, a pre-release audit, or "check that all the changes work together". With --against <ref>, audits a ported feature for behavioural parity with the reference it came from (the Yōkai branch, Komikku, Tsundoku). NOT for one diff (/pr-review).
 argument-hint: "[<rev>..<rev> | <path> | <surface>] [--quick] [--lenses a,b] [--against <ref>] [--mutate] [--yes]"
 disable-model-invocation: false
 allowed-tools:
@@ -13,7 +13,7 @@ allowed-tools:
 
 ## Running this as Codex
 
-Codex has no `Workflow` tool, so [deep-audit.workflow.js](deep-audit.workflow.js) cannot run here; read it as the prompt reference for each stage (the lens briefs, the map asks, the verdict rules). Run the stages as bounded subagent batches where delegation is available, or as sequential passes where it is not, one slice per pass. Verification stays separate from finding: each skeptic sees only the findings it checks. There is no cached replay, so a run that dies part-way resumes by hand from the stage it reached.
+Use [deep-audit.workflow.js](deep-audit.workflow.js) for each stage's lens briefs, map questions, and verdict rules. Run the stages in bounded subagent batches, or one slice per pass when working alone. Give each skeptic only the findings it checks. If interrupted, resume manually from the last completed stage.
 
 Audit a whole range of Reikai work with many agents, verify every finding adversarially, and report.
 **This skill writes one file, the ledger (`ledger.jsonl`), and nothing else.** It never edits code, never fixes, never
@@ -25,10 +25,8 @@ This one is broad on purpose, and the map step shows what it will cost before an
 A full run on a large range is a large share of a week's quota (one run over 674 files used more than
 80M tokens before the cost fixes), so reach for `--quick` unless the owner asks for full depth.
 
-The engine is [deep-audit.workflow.js](deep-audit.workflow.js), run through the `Workflow` tool with
-`scriptPath`. Invoking this skill is the opt-in to multi-agent orchestration. A default run spawns far
-more agents than the session's workflow-size guideline (about 15); if the owner wants that guideline
-raised to match, it is "Dynamic workflow size" in the app's config.
+Invoking this skill is the opt-in to multi-agent orchestration. Batch the work within the session's
+available agent slots.
 
 ## Arguments
 
@@ -122,10 +120,8 @@ their surface themselves; don't inline those docs.
 
 ## Step 2: Map, then stop for approval
 
-```
-Workflow({ scriptPath: "<repo root>/.agents/skills/deep-audit/deep-audit.workflow.js",
-           args: { mode: "map", quick, base, head, pathFilter, lenses, ground, against } })
-```
+Use the workflow script's `map` stage as the briefing reference. Pass the selected range, mode,
+path filter, lenses, high-risk ground and parity reference to the mapping agents.
 
 Four agents build the map (quick: one agent doing all four parts): slices (code, docs, tests) tagged by
 what they touch, up to six write/read pairs ranked by risk (quick: five), the fix commits plus the
@@ -142,12 +138,7 @@ cheap point to fix it.
 
 ## Step 3: Audit
 
-```
-Workflow({ scriptPath: "<same>", args: { mode: "audit", quick, base, head, pathFilter, lenses, ground, against, mutate, map } })
-```
-
-It runs in the background; wait for the completion notification. What the script does, so the report
-can explain it:
+Use the workflow script's `audit` stage as the briefing reference. Run the approved map in this order:
 
 1. **Find.** Every lens over its targets, in parallel, at medium effort.
 2. **Verify.** Findings on the same file within three lines merge (lenses overlap), then skeptics told to
@@ -162,12 +153,9 @@ can explain it:
    says so.
 4. **Mutate**, only with `--mutate`.
 
-If the run dies part-way, resume it with `resumeFromRunId` and the same args. Finished agents replay
-from cache.
-
 ## Step 4: Report
 
-In the conversation, in the structure of [plan-output.md](../../rules/plan-output.md): headline,
+In the conversation, in the structure of [plan-output.md](../../../.claude/rules/plan-output.md): headline,
 findings graded High / Medium / Low, stale docs, open questions. There is no plan section, since this is
 an audit. The 700-word cap is waived for the findings list only, because a range audit's length scales
 with its range. Everything around the list stays dense.
