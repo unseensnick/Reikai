@@ -5,11 +5,14 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
@@ -111,6 +114,40 @@ class ExtensionUpdateRunTest {
         started shouldContainExactly listOf("c")
         run.progress.value shouldBe null
         tasks.running.value.keys.shouldBeEmpty()
+    }
+
+    @Test
+    fun `restarting twice waits for the first update to finish cancelling`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val run = run()
+        val first = ExtensionUpdateTask(
+            key = "a",
+            sources = emptySet(),
+            install = {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { gate.await() }
+                }
+            },
+            cancel = { cancelled += "a" },
+        )
+        run.start(listOf(first))
+        runCurrent()
+        run.cancelAll()
+        run.start(listOf(task("a")))
+        runCurrent()
+        run.cancelAll()
+        run.start(listOf(task("a")))
+        runCurrent()
+        val startedDuringCleanup = started.toList()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        startedDuringCleanup.shouldBeEmpty()
+        cancelled shouldContainExactly listOf("a")
+        started shouldContainExactly listOf("a")
+        run.progress.value shouldBe null
     }
 
     @Test

@@ -89,7 +89,7 @@ class ApkExtensionsProvider(private val model: ExtensionsViewModel) : Extensions
 
     override fun updateTasks(rows: List<BrowseExtensionRow>) =
         rows.mapNotNull { (it.payload as? ExtensionUiModel.Item)?.extension as? Extension.Installed }
-            .map(model::updateTask)
+            .mapNotNull(model::updateTask)
 }
 
 /**

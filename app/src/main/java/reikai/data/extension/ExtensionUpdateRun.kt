@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import logcat.LogPriority
@@ -65,16 +67,17 @@ class ExtensionUpdateRun(
     private val lock = Any()
     private val pending = mutableListOf<ExtensionUpdateTask>()
     private val unfinished = mutableMapOf<String, ExtensionUpdateTask>()
+    private val active = mutableMapOf<String, Job>()
     private var running = false
-    private var inFlight = 0
     private var job: Job? = null
+    private var runner: Job? = null
 
     // Wakes a run waiting for work: an update added or one finished.
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
     /** Adds [tasks] to the run, starting one if none is going; an update already in the run is not added twice. */
     fun start(tasks: List<ExtensionUpdateTask>): Unit = synchronized(lock) {
-        val fresh = tasks.distinctBy { it.key }.filter { it.key !in unfinished }
+        val fresh = tasks.distinctBy { it.key }.filter { it.key !in unfinished && (!running || it.key !in active) }
         if (fresh.isEmpty()) return
         pending += fresh
         fresh.forEach { unfinished[it.key] = it }
@@ -86,30 +89,45 @@ class ExtensionUpdateRun(
         wakeups.trySend(Unit)
         if (!running) {
             running = true
-            // The previous run's last cleanup (the banner entry) finishes before this one registers its own.
-            val previous = job
-            job = scope.launch {
+            // Wait for the last job that actually ran. A cancelled waiter can end while that job is still cleaning up.
+            val previous = runner
+            val next = scope.launch(start = CoroutineStart.LAZY) {
                 previous?.join()
+                val self = currentCoroutineContext()[Job]
+                synchronized(lock) {
+                    if (!running || job !== self) return@launch
+                    runner = self
+                }
                 run()
             }
+            job = next
+            val _ = next.start()
         }
     }
 
-    fun cancelAll() {
-        val started = synchronized(lock) {
-            job?.cancel()
-            running = false
-            // Only one that started has anything outside its coroutine to cancel; calling cancel on one that never
-            // did would cut off a single install the user started of the same extension.
-            val started = unfinished.values.filter { it !in pending }
-            pending.clear()
-            unfinished.clear()
-            steps.value = emptyMap()
-            progress.value = null
-            started
-        }
-        started.forEach { it.cancel() }
+    /** True when the run owns [key], including an active cancellation that is still finishing. */
+    fun cancel(key: String): Boolean = synchronized(lock) {
+        val task = unfinished.remove(key) ?: return@synchronized key in active
+        pending.remove(task)
+        steps.update { it - key }
+        progress.update { it?.copy(total = it.total - 1, remaining = null) }
+        report()
+        active[key]?.cancel()
+        wakeups.trySend(Unit)
+        true
     }
+
+    fun cancelAll() = synchronized(lock) {
+        job?.cancel()
+        running = false
+        pending.clear()
+        unfinished.clear()
+        steps.value = emptyMap()
+        progress.value = null
+    }
+
+    /** Keep the package reserved until the old installer queue has been cleared. */
+    fun owns(key: String): Boolean = synchronized(lock) { key in unfinished || key in active }
 
     /** Clears [key]'s error from an earlier run, so a single install of it shows its own progress. */
     fun clearError(key: String) = synchronized(lock) {
@@ -134,11 +152,7 @@ class ExtensionUpdateRun(
     }
 
     private suspend fun runQueue(self: Job?) {
-        synchronized(lock) {
-            // A child cancelled before it ran never reached its decrement; the last run's job has ended by now.
-            inFlight = 0
-            report()
-        }
+        synchronized(lock) { report() }
         val uses = try {
             librarySeries.bySource()
         } catch (e: CancellationException) {
@@ -157,27 +171,32 @@ class ExtensionUpdateRun(
                 // its launch would never run, leaving the update marked unfinished for good.
                 val next = synchronized(lock) {
                     if (job !== self) return@synchronized null
-                    pending.maxByOrNull { task -> task.sources.sumOf { uses[it] ?: 0L } }
-                        ?.also { pending.remove(it) }
-                        ?.also { inFlight++ }
-                }
-                if (next != null) {
-                    launch {
-                        try {
-                            finish(next, install(next), started.elapsedNow())
-                        } finally {
-                            synchronized(lock) { inFlight-- }
+                    val task = pending.maxByOrNull { it.sources.sumOf { source -> uses[source] ?: 0L } }
+                        ?: return@synchronized null
+                    pending.remove(task)
+                    launch(start = CoroutineStart.LAZY) {
+                        finish(task, install(task), started.elapsedNow())
+                    }.also { child ->
+                        active[task.key] = child
+                        // A child cancelled before launch still owes its slot back.
+                        child.invokeOnCompletion {
+                            synchronized(lock) {
+                                if (active[task.key] === child) active.remove(task.key)
+                            }
                             slots.release()
                             wakeups.trySend(Unit)
                         }
                     }
+                }
+                if (next != null) {
+                    val _ = next.start()
                     continue
                 }
                 slots.release()
                 // Nothing left to start: the run ends once nothing is in flight either, and otherwise waits for an
                 // update to be added or one to finish. Decided under the lock, so start() sees the end it causes.
                 val ended = synchronized(lock) {
-                    (pending.isEmpty() && inFlight == 0).also { if (it) end() }
+                    job !== self || (pending.isEmpty() && active.isEmpty()).also { if (it) end() }
                 }
                 if (ended) break
                 wakeups.receive()
@@ -210,6 +229,13 @@ class ExtensionUpdateRun(
         // A plugin's key is its URL, whose query can carry a token.
         logcat(LogPriority.ERROR, e) { "Extension update failed: ${loggableUrl(task.key)}" }
         InstallStep.Error.from(e)
+    } finally {
+        // Once the collector stops, it can no longer enqueue an install after this cleanup.
+        if (!currentCoroutineContext().isActive) {
+            runCatching { task.cancel() }.onFailure {
+                logcat(LogPriority.WARN, it) { "Extension update cancellation failed: ${loggableUrl(task.key)}" }
+            }
+        }
     }
 
     private fun finish(task: ExtensionUpdateTask, end: InstallStep, elapsed: Duration) = synchronized(lock) {

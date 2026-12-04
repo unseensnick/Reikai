@@ -445,6 +445,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
+- **Cancelling an extension update no longer lets it install anyway when its store listing was still loading.**
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Browse -> Extensions now says so when the extension language list fails to load (from Mihon).**
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**

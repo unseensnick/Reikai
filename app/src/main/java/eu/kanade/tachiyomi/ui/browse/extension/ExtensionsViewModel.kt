@@ -13,7 +13,10 @@ import eu.kanade.domain.extension.model.Extensions
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +39,7 @@ import reikai.data.extension.ExtensionUpdateTask
 import reikai.domain.source.SourceKey
 import reikai.novel.source.novelSourceId
 import tachiyomi.core.common.util.lang.launchIO
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -92,22 +96,44 @@ class ExtensionsViewModel(
         viewModelScope.launchIO { findAvailableExtensions() }
     }
 
-    fun installExtension(extension: Extension.Available) {
-        updateRun.clearError(extension.pkgName) // RK: an earlier Update all's error must not cover this install
-        viewModelScope.launchIO {
-            extensionManager.installExtension(extension).collectToInstallUpdate(extension)
-        }
+    // RK -->
+    // Leaving the screen stops the collector without dismissing a system install prompt.
+    private class StandaloneInstallCancelled : CancellationException()
+
+    private val installJobs = ConcurrentHashMap<String, Job>()
+
+    fun installExtension(extension: Extension.Available) = startInstall(extension) {
+        extensionManager.installExtension(extension)
     }
 
-    fun updateExtension(extension: Extension.Installed) {
-        updateRun.clearError(extension.pkgName) // RK: an earlier Update all's error must not cover this update
-        viewModelScope.launchIO {
-            extensionManager.updateExtension(extension).collectToInstallUpdate(extension)
-        }
+    fun updateExtension(extension: Extension.Installed) = startInstall(extension) {
+        extensionManager.updateExtension(extension)
     }
+
+    private fun startInstall(extension: Extension, install: () -> Flow<InstallStep>) {
+        val key = extension.pkgName
+        if (updateRun.owns(key)) return
+        updateRun.clearError(key)
+        val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            install().collectToInstallUpdate(extension)
+        }
+        if (installJobs.putIfAbsent(key, job) != null) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion { cause ->
+            try {
+                if (cause is StandaloneInstallCancelled) extensionManager.cancelInstallUpdateExtension(extension)
+            } finally {
+                installJobs.remove(key, job)
+            }
+        }
+        val _ = job.start()
+    }
+    // RK <--
 
     // RK --> Update all's form of updateExtension, run on the app scope by ExtensionUpdateRun
-    fun updateTask(extension: Extension.Installed) = ExtensionUpdateTask(
+    fun updateTask(extension: Extension.Installed): ExtensionUpdateTask? = ExtensionUpdateTask(
         key = extension.pkgName,
         sources = (extension as? Extension.Loaded)?.sources.orEmpty().mapTo(HashSet()) { source ->
             extension.kind.novelSourceId(source.id)?.let(SourceKey::Novel) ?: SourceKey.Manga(source.id)
@@ -118,11 +144,19 @@ class ExtensionsViewModel(
         },
         // A download already handed to the system installer is queued there, outside this coroutine.
         cancel = { extensionManager.cancelInstallUpdateExtension(extension) },
-    )
+    ).takeUnless { installJobs.containsKey(it.key) }
     // RK <--
 
     fun cancelInstallUpdateExtension(extension: Extension) {
-        extensionManager.cancelInstallUpdateExtension(extension)
+        // RK -->
+        if (updateRun.cancel(extension.pkgName)) return
+        val job = installJobs[extension.pkgName]
+        if (job != null) {
+            job.cancel(StandaloneInstallCancelled())
+        } else {
+            extensionManager.cancelInstallUpdateExtension(extension)
+        }
+        // RK <--
         removeDownloadState(extension)
     }
 
