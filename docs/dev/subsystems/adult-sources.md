@@ -48,7 +48,7 @@ Import entry points: `InterceptActivity` opens a tapped gallery or MangaDex link
 - **Links.** A tapped `mangadex.org` (or `www.`) `/title/`, `/manga/` or `/chapter/` link opens in `InterceptActivity` and imports into the library. `mapUrlToMangaUrl` reads the title id; a chapter link resolves its title through `MangaHandler.getMangaFromChapterId` (the chapter's `manga` relationship) and the reader opens on that chapter when the source's language has it. Several enabled MangaDex languages ask which one to import into, as E-Hentai does.
 - **Tracker search** loads covers through `MangaDexTrackCoverFactory` with the extension's headers and batches the details and rating calls.
 
-`MANGADEX_IDS` (61 language ids) gates the sync and the metadata surfaces; it is a separate gate from the name match that wraps the source, so both must hold.
+`MANGADEX_IDS` (62 language ids, "all" among them) gates the sync and the metadata surfaces; it is a separate gate from the name match that wraps the source, so both must hold.
 
 ### Debug menu
 

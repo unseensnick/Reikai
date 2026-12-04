@@ -82,6 +82,7 @@ val LIBRARY_UPDATE_EXCLUDED_SOURCES = eHentaiSourceIds + PURURIN_SOURCE_ID + NHE
 // matches by source name / package (AndroidSourceManager.toEnhancedSource), not by this set; these
 // ids gate the follows sync and keep MangaDex out of the gallery-source dedup rule.
 val MANGADEX_IDS = setOf(
+    6404943692147160087, // all
     2499283573021220255, // en
     4638673959522768501, // af
     987803387023224960, // sq
