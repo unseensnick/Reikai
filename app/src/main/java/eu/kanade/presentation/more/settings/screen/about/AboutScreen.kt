@@ -47,6 +47,7 @@ import mihon.core.navigation.NewUpdateRoute
 import mihon.core.navigation.OpenSourceLicensesRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Public
+import mihon.icons.simpleicons.Discord
 import mihon.icons.simpleicons.Github
 import mihon.icons.simpleicons.SimpleIcons
 import tachiyomi.core.common.Constants
@@ -145,7 +146,7 @@ data object AboutScreen : SearchableSettings {
                     ),
                 ),
             ),
-            // RK: Reikai has no socials or Discord; the site and the source repo are the whole list.
+            // RK: Reikai has no socials; the site, its Discord server and the source repo are the whole list.
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_links),
                 preferenceItems = listOf(
@@ -165,6 +166,11 @@ data object AboutScreen : SearchableSettings {
                                 label = stringResource(MR.strings.website),
                                 icon = MaterialSymbols.Rounded.Public,
                                 url = Constants.URL_SITE,
+                            )
+                            LinkIcon(
+                                label = "Discord",
+                                icon = SimpleIcons.Discord,
+                                url = Constants.URL_DISCORD,
                             )
                             LinkIcon(
                                 label = "GitHub",

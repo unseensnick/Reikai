@@ -32,7 +32,7 @@ Follow these steps to troubleshoot and find solutions.
 If any of these solutions help, go to [Personalized Issue](#personalized-issue).
 If it is not just you, go to [Widespread Issue](#widespread-issue).
 
-If none of these solutions help, ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a).
+If none of these solutions help, ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a) or on our [Discord server](https://discord.gg/5CRyJeHPmN).
 
 State your app version and the source, series, and chapter with the problem if it is not listed.
 

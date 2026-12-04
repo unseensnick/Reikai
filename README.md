@@ -16,7 +16,7 @@ A free and open source reader for Android, built on Mihon.
 
 *Requires Android 8.0 or higher.*
 
-[![CI](https://github.com/unseensnick/Reikai/actions/workflows/build_check.yml/badge.svg?labelColor=27303D)](https://github.com/unseensnick/Reikai/actions/workflows/build_check.yml) [![License: Apache-2.0](https://img.shields.io/github/license/unseensnick/Reikai?labelColor=27303D&color=0877d2)](/LICENSE)
+[![CI](https://github.com/unseensnick/Reikai/actions/workflows/build_check.yml/badge.svg?labelColor=27303D)](https://github.com/unseensnick/Reikai/actions/workflows/build_check.yml) [![License: Apache-2.0](https://img.shields.io/github/license/unseensnick/Reikai?labelColor=27303D&color=0877d2)](/LICENSE) [![Discord server](https://img.shields.io/badge/Discord-Join-7389D8?labelColor=6A7EC2&logo=discord&logoColor=FFFFFF)](https://discord.gg/5CRyJeHPmN)
 
 <img src="./.github/readme-images/screens.webp" alt="screenshots" />
 
@@ -95,7 +95,7 @@ The core manga experience is Mihon's (Tachiyomi lineage):
 
 This is a personal fork: pull requests are welcome, but a PR may take a while and might not be merged if it doesn't fit the fork's direction. For anything beyond a small fix, raise it first.
 
-**New here? Start at [reikai.app](https://reikai.app).** Still stuck? Ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a).
+**New here? Start at [reikai.app](https://reikai.app).** Still stuck? Ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a) or on the [Discord server](https://discord.gg/5CRyJeHPmN).
 
 <details><summary><strong>Bugs</strong></summary>
 

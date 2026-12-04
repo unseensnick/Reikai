@@ -10,7 +10,7 @@ The questions that come up most about the app itself.
 For how the reading experience works, the rest of this section and the [guides](/docs/guides/getting-started) cover it.
 
 ::: tip Not answered here?
-Ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a).
+Ask in [Q&A](https://github.com/unseensnick/Reikai/discussions/categories/q-a) or on the [Discord server](https://discord.gg/5CRyJeHPmN).
 :::
 
 ## What is Reikai?
@@ -83,7 +83,8 @@ IReader's own repo; any other asks before an extension first loads, as it does f
   device.
 - **Feature idea:** the [Ideas discussion](https://github.com/unseensnick/Reikai/discussions/categories/ideas),
   so it can be talked through first.
-- **Question:** the [Q&A discussion](https://github.com/unseensnick/Reikai/discussions/categories/q-a).
+- **Question:** the [Q&A discussion](https://github.com/unseensnick/Reikai/discussions/categories/q-a),
+  or the [Discord server](https://discord.gg/5CRyJeHPmN).
 
 ## Will my feature request be built?
 

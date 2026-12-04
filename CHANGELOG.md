@@ -406,6 +406,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **More -> About now links to Reikai's Discord server.** The docs site and README link to it too.
 - **More -> About now links to Mihon, the app Reikai is built on (from Tsundoku).** Upstream: tsundoku-otaku/tsundoku#442.
 
 #### Changed

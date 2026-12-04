@@ -6,6 +6,9 @@ contact_links:
   - name: 🙏 Question / how do I...?
     url: https://github.com/unseensnick/Reikai/discussions/new?category=q-a
     about: Ask in Q&A. Check the pinned FAQ first.
+  - name: 💬 Discord server
+    url: https://discord.gg/5CRyJeHPmN
+    about: Chat with other users and ask quick questions.
   - name: ❌ Help with Extensions
     url: https://reikai.app/docs/faq/browse/extensions
     about: For third-party extension questions/issues (out of scope here).

@@ -12,6 +12,7 @@ object Constants {
 
     const val URL_HELP = "$URL_DOCS/guides/troubleshooting/"
     const val URL_HELP_UPCOMING = "$URL_DOCS/faq/updates/upcoming"
+    const val URL_DISCORD = "https://discord.gg/5CRyJeHPmN"
 
     // RK <--
     const val MANGA_EXTRA = "manga"

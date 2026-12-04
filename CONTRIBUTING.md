@@ -10,7 +10,7 @@ Reikai does **not** maintain or fix extensions/sources. Problems with a specific
 
 ## Feature ideas and questions
 
-Open a [Discussion](https://github.com/unseensnick/Reikai/discussions) rather than an issue. Because Reikai is shaped around one person's use, a request might get built as asked, built as a variation that fits the app better, or not built at all, so talking it through first is the most useful path.
+Open a [Discussion](https://github.com/unseensnick/Reikai/discussions) rather than an issue. For a quick question or a chat, join the [Discord server](https://discord.gg/5CRyJeHPmN). Because Reikai is shaped around one person's use, a request might get built as asked, built as a variation that fits the app better, or not built at all, so talking it through first is the most useful path.
 
 ## Code contributions
 
