@@ -2,6 +2,7 @@ package exh.source
 
 import android.net.Uri
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
@@ -17,6 +18,7 @@ import eu.kanade.tachiyomi.source.online.all.NHentai
 import eu.kanade.tachiyomi.source.online.english.EightMuses
 import eu.kanade.tachiyomi.source.online.english.HentaiNexus
 import eu.kanade.tachiyomi.source.online.english.NineHentai
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -26,6 +28,7 @@ import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -140,6 +143,29 @@ class LayeredMangaUpdateTest {
     }
 
     @Test
+    fun `a failed metadata fetch keeps the extension's details and chapters`() = runTest {
+        val updated = refreshDetails(
+            { HentaiFox(it, mockk(relaxed = true)) },
+            "<html></html>",
+            code = 503,
+            fetchChapters = true,
+            extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
+        ) { author = "Circle Name" }
+
+        updated.manga.author shouldBe "Circle Name"
+        updated.chapters.map { it.url } shouldBe listOf("/new")
+    }
+
+    @Test
+    fun `a gallery add still sees a failed metadata fetch, so it can retry`() = runTest {
+        val _ = shouldThrow<HttpException> {
+            withContext(KeepMetadataErrors) {
+                refreshDetails({ HentaiFox(it, mockk(relaxed = true)) }, "<html></html>", code = 503)
+            }
+        }
+    }
+
+    @Test
     fun `Lanraragi reads its metadata from the archive api`() = runTest {
         val requested = mutableListOf<String>()
 
@@ -152,6 +178,7 @@ class LayeredMangaUpdateTest {
         wrap: (HttpSource) -> MetadataSource<*, *>,
         body: String,
         requested: MutableList<String> = mutableListOf(),
+        code: Int = 200,
         fetchDetails: Boolean = true,
         fetchChapters: Boolean = false,
         storedChapters: List<SChapter> = emptyList(),
@@ -165,7 +192,7 @@ class LayeredMangaUpdateTest {
             every { headers } returns Headers.headersOf()
             every { client } returns OkHttpClient.Builder().addInterceptor { chain ->
                 requested += chain.request().url.encodedPath
-                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("OK")
                     .body(body.toResponseBody("text/html".toMediaType())).build()
             }.build()
             every { mangaDetailsRequest(any()) } returns GET("https://example.org/reader?id=$ARCHIVE_ID")

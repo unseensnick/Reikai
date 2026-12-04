@@ -7,7 +7,9 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.UrlImportableSource
 import eu.kanade.tachiyomi.source.online.all.EHentai
+import exh.source.KeepMetadataErrors
 import exh.source.getMainSource
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.merge.ReconcileMergedChapters
@@ -99,8 +101,11 @@ class GalleryAdder(
             )
             // A gallery already grouped with another source has a stored stitch its chapters leave stale.
             manga = reconcileMergedChapters.afterPass {
-                retry(retry) {
-                    updateMangaFromRemote(manga, fetchDetails = true, fetchChapters = true).getOrThrow()
+                // A metadata failure retries here instead of adding the gallery without its tags
+                withContext(KeepMetadataErrors) {
+                    retry(retry) {
+                        updateMangaFromRemote(manga, fetchDetails = true, fetchChapters = true).getOrThrow()
+                    }
                 }.manga
             }
 

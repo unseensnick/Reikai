@@ -4,8 +4,14 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import kotlinx.coroutines.currentCoroutineContext
+import logcat.LogPriority
 import okhttp3.Request
 import okhttp3.Response
+import reikai.util.runCatchingCancellable
+import tachiyomi.core.common.util.system.logcat
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /**
  * A gallery wrapper's update: the extension's own details and chapters, with this source's metadata
@@ -36,6 +42,17 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
             it.title = manga.title
         }
     }
-    val response = client.newCall(detailsRequest(manga)).awaitSuccess()
-    return SMangaUpdate(parseOver(base, response), ownChapters)
+    return runCatchingCancellable {
+        SMangaUpdate(parseOver(base, client.newCall(detailsRequest(manga)).awaitSuccess()), ownChapters)
+    }.getOrElse { e ->
+        // A gallery add retries on its own, so the failure goes to it rather than saving a gallery without tags
+        if (currentCoroutineContext()[KeepMetadataErrors.Key] != null) throw e
+        logcat(LogPriority.WARN, e) { "Gallery metadata failed, keeping the extension's details: ${manga.url}" }
+        SMangaUpdate(base, ownChapters)
+    }
+}
+
+/** Set around a gallery add, so a failed metadata fetch reaches its retry instead of the fallback above. */
+object KeepMetadataErrors : AbstractCoroutineContextElement(Key) {
+    object Key : CoroutineContext.Key<KeepMetadataErrors>
 }
