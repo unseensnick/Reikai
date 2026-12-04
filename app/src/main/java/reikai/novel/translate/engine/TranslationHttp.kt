@@ -1,0 +1,94 @@
+package reikai.novel.translate.engine
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import tachiyomi.core.common.util.lang.withIOContext
+import java.io.IOException
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+
+/**
+ * The one HTTP layer every network engine sends through: one mapping from status to [ErrorCode], one retry rule
+ * (429 and 5xx, backing off, at most [RETRIES] more tries), and pacing per engine, so every caller of one engine
+ * (the reader, the queue, export, browse) is spaced by [spacing] together. Nothing above it retries.
+ */
+class TranslationHttp(
+    private val client: OkHttpClient,
+    private val spacing: () -> Duration,
+    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+) {
+    private val gates = mutableMapOf<Long, Gate>()
+
+    private class Gate {
+        val lock = Mutex()
+        var last: ComparableTimeMark? = null
+    }
+
+    /** [request]'s body, or a [TranslationFailure] naming why there is none. */
+    suspend fun call(engine: TranslationEngine, request: Request): String {
+        var attempt = 0
+        while (true) {
+            if (engine.isRateLimited) paced(engine.id)
+            val (code, body) = try {
+                withIOContext { client.newCall(request).execute().use { it.code to it.body.string() } }
+            } catch (e: IOException) {
+                throw TranslationFailure(e.message ?: "Network error", ErrorCode.NETWORK_ERROR)
+            }
+            if (code in 200..299) return body
+            val error = errorOf(code)
+            if (attempt >= RETRIES || (code != 429 && code < 500)) {
+                throw TranslationFailure("HTTP $code: ${body.take(MESSAGE_LENGTH)}", error)
+            }
+            delay(BACKOFF * (1 shl attempt))
+            attempt++
+        }
+    }
+
+    private suspend fun paced(engine: Long) {
+        val gate = synchronized(gates) { gates.getOrPut(engine, ::Gate) }
+        gate.lock.withLock {
+            val wait = gate.last?.let { spacing() - it.elapsedNow() } ?: Duration.ZERO
+            if (wait.isPositive()) delay(wait)
+            gate.last = timeSource.markNow()
+        }
+    }
+
+    companion object {
+        const val RETRIES = 2
+        private const val MESSAGE_LENGTH = 300
+        private val BACKOFF = 1_000.milliseconds
+
+        fun errorOf(status: Int): ErrorCode = when (status) {
+            401, 403 -> ErrorCode.API_KEY_INVALID
+            402, 456 -> ErrorCode.QUOTA_EXCEEDED
+            413 -> ErrorCode.TEXT_TOO_LONG
+            429 -> ErrorCode.RATE_LIMITED
+            in 500..599 -> ErrorCode.SERVICE_UNAVAILABLE
+            else -> ErrorCode.UNKNOWN
+        }
+
+        /** [texts] in order, cut into batches of at most [maxCount] texts and about [maxChars] characters each. */
+        fun batches(texts: List<String>, maxCount: Int, maxChars: Int): List<List<String>> {
+            val out = mutableListOf<List<String>>()
+            var batch = mutableListOf<String>()
+            var chars = 0
+            for (text in texts) {
+                if (batch.isNotEmpty() && (batch.size >= maxCount || chars + text.length > maxChars)) {
+                    out += batch
+                    batch = mutableListOf()
+                    chars = 0
+                }
+                batch += text
+                chars += text.length
+            }
+            if (batch.isNotEmpty()) out += batch
+            return out
+        }
+    }
+}

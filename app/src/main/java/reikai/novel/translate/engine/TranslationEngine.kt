@@ -1,0 +1,80 @@
+// Ported from Tsundoku (tsundoku d73638cd0, Apache-2.0), domain/.../translation/model/TranslationEngine.kt:
+// the engine contract and its result codes, with a request object, a tag capability and learned names added.
+package reikai.novel.translate.engine
+
+/** A translation service. Engines receive plain strings only; the kernel owns what a chapter's markup becomes. */
+interface TranslationEngine {
+    val id: Long
+    val name: String
+    val requiresApiKey: Boolean
+
+    /** A network engine: its requests are paced by the shared HTTP layer. */
+    val isRateLimited: Boolean
+    val isOffline: Boolean
+
+    /** How a unit's numbered tags travel through this engine. */
+    val tags: TagHandling
+
+    suspend fun translate(request: TranslationRequest): TranslationResult
+
+    fun isConfigured(): Boolean = true
+}
+
+/** How an engine carries the kernel's numbered tags. */
+enum class TagHandling {
+    /** Sent as written, with a rule in the request asking for them back (AI engines). */
+    AS_WRITTEN,
+
+    /** As XML elements, the text escaped (DeepL's tag handling). */
+    XML,
+
+    /** As HTML elements its HTML mode keeps (Google Cloud, LibreTranslate). */
+    HTML,
+
+    /** Not at all: every unit goes plain, through the kernel's run-matching fallback (ML Kit). */
+    NONE,
+}
+
+/**
+ * One batch: [texts] in order, [context] the units just before them for an AI engine to read and not translate,
+ * [prompt] the user's instruction for an AI engine, [terms] the glossary entries met in [texts], and whether to
+ * ask for the proper names the batch meets.
+ */
+data class TranslationRequest(
+    val texts: List<String>,
+    val from: String,
+    val to: String,
+    val context: List<String> = emptyList(),
+    val prompt: String? = null,
+    val terms: List<Pair<String, String>> = emptyList(),
+    val learnNames: Boolean = false,
+)
+
+/** A proper name an AI engine met, as [source] spelling, its [target] spelling and its kind. */
+data class LearnedName(val source: String, val target: String, val kind: String)
+
+sealed interface TranslationResult {
+    data class Success(
+        val texts: List<String>,
+        val detectedSourceLanguage: String? = null,
+        val names: List<LearnedName> = emptyList(),
+    ) : TranslationResult
+
+    data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
+
+    enum class ErrorCode {
+        UNKNOWN,
+        NETWORK_ERROR,
+        API_KEY_INVALID,
+        API_KEY_MISSING,
+        RATE_LIMITED,
+        QUOTA_EXCEEDED,
+        LANGUAGE_NOT_SUPPORTED,
+        TEXT_TOO_LONG,
+        SERVICE_UNAVAILABLE,
+        BAD_ANSWER,
+    }
+}
+
+/** A request that failed in a way [TranslationResult.Error] reports. */
+class TranslationFailure(message: String, val code: TranslationResult.ErrorCode) : Exception(message)
