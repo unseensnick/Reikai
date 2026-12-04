@@ -66,7 +66,7 @@ Build in Android Studio. Gradle: JDK 21 (Temurin 21.0.11; matches `.github/.java
 
 ## Current release target (0.6.0, on `feat/0.6.0`)
 
-**A cut's gate list, when it has one, lives only at the top of [ROADMAP.md](ROADMAP.md)** (owner rulings 2026-08-21 and 2026-08-25). 0.6.0 has none; when to cut is the owner's call. Read it there rather than restating it here, so the two cannot disagree. Nothing else moves the cut.
+**A cut's gate list, when it has one, lives only at the top of [ROADMAP.md](ROADMAP.md)** (owner rulings 2026-08-21 and 2026-08-25). 0.6.0 has one (set 2026-12-04); when to cut is still the owner's call. Read it there rather than restating it here, so the two cannot disagree. Nothing else moves the cut.
 
 **0.3.x, 0.4.x and 0.5.x have shipped**, tagged, with their notes in [CHANGELOG.md](CHANGELOG.md); 0.3.2 is the cut that renamed the app to `app.reikai`. **The 0.6.0 cycle runs on `feat/0.6.0`**, whose pushes publish nightlies; it has no fixed scope. `app/build.gradle.kts` reads 0.5.1's `versionName 0.5.1` with `versionCode 213` (the `versionCode` climbs mid-cycle whenever a preference migration needs it, see below; `versionName` moves at the cut). Notes for continuing sessions:
 
