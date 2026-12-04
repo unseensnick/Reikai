@@ -13,9 +13,11 @@ import reikai.data.novel.toSourceChapters
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
+import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelPreferences
@@ -64,6 +66,7 @@ class NovelMigrationFlowAdapter(
     private val libraryPreferences: LibraryPreferences,
     private val syncRules: NovelChapterSyncRules,
     private val coverCache: CoverCache,
+    private val characters: CharacterRepository,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val migrateNovel: MigrateNovelUseCase,
     private val mergeManager: NovelMergeManager,
@@ -359,10 +362,12 @@ class NovelMigrationFlowAdapter(
 
     override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> {
         val withCustomInfo = entries.filter { it.hasCustomInfo }.mapTo(HashSet()) { it.id.rawId }
+        // One query for the batch: the notes option carries the character sheet too
+        val withSheet = characters.entriesWithSheet(StoredType.NOVELS, entries.map { it.id.rawId })
         return applicableFlagsOf(
             entries.mapNotNull { (it.payload as? MigrationPayload.OfNovel)?.novel },
             hasCustomCover = { it.hasCustomCover(coverCache) },
-            hasNotes = { it.notes.isNotBlank() },
+            hasNotes = { it.notes.isNotBlank() || it.id in withSheet },
             hasDownloads = { downloadManager.getDownloadCount(it) > 0 },
             hasCustomInfo = { it.id in withCustomInfo },
         )

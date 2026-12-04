@@ -2245,4 +2245,5 @@
     <string name="character_search">Search characters</string>
     <string name="character_none">No characters yet</string>
     <string name="character_pick">Related to</string>
+    <string name="migration_notes_characters">Notes and characters</string>
 </resources>

@@ -192,7 +192,7 @@ Each step ends green on its check before the next starts. A ported file keeps a 
 Ruled: port Tsundoku; the engines above, ML Kit on standard builds, off by default per novel, the spikes before building; keys as tracker logins are kept; a merged series keeps its glossary and prompt settings per member, as notes are kept.
 
 1. **Do learned names apply at once or wait for review?** Options: apply at once, marked learned; or hold as suggestions until accepted. Recommendation: at once, since the point is a consistent name from the next chapter without any setup, and every learned entry stays editable. Non-blocking.
-2. **Should a learned character feed the character sheet?** Options: never; offer to add it from the glossary screen; add automatically. Recommendation: offer, so the sheet holds only what the user chose; built in step 8 once the sheet has landed ([character-sheet.md](character-sheet.md)). Non-blocking.
+2. **Should a learned character feed the character sheet?** Options: never; offer to add it from the glossary screen; add automatically. Recommendation: offer, so the sheet holds only what the user chose; built in step 8 onto the character sheet ([details.md](../subsystems/details.md) "Character sheet"). Non-blocking.
 3. **Take Tsundoku's option to save a translated title?** Tsundoku can replace the stored title or add the translation as an alternative title (`UpdateManga`). Options: display only; offer the alternative-title save. Recommendation: display only, since a stored translation reaches duplicate checks and tracker search. Non-blocking.
 
 ## Decisions & tradeoffs

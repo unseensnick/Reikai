@@ -29,7 +29,7 @@ private fun MigrationDataFlag.label(): StringResource = when (this) {
     MigrationDataFlag.CHAPTER -> MR.strings.chapters
     MigrationDataFlag.CATEGORY -> MR.strings.categories
     MigrationDataFlag.CUSTOM_COVER -> MR.strings.custom_cover
-    MigrationDataFlag.NOTES -> MR.strings.action_notes
+    MigrationDataFlag.NOTES -> MR.strings.migration_notes_characters
     MigrationDataFlag.REMOVE_DOWNLOAD -> MR.strings.delete_downloaded
     MigrationDataFlag.CUSTOM_INFO -> MR.strings.custom_entry_info
 }

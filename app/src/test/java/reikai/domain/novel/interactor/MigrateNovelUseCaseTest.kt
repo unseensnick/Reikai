@@ -12,6 +12,8 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.HideSeries
@@ -71,6 +73,7 @@ class MigrateNovelUseCaseTest {
         readingPace = readingPace,
         hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
         carryCustomInfo = mockk(relaxed = true),
+        carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
     )
 
     @Test

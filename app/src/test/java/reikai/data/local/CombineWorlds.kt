@@ -34,6 +34,10 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.refreshNovelFromSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalVolumeRepository
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.CharacterSheet
+import reikai.domain.character.FakeCharacterRepository
+import reikai.domain.character.SheetCharacter
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
@@ -103,6 +107,7 @@ internal abstract class CombineWorld(val type: StoredType, protected val context
     lateinit var volumes: LocalVolumeRepositoryImpl
     lateinit var notesWrites: FlakyNotes
     lateinit var combine: CombineLocalVolumes
+    val characters = FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()))
     lateinit var import: LocalImport
 
     /** Builds the world with series [ids] (id to folder), each with its first volume, listed. */
@@ -232,6 +237,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
             novelDownloadManager = { mockk() },
         )
         combine = CombineLocalVolumes(
+            carryCharacterSheet = CarryCharacterSheet(characters),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -386,6 +392,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
             novelDownloadManager = { downloads },
         )
         combine = CombineLocalVolumes(
+            carryCharacterSheet = CarryCharacterSheet(characters),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

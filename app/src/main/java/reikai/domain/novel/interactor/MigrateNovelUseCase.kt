@@ -12,6 +12,7 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo
 import reikai.domain.entry.EntryId
@@ -73,6 +74,7 @@ class MigrateNovelUseCase(
     private val readingPace: ReadingPaceRepository,
     private val hideSeries: HideSeries,
     private val carryCustomInfo: CarryCustomInfo,
+    private val carryCharacterSheet: CarryCharacterSheet,
 ) {
 
     private val novelDownloadManager: NovelDownloadManager get() = novelDownloadManagerProvider()
@@ -199,6 +201,10 @@ class MigrateNovelUseCase(
                 if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
             transactions.runThrowingOnRollback {
+                // In the swap's transaction, so a failed swap takes the copied sheet back with it
+                if (NovelMigrationFlag.NOTES in flags) {
+                    carryCharacterSheet.await(EntryId.Novel(current.id), EntryId.Novel(target.id))
+                }
                 hideSeries.keepAcrossSwap(EntryId.Novel(current.id), EntryId.Novel(target.id), replace) {
                     // Keep the merge consistent: the target takes the source's place in the group on a
                     // replace, or joins it on a copy.

@@ -45,6 +45,8 @@ import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.SyncedChapter
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
 import reikai.domain.local.InMemoryLocalFileJournal
 import reikai.domain.local.LocalFileJournal
@@ -200,6 +202,7 @@ class LocalMovesUnderLockTest {
         val mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Added }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
         combine = CombineLocalVolumes(
+            carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,

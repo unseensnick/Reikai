@@ -20,6 +20,7 @@ import mihon.domain.source.interactor.UpdateMangaFromRemote
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.PagedSource
@@ -27,6 +28,11 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.CharacterSheet
+import reikai.domain.character.FakeCharacterRepository
+import reikai.domain.character.PortableSheet
+import reikai.domain.character.SheetCharacter
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo
 import reikai.domain.entry.CoverColors
@@ -216,6 +222,17 @@ class MigrateEngineConformanceTest {
     fun `without the notes flag the note stays behind`(engine: MigrateEngine) = runTest {
         engine.migrate(Setup(notes = "my note"), replace = false).targetSwap?.notes shouldBe null
     }
+
+    @ParameterizedTest(name = "{0} with notes {1}")
+    @MethodSource("enginesWithNotes")
+    fun `the notes option carries the character sheet onto the target`(engine: MigrateEngine, notes: Boolean) =
+        runTest {
+            val flags = if (notes) setOf(Flag.NOTES) else emptySet()
+
+            val outcome = engine.migrate(Setup(), replace = true, flags = flags)
+
+            outcome.sheetCarries shouldBe listOf(TARGET to SHEET.toPortable()).takeIf { notes }.orEmpty()
+        }
 
     // The merge group
 
@@ -636,9 +653,13 @@ class MigrateEngineConformanceTest {
         const val SOURCE_ADDED = 1234L
         const val COLOR = 0x123456
         const val BROWSE_BASE = 10_000L
+        val SHEET = CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList())
 
         @JvmStatic
         fun engines() = listOf(MangaEngine(), NovelEngine())
+
+        @JvmStatic
+        fun enginesWithNotes() = engines().flatMap { listOf(Arguments.of(it, true), Arguments.of(it, false)) }
     }
 }
 
@@ -749,6 +770,8 @@ class Outcome(
     val sessionMoves: Map<Long, Long>,
     /** The target's Edit info row after the migration. */
     val targetCustomInfo: EntryCustomInfo?,
+    /** Each character sheet carry, the entry it went onto first. */
+    val sheetCarries: List<Pair<Long, PortableSheet>>,
 ) {
     val targetSwap: Swap? get() = swap?.singleOrNull { it.favorite == true }
 
@@ -782,6 +805,7 @@ private class Recorder : Transactions {
     }
     private val history = mutableMapOf<Long, Hist>()
     val customInfo = CustomInfoStore()
+    val characters = FakeCharacterRepository(MigrateEngineConformanceTest.SHEET)
     val coverDir: File = Files.createTempDirectory("migrate-covers").toFile().apply { deleteOnExit() }
 
     override suspend fun <T> run(block: suspend () -> T): T {
@@ -846,6 +870,7 @@ private class Recorder : Transactions {
         categoryWrites = categoryWrites,
         sessionMoves = sessionMoves,
         targetCustomInfo = customInfo.of(MigrateEngineConformanceTest.TARGET),
+        sheetCarries = characters.carried,
     )
 }
 
@@ -1014,6 +1039,7 @@ class MangaEngine : MigrateEngine {
             readingLog = rec.readingLog,
             hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
             carryCustomInfo = rec.customInfo.carry,
+            carryCharacterSheet = CarryCharacterSheet(rec.characters),
         )
         val current = Manga.create().copy(
             id = MigrateEngineConformanceTest.SOURCE,
@@ -1227,6 +1253,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
             readingPace = NoReadingPace,
             hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
             carryCustomInfo = rec.customInfo.carry,
+            carryCharacterSheet = CarryCharacterSheet(rec.characters),
         )
         val current = Novel.create().copy(
             id = MigrateEngineConformanceTest.SOURCE,

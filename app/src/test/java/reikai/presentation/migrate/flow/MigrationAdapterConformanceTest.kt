@@ -22,11 +22,15 @@ import kotlinx.coroutines.test.runTest
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.character.CharacterSheet
+import reikai.domain.character.FakeCharacterRepository
+import reikai.domain.character.SheetCharacter
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.manga.MangaMergeManager
@@ -250,6 +254,24 @@ class MigrationAdapterConformanceTest {
         adapter.applicableFlags(adapter.loadEntries(listOf(ENTRY_ID))) shouldContain MigrationDataFlag.CUSTOM_INFO
     }
 
+    @ParameterizedTest(name = "{0} with a sheet {1}")
+    @MethodSource("probesWithSheet")
+    fun `an entry with no notes offers the notes option only for its character sheet`(probe: Probe, sheet: Boolean) =
+        runTest {
+            if (sheet) {
+                probe.characters.stored.value =
+                    CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList())
+            }
+            try {
+                val adapter = probe.adapter()
+
+                (MigrationDataFlag.NOTES in adapter.applicableFlags(adapter.loadEntries(listOf(ENTRY_ID)))) shouldBe
+                    sheet
+            } finally {
+                probe.characters.stored.value = CharacterSheet.EMPTY
+            }
+        }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `an entry without Edit info does not offer to carry it`(probe: Probe) = runTest {
@@ -292,6 +314,9 @@ class MigrationAdapterConformanceTest {
         @JvmStatic
         fun probes() = listOf(MangaProbe, NovelProbe)
 
+        @JvmStatic
+        fun probesWithSheet() = probes().flatMap { listOf(Arguments.of(it, true), Arguments.of(it, false)) }
+
         /** The number the stored chapter at [index] carries; -1 is the recognizer finding none. */
         fun storedNumber(index: Int, unnumbered: Boolean) = if (unnumbered) -1.0 else index + 1.0
 
@@ -307,6 +332,9 @@ class MigrationAdapterConformanceTest {
 sealed interface Probe {
     val oldSource: String
     val target: String
+
+    /** The sheets every adapter this probe builds reads; empty unless a case fills it. */
+    val characters: FakeCharacterRepository
 
     /** What the adapter [adapter] last built has read. */
     val reads: Reads
@@ -328,6 +356,8 @@ sealed interface Probe {
 }
 
 object MangaProbe : Probe {
+    override val characters = FakeCharacterRepository()
+
     override val oldSource = "1"
     override val target = "2"
     override var reads = Reads()
@@ -415,6 +445,7 @@ object MangaProbe : Probe {
             }
         }
         return MangaMigrationFlowAdapter(
+            characters = characters,
             sourceManager = mockk<SourceManager> {
                 coEvery { get(1L) } returns null
                 coEvery { getOrStub(1L) } returns StubSource(1L, "en", MigrationAdapterConformanceTest.OLD_NAME)
@@ -482,6 +513,8 @@ object MangaProbe : Probe {
 }
 
 object NovelProbe : Probe {
+    override val characters = FakeCharacterRepository()
+
     override val oldSource = "old"
     override val target = "target"
     override var reads = Reads()
@@ -563,6 +596,7 @@ object NovelProbe : Probe {
             },
         ).also { it.register(targetSource) }
         return NovelMigrationFlowAdapter(
+            characters = characters,
             sourceManager = sourceManager,
             getEnabledNovelSources = mockk {
                 coEvery { get() } returns

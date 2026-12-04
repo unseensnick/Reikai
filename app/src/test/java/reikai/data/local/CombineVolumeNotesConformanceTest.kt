@@ -270,6 +270,20 @@ class CombineVolumeNotesConformanceTest(private val type: StoredType) {
         (move.result to (undone is LocalMoveResult.Failed)) shouldBe (LocalMoveResult.Moved to true)
     }
 
+    @Test
+    fun `a combine carries the absorbed series' character sheet onto the kept one`() = runTest {
+        combined()
+
+        world.characters.carried.map { it.first } shouldBe listOf(KEPT)
+    }
+
+    @Test
+    fun `a restore that lends a series whole carries its character sheet onto the one listing it`() = runTest {
+        restoreOwnerRow()
+
+        world.characters.carried.map { it.first } shouldBe listOf(KEPT)
+    }
+
     private suspend fun combined() =
         world.onApp { world.combine.combine(type, world.series(KEPT), listOf(world.series(OTHER))) }
 

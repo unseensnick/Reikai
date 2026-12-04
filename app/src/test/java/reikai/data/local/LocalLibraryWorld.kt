@@ -48,6 +48,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.download.DownloadIndexRules
 import reikai.domain.library.FakeLibraryHiddenRepository
@@ -327,6 +328,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         )
         val organizer = LocalOrganizer(context, journal, chapterMoves, locks, retryScope)
         val combine = CombineLocalVolumes(
+            carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,

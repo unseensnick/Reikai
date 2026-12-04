@@ -19,9 +19,11 @@ import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import mihon.feature.migration.list.search.SmartSourceSearchEngine
 import reikai.data.manga.toSourceChapters
+import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.source.EnabledMangaSources
 import reikai.domain.source.listedManga
@@ -51,6 +53,7 @@ class MangaMigrationFlowAdapter(
     private val getChapterSummaryByMangaId: GetChapterSummaryByMangaId,
     private val networkToLocalManga: NetworkToLocalManga,
     private val coverCache: CoverCache,
+    private val characters: CharacterRepository,
     private val downloadManager: DownloadManager,
     private val migrateManga: MigrateMangaUseCase,
     private val mergeManager: MangaMergeManager,
@@ -265,10 +268,12 @@ class MangaMigrationFlowAdapter(
 
     override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> {
         val withCustomInfo = entries.filter { it.hasCustomInfo }.mapTo(HashSet()) { it.id.rawId }
+        // One query for the batch: the notes option carries the character sheet too
+        val withSheet = characters.entriesWithSheet(StoredType.MANGA, entries.map { it.id.rawId })
         return applicableFlagsOf(
             entries.mapNotNull { (it.payload as? MigrationPayload.OfManga)?.manga },
             hasCustomCover = { it.hasCustomCover(coverCache) },
-            hasNotes = { it.notes.isNotBlank() },
+            hasNotes = { it.notes.isNotBlank() || it.id in withSheet },
             hasDownloads = { downloadManager.getDownloadCount(it) > 0 },
             hasCustomInfo = { it.id in withCustomInfo },
         )

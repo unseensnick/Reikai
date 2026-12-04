@@ -13,6 +13,7 @@ import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.backup.mergedHistory // RK
+import reikai.domain.character.CarryCharacterSheet // RK
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo // RK
 import reikai.domain.entry.EntryId // RK
@@ -68,6 +69,7 @@ class MigrateMangaUseCase(
     private val readingLog: ReadingLogRepository, // RK: and so does its reading log
     private val hideSeries: HideSeries, // RK: a replace keeps the series hidden from the library
     private val carryCustomInfo: CarryCustomInfo, // RK: the Edit info row, behind its own option
+    private val carryCharacterSheet: CarryCharacterSheet, // RK: the character sheet, under the notes option
 ) {
     private val enhancedServices by lazy { trackerManager.trackers.filterIsInstance<EnhancedTracker>() }
 
@@ -227,6 +229,10 @@ class MigrateMangaUseCase(
             // rewrite: the source ended up out of the library but still in the group, feeding
             // chapters into it while invisible there and unreachable to unmerge.
             transactions.runThrowingOnRollback {
+                // In the swap's transaction, so a failed swap takes the copied sheet back with it
+                if (MigrationFlag.NOTES in flags) {
+                    carryCharacterSheet.await(EntryId.Manga(current.id), EntryId.Manga(target.id))
+                }
                 hideSeries.keepAcrossSwap(EntryId.Manga(current.id), EntryId.Manga(target.id), replace) {
                     // The target takes the source's place in the group on a replace, or joins it on a
                     // copy. Works for manual and same-title auto groups.

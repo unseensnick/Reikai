@@ -24,6 +24,8 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.library.HideSeries
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -280,6 +282,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
             readingLog = ReadingLogRepositoryImpl(database),
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
+            carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
         )
         val current = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.TARGET))
@@ -345,6 +348,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
             readingPace = ReadingPaceRepositoryImpl(database),
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
+            carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
         )
         val current = checkNotNull(novels.getById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(novels.getById(MigrateHiddenRealDbTest.TARGET))

@@ -40,6 +40,8 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.refreshNovelFromSource
 import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.character.CarryCharacterSheet
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
@@ -157,6 +159,7 @@ class LocalNovelVolumesTest {
         }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
         combine = CombineLocalVolumes(
+            carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

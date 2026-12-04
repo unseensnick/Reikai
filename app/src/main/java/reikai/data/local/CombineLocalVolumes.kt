@@ -22,6 +22,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.orderEnd
 import reikai.domain.chapter.savedVolume
+import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.SetEntryTitle
 import reikai.domain.library.EntryLibraryRemoval
@@ -154,6 +155,7 @@ class CombineLocalVolumes(
     private val context: Context,
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val reconcileMergedChapters: ReconcileMergedChapters,
+    private val carryCharacterSheet: CarryCharacterSheet,
 ) : LocalVolumeHandBack {
 
     /** The local series of [type] in the library, which a series can be added to as a volume. */
@@ -215,7 +217,9 @@ class CombineLocalVolumes(
                     relist = listOf(kept.id),
                     leaving = others.map { it.id },
                 )
-                if (move.result is LocalMoveResult.Moved) carryNotes(type, kept.folder, notes, move) else move
+                if (move.result !is LocalMoveResult.Moved) return@withSeries move
+                carrySheets(type, others.map { it.id to kept.id })
+                carryNotes(type, kept.folder, notes, move)
             }
         }
 
@@ -384,7 +388,33 @@ class CombineLocalVolumes(
                 volumes = folds.map { it.move },
                 relist = (series - folder).values.toList(),
                 leaving = listOf(restoredId).filter { groups.isLentWhole(folder) },
-            ).also { it.finish() }.result.also { if (it is LocalMoveResult.Moved) writeFolded(type, folds) }
+            ).also { it.finish() }.result.also {
+                if (it !is LocalMoveResult.Moved) return@also
+                writeFolded(type, folds)
+                val wholeOwner = lentWhole(type, folder)?.let(series::get)
+                if (groups.isLentWhole(folder) &&
+                    wholeOwner != null
+                ) {
+                    carrySheets(type, listOf(restoredId to wholeOwner))
+                }
+            }
+        }
+    }
+
+    /** The series that lists [folder] whole, if one does. */
+    private suspend fun lentWhole(type: StoredType, folder: String): String? =
+        localVolumes.all(type).firstOrNull { it.folder == folder && it.volume == VolumeOwner.WHOLE }?.owner
+
+    /**
+     * Adds the character sheet of each series leaving the library to the one that keeps its chapters, each pair
+     * (leaving, kept). The regroup has committed by then, so a failure costs only the sheet and is logged.
+     */
+    private suspend fun carrySheets(type: StoredType, moves: List<Pair<Long, Long>>) = moves.forEach { (from, to) ->
+        try {
+            carryCharacterSheet.await(EntryId.of(type, from), EntryId.of(type, to))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR, e) { "Carrying a combined series' character sheet failed" }
         }
     }
 
@@ -469,7 +499,16 @@ class CombineLocalVolumes(
                 volumes = folds.map { it.move },
                 relist = (fresh.map { it.owner } + replaced.map { it.owner }).distinct().mapNotNull { series[it] },
                 leaving = leaving,
-            ).also { it.finish() }.result.also { if (it is LocalMoveResult.Moved) writeFolded(type, folds) }
+            ).also { it.finish() }.result.also {
+                if (it !is LocalMoveResult.Moved) return@also
+                writeFolded(type, folds)
+                carrySheets(
+                    type,
+                    fresh.filter { it.volume == VolumeOwner.WHOLE && it.folder != it.owner }.mapNotNull { row ->
+                        series[row.folder]?.let { from -> series[row.owner]?.let { to -> from to to } }
+                    },
+                )
+            }
         }
     }
 

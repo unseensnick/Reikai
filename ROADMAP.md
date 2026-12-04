@@ -6,7 +6,6 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Character sheet** `[L]` - a searchable list of a series' characters with their other names, a description and links to related characters, opened from the reader and the details page for manga and novels (unseensnick/Reikai#86). Plan: [character-sheet.md](docs/dev/plans/character-sheet.md).
 - **Novel translation** `[XL]` - read a novel in your own language: chapters, chapter titles, and titles and descriptions in browse and on the details page, translated on the device with ML Kit or through an engine you choose, with saved prompts and a name list an AI engine keeps (unseensnick/Reikai#107, unseensnick/Reikai#86). Plan: [novel-translation.md](docs/dev/plans/novel-translation.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 

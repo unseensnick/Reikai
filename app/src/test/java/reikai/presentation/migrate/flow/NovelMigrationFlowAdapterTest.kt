@@ -11,6 +11,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
@@ -56,6 +57,7 @@ class NovelMigrationFlowAdapterTest {
         novelRepository: NovelRepository = mockk { coEvery { getByUrlAndSource(any(), any()) } returns null },
         chapterRepository: NovelChapterRepository = mockk(),
     ) = NovelMigrationFlowAdapter(
+        characters = FakeCharacterRepository(),
         sourceManager = mockk<NovelSourceManager>().also { coEvery { it.get("plugin") } returns source },
         getEnabledNovelSources = mockk(),
         sourcePreferences = mockk(),
