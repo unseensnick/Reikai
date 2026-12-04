@@ -119,6 +119,13 @@ class MangaReaderProvider(
     // The source builds the URL and an extension may override that, so it is not main-thread work.
     override suspend fun chapterWebUrl(chapterId: Long): String? = withIOContext { viewModel.getChapterUrl(chapterId) }
 
+    // The lists a first open reads its chapter from are built after it reports Loading, and nothing in the state
+    // changes when they are, so the lookup waits for them; the engine cancels it with the load
+    override suspend fun loadingChapterWebUrl(chapterId: Long): String? {
+        viewModel.awaitChapterLists()
+        return chapterWebUrl(chapterId)
+    }
+
     // Upstream's ReaderActivity.openMangaScreen, moved here so the host asks the session.
     override fun detailsIntent(context: Context): Intent? = viewModel.manga?.id?.let { id ->
         mangaDetailsIntent(context, id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -192,14 +199,20 @@ class MangaReaderProvider(
                 attempt = attemptOf(initError),
                 blockedUrl = initError.cloudflareBlockedUrl(),
             )
-            state.isLoadingAdjacentChapter -> ReaderLoadState.Loading
+            state.isLoadingAdjacentChapter -> ReaderLoadState.Loading(
+                state.loadingChapterId ?: viewModel.openingChapterId,
+                state.isReloading,
+            )
+            // A failed reload has already emptied the chapter on screen, so giving up closes the reader
             failure != null -> ReaderLoadState.Failed(
                 failure.message,
-                canKeepReading = state.currentChapter != null,
+                canKeepReading = state.currentChapter != null && !failure.isReload,
                 chapterId = failure.chapterId,
                 attempt = failure.attempt,
                 blockedUrl = failure.blockedUrl,
             )
+            // A first open reports Loading as a novel's does, so the host shows its first-open surface
+            state.viewerChapters == null -> ReaderLoadState.Loading(viewModel.openingChapterId)
             else -> ReaderLoadState.Idle
         }
     }
@@ -210,7 +223,7 @@ class MangaReaderProvider(
     override fun retryLoad() {
         val state = viewModel.state.value
         if (state.initError != null) return viewModel.retryInit()
-        if (state.adjacentLoadFailure?.fromSource == true) return viewModel.reloadChapter(fromSource = true)
+        state.adjacentLoadFailure?.takeIf { it.isReload }?.let { return viewModel.reloadChapter(it.fromSource) }
         val id = state.adjacentLoadFailure?.chapterId ?: state.currentChapter?.chapter?.id ?: return
         chapterList.open(id)
     }

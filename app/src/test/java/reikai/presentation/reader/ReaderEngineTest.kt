@@ -17,6 +17,7 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -254,9 +255,9 @@ class ReaderEngineTest {
         val engine = engine()
         engine.openDialog(ReaderDialog.ChapterList)
 
-        engine.openDialog(ReaderDialog.Loading)
+        engine.openDialog(ReaderDialog.Loading(LOADING))
 
-        engine.dialog.value shouldBe ReaderDialog.Loading
+        engine.dialog.value shouldBe ReaderDialog.Loading(LOADING)
     }
 
     @Test
@@ -316,10 +317,82 @@ class ReaderEngineTest {
     fun `a load in flight raises the loading dialog`() {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
 
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
-        engine.dialog.value shouldBe ReaderDialog.Loading
+        engine.dialog.value shouldBe ReaderDialog.Loading(LOADING)
+    }
+
+    @Test
+    fun `a first open raises no loading dialog`() {
+        val provider = FakeReaderProvider()
+        val engine = engine(provider)
+
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+
+        engine.dialog.value shouldBe null
+    }
+
+    /** A novel's lookup can wait on the plugin call the load is stuck in, so the dialog and its Cancel come first. */
+    @Test
+    fun `the loading dialog is raised before its page is found, and the page fills in after`() {
+        val provider = FakeReaderProvider()
+        provider.loadingPages[LOADING] = "https://site.example/5"
+        provider.loadingGate = CompletableDeferred()
+        val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+        val beforeFound = engine.dialog.value
+
+        provider.loadingGate.complete(Unit)
+
+        "$beforeFound ${engine.dialog.value}" shouldBe
+            "${ReaderDialog.Loading(LOADING)} ${ReaderDialog.Loading(LOADING, webUrl = "https://site.example/5")}"
+    }
+
+    @Test
+    fun `a first open offers its page once found`() {
+        val provider = FakeReaderProvider()
+        provider.loadingPages[LOADING] = "https://site.example/5"
+        val engine = engine(provider)
+
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+
+        engine.loadingWebUrl.value shouldBe "https://site.example/5"
+    }
+
+    @Test
+    fun `a page found after the loading dialog was dismissed raises nothing`() {
+        val provider = FakeReaderProvider()
+        provider.loadingPages[LOADING] = "https://site.example/5"
+        provider.loadingGate = CompletableDeferred()
+        val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+        engine.dismissDialog()
+
+        provider.loadingGate.complete(Unit)
+
+        engine.dialog.value shouldBe null
+    }
+
+    @Test
+    fun `a withdrawn pick never reports opened`() = runTest(scheduler) {
+        val provider = FakeReaderProvider()
+        val engine = engine(provider)
+        val viewport = FakeViewport()
+        engine.installViewport(viewport)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+        engine.chapterList.open(FakeChapterList.NEVER_LOADS)
+        provider.loadState.value = ReaderLoadState.Loading(FakeChapterList.NEVER_LOADS)
+        advanceUntilIdle()
+
+        engine.withdrawLoad()
+        provider.chapterList.currentChapterId.value = FakeChapterList.NEVER_LOADS
+        advanceUntilIdle()
+
+        viewport.chapterOpens shouldBe 0
     }
 
     /**
@@ -331,9 +404,10 @@ class ReaderEngineTest {
     fun `a load under a sheet the reader opened leaves the sheet open`(sheet: ReaderDialog) {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
         engine.openDialog(sheet)
 
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
         engine.dialog.value shouldBe sheet
     }
@@ -342,9 +416,10 @@ class ReaderEngineTest {
     fun `a sheet open through a load stays open once the chapter arrives`() {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
         val sleepTimer = ReaderDialog.SleepTimerSelect(FakeReadAloud())
         engine.openDialog(sleepTimer)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
         provider.loadState.value = ReaderLoadState.Idle
 
@@ -356,18 +431,20 @@ class ReaderEngineTest {
     fun `a load after a failure replaces it with the loading dialog`() {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
         provider.loadState.value = ReaderLoadState.Failed("no connection", canKeepReading = true, chapterId = null)
 
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
-        engine.dialog.value shouldBe ReaderDialog.Loading
+        engine.dialog.value shouldBe ReaderDialog.Loading(LOADING)
     }
 
     @Test
     fun `the chapter arriving clears the loading dialog`() {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
         provider.loadState.value = ReaderLoadState.Idle
 
@@ -379,7 +456,8 @@ class ReaderEngineTest {
     fun `the chapter arriving leaves a dialog the reader opened alone`() {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
         engine.openDialog(ReaderDialog.ChapterList)
 
         provider.loadState.value = ReaderLoadState.Idle
@@ -1036,7 +1114,7 @@ class ReaderEngineTest {
         val viewport = FakeViewport()
         engine.installViewport(viewport)
         engine.chapterList.open(FakeChapterList.NEVER_LOADS)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
         advanceUntilIdle()
         provider.loadState.value =
             ReaderLoadState.Failed("no connection", canKeepReading = true, chapterId = null, attempt = 1L)
@@ -1073,7 +1151,7 @@ class ReaderEngineTest {
         val viewport = FakeViewport()
         engine.installViewport(viewport)
         engine.chapterList.open(FakeChapterList.NEVER_LOADS)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
         advanceUntilIdle()
         provider.loadState.value =
             ReaderLoadState.Failed("no connection", canKeepReading = true, chapterId = null, attempt = 1L)
@@ -1093,12 +1171,12 @@ class ReaderEngineTest {
         val provider = FakeReaderProvider()
         val engine = engine(provider)
         engine.chapterList.open(FakeChapterList.NEVER_LOADS)
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
         advanceUntilIdle()
         provider.loadState.value =
             ReaderLoadState.Failed("no connection", canKeepReading = true, chapterId = null, attempt = 1L)
         advanceUntilIdle()
-        provider.loadState.value = ReaderLoadState.Loading
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
         advanceUntilIdle()
         provider.loadState.value =
             ReaderLoadState.Failed("no connection", canKeepReading = true, chapterId = null, attempt = 2L)
@@ -1246,6 +1324,10 @@ private class FakeContinuous {
 /** The colour the fake's cover answers with, so a test can tell it from the off case's null. */
 private const val COVER_SEED = 0xFF123456.toInt()
 
+private const val ON_SCREEN = 4L
+
+private const val LOADING = 5L
+
 /**
  * The engine only ever holds the provider for the host to build through, and no test here builds a
  * viewport, so this never has to answer. Building is the half that needs a real Activity.
@@ -1290,6 +1372,16 @@ private class FakeReaderProvider(
     val chapterPages = mutableMapOf<Long, String>()
 
     override suspend fun chapterWebUrl(chapterId: Long): String? = chapterPages[chapterId]
+
+    /** A loading chapter's page, found once [loadingGate] opens. */
+    val loadingPages = mutableMapOf<Long, String>()
+
+    var loadingGate = CompletableDeferred(Unit)
+
+    override suspend fun loadingChapterWebUrl(chapterId: Long): String? {
+        loadingGate.await()
+        return loadingPages[chapterId]
+    }
 
     override val orientation = MutableStateFlow(0)
 

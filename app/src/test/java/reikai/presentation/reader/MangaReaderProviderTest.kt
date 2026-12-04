@@ -90,6 +90,30 @@ class MangaReaderProviderTest {
         verify { viewModel.loadNewChapterFromDialog(failed) }
     }
 
+    /** A reload empties the chapter on screen before it fetches, so a failed one leaves nothing to keep reading. */
+    @Test
+    fun `a failed reload closes the reader when given up on`() = runTest {
+        val state = ReaderViewModel.State(
+            viewerChapters = ViewerChapters(ReaderChapter(failed), prevChapter = null, nextChapter = null),
+            adjacentLoadFailure = ReaderViewModel.AdjacentLoadFailure(5L, "no connection", false, 1L, isReload = true),
+        )
+
+        (provider(state).loadState.first() as ReaderLoadState.Failed).canKeepReading shouldBe false
+    }
+
+    @Test
+    fun `retrying a failed reload reloads the chapter`() {
+        val viewModel = mockk<ReaderViewModel>(relaxed = true)
+        val state = ReaderViewModel.State(
+            viewerChapters = ViewerChapters(ReaderChapter(failed), prevChapter = null, nextChapter = null),
+            adjacentLoadFailure = ReaderViewModel.AdjacentLoadFailure(5L, "no connection", false, 1L, isReload = true),
+        )
+
+        provider(state, viewModel).retryLoad()
+
+        verify { viewModel.reloadChapter(fromSource = false) }
+    }
+
     /** Equal failures are one state value, so the second would never reach the reader as a failure. */
     @Test
     fun `a repeat of the same failure reads as a new one`() = runTest {

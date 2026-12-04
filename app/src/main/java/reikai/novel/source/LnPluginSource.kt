@@ -22,7 +22,7 @@ class LnPluginSource(
     private val host: LnPluginHost,
     private val info: LnPluginInfo,
     override val chapterStylesheet: NovelChapterStylesheet? = null,
-) : NovelSource {
+) : NovelSource, ResolvesUrlWhereItLoads {
 
     override val id: String = info.id
     override val name: String = info.name

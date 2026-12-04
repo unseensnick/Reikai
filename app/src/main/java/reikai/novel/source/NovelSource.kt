@@ -148,9 +148,21 @@ interface NovelSource {
      * for opening in WebView or sharing. As lnreader's service does: the source's own [resolveUrl] first,
      * else the path itself if it is already absolute, else [site] + path.
      */
-    suspend fun webUrl(path: String, isNovel: Boolean): String =
-        resolveUrl(path, isNovel) ?: if (path.startsWith("http")) path else site + path
+    suspend fun webUrl(path: String, isNovel: Boolean): String = resolveUrl(path, isNovel) ?: pathWebUrl(path)
+
+    /** [path]'s web URL without the source's own rule: the path itself if absolute, else [site] + path. */
+    fun pathWebUrl(path: String): String = if (path.startsWith("http")) path else site + path
+
+    /** [webUrl] for a chapter still loading, which never waits on that load ([ResolvesUrlWhereItLoads]). */
+    suspend fun loadingWebUrl(path: String, isNovel: Boolean): String =
+        if (this is ResolvesUrlWhereItLoads) pathWebUrl(path) else webUrl(path, isNovel)
 }
+
+/**
+ * A source whose [NovelSource.resolveUrl] runs where its chapter loads run (an LN plugin's host slot), so
+ * asking it while a load is stalled waits as long as that load. The other kinds join paths their own way.
+ */
+interface ResolvesUrlWhereItLoads
 
 /**
  * A source whose novels are files on this device, which an in-app move or rename changes while a refresh may be

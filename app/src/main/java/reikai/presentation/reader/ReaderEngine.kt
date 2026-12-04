@@ -380,6 +380,13 @@ class ReaderEngine(
     val dialog: StateFlow<ReaderDialog?>
         field = MutableStateFlow<ReaderDialog?>(null)
 
+    /** The loading chapter's page on the source site, null until found or while nothing loads. */
+    val loadingWebUrl: StateFlow<String?>
+        field = MutableStateFlow<String?>(null)
+
+    // Above the init block, whose collector writes both
+    private var loadingPage: Pair<Long, Job>? = null
+
     fun openDialog(dialog: ReaderDialog) {
         this.dialog.value = dialog
     }
@@ -400,10 +407,17 @@ class ReaderEngine(
                     // Never over a sheet the reader opened: a setting changed in one reloads the chapter in
                     // place, and read aloud steps chapters by itself, so replacing it would close it mid-use.
                     // A pick from the chapter list closes that sheet before it loads.
-                    ReaderLoadState.Loading -> if (dialog.value.let { it == null || it.isLoadSurface }) {
-                        openDialog(ReaderDialog.Loading)
+                    is ReaderLoadState.Loading -> {
+                        findLoadingPage(state.chapterId)
+                        // A first open raises no dialog: Back leaves it, and the top bar offers its page
+                        if (currentChapterId.value == -1L) {
+                            dismissLoadDialog()
+                        } else if (dialog.value.let { it == null || it.isLoadSurface }) {
+                            openDialog(ReaderDialog.Loading(state.chapterId, state.isReload, loadingWebUrl.value))
+                        }
                     }
                     is ReaderLoadState.Failed -> {
+                        findLoadingPage(null)
                         latestFailure = state.attempt
                         // The page a site challenge blocked, where it is solved; else the failed chapter's own,
                         // where one on the page is, or, for a source that takes pages, the chapter saved from.
@@ -414,9 +428,39 @@ class ReaderEngine(
                     }
                     // Only what this raised: a chapter arriving must not close the sheet the reader
                     // opened while waiting for it.
-                    ReaderLoadState.Idle -> dismissLoadDialog()
+                    ReaderLoadState.Idle -> {
+                        findLoadingPage(null)
+                        dismissLoadDialog()
+                    }
                 }
             }
+        }
+    }
+
+    /**
+     * Cancel on the loading dialog: withdraws the pick or step it shows, leaving the reader on the chapter on
+     * screen while the fetch runs on. A pick's own wait ends too, so it never reports opened later.
+     */
+    fun withdrawLoad() {
+        val loading = dialog.value as? ReaderDialog.Loading ?: return
+        openJob?.cancel()
+        failedPick = null
+        provider.withdrawLoad(loading.chapterId)
+    }
+
+    // Looked up beside the collector, never in it: a novel's lookup can wait on the plugin call the load is
+    // stuck in, and holding the collector would hold back the dialog and its Cancel with it.
+    private fun findLoadingPage(chapterId: Long?) {
+        if (chapterId != null && loadingPage?.first == chapterId) return
+        loadingPage?.second?.cancel()
+        loadingPage = null
+        loadingWebUrl.value = null
+        if (chapterId == null) return
+        loadingPage = chapterId to viewModelScope.launch {
+            val url = provider.loadingChapterWebUrl(chapterId) ?: return@launch
+            loadingWebUrl.value = url
+            // Only into the dialog still loading this chapter: a dismissed one stays dismissed
+            dialog.update { if (it is ReaderDialog.Loading && it.chapterId == chapterId) it.copy(webUrl = url) else it }
         }
     }
 

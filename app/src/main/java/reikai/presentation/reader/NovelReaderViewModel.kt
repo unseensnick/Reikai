@@ -332,7 +332,7 @@ class NovelReaderViewModel(
     /** Loading until the first chapter renders, so the host shows a spinner rather than a blank page.
      *  Declared above the init block that calls load(), which would otherwise write it before it exists. */
     val loadState: StateFlow<ReaderLoadState>
-        field = MutableStateFlow<ReaderLoadState>(ReaderLoadState.Loading)
+        field = MutableStateFlow<ReaderLoadState>(ReaderLoadState.Loading(openingChapterId))
 
     /** The open chapter's bookmark state, seeded when it loads and flipped from the bar or the sheet.
      *  Above the init block for the same reason as [loadState]: the first load writes it. */
@@ -417,7 +417,7 @@ class NovelReaderViewModel(
     fun reloadChapter(fromSource: Boolean) {
         viewModelScope.launchIO {
             val id = lane.withLock {
-                if (loadState.value == ReaderLoadState.Loading) return@launchIO
+                if (loadState.value is ReaderLoadState.Loading) return@launchIO
                 sourceReloadId = currentChapterId.takeIf { fromSource }
                 currentChapterId.also { pendingChapterId = it }
             }
@@ -980,7 +980,7 @@ class NovelReaderViewModel(
                 // on. Not done in cross(), which would also redirect a retry. A step still loading keeps
                 // its target, or the reload silently dropped it. In the lane, as goTo sets it there.
                 val departure = lane.withLock {
-                    if (loadState.value != ReaderLoadState.Loading) {
+                    if (loadState.value !is ReaderLoadState.Loading) {
                         pendingChapterId = currentChapterId
                         sourceReloadId = null
                         Departure.None
@@ -1130,7 +1130,8 @@ class NovelReaderViewModel(
         warmFailures.clear()
         // Waiting on an open is not reading
         setOpening(true)
-        loadState.value = ReaderLoadState.Loading
+        val isReload = request.requested == currentChapterId && chapter.value != null
+        loadState.value = ReaderLoadState.Loading(request.requested, isReload)
         viewModelScope.launchIO {
             try {
                 // The text is processed for the renderer the novel keeps, read at open, so the first chapter
@@ -1152,6 +1153,10 @@ class NovelReaderViewModel(
                     }
                 }
                 request.target = copiesToOpen?.idOf(request.requested) ?: request.requested
+                // The restore redirect and the copy actually opened can change the chapter after the first write
+                if (request.target != (loadState.value as? ReaderLoadState.Loading)?.chapterId) {
+                    loadState.value = ReaderLoadState.Loading(request.target, isReload)
+                }
                 val row = chapterRepo.getById(request.target) ?: error("Chapter not found: ${request.target}")
                 // A warm or another open already fetching it is waited on, rather than fetched again beside
                 // it, which is how read aloud reaching a chapter's end mid-warm opens the next chapter, and
@@ -1569,6 +1574,18 @@ class NovelReaderViewModel(
     /** [chapterId]'s page on the source site, by its row, so a chapter that failed to open has one too. */
     suspend fun webUrlOf(chapterId: Long): String? =
         chapterRepo.getById(chapterId)?.let { webUrl(it.novelId, it.url) }
+
+    /** [chapterId]'s page while it loads, which never waits on the load: the source the load already holds, by
+     *  [NovelSource.loadingWebUrl]. */
+    suspend fun loadingWebUrlOf(chapterId: Long): String? {
+        val row = chapterRepo.getById(chapterId) ?: return null
+        val source = textLoader.cachedSource(row.novelId)
+            ?: runCatchingCancellable { textLoader.resolveSource(row.novelId) }.getOrNull()
+            ?: return null
+        return runCatchingCancellable {
+            source.loadingWebUrl(row.url, isNovel = false)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
 
     /**
      * [chapter]'s page on the source site, or null when its source cannot be resolved (not installed) or

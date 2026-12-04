@@ -11,7 +11,8 @@ sealed interface ReaderLoadState {
     /** A chapter is on screen and nothing is in flight. */
     data object Idle : ReaderLoadState
 
-    data object Loading : ReaderLoadState
+    /** [chapterId] is on its way; [isReload] when it is the chapter on screen fetched again. */
+    data class Loading(val chapterId: Long, val isReload: Boolean = false) : ReaderLoadState
 
     /**
      * The chapter could not be loaded. [message] is what to tell the reader, null for nothing worth showing.

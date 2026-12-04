@@ -846,7 +846,7 @@ class ReaderViewModel(
         explicitLoad = null
         loadHeld = false
         applyReadHold()
-        mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+        mutableState.update { it.copy(isLoadingAdjacentChapter = false, loadingChapterId = null) }
     }
     // RK <--
 
@@ -895,7 +895,7 @@ class ReaderViewModel(
             }
         }
         var landed = false
-        reportExplicitLoad(ticket, chapter.chapter.id, fromSource = false) {
+        reportExplicitLoad(ticket, chapter.chapter.id, fromSource = false, isReload = false) {
             // A finished chapter opens at its start, the gate ChapterLoader applies when it loads one.
             // Reset because the same instance serves the whole session, so the field still holds the
             // page it was last on. Only here: paging back into it must keep the page on screen. Before the
@@ -919,11 +919,19 @@ class ReaderViewModel(
         ticket: Long,
         chapterId: Long,
         fromSource: Boolean,
+        isReload: Boolean,
         load: suspend () -> Unit,
     ) {
         // Asked for afresh, so no earlier preload failure keeps a neighbour waiting.
         preloadFailures.clear()
-        mutableState.update { it.copy(isLoadingAdjacentChapter = true, adjacentLoadFailure = null) }
+        mutableState.update {
+            it.copy(
+                isLoadingAdjacentChapter = true,
+                adjacentLoadFailure = null,
+                loadingChapterId = chapterId,
+                isReloading = isReload,
+            )
+        }
         try {
             load()
         } catch (e: Throwable) {
@@ -931,8 +939,13 @@ class ReaderViewModel(
                 throw e
             }
             logcat(LogPriority.ERROR, e)
-            val failure =
-                AdjacentLoadFailure(chapterId, describeFailure(e), fromSource, blockedUrl = e.cloudflareBlockedUrl())
+            val failure = AdjacentLoadFailure(
+                chapterId,
+                describeFailure(e),
+                fromSource,
+                blockedUrl = e.cloudflareBlockedUrl(),
+                isReload = isReload,
+            )
             withUIContext {
                 if (chapterSwitches.isLatestExplicit(ticket)) {
                     mutableState.update {
@@ -946,7 +959,7 @@ class ReaderViewModel(
                     if (explicitLoad?.ticket == ticket) explicitLoad = null
                     loadHeld = false
                     applyReadHold()
-                    mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+                    mutableState.update { it.copy(isLoadingAdjacentChapter = false, loadingChapterId = null) }
                 }
             }
         }
@@ -1617,7 +1630,7 @@ class ReaderViewModel(
         viewModelScope.launchIO {
             // A reload supersedes a step's reporting, so the step is no longer one Cancel can withdraw
             val ticket = withUIContext { chapterSwitches.beginReload().also { explicitLoad = null } }
-            reportExplicitLoad(ticket, chapter.chapter.id, fromSource) {
+            reportExplicitLoad(ticket, chapter.chapter.id, fromSource, isReload = true) {
                 // A preload or a step still fetching this chapter would write it after the unload below
                 loader.awaitIdle(chapter)
                 chapter.unloadForReload(fromSource, chapterCache)
@@ -1955,6 +1968,8 @@ class ReaderViewModel(
         val attempt: Long = ReaderLoadState.Failed.nextAttempt(),
         // RK: the page a site challenge kept the load from, offered in place of the chapter's own
         val blockedUrl: String? = null,
+        // RK: a reload, which emptied the chapter on screen before it failed
+        val isReload: Boolean = false,
     )
 
     @Immutable
@@ -1969,6 +1984,9 @@ class ReaderViewModel(
         val position: ReaderPosition? = null,
         /** The step, pick or reload that could not open, kept until the next one starts. */
         val adjacentLoadFailure: AdjacentLoadFailure? = null,
+        /** The chapter the step, pick or reload in flight is loading, and whether it is a reload. */
+        val loadingChapterId: Long? = null,
+        val isReloading: Boolean = false,
         // RK <--
 
         val menuVisible: Boolean = false,

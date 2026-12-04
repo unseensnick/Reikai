@@ -77,6 +77,12 @@ interface ReaderProvider {
     suspend fun chapterWebUrl(chapterId: Long): String?
 
     /**
+     * [chapterId]'s page while it is still loading, which must not wait on the load: a source whose own
+     * address rule runs where the stalled load runs answers by its path alone. Null where it has none.
+     */
+    suspend fun loadingChapterWebUrl(chapterId: Long): String?
+
+    /**
      * The colour behind the page, which shows while a chapter loads or fails. Each type has its own
      * theme setting. [context] resolves a follow-system theme against its night mode.
      */

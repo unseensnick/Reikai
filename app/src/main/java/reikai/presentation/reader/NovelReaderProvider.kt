@@ -130,6 +130,9 @@ class NovelReaderProvider(
     // The source builds the URL, and a tachiyomi-format extension may override that, as on manga.
     override suspend fun chapterWebUrl(chapterId: Long): String? = withIOContext { viewModel.webUrlOf(chapterId) }
 
+    override suspend fun loadingChapterWebUrl(chapterId: Long): String? =
+        withIOContext { viewModel.loadingWebUrlOf(chapterId) }
+
     override fun detailsIntent(context: Context): Intent? = viewModel.detailsNovelId.value?.let { novelId ->
         novelDetailsIntent(context, novelId).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }

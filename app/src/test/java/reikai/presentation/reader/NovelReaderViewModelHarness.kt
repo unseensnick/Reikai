@@ -911,7 +911,7 @@ class DiskProbeGate {
  * The plugin host's side of a novel source: every chapter answers with text naming it, unless its
  * url is in [failing], where it throws as a dropped connection does.
  */
-class FakeNovelSource(override val id: String, override val name: String) : NovelSource {
+open class FakeNovelSource(override val id: String, override val name: String) : NovelSource {
 
     val failing = mutableSetOf<String>()
 
