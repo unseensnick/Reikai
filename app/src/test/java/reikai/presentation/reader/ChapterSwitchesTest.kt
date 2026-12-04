@@ -46,7 +46,7 @@ class ChapterSwitchesTest {
     @Test
     fun `a pick outranks a switch a page asked for before it`() {
         val toNext = switches.requestFromPage(5L, activeChapterId = 4L)!!
-        switches.beginExplicit()
+        val _ = switches.beginExplicit()
 
         switches.isLatest(toNext) shouldBe false
     }
@@ -54,7 +54,7 @@ class ChapterSwitchesTest {
     @Test
     fun `after a pick a page in the active chapter asks for no switch`() {
         val _ = switches.requestFromPage(5L, activeChapterId = 4L)
-        switches.beginExplicit()
+        val _ = switches.beginExplicit()
 
         switches.requestFromPage(4L, activeChapterId = 4L).shouldBeNull()
     }
@@ -74,5 +74,30 @@ class ChapterSwitchesTest {
         switches.finish(toNext)
 
         switches.requestFromPage(6L, activeChapterId = 4L).shouldBeNull()
+    }
+
+    @Test
+    fun `a page switch does not make a step stale`() {
+        val step = switches.beginExplicit()
+        val _ = switches.requestFromPage(6L, activeChapterId = 4L)
+
+        switches.isLatestExplicit(step) shouldBe true
+    }
+
+    @Test
+    fun `a withdrawn step does not land`() {
+        val step = switches.beginExplicit()
+        val _ = switches.withdraw(step)
+
+        switches.isLatestExplicit(step) shouldBe false
+    }
+
+    @Test
+    fun `withdrawing an older step leaves the newer one`() {
+        val older = switches.beginExplicit()
+        val newer = switches.beginExplicit()
+
+        switches.withdraw(older) shouldBe false
+        switches.isLatestExplicit(newer) shouldBe true
     }
 }

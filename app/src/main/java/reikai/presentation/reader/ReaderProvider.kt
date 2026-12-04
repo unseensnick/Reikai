@@ -142,6 +142,12 @@ interface ReaderProvider {
     fun retryLoad()
 
     /**
+     * Withdraws the pick or step loading [chapterId]: the reader stays on the chapter on screen, and the
+     * fetch runs on without landing. Does nothing when that load already landed or a newer one replaced it.
+     */
+    fun withdrawLoad(chapterId: Long)
+
+    /**
      * Loads the open chapter again where the reader is: from a downloaded copy when there is one, or from
      * the source when [fromSource], skipping that copy and whatever the session cached of the chapter.
      */

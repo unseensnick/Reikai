@@ -27,6 +27,7 @@ import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -213,6 +214,7 @@ class MangaReaderViewModelHarness private constructor(
      * @param launchPage the page a launch asks to open at, as a page preview's does
      * @param restored the chapter and page a process death saved, which the reopened model restores
      * @param slowFlagWrite whether a reader flag write of a flag to an entry takes a moment, as a busy database's does
+     * @param holding chapters whose page loader waits on their gate, as a slow connection does
      */
     @IgnorableReturnValue
     suspend fun <T> open(
@@ -237,6 +239,7 @@ class MangaReaderViewModelHarness private constructor(
         launchPage: Int? = null,
         restored: Pair<Long, Int>? = null,
         slowFlagWrite: (mangaId: Long, flag: Long) -> Boolean = { _, _ -> false },
+        holding: Map<Long, CompletableDeferred<Unit>> = emptyMap(),
         probe: suspend (ReaderViewModel, ReaderViewModel.State) -> T,
     ): T {
         val resolved = group ?: single(manga)
@@ -247,8 +250,9 @@ class MangaReaderViewModelHarness private constructor(
         mockkConstructor(ChapterLoader::class)
         mockkStatic(NETWORK_STATE)
         every { any<Context>().activeNetworkState() } returns NetworkState(true, true, isWifi = wifi)
-        coEvery { anyConstructed<ChapterLoader>().loadChapter(any(), any()) } answers {
+        coEvery { anyConstructed<ChapterLoader>().loadChapter(any(), any()) } coAnswers {
             onLoad(firstArg<ReaderChapter>().chapter.id, secondArg())
+            holding[firstArg<ReaderChapter>().chapter.id]?.await()
             if (firstArg<ReaderChapter>().chapter.id in failing) throw IOException("no connection")
         }
         val store = ViewModelStore()

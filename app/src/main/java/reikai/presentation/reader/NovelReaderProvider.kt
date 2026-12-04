@@ -194,6 +194,8 @@ class NovelReaderProvider(
 
     override fun reloadChapter(fromSource: Boolean) = viewModel.reloadChapter(fromSource)
 
+    override fun withdrawLoad(chapterId: Long) = viewModel.withdrawLoad(chapterId)
+
     override val bookmarked: Flow<Boolean> = viewModel.bookmarked
 
     override fun toggleBookmark() = viewModel.toggleBookmark()

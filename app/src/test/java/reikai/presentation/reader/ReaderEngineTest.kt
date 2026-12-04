@@ -1340,6 +1340,8 @@ private class FakeReaderProvider(
         retried++
     }
 
+    override fun withdrawLoad(chapterId: Long) = Unit
+
     override fun saveHistory() = Unit
 
     override fun restartReadTimer() = Unit

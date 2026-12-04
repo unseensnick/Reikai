@@ -217,6 +217,8 @@ class MangaReaderProvider(
 
     override fun reloadChapter(fromSource: Boolean) = viewModel.reloadChapter(fromSource)
 
+    override fun withdrawLoad(chapterId: Long) = viewModel.withdrawLoad(chapterId)
+
     // One attempt per error: the state re-emits for unrelated changes, and a fresh stamp each time
     // would raise a dismissed failure again.
     private var initFailure: Pair<Throwable, Long>? = null

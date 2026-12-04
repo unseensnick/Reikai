@@ -135,6 +135,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.ByteArrayInputStream
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -340,7 +341,63 @@ class NovelReaderViewModel(
 
     fun retryLoad() {
         textLoader.retryFailedPlugin()
-        load()
+        load(failedDeparture)
+    }
+
+    /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand
+     *  before read aloud moved on. Stamped only when the open lands, so a withdrawn one leaves history alone. */
+    private enum class Departure { None, Step, ReadAloud }
+
+    /** An open in flight. Only the latest ticket commits or reports, so Cancel withdraws one by taking a new
+     *  ticket, and the fetch runs on without landing. */
+    private class OpenRequest(val ticket: Long, @Volatile var requested: Long, val departure: Departure) {
+        @Volatile var target: Long = requested
+    }
+
+    private val openTickets = AtomicLong()
+
+    /** Held while a ticket is taken and [openRequest] moves, so the latest ticket and the request it names change together. */
+    private val openLock = Any()
+
+    @Volatile
+    private var openRequest: OpenRequest? = null
+
+    /** Whether an open is in flight, which holds the read clock: waiting on one is not reading. Above the init
+     *  block, whose first load sets it. */
+    @Volatile
+    private var isOpening = false
+
+    /** The departure of the open that failed last, which a Retry repeats. */
+    @Volatile
+    private var failedDeparture = Departure.None
+
+    /** The chapter a step is opening to the chapter it left that fit on the screen, which landing marks finished:
+     *  it has no scroll room, so the step is the only point it can be called finished. Changed in the lane. */
+    private var finishedMark: Pair<Long, Long>? = null
+
+    /** Withdraws the open loading [chapterId], leaving the reader on the chapter on screen. Its fetch runs on
+     *  and stays cached, but it never lands. An open read aloud started is withdrawn with read aloud stopped. */
+    fun withdrawLoad(chapterId: Long) {
+        viewModelScope.launchIO {
+            lane.withLock {
+                val request = synchronized(openLock) {
+                    openRequest
+                        ?.takeIf { it.requested == chapterId || it.target == chapterId }
+                        ?.takeIf { openTickets.compareAndSet(it.ticket, it.ticket + 1) }
+                        ?.also { openRequest = null }
+                } ?: return@withLock
+                pendingChapterId = currentChapterId
+                skipMark = null
+                finishedMark = null
+                sourceReloadId = null
+                if (request.departure == Departure.ReadAloud) {
+                    readAloudSession.stop()
+                    resolveReadingOrder(around = currentChapterId)
+                }
+                setOpening(false)
+                loadState.value = ReaderLoadState.Idle
+            }
+        }
     }
 
     /** The chapter the pending open fetches from its source rather than its downloaded copy. Any other
@@ -922,13 +979,17 @@ class NovelReaderViewModel(
                 // without opening it, so the load would otherwise reopen the one the session started
                 // on. Not done in cross(), which would also redirect a retry. A step still loading keeps
                 // its target, or the reload silently dropped it. In the lane, as goTo sets it there.
-                lane.withLock {
+                val departure = lane.withLock {
                     if (loadState.value != ReaderLoadState.Loading) {
                         pendingChapterId = currentChapterId
                         sourceReloadId = null
+                        Departure.None
+                    } else {
+                        // The step it replaces still stamps the chapter it leaves when this load lands
+                        openRequest?.departure ?: Departure.None
                     }
                 }
-                load()
+                load(departure)
             }
             .launchIn(viewModelScope)
         // Reports reach the next chapter by crossing the threshold, which a threshold lowered below the
@@ -1039,29 +1100,18 @@ class NovelReaderViewModel(
 
     private fun goTo(chapterId: Long, markDepartedRead: Boolean = false) {
         viewModelScope.launchIO {
-            // The departed chapter is stamped into history before the switch, and marked read once the
-            // chapter it steps to has landed, since a failed load leaves the reader in it. Its pending
-            // position is written first, or the debounce would still be waiting when the chapter it
-            // belongs to stops being current. With the lane held, so a crossing cannot stamp the same
-            // stretch of reading again or move the chapter the mark is for.
+            // The departed chapter is stamped into history, and marked read or finished, once the chapter it
+            // steps to has landed, since a failed or withdrawn load leaves the reader in it. With the lane held,
+            // so a crossing cannot move the chapter the marks are for.
             lane.withLock {
-                flushProgress()
-                updateHistory()
                 pendingChapterId = chapterId
                 sourceReloadId = null
-                val departed = when {
-                    !markDepartedRead -> null
-                    // One that fit on the screen was read in full, whatever the skip setting says: it has
-                    // no scroll room, so this step is the only point it can be called finished.
-                    currentChapterId in fitsOnScreen -> {
-                        progressSlot.persist(currentChapterId, ChapterProgress.Percent.END, writeContext())
-                        null
-                    }
-                    else -> currentChapterId
-                }
-                skipMark = departed?.let { chapterId to it }
+                // One that fit on the screen was read in full, whatever the skip setting says
+                val fits = markDepartedRead && currentChapterId in fitsOnScreen
+                finishedMark = (chapterId to currentChapterId).takeIf { fits }
+                skipMark = (chapterId to currentChapterId).takeIf { markDepartedRead && !fits }
             }
-            load()
+            load(Departure.Step)
         }
     }
 
@@ -1070,13 +1120,16 @@ class NovelReaderViewModel(
      * and reports [ReaderLoadState.Failed], so the host offers a retry rather than tearing down or
      * leaving the reader looking like nothing happened.
      */
-    private fun load() {
-        var requested = pendingChapterId
-        var target = requested
+    private fun load(departure: Departure = Departure.None) {
+        val request = synchronized(openLock) {
+            OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure).also { openRequest = it }
+        }
         // An explicit open is the reader asking for chapters afresh, so nothing a previous warm
         // recorded may go on suppressing one. Without this the window strands on a chapter that has
         // since recovered, which is the bug tsundoku's own latch shipped with.
         warmFailures.clear()
+        // Waiting on an open is not reading
+        setOpening(true)
         loadState.value = ReaderLoadState.Loading
         viewModelScope.launchIO {
             try {
@@ -1089,55 +1142,88 @@ class NovelReaderViewModel(
                     restoringAfterKill = false
                     newestStampedChapter()?.let { newest ->
                         lane.withLock {
-                            if (requested != pendingChapterId) return@withLock
+                            if (request.ticket != openTickets.get()) return@withLock
                             pendingChapterId = newest
-                            requested = newest
+                            request.requested = newest
                             currentChapterId = newest
                         }
                         // The order keeps the chapter it was resolved around, which is no longer the one opening
                         resolveReadingOrder()
                     }
                 }
-                target = copiesToOpen?.idOf(requested) ?: requested
-                val row = chapterRepo.getById(target) ?: error("Chapter not found: $target")
-                // A warm already fetching it is waited on, rather than fetched again beside it, which is
-                // how read aloud reaching a chapter's end mid-warm opens the next chapter.
-                warmsInFlight.awaitIdle(row.id)
-                val fromSource = sourceReloadId == row.id
-                val text = htmlCache[row.id] ?: loadChapterHtml(row, fromSource).also { loaded ->
-                    val _ = cacheIfCurrent(row.id, loaded, generation)
-                    if (fromSource) {
-                        sourceReloadId = null
-                        // The source's own addresses, before the renderer asks for them: a download's copy
-                        // has its pictures inlined, so the one on screen names none of what is cached.
-                        pictureCache.evict(loaded.html, loaded.baseUrl, novelRepo.getById(row.novelId)?.source)
+                request.target = copiesToOpen?.idOf(request.requested) ?: request.requested
+                val row = chapterRepo.getById(request.target) ?: error("Chapter not found: ${request.target}")
+                // A warm or another open already fetching it is waited on, rather than fetched again beside
+                // it, which is how read aloud reaching a chapter's end mid-warm opens the next chapter, and
+                // how reopening a chapter whose withdrawn open is still fetching waits on that fetch.
+                while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
+                val text = try {
+                    val fromSource = sourceReloadId == row.id
+                    htmlCache[row.id] ?: loadChapterHtml(row, fromSource).also { loaded ->
+                        val _ = cacheIfCurrent(row.id, loaded, generation)
+                        if (fromSource) {
+                            sourceReloadId = null
+                            // The source's own addresses, before the renderer asks for them: a download's copy
+                            // has its pictures inlined, so the one on screen names none of what is cached.
+                            pictureCache.evict(loaded.html, loaded.baseUrl, novelRepo.getById(row.novelId)?.source)
+                        }
                     }
+                } finally {
+                    warmsInFlight.finish(row.id)
                 }
                 val bookmarked = isBookmarkedInGroup(row.id)
                 lane.withLock {
-                    // A later open overtook this one while it loaded, and committing it now would put
-                    // the reader back on the chapter they had moved on from. A text change since has
-                    // its own load running, for the text this one processed by the old settings.
-                    if (requested != pendingChapterId || generation != textGeneration) return@launchIO
-                    commitOpen(row, text, bookmarked)
-                    skipMark?.takeIf { (target, _) -> target == requested }?.let { (_, departed) ->
-                        skipMark = null
-                        markReadOnSkip(departed)
+                    // A later open overtook this one while it loaded, or Cancel withdrew it, and committing
+                    // it now would put the reader on a chapter they had moved on from. A text change since
+                    // has its own load running, for the text this one processed by the old settings.
+                    if (generation != textGeneration) return@launchIO
+                    if (request.ticket != openTickets.get()) {
+                        // What it fetched is cached, so a window it borders picks it up
+                        publishWindow()
+                        return@launchIO
                     }
+                    // The chapter left is stamped only once commitOpen has read everything that can throw: its
+                    // time is taken as the state moves, and history and the marks are written after.
+                    // As updateHistory: incognito takes no time, and a search preview takes it but writes none.
+                    val departed = chapter.value?.takeIf { request.departure != Departure.None }
+                    val departedIncognito = departed?.let { incognito.of(it.novelId) } == true
+                    val departedPreview = searchPreview
+                    var readTime: Pair<Instant, Long>? = null
+                    commitOpen(row, text, bookmarked) {
+                        if (departed != null && !departedIncognito) {
+                            val now = Clock.System.now()
+                            readTime = now to chapterReadSession.take(now)
+                        }
+                    }
+                    readTime?.takeIf { !departedPreview }?.let { (now, duration) ->
+                        val onlyRead = request.departure == Departure.ReadAloud
+                        if (!onlyRead || duration > 0L) writeHistory(departed!!.chapterId, now, duration)
+                    }
+                    finishedMark?.takeIf { (target, _) -> target == request.requested }?.let { (_, left) ->
+                        finishedMark = null
+                        progressSlot.persist(left, ChapterProgress.Percent.END, writeContext())
+                    }
+                    skipMark?.takeIf { (target, _) -> target == request.requested }?.let { (_, left) ->
+                        skipMark = null
+                        markReadOnSkip(left)
+                    }
+                    failedDeparture = Departure.None
+                    endOpen(request)
                 }
                 loadState.value = ReaderLoadState.Idle
             } catch (e: Throwable) {
                 // Leaving the reader cancels this scope, and swallowing that would report a load
                 // failure for a chapter nobody is waiting for any more.
                 if (e is CancellationException) throw e
-                if (requested != pendingChapterId) return@launchIO
-                logcat(LogPriority.ERROR, e) { "Failed to load novel chapter $target" }
-                // A failed step stamped the chapter it left into history, and the reader goes on in it.
-                if (chapter.value != null) startReadSession(resume = true)
+                if (request.ticket != openTickets.get()) return@launchIO
+                logcat(LogPriority.ERROR, e) { "Failed to load novel chapter ${request.target}" }
+                // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
+                failedDeparture = request.departure
+                endOpen(request)
                 loadState.value = ReaderLoadState.Failed(
                     with(context) { e.loadFailureMessage },
                     canKeepReading = chapter.value != null,
-                    chapterId = target,
+                    chapterId = request.target,
                     blockedUrl = e.cloudflareBlockedUrl(),
                 )
             }
@@ -1150,13 +1236,20 @@ class NovelReaderViewModel(
      * first pointed the bookmark and the web actions at a chapter that never appeared, or raised a
      * generation no window was published under, which closed the renderer's reports for good.
      */
-    private suspend fun commitOpen(row: NovelChapter, text: NovelChapterText, bookmarked: Boolean) {
+    private suspend fun commitOpen(
+        row: NovelChapter,
+        text: NovelChapterText,
+        bookmarked: Boolean,
+        // Run as the state starts to move, after every read: where a step takes the chapter left's read time
+        onLanding: () -> Unit = {},
+    ) {
         val saved = row.toLoadedChapter(text)
         val match = pendingStartPosition?.takeIf { pendingChapterId == openingChapterId }
         val opened = match?.let { saved.copy(progress = it) } ?: saved
         val around = neighboursOf(row.id)
         // A new generation tells the renderer to start over, and it closes reports until it has.
         val window = buildWindow(opened, around, openGeneration + 1)
+        onLanding()
         // The window being replaced takes its reader's last position with it.
         flushProgress()
         // A reload of the chapter already open, after a chapter-text setting changed, keeps its timer
@@ -1231,8 +1324,20 @@ class NovelReaderViewModel(
         if (searchPreview) return
         val id = chapter.chapterId
         if (onlyRead && duration <= 0L) return
-        upsertNovelHistory.await(NovelHistoryUpdate(id, now, duration))
-        readingLog.record(ContentType.NOVELS, id, now, duration)
+        writeHistory(id, now, duration)
+    }
+
+    private suspend fun writeHistory(chapterId: Long, now: Instant, duration: Long) {
+        upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
+        readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+    }
+
+    /** Ends [request]'s hold on the reader, unless a newer open has replaced it and still holds it. */
+    private fun endOpen(request: OpenRequest) = synchronized(openLock) {
+        if (openRequest === request) {
+            openRequest = null
+            setOpening(false)
+        }
     }
 
     /**
@@ -1254,6 +1359,11 @@ class NovelReaderViewModel(
 
     private var isMenuOpen = false
 
+    private fun setOpening(opening: Boolean) {
+        isOpening = opening
+        holdReadClock()
+    }
+
     /** Called through [ReaderProvider.setMenuOpen]: time in the menu is not reading. */
     fun setMenuOpen(open: Boolean) {
         isMenuOpen = open
@@ -1273,7 +1383,8 @@ class NovelReaderViewModel(
             .launchIn(viewModelScope)
     }
 
-    private fun holdReadClock() = chapterReadSession.hold(held = isMenuOpen || isSpeaking(), now = Clock.System.now())
+    private fun holdReadClock() =
+        chapterReadSession.hold(held = isMenuOpen || isOpening || isSpeaking(), now = Clock.System.now())
 
     /** Called through [ReaderProvider.restartReadTimer] on resume, since leaving the reader stamped
      *  [updateHistory] and stopped the clock. */
@@ -1310,19 +1421,19 @@ class NovelReaderViewModel(
 
     /**
      * Opens [chapterId], where read aloud has moved on to. Not a step of the reader's: the chapter left was
-     * finished by speech and History stamped by it, so nothing is stamped, marked or flushed here, only
-     * the time read by hand before speech took over. The order is read again around the new chapter.
+     * finished by speech and History stamped by it, so nothing is marked or flushed here, and landing stamps
+     * only the time read by hand before speech took over. The order is read again around the new chapter.
      */
     private fun followSession(chapterId: Long) {
         viewModelScope.launchIO {
             lane.withLock {
-                updateHistory(onlyRead = true)
                 pendingChapterId = chapterId
                 sourceReloadId = null
                 skipMark = null
+                finishedMark = null
                 resolveReadingOrder(around = chapterId)
             }
-            load()
+            load(Departure.ReadAloud)
         }
     }
 

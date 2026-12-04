@@ -3,8 +3,10 @@ package reikai.presentation.reader
 /**
  * Which of the manga reader's overlapping chapter switches may land. Each loads in its own background
  * job, so without this the last to finish won even when stale: a scroll into the next chapter and
- * straight back left the reader on the one it had left. A pick, a step or the first open always
- * lands and outranks any switch a page asked for before it. Main thread only.
+ * straight back left the reader on the one it had left. A pick or a step outranks any switch a page
+ * asked for before it, and lands while its own ticket is the latest one, so Cancel withdraws it
+ * without stopping its fetch. Explicit tickets count apart from page switches, so a scroll never
+ * makes a step stale. Main thread only.
  */
 internal class ChapterSwitches {
 
@@ -22,10 +24,26 @@ internal class ChapterSwitches {
         return pendingToken
     }
 
-    /** A pick, a step or the first open, which supersedes every page switch still loading. */
-    fun beginExplicit() {
+    private var latestExplicit = 0L
+
+    /** A pick or a step, which supersedes every page switch still loading. Returns its ticket. */
+    fun beginExplicit(): Long {
         latest++
         pendingChapterId = null
+        return ++latestExplicit
+    }
+
+    /** A reload of the chapter on screen, which supersedes a pick or step's reporting but no page switch. */
+    fun beginReload(): Long = ++latestExplicit
+
+    /** Whether the pick or step holding [ticket] may land and report, because none started or was withdrawn since. */
+    fun isLatestExplicit(ticket: Long): Boolean = ticket == latestExplicit
+
+    /** Withdraws the pick or step holding [ticket], unless a newer one already replaced it. Returns whether it did. */
+    fun withdraw(ticket: Long): Boolean {
+        if (ticket != latestExplicit) return false
+        latestExplicit++
+        return true
     }
 
     /** Whether the page switch holding [token] may land, because nothing started after it. */
