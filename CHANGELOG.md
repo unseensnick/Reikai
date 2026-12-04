@@ -223,6 +223,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **A chapter that is still loading can be left with Cancel or Back, or opened in WebView, in both readers.** A first open shows the app bar over the spinner instead of a dialog that could not be closed.
 - **Novel read aloud keeps going after you leave the reader, and its notification reopens the reader where it is speaking.** With Continue to the next chapter on it reads on through the next chapters; left paused for half an hour with the reader closed, it stops.
 - **The manga reader's high quality renderer now supports Grayscale, inverted colors, Split and Rotate wide pages, Smart fit and Stretch.** A page that Split or Rotate changes shows once it has downloaded.
 - **Show time left in chapter, in either reader's settings, estimates how long the rest of a chapter takes at your own reading speed.** It shows after a few pages of your first chapter, and counts down at the voice's speed while a novel is read aloud.
@@ -265,6 +266,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
 - **Reading or listening in incognito now stays out of your history and progress after Reikai reopens, for manga and novels.**
 - **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**

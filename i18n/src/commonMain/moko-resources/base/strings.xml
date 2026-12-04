@@ -983,6 +983,7 @@
     <string name="pref_category_read_aloud">Read aloud</string>
     <string name="action_reload_chapter">Reload chapter</string>
     <string name="action_reload_chapter_from_source">Reload chapter from source</string>
+    <string name="action_close_reader">Close reader</string>
     <string name="pref_show_progress_navigator">Show chapter navigator</string>
     <string name="pref_show_progress_navigator_summary">The slider or vertical navigator for moving through a chapter</string>
     <string name="pref_category_text">Text</string>

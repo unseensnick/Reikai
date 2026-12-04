@@ -201,7 +201,7 @@ class MangaReaderProvider(
             )
             state.isLoadingAdjacentChapter -> ReaderLoadState.Loading(
                 state.loadingChapterId ?: viewModel.openingChapterId,
-                state.isReloading,
+                canWithdraw = !state.isReloading,
             )
             // A failed reload has already emptied the chapter on screen, so giving up closes the reader
             failure != null -> ReaderLoadState.Failed(

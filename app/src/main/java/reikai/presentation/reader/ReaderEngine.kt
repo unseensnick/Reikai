@@ -381,8 +381,12 @@ class ReaderEngine(
         field = MutableStateFlow<ReaderDialog?>(null)
 
     /** The loading chapter's page on the source site, null until found or while nothing loads. */
-    val loadingWebUrl: StateFlow<String?>
-        field = MutableStateFlow<String?>(null)
+    val loadingWebUrl: StateFlow<ReaderLoadingPage?>
+        field = MutableStateFlow<ReaderLoadingPage?>(null)
+
+    /** Whether the first chapter is still on its way: no chapter on screen, and one loading. */
+    val isFirstOpen: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     // Above the init block, whose collector writes both
     private var loadingPage: Pair<Long, Job>? = null
@@ -408,15 +412,19 @@ class ReaderEngine(
                     // place, and read aloud steps chapters by itself, so replacing it would close it mid-use.
                     // A pick from the chapter list closes that sheet before it loads.
                     is ReaderLoadState.Loading -> {
+                        isFirstOpen.value = currentChapterId.value == -1L
                         findLoadingPage(state.chapterId)
                         // A first open raises no dialog: Back leaves it, and the top bar offers its page
                         if (currentChapterId.value == -1L) {
                             dismissLoadDialog()
                         } else if (dialog.value.let { it == null || it.isLoadSurface }) {
-                            openDialog(ReaderDialog.Loading(state.chapterId, state.isReload, loadingWebUrl.value))
+                            openDialog(
+                                ReaderDialog.Loading(state.chapterId, state.canWithdraw, loadingWebUrl.value?.url),
+                            )
                         }
                     }
                     is ReaderLoadState.Failed -> {
+                        isFirstOpen.value = false
                         findLoadingPage(null)
                         latestFailure = state.attempt
                         // The page a site challenge blocked, where it is solved; else the failed chapter's own,
@@ -429,6 +437,7 @@ class ReaderEngine(
                     // Only what this raised: a chapter arriving must not close the sheet the reader
                     // opened while waiting for it.
                     ReaderLoadState.Idle -> {
+                        isFirstOpen.value = false
                         findLoadingPage(null)
                         dismissLoadDialog()
                     }
@@ -458,7 +467,7 @@ class ReaderEngine(
         if (chapterId == null) return
         loadingPage = chapterId to viewModelScope.launch {
             val url = provider.loadingChapterWebUrl(chapterId) ?: return@launch
-            loadingWebUrl.value = url
+            loadingWebUrl.value = ReaderLoadingPage(chapterId, url)
             // Only into the dialog still loading this chapter: a dismissed one stays dismissed
             dialog.update { if (it is ReaderDialog.Loading && it.chapterId == chapterId) it.copy(webUrl = url) else it }
         }

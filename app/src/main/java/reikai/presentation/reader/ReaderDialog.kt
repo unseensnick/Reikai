@@ -15,7 +15,7 @@ sealed interface ReaderDialog {
 
     /** Raised by the engine while a step, pick or reload loads [chapterId]. [webUrl] is its page on the
      *  source site, null until found or where it has none; a first open raises no dialog. */
-    data class Loading(val chapterId: Long, val isReload: Boolean = false, val webUrl: String? = null) : ReaderDialog
+    data class Loading(val chapterId: Long, val canWithdraw: Boolean = true, val webUrl: String? = null) : ReaderDialog
 
     /** A chapter that could not be loaded, offering another attempt, and its page on the source site
      *  where [webUrl] names one. Dismissed with nothing on screen, it closes the reader rather than

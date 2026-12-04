@@ -24,6 +24,8 @@ fun ReaderTopBar(
     // RK -->
     onEditBottomButtons: () -> Unit,
     onReloadChapter: (fromSource: Boolean) -> Unit,
+    // Over a first open, where there is no chapter to bookmark or reload yet
+    firstOpen: Boolean = false,
     // RK <--
     modifier: Modifier = Modifier,
 ) {
@@ -78,18 +80,22 @@ fun ReaderTopBar(
                         )
                     }
                     // RK -->
-                    add(
-                        AppBar.OverflowAction(
-                            title = stringResource(MR.strings.action_reload_chapter),
-                            onClick = { onReloadChapter(false) },
-                        ),
-                    )
-                    add(
-                        AppBar.OverflowAction(
-                            title = stringResource(MR.strings.action_reload_chapter_from_source),
-                            onClick = { onReloadChapter(true) },
-                        ),
-                    )
+                    // The bookmark is the only icon action; a first open has no chapter to bookmark
+                    if (firstOpen) removeAll { it is AppBar.Action }
+                    if (!firstOpen) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_reload_chapter),
+                                onClick = { onReloadChapter(false) },
+                            ),
+                        )
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_reload_chapter_from_source),
+                                onClick = { onReloadChapter(true) },
+                            ),
+                        )
+                    }
                     add(
                         AppBar.OverflowAction(
                             title = stringResource(MR.strings.action_edit_bottom_buttons),

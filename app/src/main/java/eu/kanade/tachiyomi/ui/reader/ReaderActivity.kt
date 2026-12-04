@@ -139,6 +139,7 @@ import reikai.presentation.reader.ReaderBottomButtonsDialog
 import reikai.presentation.reader.ReaderChapterListDialog
 import reikai.presentation.reader.ReaderDialog
 import reikai.presentation.reader.ReaderEngine
+import reikai.presentation.reader.ReaderLoadingDialog
 import reikai.presentation.reader.ReaderNavigatorShape
 import reikai.presentation.reader.ReaderOrientationDialog
 import reikai.presentation.reader.ReaderPageLayoutDialog
@@ -369,7 +370,7 @@ class ReaderActivity : BaseActivity() {
 
     private val windowInsetsController by lazy { WindowInsetsControllerCompat(window, window.decorView) }
 
-    private var loadingIndicator by mutableStateOf<ReaderProgressIndicator?>(null)
+    // RK: loadingIndicator moved to ReaderContent, drawn off the engine's isFirstOpen for both content types
 
     var isScrollingThroughPages = false
         private set
@@ -549,7 +550,12 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
             }
-            loadingIndicator?.let { indicator -> AndroidView(factory = { indicator }) }
+            // The first open's spinner, for both content types, tinted from the session's own cover
+            val firstOpen by engine.isFirstOpen.collectAsState()
+            if (firstOpen) {
+                val seed by remember { engine.coverSeed(applicationContext) }.collectAsState(null)
+                key(seed) { AndroidView(factory = { ReaderProgressIndicator(it, seedColor = seed) }) }
+            }
             ReaderNavigationOverlay(state = navigationOverlayState)
             ReaderChrome()
         }
@@ -637,21 +643,14 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
                 // RK <--
-                is ReaderDialog.Loading -> {
-                    AlertDialog(
-                        onDismissRequest = {},
-                        confirmButton = {},
-                        text = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator()
-                                Text(stringResource(MR.strings.loading))
-                            }
-                        },
-                    )
-                }
+                // RK -->
+                is ReaderDialog.Loading -> ReaderLoadingDialog(
+                    dialog = dialog,
+                    onOpenInWebView = ::openChapterInWebView,
+                    onCancel = engine::withdrawLoad,
+                    onCloseReader = ::finish,
+                )
+                // RK <--
                 is ReaderDialog.Settings -> { // RK
                     // RK: one sheet for both readers; a session with text settings is a novel one.
                     val filters = engine.provider.displayFilters
@@ -1131,6 +1130,8 @@ class ReaderActivity : BaseActivity() {
         val bionicActive by engine.bionicReadingEnabled.collectAsState()
         val readAloudState by engine.readAloudState.collectAsState()
         val readAloud = engine.readAloud
+        val firstOpen by engine.isFirstOpen.collectAsState() // RK
+        val loadingPage by engine.loadingWebUrl.collectAsState() // RK
         // RK --> a novel keeps its reading mode on the text capability, which manga builds none of.
         val textSettings = engine.textSettings
         val novelLayout by remember(textSettings) { textSettings?.pageLayout ?: flowOf(null) }.collectAsState(null)
@@ -1150,7 +1151,12 @@ class ReaderActivity : BaseActivity() {
             // manga's model left it permanently empty and its tap a no-op for a novel.
             bookmarked = bookmarked,
             onToggleBookmarked = engine::toggleBookmark,
-            onOpenInWebView = { openChapterInWebView(webUrl, engine.currentChapterId.value) }.takeIf { webUrl != null },
+            // RK: over a first open, the loading chapter's page once found
+            onOpenInWebView = if (firstOpen) {
+                loadingPage?.let { page -> { openChapterInWebView(page.url, page.chapterId) } }
+            } else {
+                { openChapterInWebView(webUrl, engine.currentChapterId.value) }.takeIf { webUrl != null }
+            },
             onOpenInBrowser = { openChapterInBrowser(webUrl) }.takeIf { webUrl != null },
             onShare = { shareChapter(webUrl) }.takeIf { webUrl != null },
 
@@ -1235,6 +1241,7 @@ class ReaderActivity : BaseActivity() {
             onClickSleepTimer = { readAloud?.let { engine.openDialog(ReaderDialog.SleepTimerSelect(it)) } },
             readoutHeight = readoutHeight, // RK
             onCoverChanged = ::coverText,
+            firstOpen = firstOpen,
             // RK <--
         )
     }
@@ -1304,8 +1311,7 @@ class ReaderActivity : BaseActivity() {
             showReadingModeToast(viewModel.getMangaReadingMode())
         }
 
-        // RK: tint the initial loading spinner from the cover color
-        loadingIndicator = ReaderProgressIndicator(this, seedColor = viewModel.coverSeedColor)
+        // RK: the initial loading spinner is drawn off the engine's isFirstOpen (ReaderContent)
 
         startPostponedEnterTransition()
     }
@@ -1370,7 +1376,6 @@ class ReaderActivity : BaseActivity() {
         // RK: the indicator goes whether or not a viewport exists to receive the chapters, so this is
         // safe only under the collector ordering noted where the two are registered. Chapter delivery
         // is unwrapped rather than on the neutral contract, because ViewerChapters is manga-shaped.
-        loadingIndicator = null
         (engine.viewport.value as? MangaViewport)?.setChapters(viewerChapters)
     }
 

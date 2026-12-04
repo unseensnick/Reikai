@@ -132,6 +132,9 @@ fun ReaderAppBars(
     // The chrome's inner edges in window pixels, null for an end with nothing showing: the top bar's
     // bottom, and the top of the bottom bar or the read-aloud controls, whichever is higher.
     onCoverChanged: (topBarBottom: Float?, bottomChromeTop: Float?) -> Unit,
+    // While the first chapter loads: the top bar shows for its WebView entry, and the bottom one, whose
+    // buttons act on a chapter not there yet, stays hidden even if a tap opens the menu
+    firstOpen: Boolean = false,
     // RK <--
 ) {
     val backgroundColor = readerChromeColor() // RK: shared scrim (see ReaderChrome)
@@ -141,15 +144,18 @@ fun ReaderAppBars(
     // RK --> measured on the bars' slots, which take their full size as they start to enter, so a text
     // renderer gets where they settle rather than every frame of the slide. A slot sliding out is not
     // listened to and reports nothing once it is gone, so hiding clears it here.
-    val showing by rememberUpdatedState(visible)
+    val topVisible = visible || firstOpen
+    val bottomVisible = visible && !firstOpen
+    val topShowing by rememberUpdatedState(topVisible)
+    val bottomShowing by rememberUpdatedState(bottomVisible)
     var topBarBottom by remember { mutableStateOf<Float?>(null) }
     var bottomBarTop by remember { mutableStateOf<Float?>(null) }
     var controlsTop by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(visible) {
-        if (!visible) {
-            topBarBottom = null
-            bottomBarTop = null
-        }
+    LaunchedEffect(topVisible) {
+        if (!topVisible) topBarBottom = null
+    }
+    LaunchedEffect(bottomVisible) {
+        if (!bottomVisible) bottomBarTop = null
     }
     val reportCover by rememberUpdatedState(onCoverChanged)
     LaunchedEffect(Unit) {
@@ -160,10 +166,10 @@ fun ReaderAppBars(
 
     Column(modifier = Modifier.fillMaxHeight()) {
         AnimatedVisibility(
-            visible = visible,
+            visible = topVisible, // RK
             // RK -->
             modifier = Modifier.onGloballyPositioned {
-                if (showing) topBarBottom = it.boundsInWindow().bottom
+                if (topShowing) topBarBottom = it.boundsInWindow().bottom
             },
             // RK <--
             // RK: shared top-bar transition (see ReaderChrome)
@@ -185,6 +191,7 @@ fun ReaderAppBars(
                 // RK
                 onEditBottomButtons = onEditBottomButtons,
                 onReloadChapter = onReloadChapter,
+                firstOpen = firstOpen,
             )
         }
 
@@ -195,7 +202,7 @@ fun ReaderAppBars(
             ) {
                 Row(modifier = Modifier.weight(1f)) {
                     AnimatedVisibility(
-                        visible = visible,
+                        visible = bottomVisible, // RK
                         // RK: shared bar animation specs (see ReaderChrome).
                         enter = slideInHorizontally(ReaderBarsSlideSpec) { if (sliderOnLeft) -it else it } +
                             fadeIn(ReaderBarsFadeSpec),
@@ -254,7 +261,7 @@ fun ReaderAppBars(
                         .wrapContentHeight(Alignment.Bottom, unbounded = true)
                         .then(
                             // Without the bar, it clears the progress readout or the system navigation bar.
-                            if (visible) {
+                            if (bottomVisible) {
                                 Modifier.padding(bottom = MaterialTheme.padding.small)
                             } else {
                                 val navigationBar = WindowInsets.navigationBars.asPaddingValues()
@@ -274,10 +281,10 @@ fun ReaderAppBars(
         // RK <--
 
         AnimatedVisibility(
-            visible = visible,
+            visible = bottomVisible, // RK
             // RK -->
             modifier = Modifier.onGloballyPositioned {
-                if (showing) bottomBarTop = it.boundsInWindow().top
+                if (bottomShowing) bottomBarTop = it.boundsInWindow().top
             },
             // RK <--
             // RK: shared bottom-bar transition (see ReaderChrome)

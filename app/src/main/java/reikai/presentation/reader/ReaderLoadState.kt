@@ -11,8 +11,9 @@ sealed interface ReaderLoadState {
     /** A chapter is on screen and nothing is in flight. */
     data object Idle : ReaderLoadState
 
-    /** [chapterId] is on its way; [isReload] when it is the chapter on screen fetched again. */
-    data class Loading(val chapterId: Long, val isReload: Boolean = false) : ReaderLoadState
+    /** [chapterId] is on its way. [canWithdraw] is false for a load Cancel cannot take back: a manga reload
+     *  empties its chapter before fetching it again, so it offers Close reader instead. */
+    data class Loading(val chapterId: Long, val canWithdraw: Boolean = true) : ReaderLoadState
 
     /**
      * The chapter could not be loaded. [message] is what to tell the reader, null for nothing worth showing.
@@ -36,3 +37,6 @@ sealed interface ReaderLoadState {
         }
     }
 }
+
+/** The page of [chapterId], a chapter still loading, on the source site. */
+data class ReaderLoadingPage(val chapterId: Long, val url: String)

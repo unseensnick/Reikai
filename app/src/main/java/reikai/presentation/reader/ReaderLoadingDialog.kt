@@ -1,0 +1,53 @@
+package reikai.presentation.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
+
+/**
+ * The reader's dialog while a step, a pick or a reload loads. Cancel, Back and an outside tap withdraw the
+ * load and leave the reader on the chapter on screen; a load that cannot be withdrawn (a manga reload, which
+ * emptied its chapter first) offers Close reader instead. Open in WebView leaves the load running.
+ */
+@Composable
+fun ReaderLoadingDialog(
+    dialog: ReaderDialog.Loading,
+    onOpenInWebView: (url: String, chapterId: Long) -> Unit,
+    onCancel: () -> Unit,
+    onCloseReader: () -> Unit,
+) {
+    val leave = if (dialog.canWithdraw) onCancel else onCloseReader
+    AlertDialog(
+        onDismissRequest = leave,
+        text = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator()
+                Text(stringResource(MR.strings.loading))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = leave) {
+                val label = if (dialog.canWithdraw) MR.strings.action_cancel else MR.strings.action_close_reader
+                Text(stringResource(label))
+            }
+        },
+        dismissButton = dialog.webUrl?.let { url ->
+            {
+                TextButton(onClick = { onOpenInWebView(url, dialog.chapterId) }) {
+                    Text(stringResource(MR.strings.action_open_in_web_view))
+                }
+            }
+        },
+    )
+}

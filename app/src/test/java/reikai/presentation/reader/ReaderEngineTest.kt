@@ -369,7 +369,7 @@ class ReaderEngineTest {
 
         provider.loadState.value = ReaderLoadState.Loading(LOADING)
 
-        engine.loadingWebUrl.value shouldBe "https://site.example/5"
+        engine.loadingWebUrl.value?.url shouldBe "https://site.example/5"
     }
 
     @Test

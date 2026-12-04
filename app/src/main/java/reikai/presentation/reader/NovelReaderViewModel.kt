@@ -1147,9 +1147,8 @@ class NovelReaderViewModel(
         warmFailures.clear()
         // Waiting on an open is not reading
         setOpening(true)
-        val isReload = request.requested == currentChapterId && chapter.value != null
         val firstNamed = request.requested
-        loadState.value = ReaderLoadState.Loading(firstNamed, isReload)
+        loadState.value = ReaderLoadState.Loading(firstNamed)
         viewModelScope.launchIO {
             try {
                 // The text is processed for the renderer the novel keeps, read at open, so the first chapter
@@ -1176,7 +1175,7 @@ class NovelReaderViewModel(
                 if (request.target != firstNamed) {
                     synchronized(openLock) {
                         if (request.ticket == openTickets.get()) {
-                            loadState.value = ReaderLoadState.Loading(request.target, isReload)
+                            loadState.value = ReaderLoadState.Loading(request.target)
                         }
                     }
                 }
