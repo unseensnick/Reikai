@@ -17,9 +17,9 @@ import tachiyomi.core.common.util.system.logcat
  * What both migrate engines do once their favourite swap has committed, outside its transaction so
  * none of it can roll the swap back: file the target's categories, move both entries' cover colours
  * to their new library state (a colour moves store only on a cover load otherwise, and a replaced
- * entry may never load again), then tell the source's own tracker. The swap already happened, so a
- * Stop does not cut these short and a failed step is logged rather than failing the row, whose Retry
- * would migrate the entry again.
+ * entry may never load again), tell the source's own tracker, and remove the old downloads if asked.
+ * The swap already happened, so a Stop does not cut these short and a failed step is logged rather
+ * than failing the row, whose Retry would migrate the entry again.
  */
 @Inject
 class MigrationSwapEffects(
@@ -37,6 +37,7 @@ class MigrationSwapEffects(
         replace: Boolean,
         categoryIds: List<Long>?,
         carriedChapters: Boolean,
+        removeDownloads: suspend () -> Unit = {},
     ) = withContext(NonCancellable) {
         step("category filing") {
             when (to) {
@@ -49,6 +50,7 @@ class MigrationSwapEffects(
             sourceTracker.libraryMembershipChanged(to, inLibrary = true, tellSource = false)
         }
         step("source tracker") { sourceTracker.migrated(from, to, replace, carriedChapters) }
+        step("download removal") { removeDownloads() }
     }
 
     private inline fun step(name: String, block: () -> Unit) {

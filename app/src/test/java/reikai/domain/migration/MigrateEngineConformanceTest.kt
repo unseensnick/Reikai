@@ -10,8 +10,6 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -182,8 +180,11 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a failed favorite swap fails the row`(engine: MigrateEngine) = runTest {
-        engine.migrate(Setup(swapFails = true), replace = true).error.shouldBeInstanceOf<IllegalStateException>()
+    fun `a failed favorite swap fails the row and keeps the original downloads`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(Setup(swapFails = true), replace = true, flags = setOf(Flag.REMOVE_DOWNLOAD))
+
+        outcome.error.shouldBeInstanceOf<IllegalStateException>()
+        outcome.downloadsDeleted shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")
@@ -974,8 +975,6 @@ class MangaEngine : MigrateEngine {
             coEvery { await(any<Long>()) } answers { setup.categories[firstArg()].orEmpty().map(::category) }
         }
         val useCase = MigrateMangaUseCase(
-            // Unconfined runs the detached download delete inline, so the outcome already shows it
-            scope = CoroutineScope(Dispatchers.Unconfined),
             sourcePreferences = mockk(relaxed = true),
             trackerManager = mockk(relaxed = true) { every { trackers } returns emptyList() },
             sourceManager = sourceManager,

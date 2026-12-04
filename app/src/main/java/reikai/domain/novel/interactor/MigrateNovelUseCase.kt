@@ -167,17 +167,6 @@ class MigrateNovelUseCase(
                 "Tracker carry failed (${current.id} -> ${target.id})"
             }
 
-            // Delete the old source's downloaded chapters (parity with manga's REMOVE_DOWNLOAD). The
-            // file delete is a no-op when nothing is downloaded. Downloads are never auto re-fetched
-            // onto the target: parity with manga, and a silent re-download costs metered data.
-            if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // The whole entry, not its downloaded chapters: filtering by the disk cache misses
-                // everything still queued, which then keeps downloading into the source being left,
-                // and misses everything on disk when the cache has not warmed up yet. Awaited, unlike
-                // manga's detached delete, so a failure can fail the row.
-                novelDownloadManager.awaitDeleteNovel(current)
-            }
-
             if (NovelMigrationFlag.COVER in flags && current.hasCustomCover(coverCache)) {
                 coverCache.getCustomCoverFile(EntryId.Novel(current.id)).inputStream().use { input ->
                     coverCache.setCustomCoverToCache(EntryId.Novel(target.id), input)
@@ -232,7 +221,11 @@ class MigrateNovelUseCase(
                 replace,
                 categoryIds,
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
-            )
+            ) {
+                if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
+                    novelDownloadManager.awaitDeleteNovel(current)
+                }
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Rethrown after logging, matching manga migration: a caller that shows per-row outcomes

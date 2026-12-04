@@ -9,10 +9,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import logcat.LogPriority
-import mihon.core.metro.AppCoroutineScope
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.backup.mergedHistory // RK
@@ -42,7 +39,7 @@ import kotlin.time.Clock
 
 @Inject
 class MigrateMangaUseCase(
-    @AppCoroutineScope private val scope: CoroutineScope,
+    // RK: MigrationSwapEffects removes downloads after the swap commits.
     private val sourcePreferences: SourcePreferences,
     private val trackerManager: TrackerManager,
     private val sourceManager: SourceManager,
@@ -196,14 +193,6 @@ class MigrateMangaUseCase(
                 // RK: throws on failure, so a dropped tracker link fails the row before the swap
                 ?.let { trackRepository.upsertAll(it) }
 
-            // Delete downloaded
-            // RK: through the stub, which names the same folder, so a source whose extension is uninstalled,
-            // the usual reason to migrate, loses its downloads too, as a novel's does
-            if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // Not awaited, so a slow storage delete doesn't hold up the migration
-                scope.launch { downloadManager.deleteManga(current, sourceManager.getOrStub(current.source)) }
-            }
-
             // Update custom cover (recheck if custom cover exists)
             if (MigrationFlag.CUSTOM_COVER in flags && current.hasCustomCover(coverCache)) {
                 coverCache.getCustomCoverFile(current.id).inputStream().use {
@@ -258,7 +247,11 @@ class MigrateMangaUseCase(
                 replace,
                 categoryIds,
                 carriedChapters = MigrationFlag.CHAPTER in flags,
-            )
+            ) {
+                if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
+                    downloadManager.deleteManga(current, sourceManager.getOrStub(current.source))
+                }
+            }
             // RK <--
         } catch (e: Throwable) {
             if (e is CancellationException) {

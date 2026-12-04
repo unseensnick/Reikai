@@ -15,6 +15,7 @@ import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.HideSeries
+import reikai.domain.migration.MigrationSwapEffects
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
@@ -57,7 +58,13 @@ class MigrateNovelUseCaseTest {
         novelRepository = mockk<NovelRepository>(relaxed = true) { coEvery { updateAll(any()) } returns true },
         libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),
         transactions = PassThroughTransactions,
-        swapEffects = mockk(relaxed = true),
+        swapEffects = MigrationSwapEffects(
+            mangaCategories = mockk(relaxed = true),
+            novelCategories = mockk(relaxed = true),
+            mangaMerge = mockk(relaxed = true),
+            novelMerge = mockk(relaxed = true),
+            sourceTracker = mockk(relaxed = true),
+        ),
         novelHistoryRepository = mockk(relaxed = true) { coEvery { upsertAllNovelHistory(any()) } returns true },
         syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
         readingLog = NoReadingLog,

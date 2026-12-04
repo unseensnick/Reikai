@@ -6,8 +6,6 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import org.junit.jupiter.params.ParameterizedTest
@@ -256,7 +254,6 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
         coEvery { sourceManager.get(any()) } returns mockk(relaxed = true)
         val mergeManager = MangaMergeManager(merges, prefs, {}, {})
         val useCase = MigrateMangaUseCase(
-            scope = CoroutineScope(Dispatchers.Unconfined),
             sourcePreferences = mockk(relaxed = true),
             trackerManager = mockk(relaxed = true),
             sourceManager = sourceManager,
