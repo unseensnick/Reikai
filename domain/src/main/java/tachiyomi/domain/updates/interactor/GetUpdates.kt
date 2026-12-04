@@ -29,7 +29,7 @@ class GetUpdates(
     ): Flow<List<UpdatesWithRelations>> {
         return repository.subscribeAll(
             instant,
-            limit = 500,
+            // RK: no limit, the repository bounds the feed in whole days
             unread = unread,
             started = started,
             bookmarked = bookmarked,
@@ -42,7 +42,7 @@ class GetUpdates(
 
     // RK --> seriesMerging
     fun subscribe(read: Boolean, after: Instant, seriesMerging: Boolean): Flow<List<UpdatesWithRelations>> {
-        return repository.subscribeWithRead(read, after, limit = 500, seriesMerging = seriesMerging)
+        return repository.subscribeWithRead(read, after, seriesMerging = seriesMerging)
     }
     // RK <--
 }

@@ -77,7 +77,6 @@ class RecentsCategoryFilterConformanceTest {
             override suspend fun ids(database: Database, include: List<Long>, exclude: List<Long>) =
                 UpdatesRepositoryImpl(database).subscribeAll(
                     after = AFTER,
-                    limit = 100,
                     unread = null,
                     started = null,
                     bookmarked = null,
@@ -91,7 +90,6 @@ class RecentsCategoryFilterConformanceTest {
             override suspend fun ids(database: Database, include: List<Long>, exclude: List<Long>) =
                 NovelRepositoryImpl(database).getFilteredNovelUpdatesAsFlow(
                     after = AFTER,
-                    limit = 100,
                     unread = null,
                     started = null,
                     bookmarked = null,

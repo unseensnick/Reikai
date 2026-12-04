@@ -70,13 +70,12 @@ interface NovelRepository {
      * Reactive recent-updates feed: chapters of favorited novels fetched after the novel was added, newest
      * first, with the recents filters applied in SQL: twin of Mihon's `getRecentUpdatesWithFilters`, pinned by
      * UpdatesFeedFilterConformanceTest and RecentsCategoryFilterConformanceTest. [after] is a lower bound on the
-     * fetch date and [limit] caps the row count, applied after the filters. Downloaded stays a Kotlin filter on
-     * both content types, since download state lives on disk.
+     * fetch date, and the feed is bounded in whole days rather than by a row count, as the manga feed is.
+     * Downloaded stays a Kotlin filter on both content types, since download state lives on disk.
      * [seriesMerging] is the library's merging switch: on, a merged series with any hidden member is left out.
      */
     fun getFilteredNovelUpdatesAsFlow(
         after: Instant,
-        limit: Long,
         unread: Boolean?,
         started: Boolean?,
         bookmarked: Boolean?,

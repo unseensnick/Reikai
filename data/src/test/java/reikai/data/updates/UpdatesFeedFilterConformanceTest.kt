@@ -124,10 +124,19 @@ class UpdatesFeedFilterConformanceTest {
     /** Chapters 10 and 11 were fetched at 3000 and 4000, after every other chapter's 2000. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `the feed is the newest fetches first, cut at the limit`(type: Type) = runTest {
+    fun `the feed is the newest fetches first`(type: Type) = runTest {
         type.seed(driver, type.statements + type.newest)
 
-        type.query(database, Case.NONE, limit = 2) shouldBe listOf(11L, 10L)
+        type.query(database, Case.NONE).take(2) shouldBe listOf(11L, 10L)
+    }
+
+    /** Entry 1 re-lists 600 chapters, all fetched after the six others: a row cap would show only those. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a series re-listing hundreds of chapters leaves the other series in the feed`(type: Type) = runTest {
+        type.seed(driver, type.statements + type.flood)
+
+        type.query(database, Case.NONE).takeLast(6).sorted() shouldBe Case.NONE.expected
     }
 
     /**
@@ -163,6 +172,7 @@ class UpdatesFeedFilterConformanceTest {
         val fetchedBeforeAdded: String,
         val newest: String,
         val readOnEntryFour: String,
+        val flood: String,
     ) {
         MANGA(
             listOf(
@@ -207,13 +217,14 @@ class UpdatesFeedFilterConformanceTest {
             "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                 "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
                 "remote_date_upload, remote_memo) VALUES (12, 4, 'c12', 'n', NULL, 1, 0, 0, 2.0, 1, 2000, 2000, '{}')",
+            flood = mangaChapter(id = 100, mangaId = 1, at = 3000) +
+                (101L..699L).joinToString("") { ", " + mangaChapterValues(it, 1, 3000 + it) },
         ) {
             // The excluded-scanlator filter is manga only, so it stays off to compare like with like.
-            override suspend fun query(database: Database, case: Case, limit: Long, seriesMerging: Boolean) =
+            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
                 UpdatesRepositoryImpl(database)
                     .subscribeAll(
                         after = AFTER,
-                        limit = limit,
                         unread = case.unread,
                         started = case.started,
                         bookmarked = case.bookmarked,
@@ -230,7 +241,6 @@ class UpdatesFeedFilterConformanceTest {
                     .subscribeWithRead(
                         read = read,
                         after = AFTER,
-                        limit = Long.MAX_VALUE,
                         seriesMerging = seriesMerging,
                     )
                     .first()
@@ -271,12 +281,13 @@ class UpdatesFeedFilterConformanceTest {
             readOnEntryFour =
             "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
                 "chapter_number, source_order, date_fetch, date_upload) VALUES (12, 4, 'c12', 'n', 1, 0, 0, 2.0, 1, 2000, 2000)",
+            flood = novelChapter(id = 100, novelId = 1, at = 3000) +
+                (101L..699L).joinToString("") { ", " + novelChapterValues(it, 1, 3000 + it) },
         ) {
-            override suspend fun query(database: Database, case: Case, limit: Long, seriesMerging: Boolean) =
+            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
                 NovelRepositoryImpl(database)
                     .getFilteredNovelUpdatesAsFlow(
                         after = AFTER,
-                        limit = limit,
                         unread = case.unread,
                         started = case.started,
                         bookmarked = case.bookmarked,
@@ -288,7 +299,7 @@ class UpdatesFeedFilterConformanceTest {
                     .map { it.chapterId }
 
             override suspend fun readStateFeed(database: Database, read: Boolean, seriesMerging: Boolean) =
-                query(database, if (read) Case.READ else Case.UNREAD, Long.MAX_VALUE, seriesMerging)
+                query(database, if (read) Case.READ else Case.UNREAD, seriesMerging)
         },
         ;
 
@@ -296,7 +307,6 @@ class UpdatesFeedFilterConformanceTest {
         abstract suspend fun query(
             database: Database,
             case: Case,
-            limit: Long = Long.MAX_VALUE,
             seriesMerging: Boolean = true,
         ): List<Long>
 

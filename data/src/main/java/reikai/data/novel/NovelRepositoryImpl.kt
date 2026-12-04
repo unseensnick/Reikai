@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
 import reikai.data.readInChunks
+import reikai.data.updates.NO_ROW_LIMIT
+import reikai.data.updates.subscribeToWholeDays
 import reikai.domain.novel.FavoritedNovels
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.LibraryNovel
@@ -93,7 +95,6 @@ class NovelRepositoryImpl(
 
     override fun getFilteredNovelUpdatesAsFlow(
         after: Instant,
-        limit: Long,
         unread: Boolean?,
         started: Boolean?,
         bookmarked: Boolean?,
@@ -111,9 +112,9 @@ class NovelRepositoryImpl(
             includedCategories = includedCategories,
             excludedEmpty = excludedCategories.isEmpty(),
             excludedCategories = excludedCategories,
-            limit = limit,
+            limit = NO_ROW_LIMIT,
             mapper = ::mapNovelUpdate,
-        ).subscribeToList()
+        ).subscribeToWholeDays(NovelUpdateWithRelations::novelId, NovelUpdateWithRelations::dateFetch)
 
     // Every novels-table write re-runs the query, browsed rows included; distinct keeps those from reaching a list.
     override fun getFavoritedKeysAsFlow(): Flow<FavoritedNovels> =

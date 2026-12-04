@@ -140,9 +140,9 @@ class RecentsFeedSurfaceTest {
 
         private val novelUpdates = FeedProbe("novel updates") { surface, preferences, main, asked ->
             val repository = mockk<NovelRepository> {
-                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any(), any()) } answers
+                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any()) } answers
                     {
-                        asked(arg(6))
+                        asked(arg(5))
                         flowOf(emptyList())
                     }
             }

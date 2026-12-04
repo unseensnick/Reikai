@@ -144,7 +144,7 @@ class LocalRecentsDownloadConformanceTest {
                     surface = RecentsSurface.UPDATES,
                     novelRepo = mockk<NovelRepository> {
                         every {
-                            getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any(), any())
+                            getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any())
                         } returns flowOf(listOf(row))
                     },
                     downloadManagerProvider = { mockk { every { queueState } returns MutableStateFlow(emptyList()) } },

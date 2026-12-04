@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.coil.withCoverFallbacks
 import reikai.domain.category.RecentsSurface
@@ -54,6 +55,7 @@ import reikai.domain.library.includes
 import reikai.domain.merge.MergeScope
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.stats.inMenus
+import reikai.flow.settled
 import reikai.presentation.components.DownloadProgress
 import reikai.presentation.components.chipUpdating
 import reikai.presentation.selection.EntrySelection
@@ -222,9 +224,10 @@ class RecentsEngine(
                 loading = active.any { !it.loaded },
             )
         }
-            // The transform sorts the whole feed; keep it off the main thread.
+            // The transform sorts the whole feed, and the StateFlow compares each value with the last, a walk of
+            // every chapter; keep both off the main thread.
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, OVER_PROVIDERS, null)
+            .stateIn(viewModelScope + Dispatchers.Default, OVER_PROVIDERS, null)
     }
 
     /**
@@ -263,7 +266,7 @@ class RecentsEngine(
             // there would empty a selection every time the chip flip lagged by one emission.
             .onEach { rendered -> rendered?.let { pruneSelection(it.rows.orderedChapterRefs()) } }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, OVER_PROVIDERS, null)
+            .stateIn(viewModelScope + Dispatchers.Default, OVER_PROVIDERS, null)
     }
 
     /** When the library behind the current chip last updated, the newer of the two under All. */

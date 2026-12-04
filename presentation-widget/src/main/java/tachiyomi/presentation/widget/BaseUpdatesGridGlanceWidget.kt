@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -98,6 +99,8 @@ abstract class BaseUpdatesGridGlanceWidget : GlanceAppWidget() {
                     .map { rawData ->
                         rawData.prepareData(context, rowCount, columnCount)
                     }
+                    // RK: Glance composes on Main; the one-per-series pass walks every row of a whole-days feed
+                    .flowOn(Dispatchers.Default)
             }
             val data by flow.collectAsState(initial = null)
             UpdatesWidget(

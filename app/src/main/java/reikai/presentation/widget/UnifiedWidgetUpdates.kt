@@ -13,7 +13,6 @@ import reikai.domain.merge.onePerSeries
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.NovelUpdateWithRelations
-import reikai.domain.recents.RECENTS_FEED_LIMIT
 import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.presentation.widget.BaseUpdatesGridGlanceWidget
@@ -48,7 +47,6 @@ internal fun unifiedWidgetUpdates(
     val novel = seriesMerging.flatMapLatest {
         novelRepository.getFilteredNovelUpdatesAsFlow(
             after = after,
-            limit = RECENTS_FEED_LIMIT,
             unread = true,
             started = null,
             bookmarked = null,

@@ -14,9 +14,9 @@ interface UpdatesRepository {
         seriesMerging: Boolean,
     ): List<UpdatesWithRelations>
 
+    // RK: no limit on either subscribe, the feed is bounded in whole days
     fun subscribeAll(
         after: Instant,
-        limit: Long,
         unread: Boolean?,
         started: Boolean?,
         bookmarked: Boolean?,
@@ -30,7 +30,6 @@ interface UpdatesRepository {
     fun subscribeWithRead(
         read: Boolean,
         after: Instant,
-        limit: Long,
         seriesMerging: Boolean,
     ): Flow<List<UpdatesWithRelations>>
 }

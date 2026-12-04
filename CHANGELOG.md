@@ -539,6 +539,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Updates and the update widgets no longer lose other series when one re-lists hundreds of chapters at once.** They now load whole days, so the oldest day shown is never cut short.
 - **Upcoming no longer closes the app when two of its rows look alike (from Mihon).** Upstream: mihon e373188ca.
 - **Bulk actions in Updates and History now close the selection as you tap them, so a second tap no longer runs them twice.**
 - **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**

@@ -7,9 +7,10 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import reikai.data.updates.NO_ROW_LIMIT
+import reikai.data.updates.subscribeToWholeDays
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
-import tachiyomi.data.subscribeToList
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.domain.updates.repository.UpdatesRepository
@@ -32,9 +33,9 @@ class UpdatesRepositoryImpl(
             .awaitAsList()
     }
 
+    // RK: no limit parameter on either subscribe, the feed is bounded in whole days (subscribeToWholeDays)
     override fun subscribeAll(
         after: Instant,
-        limit: Long,
         unread: Boolean?,
         started: Boolean?,
         bookmarked: Boolean?,
@@ -46,7 +47,7 @@ class UpdatesRepositoryImpl(
         return database.updatesViewQueries
             .getRecentUpdatesWithFilters(
                 after = after,
-                limit = limit,
+                limit = NO_ROW_LIMIT, // RK
                 read = unread?.let { !it },
                 started = started?.toLong(),
                 bookmarked = bookmarked,
@@ -58,17 +59,18 @@ class UpdatesRepositoryImpl(
                 excludedCategories = excludedCategories,
                 mapper = ::mapUpdatesWithRelations,
             )
-            .subscribeToList()
+            .subscribeToWholeDays(UpdatesWithRelations::mangaId, UpdatesWithRelations::dateFetch) // RK
     }
 
     override fun subscribeWithRead(
         read: Boolean,
         after: Instant,
-        limit: Long,
         seriesMerging: Boolean, // RK
     ): Flow<List<UpdatesWithRelations>> {
-        return getUpdatesByReadStatus(read = read, after = after, limit = limit, seriesMerging = seriesMerging) // RK
-            .subscribeToList()
+        // RK -->
+        return getUpdatesByReadStatus(read = read, after = after, limit = NO_ROW_LIMIT, seriesMerging = seriesMerging)
+            .subscribeToWholeDays(UpdatesWithRelations::mangaId, UpdatesWithRelations::dateFetch)
+        // RK <--
     }
 
     // RK: seriesMerging
