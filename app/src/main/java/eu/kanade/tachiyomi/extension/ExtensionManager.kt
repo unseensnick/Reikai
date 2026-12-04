@@ -115,6 +115,13 @@ class ExtensionManager(
     private val notLoadedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.NotLoaded>())
     val notLoadedExtensionsFlow = notLoadedExtensionMapFlow.mapExtensionsWhenInitialized()
 
+    // RK --> the Extensions list skips the EH gate for installed apks, so the stock E-Hentai extension's update
+    //     shows while built-in EH is on; its sources stay gated everywhere else, and its listing stays unoffered.
+    val listedExtensionsFlow = loadedExtensionMapFlow.mapExtensionsWhenInitialized(gated = false)
+    val listedNotLoadedExtensionsFlow = notLoadedExtensionMapFlow.mapExtensionsWhenInitialized(gated = false)
+    val updateListingsFlow = availableExtensionListFlow.mapListings(scope, gated = false)
+    // RK <--
+
     // RK --> novel apks are split off where they arrive, so the maps above, and every manga reader
     // of them (source registration, stub rows, lists, update counts, backups), stay manga only.
     private val availableNovelExtensionListFlow = MutableStateFlow(emptyList<Extension.Available>())
@@ -762,6 +769,7 @@ class ExtensionManager(
     //     ids with built-in EH and would shadow it while that is active.
     private fun StateFlow<List<Extension.Available>>.mapListings(
         scope: CoroutineScope,
+        gated: Boolean = true,
     ): StateFlow<List<Extension.Available>> {
         return combine(exhPreferences.isHentaiEnabled().changes()) { extensions, hentaiEnabled ->
             extensions
@@ -770,7 +778,7 @@ class ExtensionManager(
                 .map { listings ->
                     listings.maxWith(compareBy<Extension.Available> { it.versionCode }.thenBy { it.libVersion })
                 }
-                .filterNot { hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
+                .filterNot { gated && hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
         }.stateIn(scope, SharingStarted.Lazily, emptyList())
     }
 
@@ -781,10 +789,14 @@ class ExtensionManager(
      * constructed with, so a reader before the scan finished got a wrong answer rather than a slow
      * one. Emits nothing until the scan completes; the EH gate is applied the same way.
      */
-    private fun <T : Extension> StateFlow<Map<String, T>>.mapExtensionsWhenInitialized(): Flow<List<T>> {
+    private fun <T : Extension> StateFlow<Map<String, T>>.mapExtensionsWhenInitialized(
+        gated: Boolean = true,
+    ): Flow<List<T>> {
         return onStart { initialized.await() }
             .combine(exhPreferences.isHentaiEnabled().changes()) { map, hentaiEnabled ->
-                map.values.filterNot { hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
+                map.values.filterNot {
+                    gated && hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS
+                }
             }
     }
     // RK <--
