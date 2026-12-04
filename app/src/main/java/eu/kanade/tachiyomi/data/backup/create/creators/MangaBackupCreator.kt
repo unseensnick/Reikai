@@ -17,6 +17,7 @@ import reikai.data.backup.BackupEntryParts
 import reikai.data.backup.ChapterTombstoneBackupParts
 import reikai.data.backup.ChunkRead
 import reikai.data.backup.writeCategories
+import reikai.data.backup.writeCharacters
 import reikai.data.backup.writeCustomInfo
 import reikai.data.backup.writeLocalVolumes
 import reikai.data.backup.writeRows
@@ -26,6 +27,7 @@ import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.toBackupValue
+import reikai.domain.character.CharacterRepository
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.LibraryManualOrderRepository
@@ -77,6 +79,8 @@ class MangaBackupCreator(
     private val tombstones: ChapterTombstoneRepository,
     // RK: whether each entry is hidden from the library view.
     private val libraryHides: LibraryHiddenRepository,
+    // RK: each entry's character sheet.
+    private val characters: CharacterRepository,
 ) : BackupEntryParts<Manga, BackupManga> { // RK
 
     // RK: history keys by chapter url, so it reuses the chapters part's read of the same chunk, as upstream reads once
@@ -129,6 +133,7 @@ class MangaBackupCreator(
         // A local series' grouping describes the series, not its chapters, so it rides with every entry.
         val batch = entries.zip(backups)
         batch.writeLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, { it.isLocal() }, Manga::id, Manga::url)
+        batch.writeCharacters(StoredType.MANGA, characters, Manga::id)
         val looseBySeries = localVolumes.loadedLooseFiles()
         batch.forEach { (entry, backup) -> if (entry.isLocal()) backup.looseFiles = looseBySeries[entry.url]?.stored }
         return backups

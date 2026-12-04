@@ -18,6 +18,7 @@ import reikai.presentation.RecordingResultBus
 import reikai.presentation.browse.catalogue.BrowseSearchEvent
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
+import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
 import reikai.presentation.novel.notes.NovelNotesRoute
 import reikai.presentation.resultKey
@@ -133,6 +134,15 @@ class DetailsPushesConformanceTest {
             is NovelNotesRoute -> EntryId.Novel(top.novelId)
             else -> top
         } shouldBe EntryId.of(case.anchor.contentType, case.viewed)
+    }
+
+    @ParameterizedTest
+    @MethodSource("cases")
+    fun `characters open the viewed member's own sheet`(case: Case) = pushes(case) { nav, stack ->
+        nav.onOpenCharacters()
+
+        stack.current.shouldBeInstanceOf<CharacterSheetRoute>().entry shouldBe
+            EntryId.of(case.anchor.contentType, case.viewed)
     }
 
     private fun pushes(

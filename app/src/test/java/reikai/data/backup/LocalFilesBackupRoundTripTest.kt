@@ -30,6 +30,7 @@ import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.chapter.VolumePickRepository
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
@@ -279,6 +280,7 @@ class LocalFilesBackupRoundTripTest {
                     volumePicks = picks,
                     readingLog = NoReadingLog,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
+                    characters = FakeCharacterRepository(),
                 )
                 // The series' own fields first, then its chapters and history, as every backup writes them.
                 val backup = creator.base(listOf(entry)).single()
@@ -350,6 +352,7 @@ class LocalFilesBackupRoundTripTest {
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
+                    characters = FakeCharacterRepository(),
                 )
                 val backup = creator.base(listOf(entry)).single()
                 creator.chapters(listOf(entry to backup))
@@ -380,6 +383,7 @@ class LocalFilesBackupRoundTripTest {
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
+                    characters = FakeCharacterRepository(),
                 ).restore(ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire), emptyList())
             }
 

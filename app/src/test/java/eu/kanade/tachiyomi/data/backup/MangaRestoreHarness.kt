@@ -15,6 +15,8 @@ import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.chapter.VolumePickRepository
+import reikai.domain.character.CharacterRepository
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.LibraryManualOrderRepository
@@ -53,6 +55,7 @@ fun mangaRestorer(
     localVolumes: LocalVolumeRepository = NoLocalVolumes,
     volumePicks: VolumePickRepository = NoVolumePicks,
     copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
+    characters: CharacterRepository = FakeCharacterRepository(),
 ): MangaRestorer {
     val mangas = MangaRepositoryImpl(database)
     val chapters = ChapterRepositoryImpl(database)
@@ -78,6 +81,7 @@ fun mangaRestorer(
         localVolumes = localVolumes,
         volumePicks = volumePicks,
         getFavorites = GetFavorites(mangas),
+        characters = characters,
     )
 }
 
@@ -106,6 +110,7 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
         novels: NovelRepository = mockk(relaxed = true),
     ) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
+        characters = FakeCharacterRepository(),
         manualOrder = manualOrder,
         novelRepository = novels,
         novelChapterRepository = mockk(relaxed = true),

@@ -30,6 +30,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.merge.RestoreMergeGroups
@@ -579,6 +580,7 @@ class NovelMergeRestorer : MergeRestorer {
             val pace = ReadingPaceRepositoryImpl(database)
             NovelRestorer(
                 tombstones = NoChapterTombstoneRepository,
+                characters = FakeCharacterRepository(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 novelRepository = NovelRepositoryImpl(database),
                 novelChapterRepository = NovelChapterRepositoryImpl(database),
@@ -641,6 +643,7 @@ class NovelMergeRestorer : MergeRestorer {
         tracks: NovelTrackRepository = mockk(relaxed = true),
     ) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
+        characters = FakeCharacterRepository(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = novels,
         novelChapterRepository = chapters,

@@ -33,6 +33,7 @@ import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.NoLocalVolumes
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.ManualOrderPosition
 import reikai.domain.library.StoredType
@@ -224,6 +225,7 @@ class BackupChunkConformanceTest {
                 val creator = MangaBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = store.tombstones,
+                    characters = FakeCharacterRepository(),
                     manualOrder = store.manualOrder,
                     mangaRepository = MangaRepositoryImpl(database),
                     chapterRepository = object : ChapterRepository by chapters {
@@ -308,6 +310,7 @@ class BackupChunkConformanceTest {
                 val creator = NovelBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = store.tombstones,
+                    characters = FakeCharacterRepository(),
                     manualOrder = store.manualOrder,
                     novelRepository = mockk(),
                     novelChapterRepository = NovelChapterRepositoryImpl(database),

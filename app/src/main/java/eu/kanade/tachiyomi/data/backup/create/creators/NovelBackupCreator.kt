@@ -23,6 +23,7 @@ import reikai.data.backup.ChapterTombstoneBackupParts
 import reikai.data.backup.ChunkRead
 import reikai.data.backup.mergeGroupRefs
 import reikai.data.backup.writeCategories
+import reikai.data.backup.writeCharacters
 import reikai.data.backup.writeCustomInfo
 import reikai.data.backup.writeLocalVolumes
 import reikai.data.backup.writeRows
@@ -33,6 +34,7 @@ import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.toBackupValue
+import reikai.domain.character.CharacterRepository
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.LibraryManualOrderRepository
@@ -74,6 +76,7 @@ class NovelBackupCreator(
     private val manualOrder: LibraryManualOrderRepository,
     private val tombstones: ChapterTombstoneRepository,
     private val libraryHides: LibraryHiddenRepository,
+    private val characters: CharacterRepository,
 ) : BackupEntryParts<Novel, BackupNovel> {
 
     // The chapters part reads the word counts and history the read-aloud times, from the same chunk-wide row.
@@ -117,8 +120,9 @@ class NovelBackupCreator(
         }
         // A local series' grouping describes the series, not its chapters, so it rides with every entry.
         val isLocal = { novel: Novel -> LocalNovelSource.isLocal(novel.source) }
-        entries.zip(backups)
-            .writeLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, isLocal, Novel::id, Novel::url)
+        val batch = entries.zip(backups)
+        batch.writeLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, isLocal, Novel::id, Novel::url)
+        batch.writeCharacters(StoredType.NOVELS, characters, Novel::id)
         return backups
     }
 

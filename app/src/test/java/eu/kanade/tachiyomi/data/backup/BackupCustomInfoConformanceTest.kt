@@ -36,6 +36,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.toCustomMangaInfo
 import reikai.domain.entry.toCustomNovelInfo
@@ -197,6 +198,7 @@ class BackupCustomInfoConformanceTest {
                 mangaBackupCreator = MangaBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     mangaRepository = mockk {
                         coEvery { getExcludedScanlatorsByMangaIds(listOf(7)) } returns emptyMap()
@@ -225,6 +227,7 @@ class BackupCustomInfoConformanceTest {
                 novelBackupCreator = NovelBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk {
                         byIdsFromById()
@@ -414,6 +417,7 @@ class NovelCustomInfoRestorer : CustomInfoRestorer {
         }
         val restorer = NovelRestorer(
             tombstones = NoChapterTombstoneRepository,
+            characters = FakeCharacterRepository(),
             manualOrder = FakeLibraryManualOrderRepository(),
             novelRepository = novels,
             novelChapterRepository = mockk(relaxed = true),

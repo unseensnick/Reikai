@@ -17,6 +17,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
+import reikai.data.backup.restoreCharacters
 import reikai.data.backup.restoreLocalVolumes
 import reikai.data.backup.restoredManualOrder
 import reikai.domain.backup.restoredNextUpdate
@@ -26,6 +27,7 @@ import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
+import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.toCustomMangaInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
@@ -53,6 +55,7 @@ class MangaRestorer(
     private val localVolumes: LocalVolumeRepository,
     private val volumePicks: VolumePickRepository,
     private val getFavorites: GetFavorites,
+    private val characters: CharacterRepository,
     // RK <--
 ) {
 
@@ -119,6 +122,10 @@ class MangaRestorer(
             it.restoreLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, it.url)
             val mode = it.looseFiles
             if (mode != null && it.url !in deviceLoose) localVolumes.setLooseFiles(it.url, LooseFiles.of(mode))
+        }
+        // The character sheet, by the restored id, since restoreManga returns none
+        backupMangas.filter { it.characters.isNotEmpty() }.forEach {
+            restoredId(it.source, it.url)?.let { id -> it.restoreCharacters(StoredType.MANGA, characters, id) }
         }
         // RK <--
     }

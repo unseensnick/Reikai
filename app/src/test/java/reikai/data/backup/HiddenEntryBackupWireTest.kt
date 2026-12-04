@@ -16,6 +16,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
@@ -43,6 +44,7 @@ class HiddenEntryBackupWireTest {
                 val creator = MangaBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(setOf(EntryId.Manga(hidden))),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
                     chapterRepository = mockk(),
@@ -73,6 +75,7 @@ class HiddenEntryBackupWireTest {
                 val creator = NovelBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(setOf(EntryId.Novel(hidden))),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(),
                     novelChapterRepository = mockk(),

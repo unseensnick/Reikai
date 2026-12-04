@@ -1,0 +1,121 @@
+-- A series' characters, one table per content type. name_key is characterNameKey(name), the only way two
+-- sheets' characters are matched; nothing makes it unique. A relation is stored once, on the character it
+-- was written on, and both ends belong to one entry's sheet.
+CREATE TABLE manga_character(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    description TEXT NOT NULL,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_character(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    description TEXT NOT NULL,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE manga_character_relation(
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    UNIQUE(from_id, to_id, label),
+    FOREIGN KEY(from_id) REFERENCES manga_character (_id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(to_id) REFERENCES manga_character (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_character_relation(
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    UNIQUE(from_id, to_id, label),
+    FOREIGN KEY(from_id) REFERENCES novel_character (_id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(to_id) REFERENCES novel_character (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX manga_character_entry_key_index ON manga_character(manga_id, name_key);
+CREATE INDEX novel_character_entry_key_index ON novel_character(novel_id, name_key);
+CREATE INDEX manga_character_relation_to_index ON manga_character_relation(to_id);
+CREATE INDEX novel_character_relation_to_index ON novel_character_relation(to_id);
+
+mangaCharacters:
+SELECT manga_id, _id, name, aliases, description
+FROM manga_character
+WHERE manga_id IN :entryIds;
+
+novelCharacters:
+SELECT novel_id, _id, name, aliases, description
+FROM novel_character
+WHERE novel_id IN :entryIds;
+
+mangaRelations:
+SELECT C.manga_id, R.from_id, R.to_id, R.label
+FROM manga_character_relation R
+JOIN manga_character C ON C._id = R.from_id
+WHERE C.manga_id IN :entryIds;
+
+novelRelations:
+SELECT C.novel_id, R.from_id, R.to_id, R.label
+FROM novel_character_relation R
+JOIN novel_character C ON C._id = R.from_id
+WHERE C.novel_id IN :entryIds;
+
+mangaEntriesWithCharacters:
+SELECT DISTINCT manga_id FROM manga_character WHERE manga_id IN :entryIds;
+
+novelEntriesWithCharacters:
+SELECT DISTINCT novel_id FROM novel_character WHERE novel_id IN :entryIds;
+
+insertManga:
+INSERT INTO manga_character(manga_id, name, name_key, aliases, description)
+VALUES (:entryId, :name, :nameKey, :aliases, :description);
+
+insertNovel:
+INSERT INTO novel_character(novel_id, name, name_key, aliases, description)
+VALUES (:entryId, :name, :nameKey, :aliases, :description);
+
+updateManga:
+UPDATE manga_character
+SET name = :name, name_key = :nameKey, aliases = :aliases, description = :description
+WHERE _id = :id;
+
+updateNovel:
+UPDATE novel_character
+SET name = :name, name_key = :nameKey, aliases = :aliases, description = :description
+WHERE _id = :id;
+
+deleteManga:
+DELETE FROM manga_character WHERE _id = :id;
+
+deleteNovel:
+DELETE FROM novel_character WHERE _id = :id;
+
+-- A repeated relation adds nothing, so a carry or a label typed to match another never throws.
+insertMangaRelation:
+INSERT OR IGNORE INTO manga_character_relation(from_id, to_id, label)
+VALUES (:fromId, :toId, :label);
+
+insertNovelRelation:
+INSERT OR IGNORE INTO novel_character_relation(from_id, to_id, label)
+VALUES (:fromId, :toId, :label);
+
+deleteMangaRelation:
+DELETE FROM manga_character_relation WHERE from_id = :fromId AND to_id = :toId AND label = :label;
+
+deleteNovelRelation:
+DELETE FROM novel_character_relation WHERE from_id = :fromId AND to_id = :toId AND label = :label;
+
+selectLastInsertedRowId:
+SELECT last_insert_rowid();

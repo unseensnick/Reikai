@@ -75,6 +75,7 @@ import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
 import reikai.presentation.browse.globalsearch.SearchSourceFilter
 import reikai.presentation.browse.source.EntrySourcesFilterRoute
 import reikai.presentation.browse.source.NovelSourcePreferencesRoute
+import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.library.hidden.HiddenEntriesRoute
 import reikai.presentation.library.preferredsources.PreferredSourcesRoute
 import reikai.presentation.library.updateerror.UpdateErrorsRoute
@@ -157,6 +158,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
                 savedSearchId = 4L,
             ) to DrawnBy.MAIN,
             EntryTrackSheetRoute(EntryId.Manga(1L)) to DrawnBy.MAIN,
+            CharacterSheetRoute(EntryId.Novel(1L)) to DrawnBy.MAIN,
             NovelSourcePreferencesRoute("plugin") to DrawnBy.MAIN,
             AboutScreen to DrawnBy.MAIN,
             SettingsEhScreen to DrawnBy.MAIN,

@@ -35,6 +35,7 @@ import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryHiddenRepository
@@ -290,6 +291,7 @@ class ChapterTombstoneBackupTest {
                     val batch = listOf(Manga.create().copy(id = 1) to backup)
                     MangaBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
+                        characters = FakeCharacterRepository(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         mangaRepository = mockk(),
                         chapterRepository = ChapterRepositoryImpl(database),
@@ -362,6 +364,7 @@ class ChapterTombstoneBackupTest {
                     val batch = listOf(Novel.create().copy(id = 1) to backup)
                     NovelBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
+                        characters = FakeCharacterRepository(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         novelRepository = mockk(),
                         novelChapterRepository = NovelChapterRepositoryImpl(database),
@@ -407,6 +410,7 @@ class ChapterTombstoneBackupTest {
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
+                    characters = FakeCharacterRepository(),
                 ).restore(
                     BackupNovel(
                         source = "src",

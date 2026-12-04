@@ -66,6 +66,8 @@ class BackupManga(
     @ProtoNumber(707) var looseFiles: Long? = null,
     // RK: hidden from the library view; false on an older backup, which leaves the device's hides alone
     @ProtoNumber(708) var libraryHidden: Boolean = false,
+    // RK: the series' character sheet (BackupCharacter), beside 708.
+    @ProtoNumber(709) override var characters: List<BackupCharacter> = emptyList(),
     // RK: gallery metadata as TachiyomiSY and Komikku write it, read only when 700 is absent
     @ProtoNumber(601) var flatMetadata: BackupFlatMetadata? = null,
     // RK --> the user's custom info, on Komikku's and Yōkai's numbers (see BackupCustomInfoFields)
@@ -78,7 +80,7 @@ class BackupManga(
     @ProtoNumber(805) override var customGenre: List<String>? = null,
     @ProtoNumber(806) override var customAltTitles: List<String> = emptyList(),
     // RK <--
-) : BackupCustomInfoFields, BackupManualOrderFields, BackupLocalVolumeFields /* RK */ {
+) : BackupCustomInfoFields, BackupManualOrderFields, BackupLocalVolumeFields, BackupCharacterFields /* RK */ {
     fun getMangaImpl(): Manga {
         return Manga.create().copy(
             url = this@BackupManga.url,

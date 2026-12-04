@@ -2230,4 +2230,19 @@
     <string name="tag_filter_state_hidden">Hidden</string>
     <string name="action_show_only_tag">Show only this tag</string>
     <string name="action_hide_tag">Hide this tag</string>
+    <!-- RK: the character sheet -->
+    <string name="action_characters">Characters</string>
+    <string name="character_add">Add character</string>
+    <string name="character_new">New character</string>
+    <string name="character_aliases">Other names, one per line</string>
+    <string name="character_description">Description</string>
+    <string name="character_relations">Relationships</string>
+    <string name="character_relation_add">Add relationship</string>
+    <string name="character_relation_label">Relationship, such as brother</string>
+    <string name="character_relation_reverse">%1$s: listed as %2$s</string>
+    <string name="character_name_shared">Another character has this name</string>
+    <string name="character_delete">Delete %1$s and their relationships?</string>
+    <string name="character_search">Search characters</string>
+    <string name="character_none">No characters yet</string>
+    <string name="character_pick">Related to</string>
 </resources>

@@ -120,6 +120,10 @@ class BackupTableCoverageTest {
             "local_volume_owner" to on(MANGA, 705) + on(NOVEL, 705),
             "local_volume_pick" to on(MANGA, 706) + on(NOVEL, 706),
             "local_manga_loose" to on(MANGA, 707),
+            "manga_character" to on(MANGA, 709),
+            "manga_character_relation" to on(MANGA, 709),
+            "novel_character" to on(NOVEL, 709),
+            "novel_character_relation" to on(NOVEL, 709),
             // Membership only; a group's source order and override flag are left out (merged-series.md, Decisions).
             "merge_group" to on(ROOT, 702, 711),
             "merge_group_manga" to on(ROOT, 711),

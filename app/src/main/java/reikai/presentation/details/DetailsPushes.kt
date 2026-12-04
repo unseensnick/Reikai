@@ -10,6 +10,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
+import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
 import reikai.presentation.novel.notes.NovelNotesRoute
 import reikai.presentation.track.EntryTrackSheetRoute
@@ -41,6 +42,8 @@ internal data class SharedDetailsPushes(
     /** The Tracking tap once a tracker is logged in. */
     val onOpenTrackSheet: () -> Unit,
     val onEditNotes: () -> Unit,
+    /** The viewed member's character sheet, as notes are its own. */
+    val onOpenCharacters: () -> Unit,
     /** Library entries only ([forState]). */
     val onMigrate: (() -> Unit)?,
 )
@@ -84,6 +87,7 @@ internal fun EntryDetailsNavigation.withSharedPushes(
                 },
             )
         },
+        onOpenCharacters = { stack.push(CharacterSheetRoute(EntryId.of(type, state.viewedEntryId))) },
         onMigrate = { stack.push(EntryMigrationSourcePickRoute(type, listOf(state.entryId.rawId))) },
     )
 }

@@ -13,6 +13,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.readinglog.NoReadingLog
@@ -43,6 +44,7 @@ class ExcludedScanlatorBackupTest {
     private fun creator(harness: MangaRestoreHarness) = MangaBackupCreator(
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
+        characters = FakeCharacterRepository(),
         manualOrder = FakeLibraryManualOrderRepository(),
         mangaRepository = harness.mangas,
         chapterRepository = harness.chapters,

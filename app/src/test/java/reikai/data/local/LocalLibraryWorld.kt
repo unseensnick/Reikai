@@ -48,6 +48,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.download.DownloadIndexRules
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
@@ -1008,6 +1009,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         trace += "  backup, ${if (wipe) "clear the library, " else ""}restore"
         val creator = MangaBackupCreator(
             libraryHides = FakeLibraryHiddenRepository(),
+            characters = FakeCharacterRepository(),
             manualOrder = FakeLibraryManualOrderRepository(),
             mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
             chapterRepository = app.chapterRepository,

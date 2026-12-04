@@ -39,6 +39,8 @@ import reikai.presentation.browse.globalsearch.EntryGlobalSearchScreen
 import reikai.presentation.browse.source.EntrySourcesFilterRoute
 import reikai.presentation.browse.source.EntrySourcesFilterScreen
 import reikai.presentation.browse.source.NovelSourcePreferencesRoute
+import reikai.presentation.character.CharacterSheetRoute
+import reikai.presentation.character.CharacterSheetScreen
 import reikai.presentation.library.hidden.HiddenEntriesRoute
 import reikai.presentation.library.hidden.HiddenEntriesScreen
 import reikai.presentation.library.preferredsources.PreferredSourcesRoute
@@ -123,6 +125,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<SettingsRecommendationsScreen> { SettingsRecommendationsScreen.Content() }
 
     entry<BatchAddRoute> { BatchAddScreen() }
+    entry<CharacterSheetRoute> { CharacterSheetScreen(it.entry) }
     entry<CustomThemeColorRoute> { CustomThemeColorScreen() }
     entry<EntryGlobalSearchRoute> {
         EntryGlobalSearchScreen(it.searchQuery, it.extensionFilter, it.scopedContentType, it.sourceFilter)

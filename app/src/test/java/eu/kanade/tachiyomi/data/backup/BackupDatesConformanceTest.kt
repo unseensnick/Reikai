@@ -26,6 +26,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
@@ -113,6 +114,7 @@ class BackupDatesConformanceTest {
                 val creator = MangaBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     mangaRepository = mockk {
                         coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
@@ -192,6 +194,7 @@ class BackupDatesConformanceTest {
                 val creator = NovelBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
+                    characters = FakeCharacterRepository(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(relaxed = true),
                     novelChapterRepository = mockk {
@@ -302,6 +305,7 @@ class BackupDatesConformanceTest {
 /** The novel restore over [database]'s novels, chapters and history, with [copyMarks] to read back. */
 private fun novelRestorer(database: Database, copyMarks: ChapterCopyMarkRepository) = NovelRestorer(
     tombstones = NoChapterTombstoneRepository,
+    characters = FakeCharacterRepository(),
     manualOrder = FakeLibraryManualOrderRepository(),
     novelRepository = NovelRepositoryImpl(database),
     novelChapterRepository = NovelChapterRepositoryImpl(database),

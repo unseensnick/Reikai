@@ -25,6 +25,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryHiddenRepository
@@ -162,6 +163,7 @@ class MangaMergeRoundTrip : MergeRoundTrip(ContentType.MANGA) {
             localVolumes = NoLocalVolumes,
             volumePicks = NoVolumePicks,
             getFavorites = mockk(relaxed = true),
+            characters = FakeCharacterRepository(),
         ).restoreMerges(merges, prefEra = null)
         return grouped
     }
@@ -178,6 +180,7 @@ class NovelMergeRoundTrip : MergeRoundTrip(ContentType.NOVELS) {
         var grouped: List<Long>? = null
         NovelRestorer(
             tombstones = NoChapterTombstoneRepository,
+            characters = FakeCharacterRepository(),
             manualOrder = FakeLibraryManualOrderRepository(),
             novelRepository = mockk {
                 coEvery { getByUrlAndSource("a", "s1") } answers { restored["a"]?.let { Novel.create().copy(id = it) } }
@@ -203,6 +206,7 @@ class NovelMergeRoundTrip : MergeRoundTrip(ContentType.NOVELS) {
     private fun creator() = NovelBackupCreator(
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
+        characters = FakeCharacterRepository(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk {
             coEvery { getById(1L) } returns Novel.create().copy(id = 1L, url = "a", source = "s1")

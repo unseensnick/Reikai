@@ -20,6 +20,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.merge.RestoreMergeGroups
@@ -101,6 +102,7 @@ class RestoreNextUpdateConformanceTest {
                     val wire = BackupNovel(source = "s", url = URL, nextUpdate = backup.millis())
                     NovelRestorer(
                         tombstones = NoChapterTombstoneRepository,
+                        characters = FakeCharacterRepository(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         novelRepository = novels,
                         novelChapterRepository = NovelChapterRepositoryImpl(harness.database),

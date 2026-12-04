@@ -55,6 +55,7 @@ class ChapterJumpsTest {
                     onClickRefresh = {},
                     onClickEditCategory = null,
                     onClickEditNotes = {},
+                    onClickCharacters = {},
                     onClickShare = null,
                     onClickManageSources = null,
                     onClickMigrate = null,

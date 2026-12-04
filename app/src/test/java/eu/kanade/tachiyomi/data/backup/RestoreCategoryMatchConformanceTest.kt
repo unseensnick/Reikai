@@ -25,6 +25,7 @@ import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.LibraryManualOrderRepository
@@ -124,6 +125,7 @@ class RestoreCategoryMatchConformanceTest {
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
                     getFavorites = mockk(relaxed = true),
+                    characters = FakeCharacterRepository(),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", categories = orders)),
                     backup.map { (name, order) ->
@@ -152,6 +154,7 @@ class RestoreCategoryMatchConformanceTest {
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
                     getFavorites = mockk(relaxed = true),
+                    characters = FakeCharacterRepository(),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", manualOrder = places)),
                     backup.map { (name, order) -> BackupCategory(name = name, order = order) },
@@ -269,6 +272,7 @@ class RestoreCategoryMatchConformanceTest {
             manualOrder: LibraryManualOrderRepository = FakeLibraryManualOrderRepository(),
         ) = NovelRestorer(
             tombstones = NoChapterTombstoneRepository,
+            characters = FakeCharacterRepository(),
             manualOrder = manualOrder,
             novelRepository = novels,
             novelChapterRepository = mockk { coEvery { getByNovelId(any()) } returns emptyList() },

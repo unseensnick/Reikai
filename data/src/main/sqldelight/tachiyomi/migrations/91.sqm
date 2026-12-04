@@ -1,0 +1,4 @@
+CREATE INDEX manga_character_entry_key_index ON manga_character(manga_id, name_key);
+CREATE INDEX novel_character_entry_key_index ON novel_character(novel_id, name_key);
+CREATE INDEX manga_character_relation_to_index ON manga_character_relation(to_id);
+CREATE INDEX novel_character_relation_to_index ON novel_character_relation(to_id);

@@ -1,0 +1,43 @@
+CREATE TABLE manga_character(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    description TEXT NOT NULL,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_character(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    description TEXT NOT NULL,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE manga_character_relation(
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    UNIQUE(from_id, to_id, label),
+    FOREIGN KEY(from_id) REFERENCES manga_character (_id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(to_id) REFERENCES manga_character (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_character_relation(
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    UNIQUE(from_id, to_id, label),
+    FOREIGN KEY(from_id) REFERENCES novel_character (_id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(to_id) REFERENCES novel_character (_id)
+    ON DELETE CASCADE
+);

@@ -24,6 +24,7 @@ import reikai.data.backup.BackedUpManualBase
 import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreBases
+import reikai.data.backup.restoreCharacters
 import reikai.data.backup.restoreLocalVolumes
 import reikai.data.backup.restoredManualOrder
 import reikai.data.novel.novelFetchInterval
@@ -47,6 +48,7 @@ import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
+import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.toCustomNovelInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
@@ -90,6 +92,7 @@ class NovelRestorer(
     private val readingPace: ReadingPaceRepository,
     private val localNovelLanguages: LocalNovelLanguageRepository,
     private val tombstones: ChapterTombstoneRepository,
+    private val characters: CharacterRepository,
 ) {
 
     private val timeZone = TimeZone.currentSystemDefault()
@@ -154,6 +157,7 @@ class NovelRestorer(
             backedUpOverrides(backupNovel.chapters, { it.url }, { it.chapterNumber }, { it.sourceChapterNumber }),
         )
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
+        backupNovel.restoreCharacters(StoredType.NOVELS, characters, novelId)
         copyMarks.restore(
             StoredType.NOVELS,
             backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })

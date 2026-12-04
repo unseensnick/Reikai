@@ -31,6 +31,7 @@ class EntryDetailsLibraryActionsTest {
             onOpenTrackingSettings = { trackingSettingsOpened = true },
             onOpenTrackSheet = { trackSheetOpened = true },
             onEditNotes = {},
+            onOpenCharacters = {},
             onMigrate = migrate,
         ),
         onFilterLibraryByTag = { _, _ -> },
