@@ -133,6 +133,8 @@ class NovelReaderProvider(
     override suspend fun loadingChapterWebUrl(chapterId: Long): String? =
         withIOContext { viewModel.loadingWebUrlOf(chapterId) }
 
+    override fun openChapterEntry(): EntryId? = viewModel.chapter.value?.novelId?.let(EntryId::Novel)
+
     override fun detailsIntent(context: Context): Intent? = viewModel.detailsNovelId.value?.let { novelId ->
         novelDetailsIntent(context, novelId).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }

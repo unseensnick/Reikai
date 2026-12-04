@@ -1,8 +1,10 @@
 package reikai.presentation.character
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -62,5 +64,16 @@ class CharacterSheetContentTest {
         compose.onNodeWithText("sister: Mira").performClick()
 
         compose.onNodeWithText("Léon: listed as sister").assertExists()
+    }
+
+    @Test
+    fun `a name another character has is taken, with a warning`() {
+        show()
+        compose.waitUntil { compose.onAllNodesWithText("Mira").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Add character").performClick()
+
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("mira")
+
+        compose.onNodeWithText("Another character has this name").assertExists()
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
+import reikai.domain.entry.EntryId
 
 /**
  * The dialogs the reader engine dispatches over one slot. One slot rather than one flag each, so a
@@ -58,6 +59,9 @@ sealed interface ReaderDialog {
 
     /** Arranging the session's own bottom bar, which [scope] names so neither reader edits the other's. */
     data class BottomButtons(val scope: ReaderBottomButton.Scope) : ReaderDialog
+
+    /** The character sheet of [entry], the series whose chapter is open (a merged series' member). */
+    data class CharacterSheet(val entry: EntryId) : ReaderDialog
 
     /** Carries the read-aloud capability, so a session without one cannot raise it. */
     data class SleepTimerSelect(val readAloud: ReaderReadAloud) : ReaderDialog

@@ -41,6 +41,7 @@ import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.FilterBAndW
 import mihon.icons.materialsymbols.rounded.FormatBold
 import mihon.icons.materialsymbols.rounded.FormatListNumbered
+import mihon.icons.materialsymbols.rounded.Group
 import mihon.icons.materialsymbols.rounded.Palette
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Settings
@@ -93,6 +94,7 @@ fun ReaderActionRow(
     grayscale: Boolean,
     onClickGrayscale: () -> Unit,
     onClickScrollToTop: () -> Unit,
+    onClickCharacters: () -> Unit,
     // Toggles. The active flag marks the button, filled too when [filled] is on.
     autoScrollActive: Boolean,
     onClickAutoScroll: () -> Unit,
@@ -151,6 +153,7 @@ fun ReaderActionRow(
                             grayscale = grayscale,
                             onClickGrayscale = onClickGrayscale,
                             onClickScrollToTop = onClickScrollToTop,
+                            onClickCharacters = onClickCharacters,
                             autoScrollActive = autoScrollActive,
                             onClickAutoScroll = onClickAutoScroll,
                             bionicActive = bionicActive,
@@ -190,6 +193,7 @@ private fun ActionButtons(
     grayscale: Boolean,
     onClickGrayscale: () -> Unit,
     onClickScrollToTop: () -> Unit,
+    onClickCharacters: () -> Unit,
     autoScrollActive: Boolean,
     onClickAutoScroll: () -> Unit,
     bionicActive: Boolean,
@@ -318,6 +322,12 @@ private fun ActionButtons(
                 Icon(
                     imageVector = ReikaiIcons.VerticalAlignTop,
                     contentDescription = stringResource(MR.strings.action_scroll_to_top),
+                )
+            }
+            ReaderBottomButton.Characters -> IconButton(onClick = onClickCharacters) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Group,
+                    contentDescription = stringResource(MR.strings.action_characters),
                 )
             }
 

@@ -112,6 +112,7 @@ fun ReaderAppBars(
     onClickScrollToTop: () -> Unit,
     onEditBottomButtons: () -> Unit,
     onReloadChapter: (fromSource: Boolean) -> Unit,
+    onOpenCharacters: () -> Unit,
     autoScrollActive: Boolean,
     onClickAutoScroll: () -> Unit,
     bionicActive: Boolean,
@@ -191,6 +192,7 @@ fun ReaderAppBars(
                 // RK
                 onEditBottomButtons = onEditBottomButtons,
                 onReloadChapter = onReloadChapter,
+                onOpenCharacters = onOpenCharacters,
                 firstOpen = firstOpen,
             )
         }
@@ -344,6 +346,7 @@ fun ReaderAppBars(
                     onClickTextSize = onClickTextSize,
                     onClickTheme = onClickTheme,
                     onClickScrollToTop = onClickScrollToTop,
+                    onClickCharacters = onOpenCharacters,
                     autoScrollActive = autoScrollActive,
                     onClickAutoScroll = onClickAutoScroll,
                     bionicActive = bionicActive,

@@ -96,7 +96,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
-- **Series now have a character sheet, opened from Characters in the details menu.** Each character keeps other names, a description and links to related characters, and the list searches every name.
+- **Series now have a character sheet, opened from Characters in the details menu or in the reader.** Each character keeps other names, a description and links to related characters, searchable by any name.
 - **Series can carry alternative titles, added in Edit info and shown under the title on details.** Library search finds a series by any of them, and by a merged series' source titles.
 - **Settings -> Advanced -> Show duplicate chapters the reader skips marks each copy on a series' chapter list.** Tap the count under the chapter header to list only the copies.
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.

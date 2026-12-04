@@ -31,6 +31,7 @@ enum class ReaderBottomButton(val value: String, val stringRes: StringResource, 
     ReadAloud("ra", MR.strings.pref_category_read_aloud, Scope.Novel),
     ScrollToTop("top", MR.strings.action_scroll_to_top, Scope.Both),
     Grayscale("gs", MR.strings.pref_grayscale, Scope.Both),
+    Characters("chr", MR.strings.action_characters, Scope.Both),
 
     /**
      * The sheet's gear, which is placed like any button but never hidden, since it is the way into the

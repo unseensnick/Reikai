@@ -127,6 +127,10 @@ class MangaReaderProvider(
     }
 
     // Upstream's ReaderActivity.openMangaScreen, moved here so the host asks the session.
+    override fun openChapterEntry(): EntryId? = viewModel.state.value.currentChapter?.chapter?.mangaId?.let(
+        EntryId::Manga,
+    )
+
     override fun detailsIntent(context: Context): Intent? = viewModel.manga?.id?.let { id ->
         mangaDetailsIntent(context, id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }

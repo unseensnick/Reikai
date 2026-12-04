@@ -150,6 +150,13 @@ class ReaderProviderConformanceTest {
         provider.chapterLength.first { it != null }?.seriesIds shouldBe setOf(1L, 2L)
     }
 
+    /** The character sheet a merged series opens is the member's whose chapter is on screen. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("lengthProbes")
+    fun `the open chapter's series is its owning member`(probe: ReaderChapterLengthProbe) = runTest {
+        probe.provider(ownerRecorded = true).openChapterEntry() shouldBe probe.owner
+    }
+
     /** Incognito is asked of the chapter's own source, which differs between a merged series' members. */
     @ParameterizedTest(name = "{0} recorded {1}")
     @MethodSource("recordedProbes")
@@ -353,12 +360,17 @@ class NovelChapterTitleProbe : ReaderChapterTitleProbe {
  * the wrong one fails.
  */
 interface ReaderChapterLengthProbe {
+    /** The member that owns the chapter shown. */
+    val owner: EntryId
+
     fun provider(ownerRecorded: Boolean): ReaderProvider
 }
 
 class MangaChapterLengthProbe : ReaderChapterLengthProbe {
 
     override fun toString() = "manga"
+
+    override val owner = EntryId.Manga(2L)
 
     override fun provider(ownerRecorded: Boolean): ReaderProvider {
         val chapter = Chapter.create().copy(id = 5L, mangaId = 2L)
@@ -384,6 +396,8 @@ class MangaChapterLengthProbe : ReaderChapterLengthProbe {
 class NovelChapterLengthProbe : ReaderChapterLengthProbe {
 
     override fun toString() = "novel"
+
+    override val owner = EntryId.Novel(2L)
 
     override fun provider(ownerRecorded: Boolean): ReaderProvider {
         val chapter = mockk<NovelReaderViewModel.LoadedChapter> {

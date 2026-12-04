@@ -5,6 +5,7 @@ import android.content.Intent
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import kotlinx.coroutines.flow.Flow
+import reikai.domain.entry.EntryId
 import reikai.domain.reader.ChapterLength
 import reikai.domain.reader.ReaderProgressLook
 import tachiyomi.core.common.preference.Preference
@@ -69,6 +70,10 @@ interface ReaderProvider {
 
     /** Opens the entry's own details page, or null while the entry is not resolved yet. */
     fun detailsIntent(context: Context): Intent?
+
+    /** The series whose chapter is on screen, a merged series' member rather than the one opened; null before a
+     *  chapter lands. */
+    fun openChapterEntry(): EntryId?
 
     /** The in-app browser on [chapterId]'s page at [url], which need not be the chapter on screen. */
     suspend fun chapterWebViewIntent(context: Context, url: String, title: String?, chapterId: Long): Intent

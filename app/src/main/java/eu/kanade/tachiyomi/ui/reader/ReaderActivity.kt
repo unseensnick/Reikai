@@ -120,6 +120,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress // RK
 import reikai.navigation.ReaderReturn // RK
+import reikai.presentation.character.ReaderCharacterSheet
 import reikai.presentation.components.copyPictureToClipboard
 import reikai.presentation.details.linkedDetailsIntent // RK
 import reikai.presentation.reader.ACTION_OPEN_NOVEL
@@ -768,6 +769,7 @@ class ReaderActivity : BaseActivity() {
                     }
                 }
                 is ReaderDialog.BottomButtons -> ReaderBottomButtonsDialog(dialog.scope, onDismissRequest)
+                is ReaderDialog.CharacterSheet -> ReaderCharacterSheet(dialog.entry, onDismissRequest)
                 // RK: over the session's own chapter list, so a novel gets its chapters here too.
                 is ReaderDialog.ChapterList -> {
                     val chapterList = engine.chapterList
@@ -1222,6 +1224,9 @@ class ReaderActivity : BaseActivity() {
             onClickScrollToTop = engine::seekToStart,
             onEditBottomButtons = { engine.openDialog(ReaderDialog.BottomButtons(engine.provider.bottomButtonScope)) },
             onReloadChapter = engine::reloadChapter,
+            onOpenCharacters = {
+                engine.provider.openChapterEntry()?.let { engine.openDialog(ReaderDialog.CharacterSheet(it)) }
+            },
             autoScrollActive = autoScrollActive,
             onClickAutoScroll = engine::toggleAutoScroll,
             bionicActive = bionicActive,

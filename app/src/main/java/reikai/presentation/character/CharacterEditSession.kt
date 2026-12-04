@@ -59,14 +59,8 @@ class CharacterEditSession(
         lock.withLock {
             val draft = text.value
             // A cleared name keeps the last one, and a character never gets a row without one
-            val named = if (characterNameKey(
-                    draft.name,
-                ).isEmpty()
-            ) {
-                draft.copy(name = savedName ?: return@withLock)
-            } else {
-                draft
-            }
+            val name = draft.name.takeUnless { characterNameKey(it).isEmpty() } ?: savedName ?: return@withLock
+            val named = draft.copy(name = name)
             when (val existing = id.value) {
                 null -> id.value = repository.insert(type, entryId, named)
                 else -> repository.update(type, existing, named)

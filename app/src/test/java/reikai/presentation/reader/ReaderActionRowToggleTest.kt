@@ -61,6 +61,7 @@ class ReaderActionRowToggleTest {
                     grayscale = true,
                     onClickGrayscale = {},
                     onClickScrollToTop = {},
+                    onClickCharacters = {},
                     autoScrollActive = false,
                     onClickAutoScroll = {},
                     bionicActive = false,

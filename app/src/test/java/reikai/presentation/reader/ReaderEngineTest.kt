@@ -1402,6 +1402,8 @@ private class FakeReaderProvider(
 
     override fun detailsIntent(context: Context): Intent? = null
 
+    override fun openChapterEntry(): EntryId? = null
+
     override suspend fun chapterWebViewIntent(context: Context, url: String, title: String?, chapterId: Long): Intent =
         Intent()
 
