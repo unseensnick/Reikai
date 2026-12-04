@@ -159,6 +159,30 @@ class NovelReaderViewModelTest {
         model.chapter.value?.html.orEmpty() shouldContain "From the page"
     }
 
+    /** The fetch stuck on a site check may finish later, and must not land over the page saved past it. */
+    @Test
+    fun `a page saved for a step stuck loading opens from the save and the stuck fetch never lands`() =
+        readerTest { harness ->
+            val source = harness.source("src")
+            val novel = harness.novel(source)
+            val opened = harness.chapter(novel, 1.0)
+            val stuck = harness.chapter(novel, 2.0)
+            val gate = CompletableDeferred<Unit>()
+            source.holding[stuck.url] = gate
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+            harness.download(stuck, "<p>Saved from the page</p>")
+
+            harness.pageSaves.emit(stuck.id)
+            advanceUntilIdle()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            model.chapter.value?.html.orEmpty() shouldContain "Saved from the page"
+        }
+
     /** A paged WebView holds its opening veil on this, since the chapter's arrival above moves the page. */
     @Test
     fun `the window says the chapter before is joining while it loads`() = readerTest { harness ->

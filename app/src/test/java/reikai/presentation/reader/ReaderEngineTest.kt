@@ -336,19 +336,29 @@ class ReaderEngineTest {
 
     /** A novel's lookup can wait on the plugin call the load is stuck in, so the dialog and its Cancel come first. */
     @Test
-    fun `the loading dialog is raised before its page is found, and the page fills in after`() {
+    fun `the loading dialog is raised before its page is found`() {
+        val provider = FakeReaderProvider()
+        provider.loadingGate = CompletableDeferred()
+        val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = ON_SCREEN
+
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+
+        engine.dialog.value shouldBe ReaderDialog.Loading(LOADING)
+    }
+
+    @Test
+    fun `the loading chapter's page fills in once found`() {
         val provider = FakeReaderProvider()
         provider.loadingPages[LOADING] = "https://site.example/5"
         provider.loadingGate = CompletableDeferred()
         val engine = engine(provider)
         provider.chapterList.currentChapterId.value = ON_SCREEN
         provider.loadState.value = ReaderLoadState.Loading(LOADING)
-        val beforeFound = engine.dialog.value
 
         provider.loadingGate.complete(Unit)
 
-        "$beforeFound ${engine.dialog.value}" shouldBe
-            "${ReaderDialog.Loading(LOADING)} ${ReaderDialog.Loading(LOADING, webUrl = "https://site.example/5")}"
+        engine.dialog.value shouldBe ReaderDialog.Loading(LOADING, webUrl = "https://site.example/5")
     }
 
     @Test

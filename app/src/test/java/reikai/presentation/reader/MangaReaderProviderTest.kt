@@ -102,6 +102,13 @@ class MangaReaderProviderTest {
     }
 
     @Test
+    fun `a first open reports its chapter loading`() = runTest {
+        val viewModel = mockk<ReaderViewModel>(relaxed = true) { every { openingChapterId } returns 5L }
+
+        provider(ReaderViewModel.State(), viewModel).loadState.first() shouldBe ReaderLoadState.Loading(5L)
+    }
+
+    @Test
     fun `retrying a failed reload reloads the chapter`() {
         val viewModel = mockk<ReaderViewModel>(relaxed = true)
         val state = ReaderViewModel.State(

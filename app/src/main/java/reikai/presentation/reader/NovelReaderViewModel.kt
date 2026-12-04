@@ -375,17 +375,31 @@ class NovelReaderViewModel(
      *  it has no scroll room, so the step is the only point it can be called finished. Changed in the lane. */
     private var finishedMark: Pair<Long, Long>? = null
 
+    /** Takes the latest open if it is loading [chapterId], so it can no longer land; null when there is none. */
+    private fun takeOpenRequest(chapterId: Long): OpenRequest? = synchronized(openLock) {
+        openRequest
+            ?.takeIf { it.requested == chapterId || it.target == chapterId }
+            ?.takeIf { openTickets.compareAndSet(it.ticket, it.ticket + 1) }
+            ?.also { openRequest = null }
+    }
+
+    /**
+     * A page saved in the in-app browser for the chapter an open is stuck on: that open can no longer land, and
+     * the chapter opens again from the saved copy, as the same step, without waiting on the stuck fetch.
+     */
+    private fun reopenFromSave(chapterId: Long) {
+        viewModelScope.launchIO {
+            val departure = lane.withLock { takeOpenRequest(chapterId)?.departure } ?: return@launchIO
+            load(departure, readsSaved = true)
+        }
+    }
+
     /** Withdraws the open loading [chapterId], leaving the reader on the chapter on screen. Its fetch runs on
      *  and stays cached, but it never lands. An open read aloud started is withdrawn with read aloud stopped. */
     fun withdrawLoad(chapterId: Long) {
         viewModelScope.launchIO {
             lane.withLock {
-                val request = synchronized(openLock) {
-                    openRequest
-                        ?.takeIf { it.requested == chapterId || it.target == chapterId }
-                        ?.takeIf { openTickets.compareAndSet(it.ticket, it.ticket + 1) }
-                        ?.also { openRequest = null }
-                } ?: return@withLock
+                val request = takeOpenRequest(chapterId) ?: return@withLock
                 pendingChapterId = currentChapterId
                 skipMark = null
                 finishedMark = null
@@ -952,12 +966,15 @@ class NovelReaderViewModel(
             }
         }
         // A page saved in the in-app browser, whenever it lands, even after the browser closed: the open
-        // chapter reloads, and a chapter that failed to open is opened, the case the page is there for.
+        // chapter reloads, and a chapter that failed to open is opened, the case the page is there for. One
+        // still loading opens from the saved copy, so its stuck fetch can never land over it.
         pageFetcher.chapterSaved
             .onEach { id ->
-                when (id) {
-                    currentChapterId -> reloadChapter(fromSource = false)
-                    (loadState.value as? ReaderLoadState.Failed)?.chapterId -> retryLoad()
+                val loading = openRequest?.takeIf { it.requested == id || it.target == id }
+                when {
+                    loading != null -> reopenFromSave(id)
+                    id == currentChapterId -> reloadChapter(fromSource = false)
+                    id == (loadState.value as? ReaderLoadState.Failed)?.chapterId -> retryLoad()
                 }
             }
             .launchIn(viewModelScope)
@@ -1120,7 +1137,7 @@ class NovelReaderViewModel(
      * and reports [ReaderLoadState.Failed], so the host offers a retry rather than tearing down or
      * leaving the reader looking like nothing happened.
      */
-    private fun load(departure: Departure = Departure.None) {
+    private fun load(departure: Departure = Departure.None, readsSaved: Boolean = false) {
         val request = synchronized(openLock) {
             OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure).also { openRequest = it }
         }
@@ -1131,7 +1148,8 @@ class NovelReaderViewModel(
         // Waiting on an open is not reading
         setOpening(true)
         val isReload = request.requested == currentChapterId && chapter.value != null
-        loadState.value = ReaderLoadState.Loading(request.requested, isReload)
+        val firstNamed = request.requested
+        loadState.value = ReaderLoadState.Loading(firstNamed, isReload)
         viewModelScope.launchIO {
             try {
                 // The text is processed for the renderer the novel keeps, read at open, so the first chapter
@@ -1154,14 +1172,22 @@ class NovelReaderViewModel(
                 }
                 request.target = copiesToOpen?.idOf(request.requested) ?: request.requested
                 // The restore redirect and the copy actually opened can change the chapter after the first write
-                if (request.target != (loadState.value as? ReaderLoadState.Loading)?.chapterId) {
-                    loadState.value = ReaderLoadState.Loading(request.target, isReload)
+                // Only while this open is the latest, or a withdrawn one would bring Loading back with nothing to cancel
+                if (request.target != firstNamed) {
+                    synchronized(openLock) {
+                        if (request.ticket == openTickets.get()) {
+                            loadState.value = ReaderLoadState.Loading(request.target, isReload)
+                        }
+                    }
                 }
                 val row = chapterRepo.getById(request.target) ?: error("Chapter not found: ${request.target}")
                 // A warm or another open already fetching it is waited on, rather than fetched again beside
                 // it, which is how read aloud reaching a chapter's end mid-warm opens the next chapter, and
                 // how reopening a chapter whose withdrawn open is still fetching waits on that fetch.
-                while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
+                // An open after a page save reads the saved copy instead, since the fetch it would wait on may be
+                // stuck on the very site check the page was saved past.
+                val registered = !readsSaved
+                if (registered) while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
                 val text = try {
                     val fromSource = sourceReloadId == row.id
                     htmlCache[row.id] ?: loadChapterHtml(row, fromSource).also { loaded ->
@@ -1174,7 +1200,7 @@ class NovelReaderViewModel(
                         }
                     }
                 } finally {
-                    warmsInFlight.finish(row.id)
+                    if (registered) warmsInFlight.finish(row.id)
                 }
                 val bookmarked = isBookmarkedInGroup(row.id)
                 lane.withLock {
@@ -1577,15 +1603,8 @@ class NovelReaderViewModel(
 
     /** [chapterId]'s page while it loads, which never waits on the load: the source the load already holds, by
      *  [NovelSource.loadingWebUrl]. */
-    suspend fun loadingWebUrlOf(chapterId: Long): String? {
-        val row = chapterRepo.getById(chapterId) ?: return null
-        val source = textLoader.cachedSource(row.novelId)
-            ?: runCatchingCancellable { textLoader.resolveSource(row.novelId) }.getOrNull()
-            ?: return null
-        return runCatchingCancellable {
-            source.loadingWebUrl(row.url, isNovel = false)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
+    suspend fun loadingWebUrlOf(chapterId: Long): String? =
+        chapterRepo.getById(chapterId)?.let { webUrl(it.novelId, it.url, loading = true) }
 
     /**
      * [chapter]'s page on the source site, or null when its source cannot be resolved (not installed) or
@@ -1594,9 +1613,11 @@ class NovelReaderViewModel(
      */
     suspend fun webUrlFor(chapter: LoadedChapter): String? = webUrl(chapter.novelId, chapter.url)
 
-    private suspend fun webUrl(novelId: Long, chapterUrl: String): String? =
+    private suspend fun webUrl(novelId: Long, chapterUrl: String, loading: Boolean = false): String? =
         runCatchingCancellable { textLoader.resolveSource(novelId) }.getOrNull()
-            ?.webUrl(chapterUrl, isNovel = false)
+            ?.let {
+                if (loading) it.loadingWebUrl(chapterUrl, isNovel = false) else it.webUrl(chapterUrl, isNovel = false)
+            }
             ?.takeIf { it.isNotBlank() }
 
     /** Start, cancel or delete chapter downloads from the sheet. */
