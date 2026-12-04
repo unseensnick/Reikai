@@ -8,17 +8,18 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
 import exh.source.ExhPreferences
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
@@ -34,50 +35,85 @@ import reikai.presentation.browse.EntryBulkFavoriteViewModel
 import reikai.presentation.novel.browse.NovelBrowseViewModel
 import reikai.presentation.novel.browse.NovelBulkFavoriteViewModel
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.resetVirtualDispatchers
+import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
+import reikai.util.virtualDispatchers
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.source.service.SourceManager
 
 /**
- * A saved search, once applied, is what the filter sheet holds, on both catalogues: otherwise the
- * sheet shows the filters from before, its next Filter tap throws the saved ones away, and saving
- * again saves the stale ones. Run through each type's own adapter, over a filter set both share.
+ * Saved searches and filter sheets round-trip through both catalogue adapters.
  */
 class SavedSearchConformanceTest {
 
-    // viewModelScope is Main-based, so both models need a Main the test controls.
     private val dispatcher = StandardTestDispatcher()
 
     @BeforeEach
-    fun setUp() = Dispatchers.setMain(dispatcher)
+    fun setUp() {
+        virtualDispatchers(dispatcher)
+    }
 
     @AfterEach
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() = resetVirtualDispatchers()
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `an applied saved search is what the filter sheet holds`(probe: SavedSearchProbe) = runTest {
-        val behavior = probe.open()
-        probe.applyFromSheet("saved")
-        val saved = behavior.captureSearch().filtersJson
-        probe.applyFromSheet("changed since")
+        probe.withCatalogue { behavior ->
+            probe.applyFromSheet("saved")
+            val saved = behavior.captureSearch().filtersJson
+            probe.applyFromSheet("changed since")
 
-        behavior.applySearch(null, saved)
+            behavior.applySearch(null, saved)
+            behavior.applyFilters()
 
-        behavior.captureSearch().filtersJson shouldBe saved
+            behavior.captureSearch().filtersJson shouldBe saved
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `resetting and dismissing the filter sheet keeps the visible results filters when saving`(
+        probe: SavedSearchProbe,
+    ) = runTest {
+        probe.withCatalogue { behavior ->
+            probe.applyFromSheet("saved")
+            behavior.search("series")
+            val expected = behavior.captureSearch()
+            expected.query shouldBe "series"
+            expected.filtersJson shouldNotBe null
+
+            behavior.openFilterSheet()
+            behavior.resetFilters()
+            behavior.dismissDialog()
+
+            behavior.captureSearch() shouldBe expected
+        }
     }
 
     // A filters-only search must not run against whatever the reader had typed before applying it.
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a saved search with no query clears the typed one`(probe: SavedSearchProbe) = runTest {
-        val behavior = probe.open()
-        probe.applyFromSheet("saved")
-        val saved = behavior.captureSearch().filtersJson
-        behavior.search("shadow")
+        probe.withCatalogue { behavior ->
+            probe.applyFromSheet("saved")
+            val saved = behavior.captureSearch().filtersJson
+            behavior.search("shadow")
 
-        behavior.applySearch(null, saved)
+            behavior.applySearch(null, saved)
 
-        behavior.captureSearch().query shouldBe null
+            behavior.captureSearch().query shouldBe null
+        }
+    }
+
+    private suspend fun SavedSearchProbe.withCatalogue(block: (EntryBrowseBehavior) -> Unit) {
+        val behavior = open()
+        try {
+            block(behavior)
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
     }
 
     companion object {
@@ -91,6 +127,7 @@ private class AuthorFilter : Filter.Text("Author")
 
 /** One catalogue, opened through its adapter, whose filter sheet the test can fill in and apply. */
 interface SavedSearchProbe {
+    val scope: CoroutineScope
     suspend fun open(): EntryBrowseBehavior
 
     /** What typing [author] into the sheet and tapping its Filter button does. */
@@ -103,17 +140,23 @@ private class MangaSavedSearchProbe : SavedSearchProbe {
 
     private lateinit var model: BrowseSourceViewModel
 
+    override val scope: CoroutineScope get() = model.viewModelScope
+
     override suspend fun open(): EntryBrowseBehavior {
         val store = EmittingPreferenceStore()
         val source = mockk<CatalogueSource>(relaxed = true) {
             every { id } returns 1L
             every { getFilterList() } answers { FilterList(AuthorFilter()) }
         }
+        val sourceManager = mockk<SourceManager>(relaxed = true) {
+            coEvery { getOrStub(1L) } returns source
+        }
+        restubDefaultDispatcher()
         model = BrowseSourceViewModel(
             appScope = testAppScope(),
             sourceId = 1L,
             listingQuery = mangaListingQuery(startLatest = false, initialQuery = null),
-            sourceManager = mockk(relaxed = true) { coEvery { getOrStub(1L) } returns source },
+            sourceManager = sourceManager,
             sourcePreferences = SourcePreferences(store),
             libraryPreferences = LibraryPreferences(store),
             getRemoteManga = mockk(relaxed = true),
@@ -124,7 +167,6 @@ private class MangaSavedSearchProbe : SavedSearchProbe {
             getFlatMetadataById = mockk(relaxed = true),
             exhPreferences = ExhPreferences(store),
         )
-        // The source resolves on Dispatchers.IO, which the test scheduler cannot advance.
         model.state.first { it.source != null }
         val bulk = mockk<BulkFavoriteViewModel> {
             every { state } returns MutableStateFlow(EntryBulkFavoriteViewModel.State())
@@ -146,6 +188,8 @@ private class NovelSavedSearchProbe : SavedSearchProbe {
 
     private lateinit var model: NovelBrowseViewModel
 
+    override val scope: CoroutineScope get() = model.viewModelScope
+
     override suspend fun open(): EntryBrowseBehavior {
         val store = EmittingPreferenceStore()
         val source = mockk<NovelSource>(relaxed = true) {
@@ -155,6 +199,7 @@ private class NovelSavedSearchProbe : SavedSearchProbe {
         // Stubbed off the mock: `get` inside a mockk block binds to MockK's own dynamic-call helper.
         val manager = mockk<NovelSourceManager>(relaxed = true)
         coEvery { manager.get(SOURCE_ID) } returns source
+        restubDefaultDispatcher()
         model = NovelBrowseViewModel(
             appScope = testAppScope(),
             sourceId = SOURCE_ID,
@@ -171,7 +216,6 @@ private class NovelSavedSearchProbe : SavedSearchProbe {
             getIncognitoState = mockk(relaxed = true),
             libraryPreferences = LibraryPreferences(store),
         )
-        // The plugin resolves on Dispatchers.IO, which the test scheduler cannot advance.
         model.state.first { it.source != null }
         val bulk = mockk<NovelBulkFavoriteViewModel> {
             every { state } returns MutableStateFlow(EntryBulkFavoriteViewModel.State())
