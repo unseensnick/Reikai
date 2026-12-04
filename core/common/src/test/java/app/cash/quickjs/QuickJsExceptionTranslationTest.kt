@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 /**
  * Extensions are compiled with `compileOnly` against the Cash API and resolve its classes from the
  * host. Comix's `ApicoreKey` (and keiyoushi's synchrony `Deobfuscator`) wrap `evaluate` in
- * `catch (QuickJsException)` because a site's script throws on a bare engine — neither binding
+ * `catch (QuickJsException)` because a site's script throws on a bare engine: neither binding
  * defines timers, so that catch is the mechanism the source survives on. The thrown type must be
  * this FQN or those handlers never match (and, with the class absent from the host entirely, the
  * handler resolution itself dies with `NoClassDefFoundError`, which is how Comix broke).
