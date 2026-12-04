@@ -72,6 +72,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The library's Lewd filter no longer hides series tagged Young Adult or Adult Cast.** Adult notifications stop blanking them too.
 - **The library now shows your novels at once on a cold start, without waiting for every novel plugin to load.** Source badges fill in as each plugin finishes.
 - **Edit categories keeps a pending delete and its Undo when the phone rotates or folds, or when Android closes Reikai.** A delete confirmation stays open too, and Undo no longer lingers after a drag has already deleted the category.
+- **Preferred sources no longer crashes after the same source is added twice.**
 - **Library updates no longer skip a paged novel's page that failed once, or count a newly added novel's back chapters as new.**
 - **Settings -> Advanced -> Refresh library covers now refreshes novels too, and Cancel on its notification stops it.**
 - **A series whose chapter names hold a # no longer fails to refresh (from Mihon).** Upstream: mihonapp/mihon#4107.
