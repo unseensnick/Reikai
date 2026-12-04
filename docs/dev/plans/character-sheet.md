@@ -12,7 +12,7 @@ Requested in unseensnick/Reikai#86, for long novels where one character goes by 
 
 ### What a character holds
 
-A name, aliases (one per line), a description, and relationships. A relationship points at another character in the same sheet with a label ("brother", "master"); tapping it opens that character. A relationship is stored once, from the character it was written on, and the other character shows it as a reverse line ("Leon: listed as brother"), so deleting either side removes it and the two can never disagree. Names are unique within a sheet, compared trimmed, with runs of whitespace collapsed, lowercased and folded by `foldDiacritics` (no punctuation stripping, unlike `TitleNormalizer`); a blank name is refused. That folded name is how a restore, a union and a rename across members match characters, a rename matching by the old folded name. The list is sorted by name; there is no manual order.
+A name, aliases (one per line), a description, and relationships. A relationship points at another character in the same sheet with a label ("brother", "master"); tapping it opens that character. A relationship is stored once, from the character it was written on, and the other character shows it as a reverse line ("Leon: listed as brother"), so deleting either side removes it and the two can never disagree. Names are unique within a sheet, compared trimmed, with runs of whitespace collapsed, lowercased and folded by `foldDiacritics` (no punctuation stripping, unlike `TitleNormalizer`); a blank name is refused. That folded name is how a restore and a migration match characters. The list is sorted by name; there is no manual order.
 
 Search matches the name and every alias with both sides folded by `String.foldDiacritics()` and lowercased, the rule `TitleNormalizer` applies; the library search's `contains(ignoreCase)` does not fold accents.
 
@@ -20,15 +20,7 @@ Search matches the name and every alias with both sides folded by `String.foldDi
 
 Per type, as entry-owned data is (SQLite cannot point one foreign key at two parents): `manga_character` and `novel_character` (id, entry id, name, folded name, aliases, description; unique on entry id and folded name), each cascading with its entry, and `manga_character_relation` and `novel_character_relation` (from, to, label, unique together), cascading with both characters. Migration 90 creates the tables, migration 91 their indexes (each character table's entry id, each relation table's `to`), as `.claude/rules/database.md` asks. One Reikai repository interface over both, so the screen and every rule are written once and only the two queries differ.
 
-**A merged series: every member holds the whole sheet** (open question 1). An edit made on a merged series is written to every member of its stored group, whether or not series merging is on (`computeRelatedIds` returns only the entry itself with merging off, so the write reads the stored group directly, as `handOutTrackersBeforeRemoval` does). The screen reads the settings owner's rows, as `GroupChapterSettings.shown` does; since every member holds the same sheet, a change of owner shows the same sheet.
-
-**A union** combines two sheets by folded name: a character in only one is added; one in both keeps the first sheet's description and takes the union of aliases and relations. It runs wherever a group gains members or comes back without `merge`:
-
-- `EntryMergeManager.onMerged`, for a merge made in the app;
-- `GroupKeptSettings.rejoin`, for a member re-added to the library (called from `MangaLibraryAdder` and `NovelLibraryAdder`), since it missed edits made while it was out;
-- a new step after the restore's merges step in `BackupRestorer`, beside the category and viewer-flag re-alignment, for groups `materializeGroup` brought back (`ForeignMerges` included);
-- `restoreGroup`, for a split's Undo.
- split, an unmerge and clear-all need nothing, since every member already holds the sheet. **Migration copies the sheet** to the target in `MigrateMangaUseCase` and `MigrateNovelUseCase`, inside the swap's transaction, under the existing notes flag (`MigrationFlag.NOTES`), so a replace or a copy into a group never leaves the target without one.
+**A merged series: each source keeps its own sheet, as notes do** (owner ruling). The details page opens the sheet of the viewed member, the selected source chip or the anchor under All, the way its Notes push opens `MangaNotesRoute` or `NovelNotesRoute` for `viewedEntryId` (`DetailsPushes.kt`, `withSharedPushes`). The reader opens the sheet of the member whose chapter is open. An edit writes only that member's rows, so merging, a rejoin, a restored group, a split and its Undo need no hook: nothing is copied or combined when a group changes. **Migration copies the sheet** to the target in `MigrateMangaUseCase` and `MigrateNovelUseCase`, inside the swap's transaction, under the existing notes flag (`MigrationFlag.NOTES`), adding characters the target lacks by folded name.
 
 ### Screens
 
@@ -48,7 +40,7 @@ A `characters` field at 709 on both `BackupManga` and `BackupNovel`, declared on
 - `reikai/presentation/track/EntryTrackInfoDialog.kt`, `EntryTrackSheetRoute`.
 - `eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt`, the `ReaderDialog` branches; `reikai/presentation/reader/ReaderDialog.kt`; `ReaderBottomButtonsScreen.kt`, `ReaderBottomButtonsDialog`.
 - `eu/kanade/tachiyomi/ui/reader/setting/ReaderBottomButton.kt`, `Scope`; `reikai/presentation/reader/ReaderActionRow.kt`; `eu/kanade/presentation/reader/appbars/ReaderTopBar.kt`.
-- `reikai/domain/merge/EntryMergeManager.kt`, `onMerged`, `computeRelatedIds`; `GroupChapterSettings`, `shown`; `GroupKeptSettings`, `rejoin`; `RestoreMergeGroups.kt`, `materializeGroup`.
+- `reikai/presentation/details/EntryDetailsScreenState.kt`, `viewedEntryId`: the member a chip shows.
 - `MigrateMangaUseCase.kt` and `MigrateNovelUseCase.kt`, `MigrationFlag.NOTES`; `NovelRestorer.kt`, `restore`.
 - `reikai/util/FoldDiacritics.kt`, `foldDiacritics`.
 - `data/src/main/sqldelight/tachiyomi/data/library_hidden.sq` and `chapter_number_override.sq`: the per-type table shapes to copy.
@@ -59,19 +51,19 @@ A `characters` field at 709 on both `BackupManga` and `BackupNovel`, declared on
 1. **Tables, migrations 90 and 91, repository.** Check: `verifySqlDelightMigration`; repository tests that a deleted character takes its relations, that deleting the entry empties its sheet, and that a second character with the same folded name is refused.
 2. **Screen, route, details entry.** Check: a Compose UI test that search finds a character by an accented alias typed without accents and that a relationship opens the other character; one type, since both run one screen.
 3. **Reader entry points.** Check: the button and the overflow item open the sheet over the page in both readers on device, and Back closes it to the page.
-4. **Merged series and migration.** Check: an edit reaches every member with merging on and off; a merge, a rejoin, a restored group and an Undo each union the sheets; after a split each part keeps the sheet; a migrated series' target has the sheet; each seen red by mutation.
+4. **Merged series and migration.** Check: on a merged series each chip opens its own member's sheet and All opens the anchor's; the reader opens the open chapter's member; a migrated series' target has the sheet; each seen red by mutation.
 5. **Backups.** Check: a round trip for both types with relations intact, and that restoring onto a sheet keeps what it has, inside the restore transaction.
 6. **Docs.** A subsystem section, CHANGELOG, ROADMAP.
 
 ## Open questions
 
-1. **Who holds a merged series' sheet?** Options: every member holds a full copy, written to all (as `GroupChapterSettings`); read the union of every member's rows and copy on dissolve; key the sheet by the merge group. Recommendation: every member, since it needs no owner (the library lead moves with chapter counts and the settings owner with the source order), no dissolve hook, and nothing special for a series that is not merged. **Blocking**, owner to confirm.
-2. **Should the translation plan's learned characters be offered here?** Owned by [novel-translation.md](novel-translation.md) open question 2; nothing in this plan waits on it.
+1. **Should the translation plan's learned characters be offered here?** Owned by [novel-translation.md](novel-translation.md) open question 2; nothing in this plan waits on it.
 
 ## Decisions & tradeoffs
 
 - **No relationship chart and no plot flowchart.** Both were asked for in unseensnick/Reikai#86; a chart needs a graph layout and a canvas editor, and the list with tappable links answers "who is this to whom". Revisit if the sheet is used and the chart asked for again.
 - **Manga gets the sheet too**, since nothing in it depends on text: the write-once rule has no mechanism to exempt it.
 - **Relationships are one-way records shown both ways**, rather than a pair the user keeps in step.
+- **A merged series' sheets stay apart**, as its notes do, so a character written on one source is not shown on another's chip. One sheet across the group would need an owner the group does not have (the library lead moves with chapter counts) and a hook on every way a group forms or splits.
 - **Local volumes need nothing**: volumes are chapters of one entry, so they share its sheet.
 - **In the reader the sheet opens over the page**, because the reader cannot push a route, and a reader checking a name stays where they are.
