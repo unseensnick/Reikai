@@ -196,7 +196,7 @@ class MigrateNovelUseCase(
                 // the target unconditionally, matching manga migration.
                 chapterFlags = current.chapterFlags
                 viewerFlags = current.viewerFlags
-                if (NovelMigrationFlag.NOTES in flags) notes = current.notes
+                if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
             transactions.runThrowingOnRollback {
                 hideSeries.keepAcrossSwap(EntryId.Novel(current.id), EntryId.Novel(target.id), replace) {
