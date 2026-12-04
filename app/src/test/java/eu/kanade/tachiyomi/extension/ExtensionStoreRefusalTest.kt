@@ -145,7 +145,7 @@ class ExtensionStoreRefusalTest {
                 every { refusedExtensionStores } returns refused
             },
             trustExtension = mockk(relaxed = true),
-            exhPreferences = mockk(relaxed = true),
+            exhPreferences = mockk(relaxed = true) { every { isHentaiEnabled().get() } returns false },
             extensionStoreRepository = mockk(relaxed = true) {
                 coEvery { getAll() } returns listOf(saved)
                 every { getAllAsFlow() } returns flowOf(listOf(saved))

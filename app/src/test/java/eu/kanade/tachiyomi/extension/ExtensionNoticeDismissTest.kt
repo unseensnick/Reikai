@@ -69,7 +69,7 @@ class ExtensionNoticeDismissTest {
                 every { applyContentWarningsToInstalled.get() } returns false
             },
             trustExtension = mockk(relaxed = true),
-            exhPreferences = mockk(relaxed = true),
+            exhPreferences = mockk(relaxed = true) { every { isHentaiEnabled().get() } returns false },
             extensionStoreRepository = mockk(relaxed = true) {
                 coEvery { getAll() } returns emptyList()
                 every { getAllAsFlow() } returns flowOf(emptyList())

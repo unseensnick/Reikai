@@ -86,7 +86,7 @@ class ExtensionListingFetchTest {
             every { refusedExtensionStores.get() } returns emptySet()
         },
         trustExtension = mockk(relaxed = true),
-        exhPreferences = mockk(relaxed = true),
+        exhPreferences = mockk(relaxed = true) { every { isHentaiEnabled().get() } returns false },
         extensionStoreRepository = repository,
         updateExtensionStores = mockk(relaxed = true),
         installer = mockk(relaxed = true),
