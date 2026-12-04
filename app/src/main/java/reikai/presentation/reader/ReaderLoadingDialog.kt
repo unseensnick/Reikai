@@ -15,7 +15,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 /**
  * The reader's dialog while a step, a pick or a reload loads. Cancel, Back and an outside tap withdraw the
  * load and leave the reader on the chapter on screen; a load that cannot be withdrawn (a manga reload, which
- * emptied its chapter first) offers Close reader instead. Open in WebView leaves the load running.
+ * emptied its chapter first) stays up and offers Close reader instead. Open in WebView leaves the load running.
  */
 @Composable
 fun ReaderLoadingDialog(
@@ -26,7 +26,8 @@ fun ReaderLoadingDialog(
 ) {
     val leave = if (dialog.canWithdraw) onCancel else onCloseReader
     AlertDialog(
-        onDismissRequest = leave,
+        // A load that cannot be withdrawn stays up, so a stray tap never closes the reader
+        onDismissRequest = if (dialog.canWithdraw) onCancel else ({}),
         text = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),

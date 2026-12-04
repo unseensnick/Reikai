@@ -324,6 +324,24 @@ class ReaderEngineTest {
         engine.dialog.value shouldBe ReaderDialog.Loading(LOADING)
     }
 
+    /** The host draws the first open's spinner and top bar off this, and clears them once the chapter is there. */
+    @ParameterizedTest(name = "on screen {0}, then {1}")
+    @MethodSource("firstOpenCases")
+    fun `a first open is a load with no chapter on screen yet`(
+        onScreen: Long,
+        then: ReaderLoadState,
+        firstOpen: Boolean,
+    ) {
+        val provider = FakeReaderProvider()
+        val engine = engine(provider)
+        provider.chapterList.currentChapterId.value = onScreen
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+
+        provider.loadState.value = then
+
+        engine.isFirstOpen.value shouldBe firstOpen
+    }
+
     @Test
     fun `a first open raises no loading dialog`() {
         val provider = FakeReaderProvider()
@@ -1260,6 +1278,14 @@ class ReaderEngineTest {
     }
 
     companion object {
+        @JvmStatic
+        fun firstOpenCases(): List<Arguments> = listOf(
+            Arguments.of(-1L, ReaderLoadState.Loading(LOADING), true),
+            Arguments.of(ON_SCREEN, ReaderLoadState.Loading(LOADING), false),
+            Arguments.of(-1L, ReaderLoadState.Idle, false),
+            Arguments.of(-1L, ReaderLoadState.Failed("no connection", canKeepReading = false, chapterId = null), false),
+        )
+
         @JvmStatic
         fun editedEntries(): List<Arguments> = listOf(
             Arguments.of(EntryId.Manga(1L), CustomMangaInfo(mangaId = 1L, title = "Mine")),

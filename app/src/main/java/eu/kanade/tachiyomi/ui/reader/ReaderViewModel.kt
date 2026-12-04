@@ -252,7 +252,7 @@ class ReaderViewModel(
     val chapterSettings: Manga?
         get() = manga?.let { mergedGroup.chapterSettingsOf(it) }
 
-    /** RK: the cover color the viewers and the loading spinner tint from; they gate on the pref themselves.
+    /** RK: the cover color the viewers tint from; they gate on the pref themselves.
      *  The one the chrome's tint read for this cover, so a colour kept for an old cover is never used. */
     val coverSeedColor: Int?
         get() = manga?.asMangaCover()?.let { EntryId.Manga(it.mangaId).keptSeedColor(it.url, it.lastModified) }
