@@ -37,24 +37,13 @@ class GetExtensionsByType(
             }
         }
 
-        // Manga's installed apks and update listings skip the EH gate, so a stock E-Hentai update stays listed.
-        val installed = if (isManga) {
-            combine(extensionManager.listedExtensionsFlow, extensionManager.listedNotLoadedExtensionsFlow, ::Pair)
-        } else {
-            combine(extensionManager.loadedNovelExtensionsFlow, extensionManager.notLoadedNovelExtensionsFlow, ::Pair)
-        }
-        val listings = if (isManga) {
-            combine(extensionManager.availableExtensionsFlow, extensionManager.updateListingsFlow, ::Pair)
-        } else {
-            extensionManager.availableNovelExtensionsFlow.map { it to it }
-        }
-
         return combine(
             isShown,
-            installed,
-            listings,
+            if (isManga) extensionManager.loadedExtensionsFlow else extensionManager.loadedNovelExtensionsFlow,
+            if (isManga) extensionManager.notLoadedExtensionsFlow else extensionManager.notLoadedNovelExtensionsFlow,
+            if (isManga) extensionManager.availableExtensionsFlow else extensionManager.availableNovelExtensionsFlow,
             extensionStoreRepository.getAllAsFlow(),
-        ) { isShown, (loaded, notLoaded), (available, updateListings), stores ->
+        ) { isShown, loaded, notLoaded, available, stores ->
             partitionExtensions(
                 isShown,
                 enabledContentWarnings,
@@ -62,7 +51,6 @@ class GetExtensionsByType(
                 notLoaded,
                 available,
                 stores.signingKeys,
-                updateListings,
             )
         }
     }
@@ -77,7 +65,6 @@ internal fun partitionExtensions(
     failed: List<Extension.NotLoaded>,
     offered: List<Extension.Available>,
     storeKeys: Set<String>,
-    updateListings: List<Extension.Available> = offered,
 ): Extensions {
     val byName = compareBy<Extension, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
 
@@ -113,7 +100,7 @@ internal fun partitionExtensions(
 
     // The listing that raised the update, so another store's listing of the same package never names it
     val updateVersions = updates.mapNotNull { update ->
-        update.findUpdate(updateListings, storeKeys)?.let { update.pkgName to it.versionName }
+        update.findUpdate(offered, storeKeys)?.let { update.pkgName to it.versionName }
     }.toMap()
 
     return Extensions(

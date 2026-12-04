@@ -12,7 +12,7 @@ The adult-source subsystem (the `exh` packages, ported from Komikku and re-typed
 
 ### Built-in and delegated sources
 
-`AndroidSourceManager` (`// RK`) rebuilds its source map whenever the extensions or either gate change. With adult sources on it registers one `EHentai` per language id in `EHENTAI_EXT_SOURCES` (and `EXHENTAI_EXT_SOURCES` with ExHentai on), plus `Pururin` and `NHentaiNet`; while built-in EH is on the stock E-Hentai extension's sources are skipped (`BlacklistedSources`), since they share ids and would shadow it. Its store listing is not offered either, but an installed copy stays in the Extensions list with its update (`listedExtensionsFlow`, `updateListingsFlow`), so it can be updated without turning the switch off.
+`AndroidSourceManager` (`// RK`) rebuilds its source map whenever the extensions or either gate change. With adult sources on it registers one `EHentai` per language id in `EHENTAI_EXT_SOURCES` (and `EXHENTAI_EXT_SOURCES` with ExHentai on), plus `Pururin` and `NHentaiNet`; while built-in EH is on the stock E-Hentai extension's sources are skipped (`BlacklistedSources`), since they share ids and would shadow it. `ExtensionManager` hides that extension from the list too.
 
 Every other installed source passes through `toEnhancedSource`, which looks it up in `DELEGATED_SOURCES` **by source name first**, then by qualified class name or factory package prefix, and wraps a match in `EnhancedHttpSource` over a `DelegatedHttpSource` subclass (`NHentai`, `EightMuses`, `Lanraragi`, `HentaiFox`, `AsmHentai`, `Koharu`, `HentaiNexus`, `NineHentai`, `Hitomi`, `MangaDex`). The match is recorded in `currentDelegatedSources`, from which `nHentaiDelegatedSourceIds` is derived, because the nHentai extension's id varies by version.
 

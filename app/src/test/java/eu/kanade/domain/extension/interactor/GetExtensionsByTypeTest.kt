@@ -86,12 +86,11 @@ class GetExtensionsByTypeTest {
         },
         extensionManager = mockk<ExtensionManager> {
             val isManga = kind == Extension.Kind.MANGA
-            every { listedExtensionsFlow } returns flowOf(if (isManga) loaded else emptyList())
+            every { loadedExtensionsFlow } returns flowOf(if (isManga) loaded else emptyList())
             every { loadedNovelExtensionsFlow } returns flowOf(if (isManga) emptyList() else loaded)
-            every { listedNotLoadedExtensionsFlow } returns flowOf(emptyList())
+            every { notLoadedExtensionsFlow } returns flowOf(emptyList())
             every { notLoadedNovelExtensionsFlow } returns flowOf(emptyList())
             every { availableExtensionsFlow } returns MutableStateFlow(if (isManga) available else emptyList())
-            every { updateListingsFlow } returns MutableStateFlow(if (isManga) available else emptyList())
             every { availableNovelExtensionsFlow } returns MutableStateFlow(if (isManga) emptyList() else available)
         },
         extensionStoreRepository = mockk<ExtensionStoreRepository> {
