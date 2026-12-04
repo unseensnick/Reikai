@@ -17,6 +17,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
@@ -25,6 +27,7 @@ import reikai.domain.entry.signedKey
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelUpdate
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
@@ -495,6 +498,38 @@ class NovelRefreshTest {
         val _ = refresh(novel, source)
 
         rowsFor(novel, "/c/4").map { Triple(it.id, it.read, it.page) } shouldBe listOf(Triple(id, true, "2"))
+    }
+
+    @ParameterizedTest
+    @CsvSource("true, 1", "false, 3")
+    fun `a shrinking novel with no first page in details keeps a moved chapter's state`(
+        firstPageAvailable: Boolean,
+        expectedPage: String,
+    ) = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val moved = rowsFor(novel, "/c/3").single().copy(bookmark = true, lastTextProgress = 4_000L)
+        chapters.update(moved) shouldBe true
+        val history = NovelHistoryRepositoryImpl(database)
+        val lastRead = Instant.fromEpochMilliseconds(1_000L)
+        history.restoreHistory(moved.id, lastRead, addedDuration = 800L)
+        val source = PagedSource(
+            firstPage = emptyList(),
+            otherPages = mapOf(
+                "1" to listOfNotNull(chapter("/c/3", 3.0).takeIf { firstPageAvailable }),
+                "2" to listOf(chapter("/c/2", 2.0)),
+            ),
+            totalPages = 2,
+        )
+
+        val _ = refresh(novel, source)
+
+        val saved = rowsFor(novel, "/c/3").single()
+        saved.id shouldBe moved.id
+        saved.page shouldBe expectedPage
+        saved.read shouldBe true
+        saved.bookmark shouldBe true
+        saved.lastTextProgress shouldBe 4_000L
+        history.getHistoryByNovelId(novel.id) shouldBe listOf(NovelHistory(moved.id, lastRead, 800L))
     }
 
     /** A failed page may be where a dropped page's chapters moved, so nothing past the last page goes this time. */

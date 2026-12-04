@@ -234,6 +234,7 @@ suspend fun refreshNovelFromSource(
             novelDownloadManager = novelDownloadManager,
             alsoPage = viewedPage,
             dropsPagesPastLast = dropsPages,
+            firstPageSynced = synced != null,
             fetched = probed,
         )
         synced = synced?.plus(walk.synced) ?: walk.synced

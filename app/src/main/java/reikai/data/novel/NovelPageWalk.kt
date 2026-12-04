@@ -15,10 +15,10 @@ data class NovelPageWalk(val synced: NovelChapterSyncResult, val walkedThrough: 
 /**
  * Walk a paged source's chapter pages from the stored mark [walkedThrough] to [toPage], syncing each into the novel's
  * stored chapters (tagged with its transport index). The mark page is fetched again, so chapters appended to it are
- * picked up, and a page past it counts as opened since. [alsoPage], the page a user views, is synced too. Page 1 is
- * the caller's. A page that throws is skipped, but the returned mark stops below it, so the next walk fetches it again.
- * [dropsPagesPastLast] walks from page 2, re-tagging chapters that moved down, then drops the rows still past [toPage]
- * only when no page failed or came back empty, since such a page may be where they moved (library.md).
+ * picked up, and a page past it counts as opened since. [alsoPage], the page a user views, is synced too.
+ * A failed page in the regular walk stops the returned mark below it, so the next walk fetches it again.
+ * [dropsPagesPastLast] checks all retained pages, including page 1 unless [firstPageSynced]. It drops the rows
+ * still past [toPage] only when every retained page synced, since an empty or failed page may hide moved chapters.
  *
  * @param fetched a page the caller already fetched this refresh, with its chapters, synced from those rather than twice.
  */
@@ -34,10 +34,12 @@ suspend fun walkNovelPages(
     novelDownloadManager: NovelDownloadManager,
     alsoPage: Long? = null,
     dropsPagesPastLast: Boolean = false,
+    firstPageSynced: Boolean = true,
     fetched: Pair<Long, List<ChapterItem>>? = null,
 ): NovelPageWalk {
     val range = maxOf(2L, walkedThrough)..toPage
-    val walked = if (dropsPagesPastLast) 2L..toPage else range
+    val firstPageToWalk = if (firstPageSynced) 2L else 1L
+    val walked = if (dropsPagesPastLast) firstPageToWalk..toPage else range
     val pages = listOfNotNull(alsoPage?.takeIf { it in 2L..toPage && it !in walked }) + walked
     var synced = NovelChapterSyncResult.UNCHANGED
     var mark = walkedThrough
@@ -61,7 +63,7 @@ suspend fun walkNovelPages(
                     libraryPreferences,
                     syncRules,
                     page = key,
-                    pageOpened = p > walkedThrough,
+                    pageOpened = p > 1L && p > walkedThrough,
                     novelDownloadManager = novelDownloadManager,
                     dropPagesAbove = toPage.takeIf { dropsPagesPastLast && p == toPage && !anyFailed },
                 )
