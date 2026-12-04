@@ -304,7 +304,8 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 "VALUES ($id, 'src', 'n$id', 'novel', 0, 0, 0, ${if (favourite) "1000" else "NULL"})",
         )
         val _ = exec(
-            "INSERT INTO novel_chapters(novel_id, url, name, read, bookmark, chapter_number, source_order, date_fetch) " +
+            "INSERT INTO novel_chapters(novel_id, url, name, read, bookmark, chapter_number, source_order, " +
+                "date_fetch) " +
                 "VALUES ($id, 'ch1', 'Chapter 1', 0, 0, 1, 0, 0)",
         )
     }

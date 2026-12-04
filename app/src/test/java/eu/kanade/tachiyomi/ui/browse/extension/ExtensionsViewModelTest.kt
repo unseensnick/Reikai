@@ -56,7 +56,10 @@ class ExtensionsViewModelTest {
 
     @ParameterizedTest
     @CsvSource("a, true", "e, false")
-    fun `cancelling an update-all row leaves the other updates running`(key: String, active: Boolean) = runTest(dispatcher) {
+    fun `cancelling an update-all row leaves the other updates running`(
+        key: String,
+        active: Boolean,
+    ) = runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
         val banner = AppTaskProgress()
         val run = ExtensionUpdateRun(this, banner, { emptyMap() }, testScheduler.timeSource)
