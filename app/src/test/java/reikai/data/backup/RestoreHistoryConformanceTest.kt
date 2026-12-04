@@ -38,6 +38,7 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.UrlReadingSession
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.history.HistoryRepositoryImpl
@@ -277,6 +278,7 @@ class RestoreHistoryConformanceTest {
                 NovelRestorer(
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = NovelRepositoryImpl(database),
                     novelChapterRepository = NovelChapterRepositoryImpl(database),

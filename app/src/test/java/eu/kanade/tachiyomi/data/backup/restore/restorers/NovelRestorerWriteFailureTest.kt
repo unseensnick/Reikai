@@ -26,6 +26,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import kotlin.time.Instant
 
 /**
@@ -107,6 +108,7 @@ class NovelRestorerWriteFailureTest {
 
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = repos.novels,
         novelChapterRepository = repos.chapters,

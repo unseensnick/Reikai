@@ -26,6 +26,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.CustomNovelInfo
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 
 /**
  * Reikai 0.1.x and 0.2.x kept a novel's edits in its own fields and marked them by bit. Restored as the
@@ -97,6 +98,7 @@ class NovelLegacyEditsRestoreTest {
     private fun restorer(customInfo: SetCustomNovelInfo) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(relaxed = true) {
             coEvery { getByUrlAndSource(any(), any()) } returns null

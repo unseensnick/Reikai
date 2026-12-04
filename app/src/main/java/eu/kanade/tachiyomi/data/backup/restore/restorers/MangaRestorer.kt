@@ -15,6 +15,7 @@ import exh.metadata.sql.models.SearchTag
 import exh.metadata.sql.models.SearchTitle
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import reikai.data.backup.TranslationBackup
 import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreCharacters
@@ -56,6 +57,7 @@ class MangaRestorer(
     private val volumePicks: VolumePickRepository,
     private val getFavorites: GetFavorites,
     private val characters: CharacterRepository,
+    private val translationBackup: TranslationBackup,
     // RK <--
 ) {
 
@@ -123,9 +125,12 @@ class MangaRestorer(
             val mode = it.looseFiles
             if (mode != null && it.url !in deviceLoose) localVolumes.setLooseFiles(it.url, LooseFiles.of(mode))
         }
-        // The character sheet, by the restored id, since restoreManga returns none
-        backupMangas.filter { it.characters.isNotEmpty() }.forEach {
-            restoredId(it.source, it.url)?.let { id -> it.restoreCharacters(StoredType.MANGA, characters, id) }
+        // The character sheet and translation glossary, by the restored id, since restoreManga returns none
+        backupMangas.filter { it.characters.isNotEmpty() || it.glossary.isNotEmpty() }.forEach {
+            restoredId(it.source, it.url)?.let { id ->
+                it.restoreCharacters(StoredType.MANGA, characters, id)
+                translationBackup.restoreGlossary(it, StoredType.MANGA, id)
+            }
         }
         // RK <--
     }

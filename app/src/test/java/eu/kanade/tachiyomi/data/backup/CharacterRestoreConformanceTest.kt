@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.models.BackupCharacter
 import eu.kanade.tachiyomi.data.backup.models.BackupCharacterRelation
+import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryTerm
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
@@ -14,9 +15,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.TranslationBackup
 import reikai.data.character.CharacterRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.data.translate.GlossaryRepositoryImpl
+import reikai.data.translate.NovelTranslationSettingsRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
@@ -29,6 +33,7 @@ import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.GlossaryTerm
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.category.CategoryRepositoryImpl
@@ -40,6 +45,12 @@ class CharacterRestoreConformanceTest {
     private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     private lateinit var database: Database
     private val characters by lazy { CharacterRepositoryImpl(database) }
+    private val glossary by lazy { GlossaryRepositoryImpl(database) }
+    private val translationBackup by lazy {
+        TranslationBackup(glossary, NovelTranslationSettingsRepositoryImpl(database))
+    }
+
+    private val terms = listOf(BackupGlossaryTerm("레온", "Leon"))
 
     private val sheet = listOf(
         BackupCharacter("Leon", relations = listOf(BackupCharacterRelation(1, "brother"))),
@@ -60,16 +71,19 @@ class CharacterRestoreConformanceTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a restored series has the sheet its backup carried`(type: StoredType) = runTest {
+    fun `a restored series has the sheet and glossary its backup carried`(type: StoredType) = runTest {
         val id = when (type) {
             StoredType.MANGA -> {
-                mangaRestorer(database, characters = characters)
-                    .restore(listOf(BackupManga(source = 1L, url = "/m", title = "T", characters = sheet)), emptyList())
+                mangaRestorer(database, characters = characters, translationBackup = translationBackup)
+                    .restore(
+                        listOf(BackupManga(source = 1L, url = "/m", title = "T", characters = sheet, glossary = terms)),
+                        emptyList(),
+                    )
                 checkNotNull(MangaRepositoryImpl(database).getMangaByUrlAndSourceId("/m", 1L)).id
             }
             StoredType.NOVELS -> {
                 novelRestorer().restore(
-                    BackupNovel(source = "src", url = "/n", title = "T", characters = sheet),
+                    BackupNovel(source = "src", url = "/n", title = "T", characters = sheet, glossary = terms),
                     emptyList(),
                 )
                 checkNotNull(NovelRepositoryImpl(database).getByUrlAndSource("/n", "src")).id
@@ -80,11 +94,13 @@ class CharacterRestoreConformanceTest {
         val byId = restored.characters.associate { it.id to it.name }
         restored.relations.map { Triple(byId[it.fromId], it.label, byId[it.toId]) } shouldBe
             listOf(Triple("Leon", "brother", "Mira"))
+        glossary.terms(type, id) shouldBe listOf(GlossaryTerm("레온", "Leon"))
     }
 
     private fun novelRestorer() = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
         characters = characters,
+        translationBackup = translationBackup,
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = NovelRepositoryImpl(database),
         novelChapterRepository = NovelChapterRepositoryImpl(database),

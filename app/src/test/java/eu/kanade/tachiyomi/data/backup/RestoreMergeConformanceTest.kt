@@ -43,6 +43,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.category.model.NewCategory
@@ -581,6 +582,7 @@ class NovelMergeRestorer : MergeRestorer {
             NovelRestorer(
                 tombstones = NoChapterTombstoneRepository,
                 characters = FakeCharacterRepository(),
+                translationBackup = noTranslationBackup(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 novelRepository = NovelRepositoryImpl(database),
                 novelChapterRepository = NovelChapterRepositoryImpl(database),
@@ -644,6 +646,7 @@ class NovelMergeRestorer : MergeRestorer {
     ) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = novels,
         novelChapterRepository = chapters,

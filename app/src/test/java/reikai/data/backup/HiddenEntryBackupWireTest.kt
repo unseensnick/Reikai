@@ -24,6 +24,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -45,6 +46,7 @@ class HiddenEntryBackupWireTest {
                     libraryHides = FakeLibraryHiddenRepository(setOf(EntryId.Manga(hidden))),
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
                     chapterRepository = mockk(),
@@ -76,6 +78,7 @@ class HiddenEntryBackupWireTest {
                     libraryHides = FakeLibraryHiddenRepository(setOf(EntryId.Novel(hidden))),
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(),
                     novelChapterRepository = mockk(),

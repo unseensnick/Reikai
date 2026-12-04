@@ -25,6 +25,7 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.NewCategory
 
@@ -87,6 +88,7 @@ class ManualBaseBackupConformanceTest {
                         libraryHides = FakeLibraryHiddenRepository(),
                         tombstones = NoChapterTombstoneRepository,
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = manualOrder,
                         novelRepository = mockk(),
                         novelChapterRepository = mockk(),

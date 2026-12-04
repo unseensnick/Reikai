@@ -63,6 +63,7 @@ import reikai.domain.local.localGroupUnit
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.translate.noTranslationBackup
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
 import reikai.source.local.localChapterUnit
@@ -1012,6 +1013,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         val creator = MangaBackupCreator(
             libraryHides = FakeLibraryHiddenRepository(),
             characters = FakeCharacterRepository(),
+            translationBackup = noTranslationBackup(),
             manualOrder = FakeLibraryManualOrderRepository(),
             mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
             chapterRepository = app.chapterRepository,

@@ -47,6 +47,7 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
@@ -292,6 +293,7 @@ class ChapterTombstoneBackupTest {
                     MangaBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         mangaRepository = mockk(),
                         chapterRepository = ChapterRepositoryImpl(database),
@@ -365,6 +367,7 @@ class ChapterTombstoneBackupTest {
                     NovelBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         novelRepository = mockk(),
                         novelChapterRepository = NovelChapterRepositoryImpl(database),
@@ -411,6 +414,7 @@ class ChapterTombstoneBackupTest {
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 ).restore(
                     BackupNovel(
                         source = "src",

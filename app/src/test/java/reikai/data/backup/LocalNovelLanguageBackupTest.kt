@@ -27,6 +27,7 @@ import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import reikai.novel.local.LocalNovelSource
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -97,6 +98,7 @@ class LocalNovelLanguageBackupTest {
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(),
         novelChapterRepository = mockk(),
@@ -119,6 +121,7 @@ class LocalNovelLanguageBackupTest {
 
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = NovelRepositoryImpl(database),
         novelChapterRepository = NovelChapterRepositoryImpl(database),

@@ -45,6 +45,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.category.CategoryRepositoryImpl
@@ -337,6 +338,7 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
             novelRestorer = NovelRestorer(
                 tombstones = NoChapterTombstoneRepository,
                 characters = FakeCharacterRepository(),
+                translationBackup = noTranslationBackup(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 novelRepository = novels,
                 novelChapterRepository = NovelChapterRepositoryImpl(database),

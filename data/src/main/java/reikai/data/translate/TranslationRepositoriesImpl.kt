@@ -1,0 +1,159 @@
+package reikai.data.translate
+
+import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import reikai.domain.library.StoredType
+import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.NovelTranslationSettings
+import reikai.domain.translate.NovelTranslationSettingsRepository
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.carryGlossary
+import tachiyomi.data.Database
+import java.util.UUID
+
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class TranslationCacheRepositoryImpl(private val database: Database) : TranslationCacheRepository {
+
+    private val queries = database.translationQueries
+
+    override suspend fun get(keys: Collection<String>): Map<String, String> {
+        if (keys.isEmpty()) return emptyMap()
+        val found = keys.chunked(MAX_VARIABLES).flatMap { chunk -> queries.segments(chunk).awaitAsList() }
+        found.map { it.key }.chunked(MAX_VARIABLES).forEach { queries.touch(System.currentTimeMillis(), it) }
+        return found.associate { it.key to it.translation }
+    }
+
+    override suspend fun put(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        database.transaction {
+            queries.ensureTotal()
+            val now = System.currentTimeMillis()
+            entries.forEach { (key, translation) ->
+                queries.putSegment(key, translation, (key.length + translation.toByteArray().size).toLong(), now)
+            }
+            while (queries.total().awaitAsOne() > CAP_BYTES) queries.evictOldest(EVICT_BATCH)
+        }
+    }
+
+    override suspend fun clear() {
+        queries.clearSegments()
+    }
+
+    private companion object {
+        const val CAP_BYTES = 64L * 1024 * 1024
+        const val EVICT_BATCH = 200L
+
+        // The bundled SQLite takes 32,766 variables; a chapter's units come nowhere near it
+        const val MAX_VARIABLES = 10_000
+    }
+}
+
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepository {
+
+    private val queries = database.translationQueries
+
+    private val toTerm = { source: String, target: String, kind: String, origin: Long, locked: Long ->
+        GlossaryTerm(source, target, kind, learned = origin == 1L, locked = locked == 1L)
+    }
+
+    override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> = when (type) {
+        StoredType.MANGA -> queries.mangaGlossary(entryId, toTerm)
+        StoredType.NOVELS -> queries.novelGlossary(entryId, toTerm)
+    }.awaitAsList()
+
+    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
+        val origin = if (term.learned) 1L else 0L
+        val locked = if (term.locked) 1L else 0L
+        when (type) {
+            StoredType.MANGA -> queries.putMangaTerm(entryId, term.source, term.target, term.kind, origin, locked)
+            StoredType.NOVELS -> queries.putNovelTerm(entryId, term.source, term.target, term.kind, origin, locked)
+        }
+    }
+
+    override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) {
+        if (names.isEmpty()) return
+        database.transaction {
+            names.forEach {
+                when (type) {
+                    StoredType.MANGA -> queries.learnMangaTerm(entryId, it.source, it.target, it.kind)
+                    StoredType.NOVELS -> queries.learnNovelTerm(entryId, it.source, it.target, it.kind)
+                }
+            }
+        }
+    }
+
+    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
+        when (type) {
+            StoredType.MANGA -> queries.deleteMangaTerm(entryId, source)
+            StoredType.NOVELS -> queries.deleteNovelTerm(entryId, source)
+        }
+    }
+
+    override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
+        if (entryIds.isEmpty()) return emptyMap()
+        val toEntry = { entryId: Long, source: String, target: String, kind: String, origin: Long, locked: Long ->
+            entryId to toTerm(source, target, kind, origin, locked)
+        }
+        return when (type) {
+            StoredType.MANGA -> queries.mangaGlossaryOf(entryIds, toEntry)
+            StoredType.NOVELS -> queries.novelGlossaryOf(entryIds, toEntry)
+        }.awaitAsList().groupBy({ it.first }, { it.second })
+    }
+
+    override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) {
+        if (terms.isEmpty()) return
+        database.transaction {
+            carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
+        }
+    }
+}
+
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class NovelTranslationSettingsRepositoryImpl(private val database: Database) : NovelTranslationSettingsRepository {
+
+    private val queries = database.translationQueries
+
+    override suspend fun epoch(novelId: Long): String = database.transactionWithResult {
+        queries.ensureNovelSettings(novelId)
+        queries.initNovelEpoch(UUID.randomUUID().toString(), novelId)
+        checkNotNull(queries.novelSettings(novelId).awaitAsOneOrNull()?.epoch)
+    }
+
+    override suspend fun renewEpoch(novelId: Long): String = database.transactionWithResult {
+        val epoch = UUID.randomUUID().toString()
+        queries.ensureNovelSettings(novelId)
+        queries.setNovelEpoch(epoch, novelId)
+        epoch
+    }
+
+    override suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings> {
+        if (novelIds.isEmpty()) return emptyMap()
+        return queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch ->
+            novelId to NovelTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch)
+        }.awaitAsList().toMap()
+    }
+
+    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {
+        queries.restoreNovelSettings(
+            novelId,
+            settings.promptId,
+            settings.learnNames?.let {
+                if (it) 1L else 0L
+            },
+            settings.epoch,
+        )
+    }
+}

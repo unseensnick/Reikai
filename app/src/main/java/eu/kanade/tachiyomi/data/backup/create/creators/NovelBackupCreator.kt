@@ -21,6 +21,7 @@ import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
 import reikai.data.backup.ChapterTombstoneBackupParts
 import reikai.data.backup.ChunkRead
+import reikai.data.backup.TranslationBackup
 import reikai.data.backup.mergeGroupRefs
 import reikai.data.backup.writeCategories
 import reikai.data.backup.writeCharacters
@@ -77,6 +78,7 @@ class NovelBackupCreator(
     private val tombstones: ChapterTombstoneRepository,
     private val libraryHides: LibraryHiddenRepository,
     private val characters: CharacterRepository,
+    private val translationBackup: TranslationBackup,
 ) : BackupEntryParts<Novel, BackupNovel> {
 
     // The chapters part reads the word counts and history the read-aloud times, from the same chunk-wide row.
@@ -123,6 +125,8 @@ class NovelBackupCreator(
         val batch = entries.zip(backups)
         batch.writeLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, isLocal, Novel::id, Novel::url)
         batch.writeCharacters(StoredType.NOVELS, characters, Novel::id)
+        translationBackup.writeGlossary(batch, StoredType.NOVELS, Novel::id)
+        translationBackup.writeNovelSettings(batch, Novel::id)
         return backups
     }
 

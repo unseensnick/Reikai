@@ -38,6 +38,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.backup.model.RestoredHistory
@@ -115,6 +116,7 @@ class BackupDatesConformanceTest {
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     mangaRepository = mockk {
                         coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
@@ -195,6 +197,7 @@ class BackupDatesConformanceTest {
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(relaxed = true),
                     novelChapterRepository = mockk {
@@ -306,6 +309,7 @@ class BackupDatesConformanceTest {
 private fun novelRestorer(database: Database, copyMarks: ChapterCopyMarkRepository) = NovelRestorer(
     tombstones = NoChapterTombstoneRepository,
     characters = FakeCharacterRepository(),
+    translationBackup = noTranslationBackup(),
     manualOrder = FakeLibraryManualOrderRepository(),
     novelRepository = NovelRepositoryImpl(database),
     novelChapterRepository = NovelChapterRepositoryImpl(database),

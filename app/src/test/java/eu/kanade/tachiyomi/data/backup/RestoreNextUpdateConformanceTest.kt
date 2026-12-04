@@ -29,6 +29,7 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -103,6 +104,7 @@ class RestoreNextUpdateConformanceTest {
                     NovelRestorer(
                         tombstones = NoChapterTombstoneRepository,
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         novelRepository = novels,
                         novelChapterRepository = NovelChapterRepositoryImpl(harness.database),

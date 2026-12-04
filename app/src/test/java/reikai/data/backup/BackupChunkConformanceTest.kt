@@ -42,6 +42,7 @@ import reikai.domain.local.VolumeOwner
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.ReadingPaceRepository
+import reikai.domain.translate.noTranslationBackup
 import reikai.novel.local.LocalNovelSource
 import reikai.util.testAppScope
 import tachiyomi.data.Database
@@ -226,6 +227,7 @@ class BackupChunkConformanceTest {
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = store.tombstones,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = store.manualOrder,
                     mangaRepository = MangaRepositoryImpl(database),
                     chapterRepository = object : ChapterRepository by chapters {
@@ -311,6 +313,7 @@ class BackupChunkConformanceTest {
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = store.tombstones,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = store.manualOrder,
                     novelRepository = mockk(),
                     novelChapterRepository = NovelChapterRepositoryImpl(database),

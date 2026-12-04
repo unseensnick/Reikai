@@ -41,6 +41,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
@@ -281,6 +282,7 @@ class LocalFilesBackupRoundTripTest {
                     readingLog = NoReadingLog,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 )
                 // The series' own fields first, then its chapters and history, as every backup writes them.
                 val backup = creator.base(listOf(entry)).single()
@@ -353,6 +355,7 @@ class LocalFilesBackupRoundTripTest {
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 )
                 val backup = creator.base(listOf(entry)).single()
                 creator.chapters(listOf(entry to backup))
@@ -384,6 +387,7 @@ class LocalFilesBackupRoundTripTest {
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 ).restore(ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire), emptyList())
             }
 

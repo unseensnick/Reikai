@@ -17,6 +17,9 @@ interface TranslationEngine {
 
     suspend fun translate(request: TranslationRequest): TranslationResult
 
+    /** The engine and its model, as the part of a unit's cache key that a change of either misses by. */
+    val cacheKey: String get() = id.toString()
+
     fun isConfigured(): Boolean = true
 }
 

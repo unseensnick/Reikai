@@ -28,6 +28,7 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.manga.MangaRepositoryImpl
@@ -105,6 +106,7 @@ class GroupMemberBackupConformanceTest {
                 libraryHides = FakeLibraryHiddenRepository(),
                 tombstones = NoChapterTombstoneRepository,
                 characters = FakeCharacterRepository(),
+                translationBackup = noTranslationBackup(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 mangaRepository = MangaRepositoryImpl(database),
                 chapterRepository = mockk(),
@@ -139,6 +141,7 @@ class GroupMemberBackupConformanceTest {
                 libraryHides = FakeLibraryHiddenRepository(),
                 tombstones = NoChapterTombstoneRepository,
                 characters = FakeCharacterRepository(),
+                translationBackup = noTranslationBackup(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 novelRepository = novels,
                 novelChapterRepository = mockk(),

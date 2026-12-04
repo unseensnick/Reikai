@@ -45,6 +45,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
         ?: AiPreset.OPENAI
     private val baseUrl get() = preferences.aiBaseUrl().get().ifBlank { preset.baseUrl }.trimEnd('/')
     val model get() = preferences.aiModel().get().ifBlank { preset.model }
+    override val cacheKey get() = "$id:$baseUrl:$model"
 
     override fun isConfigured() =
         baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || preferences.aiApiKey().get().isNotBlank())

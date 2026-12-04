@@ -206,6 +206,11 @@ class StorageManager(
     fun getLocalNovelsDirectory(): UniFile? {
         return getChildDirectory(LOCAL_NOVELS_PATH)
     }
+
+    /** Novel translations, a file per chapter laid out as novel downloads are, kept apart from the cache. */
+    fun getTranslationsDirectory(): UniFile? {
+        return getChildDirectory(TRANSLATIONS_PATH)
+    }
     // RK <--
 }
 
@@ -213,10 +218,11 @@ private const val AUTOMATIC_BACKUPS_PATH = "autobackup"
 private const val DOWNLOADS_PATH = "downloads"
 private const val LOCAL_SOURCE_PATH = "local"
 
-// RK: light-novel chapter downloads, the reader fonts the user adds and the local novels
+// RK: light-novel chapter downloads, the reader fonts the user adds, the local novels and their translations
 private const val NOVEL_DOWNLOADS_PATH = "novel_downloads"
 private const val FONTS_PATH = "fonts"
 private const val LOCAL_NOVELS_PATH = "localnovels"
+private const val TRANSLATIONS_PATH = "translations"
 
 // RK --> mihonapp/mihon#3510 (open upstream), with Reikai's novel folders in the children a file must not block
 private val STORAGE_CHILD_PATHS = listOf(
@@ -226,6 +232,7 @@ private val STORAGE_CHILD_PATHS = listOf(
     NOVEL_DOWNLOADS_PATH,
     FONTS_PATH,
     LOCAL_NOVELS_PATH,
+    TRANSLATIONS_PATH,
 )
 private const val STORAGE_TEST_DIR_PREFIX = "reikai_storage_test_"
 private const val STORAGE_TEST_SOURCE_DIR = "source"

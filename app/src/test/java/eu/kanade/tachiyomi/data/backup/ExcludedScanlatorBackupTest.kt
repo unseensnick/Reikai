@@ -17,6 +17,7 @@ import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.manga.model.Manga
 
 /** The scanlators a user hid on a series come back with it, written by the creator and read by the restore. */
@@ -45,6 +46,7 @@ class ExcludedScanlatorBackupTest {
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         mangaRepository = harness.mangas,
         chapterRepository = harness.chapters,

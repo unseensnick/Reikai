@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.mockk.mockk
+import reikai.data.backup.TranslationBackup
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.domain.chapter.ChapterCopyMarkRepository
@@ -27,6 +28,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.ReadingLogRepository
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.backup.RestoreRepositoryImpl
@@ -56,6 +58,7 @@ fun mangaRestorer(
     volumePicks: VolumePickRepository = NoVolumePicks,
     copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
     characters: CharacterRepository = FakeCharacterRepository(),
+    translationBackup: TranslationBackup = noTranslationBackup(),
 ): MangaRestorer {
     val mangas = MangaRepositoryImpl(database)
     val chapters = ChapterRepositoryImpl(database)
@@ -82,6 +85,7 @@ fun mangaRestorer(
         volumePicks = volumePicks,
         getFavorites = GetFavorites(mangas),
         characters = characters,
+        translationBackup = translationBackup,
     )
 }
 
@@ -111,6 +115,7 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
     ) = NovelRestorer(
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = manualOrder,
         novelRepository = novels,
         novelChapterRepository = mockk(relaxed = true),

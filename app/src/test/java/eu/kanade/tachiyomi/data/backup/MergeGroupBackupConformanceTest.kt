@@ -36,6 +36,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
@@ -164,6 +165,7 @@ class MangaMergeRoundTrip : MergeRoundTrip(ContentType.MANGA) {
             volumePicks = NoVolumePicks,
             getFavorites = mockk(relaxed = true),
             characters = FakeCharacterRepository(),
+            translationBackup = noTranslationBackup(),
         ).restoreMerges(merges, prefEra = null)
         return grouped
     }
@@ -181,6 +183,7 @@ class NovelMergeRoundTrip : MergeRoundTrip(ContentType.NOVELS) {
         NovelRestorer(
             tombstones = NoChapterTombstoneRepository,
             characters = FakeCharacterRepository(),
+            translationBackup = noTranslationBackup(),
             manualOrder = FakeLibraryManualOrderRepository(),
             novelRepository = mockk {
                 coEvery { getByUrlAndSource("a", "s1") } answers { restored["a"]?.let { Novel.create().copy(id = it) } }
@@ -207,6 +210,7 @@ class NovelMergeRoundTrip : MergeRoundTrip(ContentType.NOVELS) {
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
+        translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk {
             coEvery { getById(1L) } returns Novel.create().copy(id = 1L, url = "a", source = "s1")

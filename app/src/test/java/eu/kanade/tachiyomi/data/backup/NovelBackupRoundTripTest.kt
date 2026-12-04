@@ -25,6 +25,7 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import kotlin.time.Instant
 
 class NovelBackupRoundTripTest {
@@ -108,6 +109,7 @@ class NovelBackupRoundTripTest {
             libraryHides = FakeLibraryHiddenRepository(),
             tombstones = NoChapterTombstoneRepository,
             characters = FakeCharacterRepository(),
+            translationBackup = noTranslationBackup(),
             manualOrder = FakeLibraryManualOrderRepository(),
             novelRepository = mockk(),
             novelChapterRepository = mockk {

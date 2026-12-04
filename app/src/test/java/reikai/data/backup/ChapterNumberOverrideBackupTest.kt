@@ -40,6 +40,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
@@ -159,6 +160,7 @@ class ChapterNumberOverrideBackupTest {
                         libraryHides = FakeLibraryHiddenRepository(),
                         tombstones = NoChapterTombstoneRepository,
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         mangaRepository = mockk(),
                         chapterRepository = ChapterRepositoryImpl(database),
@@ -209,6 +211,7 @@ class ChapterNumberOverrideBackupTest {
                         libraryHides = FakeLibraryHiddenRepository(),
                         tombstones = NoChapterTombstoneRepository,
                         characters = FakeCharacterRepository(),
+                        translationBackup = noTranslationBackup(),
                         manualOrder = FakeLibraryManualOrderRepository(),
                         novelRepository = mockk(),
                         novelChapterRepository = NovelChapterRepositoryImpl(database),
@@ -232,6 +235,7 @@ class ChapterNumberOverrideBackupTest {
                 NovelRestorer(
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = NovelRepositoryImpl(database),
                     novelChapterRepository = NovelChapterRepositoryImpl(database),

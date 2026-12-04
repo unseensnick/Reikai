@@ -1,0 +1,259 @@
+package reikai.novel.translate
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import mihon.core.metro.AppCoroutineScope
+import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.novel.translate.engine.TagHandling
+import reikai.novel.translate.engine.TranslationEngine
+import reikai.novel.translate.engine.TranslationRequest
+import reikai.novel.translate.engine.TranslationResult
+
+/** The chapter a job translates, with what its storage-folder file is found by. */
+data class TranslatedChapter(
+    val novelId: Long,
+    val chapterId: Long,
+    val source: String,
+    val novelTitle: String,
+    val chapterName: String,
+    val chapterUrl: String,
+)
+
+/** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
+interface TranslationFiles {
+    /** [chapter]'s stored units in [to], by cache key. */
+    suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>
+
+    /** Merges [entries] into [chapter]'s file in [to]. */
+    suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
+}
+
+/** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
+data class ChapterJobSpec(
+    val chapter: TranslatedChapter,
+    /** The kernel's units, in reading order. */
+    val units: List<String>,
+    val engine: TranslationEngine,
+    /** The engine and its model, from [TranslationEngine]'s settings; the prompt's hash is added here. */
+    val engineKey: String,
+    val from: String,
+    val to: String,
+    val epoch: String,
+    val terms: List<GlossaryTerm> = emptyList(),
+    val prompt: String? = null,
+    val chunkSize: Int = DEFAULT_CHUNK,
+) {
+    internal val jobKey = listOf(chapter.chapterId, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
+        .joinToString("|") + "|" + GlossarySwap.keyPart(units.joinToString("\n"), terms)
+
+    companion object {
+        const val DEFAULT_CHUNK = 20
+    }
+}
+
+/** One caller of a job: whether it may pay for engine calls, and whether it still wants the chapter. */
+class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean)
+
+/** A chapter's answers by unit text (fallback pieces included), what [TranslationSegments.rebuild] reads. */
+sealed interface ChapterTranslationResult {
+    val translations: Map<String, String>
+
+    data class Translated(override val translations: Map<String, String>) : ChapterTranslationResult
+
+    /** Shown as its original: what was found is carried, but the chapter is not answered whole. */
+    data class Original(val reason: Reason, override val translations: Map<String, String>) : ChapterTranslationResult
+
+    enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED }
+}
+
+/**
+ * Translates chapters, one job per chapter and settings, which the reader, a warm, read aloud, the queue and export
+ * all join rather than translating beside it, so two callers never pay for one chapter. A job reads the cache, then
+ * the storage folder's file, then sends the rest chunk by chunk in reading order, storing each chunk as it lands; it
+ * stops at the next chunk once no caller wants it (a chunk already sent is billed, so it finishes), and writes what
+ * it added to the file as it ends. A caller that may not translate joins no job: it gets what is stored.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class ChapterTranslator(
+    @AppCoroutineScope private val appScope: CoroutineScope,
+    private val cache: TranslationCacheRepository,
+    private val files: TranslationFiles,
+) {
+    private val jobs = mutableMapOf<String, Job>()
+
+    private class Job(val spec: ChapterJobSpec) {
+        val callers = mutableSetOf<TranslationCaller>()
+        val result = CompletableDeferred<ChapterTranslationResult>()
+    }
+
+    suspend fun translate(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
+        if (!caller.canTranslate) {
+            val stored = Stored(spec).also { it.load() }.byText()
+            val whole = spec.units.all { it in stored || plainCovered(it, stored) }
+            return if (whole) {
+                ChapterTranslationResult.Translated(stored)
+            } else {
+                ChapterTranslationResult.Original(ChapterTranslationResult.Reason.NOT_ASKED, stored)
+            }
+        }
+        val job = synchronized(jobs) {
+            jobs.getOrPut(spec.jobKey) { Job(spec).also { start(it) } }.also { it.callers += caller }
+        }
+        try {
+            return job.result.await()
+        } finally {
+            synchronized(jobs) { job.callers -= caller }
+        }
+    }
+
+    private fun start(job: Job) {
+        appScope.launch {
+            try {
+                job.result.complete(run(job))
+            } catch (e: Exception) {
+                // Every caller gets the failure rather than waiting on a job that is gone
+                job.result.completeExceptionally(e)
+                if (e is CancellationException) throw e
+            } finally {
+                synchronized(jobs) { if (jobs[job.spec.jobKey] === job) jobs -= job.spec.jobKey }
+            }
+        }
+    }
+
+    private fun wanted(job: Job) = synchronized(jobs) { job.callers.toList() }.any { it.wanted() }
+
+    private suspend fun run(job: Job): ChapterTranslationResult {
+        val spec = job.spec
+        val stored = Stored(spec).also { it.load() }
+        val fresh = mutableMapOf<String, String>()
+        try {
+            val missing = spec.units.filter { !stored.has(it) }
+            var context = emptyList<String>()
+            for (chunk in missing.chunked(spec.chunkSize)) {
+                if (!wanted(job)) {
+                    return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
+                }
+                val answered = Chunk(spec, chunk, context).send()
+                    ?: return ChapterTranslationResult.Original(
+                        ChapterTranslationResult.Reason.ENGINE_FAILED,
+                        stored.byText(),
+                    )
+                val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
+                cache.put(entries)
+                fresh += entries
+                stored.add(answered)
+                context = chunk.takeLast(CONTEXT_UNITS)
+            }
+            return ChapterTranslationResult.Translated(stored.byText())
+        } finally {
+            if (fresh.isNotEmpty()) withContext(NonCancellable) { files.write(spec.chapter, spec.to, fresh) }
+        }
+    }
+
+    /** What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece. */
+    private inner class Stored(private val spec: ChapterJobSpec) {
+        private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
+        private val keys = mutableMapOf<String, String>()
+        private val found = mutableMapOf<String, String>()
+
+        fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
+
+        suspend fun load() {
+            val byKey = texts.associateBy(::keyOf)
+            val cached = cache.get(byKey.keys)
+            val fromFile = if (cached.size <
+                byKey.size
+            ) {
+                files.read(spec.chapter, spec.to).filterKeys { it in byKey && it !in cached }
+            } else {
+                emptyMap()
+            }
+            if (fromFile.isNotEmpty()) cache.put(fromFile)
+            (cached + fromFile).forEach { (key, translation) -> found[byKey.getValue(key)] = translation }
+        }
+
+        /** A unit answered whole, or through its fallback with every piece there. */
+        fun has(unit: String): Boolean {
+            val answer = found[unit] ?: return false
+            return answer.isNotEmpty() || plainCovered(unit, found)
+        }
+
+        fun add(answers: Map<String, String>) = found.putAll(answers)
+
+        fun byText(): Map<String, String> = found.toMap()
+    }
+
+    private fun plainCovered(unit: String, found: Map<String, String>) =
+        TranslationSegments.plainOf(unit) in found
+
+    /** One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. */
+    private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<String>) {
+        private val spaced = spec.from.substringBefore('-') !in UNSPACED
+
+        /** Each unit's answer by text, its fallback pieces included; null when the engine failed. */
+        suspend fun send(): Map<String, String>? {
+            if (spec.engine.tags == TagHandling.NONE) return fallback(units)
+            val answers = request(units) ?: return null
+            val out = mutableMapOf<String, String>()
+            val untagged = mutableListOf<String>()
+            units.forEachIndexed { i, unit ->
+                // One retry of the unit alone before its tags are given up on
+                val answer = answers[i].takeIf { TranslationSegments.accepts(unit, it) }
+                    ?: request(listOf(unit))?.single()?.takeIf { TranslationSegments.accepts(unit, it) }
+                if (answer != null) out[unit] = answer else untagged += unit
+            }
+            if (untagged.isNotEmpty()) out += fallback(untagged) ?: return null
+            return out
+        }
+
+        /** [units] answered plain and run by run, each tagged unit stored as answered through its fallback. */
+        private suspend fun fallback(units: List<String>): Map<String, String>? {
+            val pieces = units.flatMap(TranslationSegments::fallbackTexts).distinct()
+            val answers = request(pieces) ?: return null
+            val out = pieces.zip(answers).toMap().toMutableMap()
+            units.filter { TranslationSegments.plainOf(it) != it }.forEach { out[it] = FALLBACK }
+            return out
+        }
+
+        private suspend fun request(texts: List<String>): List<String>? {
+            if (texts.isEmpty()) return emptyList()
+            val swaps = texts.map { GlossarySwap.of(it, spec.terms, spaced) }
+            val result = spec.engine.translate(
+                TranslationRequest(swaps.map { it.text }, spec.from, spec.to, context, spec.prompt),
+            )
+            return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap -> swap.restore(answer) }
+        }
+    }
+
+    companion object {
+        /** Stored under a tagged unit answered through the kernel's fallback, whose pieces have keys of their own. */
+        const val FALLBACK = ""
+
+        private const val CONTEXT_UNITS = 3
+        private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
+
+        /** A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. */
+        fun unitKey(spec: ChapterJobSpec, text: String): String = Hash.sha256(
+            listOf(
+                spec.engineKey,
+                Hash.sha256(spec.prompt.orEmpty()),
+                TranslationSegments.VERSION.toString(),
+                spec.from,
+                spec.to,
+                Hash.sha256(text),
+                GlossarySwap.keyPart(text, spec.terms),
+                spec.epoch,
+            ).joinToString("\u0000"),
+        )
+    }
+}

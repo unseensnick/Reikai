@@ -1,0 +1,62 @@
+package reikai.novel.translate
+
+import reikai.domain.translate.GlossaryTerm
+
+/**
+ * A glossary applied to a unit for every engine alike: each term (two characters at least, longest first, at word
+ * edges in a spaced source script) is swapped for its chosen spelling before the unit goes out, outside the kernel's
+ * tags. An engine may change a spelling's case, so [restore] puts each spelling back exactly, only in a unit where
+ * it was swapped in and no more times than it was.
+ */
+class GlossarySwap private constructor(val text: String, private val swapped: Map<String, Int>) {
+
+    fun restore(answer: String): String = swapped.entries.fold(answer) { text, (spelling, count) ->
+        var left = count
+        Regex(Regex.escape(spelling), RegexOption.IGNORE_CASE).replace(text) { m ->
+            if (m.value != spelling && left > 0) {
+                left--
+                spelling
+            } else {
+                if (m.value == spelling) left--
+                m.value
+            }
+        }
+    }
+
+    companion object {
+        private val tag = Regex("</?[a-z]+\\d+>")
+
+        fun of(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): GlossarySwap {
+            val usable = terms.filter {
+                it.source.length >= 2 && it.source in unit
+            }.sortedByDescending { it.source.length }
+            if (usable.isEmpty()) return GlossarySwap(unit, emptyMap())
+            val counts = mutableMapOf<String, Int>()
+            val edge = if (spacedSource) "(?<![\\p{L}\\p{N}])" to "(?![\\p{L}\\p{N}])" else "" to ""
+            val pattern = Regex(usable.joinToString("|") { edge.first + Regex.escape(it.source) + edge.second })
+            val byTerm = usable.associate { it.source to it.target }
+            val out = StringBuilder()
+            var from = 0
+            // Tags pass through untouched; only the text between them is swapped
+            for (m in tag.findAll(unit) + sequenceOf(null)) {
+                val end = m?.range?.first ?: unit.length
+                out.append(
+                    pattern.replace(unit.substring(from, end)) { hit ->
+                        val target = byTerm.getValue(hit.value)
+                        counts[target] = counts.getOrDefault(target, 0) + 1
+                        target
+                    },
+                )
+                if (m != null) out.append(m.value)
+                from = m?.let { it.range.last + 1 } ?: unit.length
+            }
+            return GlossarySwap(out.toString(), counts)
+        }
+
+        /** The user's own terms [unit] holds, as the part of its cache key a glossary change misses by. */
+        fun keyPart(unit: String, terms: List<GlossaryTerm>): String =
+            terms.filter { it.isUsers && it.source in unit }
+                .sortedBy { it.source }
+                .joinToString("\u0001") { it.source + "\u0002" + it.target }
+    }
+}

@@ -1,0 +1,55 @@
+package reikai.domain.translate
+
+import reikai.data.backup.TranslationBackup
+import reikai.domain.library.StoredType
+
+/** Each entry's glossary in memory, through the carry kernel production restores with. */
+class FakeGlossaryRepository : GlossaryRepository {
+    val stored = mutableMapOf<Pair<StoredType, Long>, List<GlossaryTerm>>()
+
+    override suspend fun terms(type: StoredType, entryId: Long) = stored[type to entryId].orEmpty()
+
+    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
+        stored[type to entryId] = terms(type, entryId).filter { it.source != term.source } + term
+    }
+
+    override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) =
+        names.filter { name -> terms(type, entryId).none { it.source == name.source } }
+            .forEach { put(type, entryId, it.copy(learned = true)) }
+
+    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
+        stored[type to entryId] = terms(type, entryId).filter { it.source != source }
+    }
+
+    override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>) =
+        entryIds.associateWith { terms(type, it) }.filterValues { it.isNotEmpty() }
+
+    override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) =
+        carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
+}
+
+class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
+    val stored = mutableMapOf<Long, NovelTranslationSettings>()
+
+    override suspend fun epoch(novelId: Long) = stored[novelId]?.epoch ?: renewEpoch(novelId)
+
+    override suspend fun renewEpoch(novelId: Long): String {
+        val epoch = "epoch-${stored.size}"
+        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(epoch = epoch)
+        return epoch
+    }
+
+    override suspend fun settingsOf(novelIds: Collection<Long>) = stored.filterKeys { it in novelIds }
+
+    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {
+        val held = stored[novelId] ?: NovelTranslationSettings()
+        stored[novelId] = NovelTranslationSettings(
+            held.promptId ?: settings.promptId,
+            held.learnNames ?: settings.learnNames,
+            held.epoch ?: settings.epoch,
+        )
+    }
+}
+
+/** A backup step writing and restoring nothing a test does not seed. */
+fun noTranslationBackup() = TranslationBackup(FakeGlossaryRepository(), FakeNovelTranslationSettings())

@@ -60,6 +60,9 @@ class BackupNovel(
     @ProtoNumber(708) var libraryHidden: Boolean = false,
     // The series' character sheet, on manga's number (BackupCharacter).
     @ProtoNumber(709) override var characters: List<BackupCharacter> = emptyList(),
+    // The series' translation glossary and its own translation settings (BackupTranslation).
+    @ProtoNumber(710) override var glossary: List<BackupGlossaryTerm> = emptyList(),
+    @ProtoNumber(711) var translationSettings: BackupNovelTranslationSettings? = null,
     // The user's custom info, on the same numbers BackupManga uses (see BackupCustomInfoFields).
     @ProtoNumber(602) override var customStatus: Int = 0,
     @ProtoNumber(603) override var customThumbnailUrl: String? = null,
@@ -69,7 +72,11 @@ class BackupNovel(
     @ProtoNumber(804) override var customDescription: String? = null,
     @ProtoNumber(805) override var customGenre: List<String>? = null,
     @ProtoNumber(806) override var customAltTitles: List<String> = emptyList(),
-) : BackupCustomInfoFields, BackupManualOrderFields, BackupLocalVolumeFields, BackupCharacterFields {
+) : BackupCustomInfoFields,
+    BackupManualOrderFields,
+    BackupLocalVolumeFields,
+    BackupCharacterFields,
+    BackupGlossaryFields {
     fun toNovelImpl(): Novel {
         return Novel.create().copy(
             source = this@BackupNovel.source,

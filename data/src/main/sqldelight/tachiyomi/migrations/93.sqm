@@ -1,0 +1,1 @@
+CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);

@@ -16,6 +16,7 @@ import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
 import reikai.data.backup.ChapterTombstoneBackupParts
 import reikai.data.backup.ChunkRead
+import reikai.data.backup.TranslationBackup
 import reikai.data.backup.writeCategories
 import reikai.data.backup.writeCharacters
 import reikai.data.backup.writeCustomInfo
@@ -81,6 +82,8 @@ class MangaBackupCreator(
     private val libraryHides: LibraryHiddenRepository,
     // RK: each entry's character sheet.
     private val characters: CharacterRepository,
+    // RK: each entry's translation glossary.
+    private val translationBackup: TranslationBackup,
 ) : BackupEntryParts<Manga, BackupManga> { // RK
 
     // RK: history keys by chapter url, so it reuses the chapters part's read of the same chunk, as upstream reads once
@@ -134,6 +137,7 @@ class MangaBackupCreator(
         val batch = entries.zip(backups)
         batch.writeLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, { it.isLocal() }, Manga::id, Manga::url)
         batch.writeCharacters(StoredType.MANGA, characters, Manga::id)
+        translationBackup.writeGlossary(batch, StoredType.MANGA, Manga::id)
         val looseBySeries = localVolumes.loadedLooseFiles()
         batch.forEach { (entry, backup) -> if (entry.isLocal()) backup.looseFiles = looseBySeries[entry.url]?.stored }
         return backups

@@ -1,0 +1,156 @@
+-- One translated unit of chapter or title text. key is a hash of everything that decides the answer (engine,
+-- model and prompt, kernel version, languages, the unit's text, the user's glossary terms it holds, the novel's
+-- epoch), so a change to any of them misses by itself. An empty translation means the unit was answered through
+-- the kernel's fallback, its pieces stored under their own keys.
+CREATE TABLE translation_segment(
+    key TEXT NOT NULL PRIMARY KEY,
+    translation TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    last_used INTEGER NOT NULL
+);
+
+-- The running size of translation_segment, kept by its triggers so eviction never sums the table.
+CREATE TABLE translation_segment_total(
+    id INTEGER NOT NULL PRIMARY KEY,
+    bytes INTEGER NOT NULL
+);
+
+CREATE TRIGGER translation_segment_total_insert AFTER INSERT ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes + new.bytes;
+END;
+
+CREATE TRIGGER translation_segment_total_update AFTER UPDATE OF bytes ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes + new.bytes - old.bytes;
+END;
+
+CREATE TRIGGER translation_segment_total_delete AFTER DELETE ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes - old.bytes;
+END;
+
+-- Source term to chosen spelling, per entry and type. origin 0 is the user's, 1 learned by an AI engine; a
+-- learned entry the user edits or locks becomes theirs.
+CREATE TABLE manga_translation_glossary(
+    manga_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin INTEGER NOT NULL,
+    locked INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, source),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_translation_glossary(
+    novel_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin INTEGER NOT NULL,
+    locked INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, source),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+-- A novel's own translation settings: its prompt (null follows the global one), whether an AI engine learns names
+-- from it (null follows the default), and its epoch, a random value in every unit's key.
+CREATE TABLE novel_translation_settings(
+    novel_id INTEGER NOT NULL PRIMARY KEY,
+    prompt_id TEXT,
+    learn_names INTEGER,
+    epoch TEXT,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
+
+ensureTotal:
+INSERT OR IGNORE INTO translation_segment_total(id, bytes)
+SELECT 0, coalesce(sum(bytes), 0) FROM translation_segment;
+
+total:
+SELECT bytes FROM translation_segment_total WHERE id = 0;
+
+segments:
+SELECT key, translation FROM translation_segment WHERE key IN :keys;
+
+touch:
+UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
+
+putSegment:
+INSERT INTO translation_segment(key, translation, bytes, last_used)
+VALUES (:key, :translation, :bytes, :now)
+ON CONFLICT(key) DO UPDATE SET translation = excluded.translation, bytes = excluded.bytes, last_used = excluded.last_used;
+
+evictOldest:
+DELETE FROM translation_segment WHERE key IN (
+    SELECT key FROM translation_segment ORDER BY last_used LIMIT :count
+);
+
+clearSegments:
+DELETE FROM translation_segment WHERE key IS NOT NULL;
+
+mangaGlossary:
+SELECT source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id = :entryId;
+
+novelGlossary:
+SELECT source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id = :entryId;
+
+putMangaTerm:
+INSERT OR REPLACE INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked);
+
+putNovelTerm:
+INSERT OR REPLACE INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked);
+
+-- A learned name never replaces an entry already there.
+learnMangaTerm:
+INSERT OR IGNORE INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, 1, 0);
+
+learnNovelTerm:
+INSERT OR IGNORE INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, 1, 0);
+
+deleteMangaTerm:
+DELETE FROM manga_translation_glossary WHERE manga_id = :entryId AND source = :source;
+
+deleteNovelTerm:
+DELETE FROM novel_translation_glossary WHERE novel_id = :entryId AND source = :source;
+
+novelSettings:
+SELECT prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel_id = :novelId;
+
+ensureNovelSettings:
+INSERT OR IGNORE INTO novel_translation_settings(novel_id) VALUES (:novelId);
+
+setNovelEpoch:
+UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId;
+
+-- Only where none is set, so two first translations racing keep the first one's.
+initNovelEpoch:
+UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId AND epoch IS NULL;
+
+mangaGlossaryOf:
+SELECT manga_id, source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id IN :entryIds;
+
+novelGlossaryOf:
+SELECT novel_id, source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id IN :entryIds;
+
+novelSettingsOf:
+SELECT novel_id, prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel_id IN :novelIds;
+
+-- A restore fills only what the device has not set.
+restoreNovelSettings:
+INSERT INTO novel_translation_settings(novel_id, prompt_id, learn_names, epoch)
+VALUES (:novelId, :promptId, :learnNames, :epoch)
+ON CONFLICT(novel_id) DO UPDATE SET
+    prompt_id = coalesce(prompt_id, excluded.prompt_id),
+    learn_names = coalesce(learn_names, excluded.learn_names),
+    epoch = coalesce(epoch, excluded.epoch);

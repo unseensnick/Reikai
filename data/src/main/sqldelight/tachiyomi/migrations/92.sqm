@@ -1,0 +1,60 @@
+CREATE TABLE translation_segment(
+    key TEXT NOT NULL PRIMARY KEY,
+    translation TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    last_used INTEGER NOT NULL
+);
+
+CREATE TABLE translation_segment_total(
+    id INTEGER NOT NULL PRIMARY KEY,
+    bytes INTEGER NOT NULL
+);
+
+CREATE TRIGGER translation_segment_total_insert AFTER INSERT ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes + new.bytes;
+END;
+
+CREATE TRIGGER translation_segment_total_update AFTER UPDATE OF bytes ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes + new.bytes - old.bytes;
+END;
+
+CREATE TRIGGER translation_segment_total_delete AFTER DELETE ON translation_segment
+BEGIN
+    UPDATE translation_segment_total SET bytes = bytes - old.bytes;
+END;
+
+CREATE TABLE manga_translation_glossary(
+    manga_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin INTEGER NOT NULL,
+    locked INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, source),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_translation_glossary(
+    novel_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin INTEGER NOT NULL,
+    locked INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, source),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_translation_settings(
+    novel_id INTEGER NOT NULL PRIMARY KEY,
+    prompt_id TEXT,
+    learn_names INTEGER,
+    epoch TEXT,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+

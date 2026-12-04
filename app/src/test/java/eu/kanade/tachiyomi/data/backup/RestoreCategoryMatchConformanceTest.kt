@@ -34,6 +34,7 @@ import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
@@ -126,6 +127,7 @@ class RestoreCategoryMatchConformanceTest {
                     volumePicks = NoVolumePicks,
                     getFavorites = mockk(relaxed = true),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", categories = orders)),
                     backup.map { (name, order) ->
@@ -155,6 +157,7 @@ class RestoreCategoryMatchConformanceTest {
                     volumePicks = NoVolumePicks,
                     getFavorites = mockk(relaxed = true),
                     characters = FakeCharacterRepository(),
+                    translationBackup = noTranslationBackup(),
                 ).restore(
                     listOf(BackupManga(source = 1L, url = "u", title = "T", manualOrder = places)),
                     backup.map { (name, order) -> BackupCategory(name = name, order = order) },
@@ -273,6 +276,7 @@ class RestoreCategoryMatchConformanceTest {
         ) = NovelRestorer(
             tombstones = NoChapterTombstoneRepository,
             characters = FakeCharacterRepository(),
+            translationBackup = noTranslationBackup(),
             manualOrder = manualOrder,
             novelRepository = novels,
             novelChapterRepository = mockk { coEvery { getByNovelId(any()) } returns emptyList() },

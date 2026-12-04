@@ -21,6 +21,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.data.backup.BackedUpManualBase
+import reikai.data.backup.TranslationBackup
 import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreBases
@@ -93,6 +94,7 @@ class NovelRestorer(
     private val localNovelLanguages: LocalNovelLanguageRepository,
     private val tombstones: ChapterTombstoneRepository,
     private val characters: CharacterRepository,
+    private val translationBackup: TranslationBackup,
 ) {
 
     private val timeZone = TimeZone.currentSystemDefault()
@@ -158,6 +160,8 @@ class NovelRestorer(
         )
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
         backupNovel.restoreCharacters(StoredType.NOVELS, characters, novelId)
+        translationBackup.restoreGlossary(backupNovel, StoredType.NOVELS, novelId)
+        translationBackup.restoreNovelSettings(backupNovel, novelId)
         copyMarks.restore(
             StoredType.NOVELS,
             backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })

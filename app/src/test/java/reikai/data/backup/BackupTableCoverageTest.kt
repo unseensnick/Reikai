@@ -120,6 +120,9 @@ class BackupTableCoverageTest {
             "local_volume_owner" to on(MANGA, 705) + on(NOVEL, 705),
             "local_volume_pick" to on(MANGA, 706) + on(NOVEL, 706),
             "local_manga_loose" to on(MANGA, 707),
+            "manga_translation_glossary" to on(MANGA, 710),
+            "novel_translation_glossary" to on(NOVEL, 710),
+            "novel_translation_settings" to on(NOVEL, 711),
             "manga_character" to on(MANGA, 709),
             "manga_character_relation" to on(MANGA, 709),
             "novel_character" to on(NOVEL, 709),
@@ -147,6 +150,8 @@ class BackupTableCoverageTest {
             "dedupe_merged_chapter_ids" to "an upgrade migration's record, emptied once its carry finishes",
             "taste_library" to "a cache of the tracker libraries, pulled again from the trackers",
             "novel_disproved_page_count" to "a page count a probe disproved, derived again by one probe",
+            "translation_segment" to "a cache of engine answers, refilled from the storage folder or the engine",
+            "translation_segment_total" to "the cache's running size, rebuilt from its rows",
             // data-and-backup.md, Decisions: a row is a disk step on the first device's storage.
             "local_file_journal" to "an in-flight file operation on this device's storage, replayed at start here only",
         )
