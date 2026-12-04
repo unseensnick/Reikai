@@ -19,8 +19,8 @@ import reikai.domain.backup.deviceKeepsPlacement
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
-import reikai.domain.backup.mergedHistory
 import reikai.domain.backup.restoredFavoriteAt
+import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
@@ -287,23 +287,26 @@ class RestoreRepositoryImpl(
             .foldHistoryCopies() // RK: through the kernel the novel restore calls too, by URL
             // Chapter doesn't exist; skip
             .filter { it.chapterUrl in chapterIdsByUrl }
-            // RK --> the later read and the longer time, by the kernel the migrate carries call too
+            // RK --> restore the later read and longer valid time, including over a damaged device row
             .map { history ->
                 val chapterId = chapterIdsByUrl.getValue(history.chapterUrl)
                 val dbHistory = dbHistoryByChapterId[chapterId]
-                val (readAt, readDuration) = mergedHistory(
-                    history.readAt,
-                    history.readDuration,
+                val (readAt, readDuration) = restoredHistoryValues(
+                    history,
                     dbHistory?.read_at,
                     dbHistory?.read_duration ?: 0L,
                 )
                 Triple(chapterId, readAt, readDuration)
             }
-        // RK <--
 
         toUpdate.forEach { (chapterId, readAt, readDuration) ->
-            database.historyQueries.upsert(chapterId = chapterId, readAt = readAt, readDuration = readDuration)
+            val _ = database.historyQueries.restoreHistory(
+                chapterId = chapterId,
+                readAt = readAt,
+                readDuration = readDuration,
+            )
         }
+        // RK <--
     }
 
     private suspend fun restoreTracking(manga: Manga, restoredTracks: List<Track>) {

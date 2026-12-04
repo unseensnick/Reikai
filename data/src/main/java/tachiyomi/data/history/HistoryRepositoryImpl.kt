@@ -9,6 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
+import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -50,7 +51,9 @@ class HistoryRepositoryImpl(
 
     override suspend fun getTotalReadDuration(): Long {
         return database.historyQueries
-            .getReadDuration()
+            // RK -->
+            .getReadDuration(MAX_CHAPTER_HISTORY_DURATION_MS)
+            // RK <--
             .awaitAsOne()
     }
 

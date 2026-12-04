@@ -34,8 +34,8 @@ import reikai.domain.backup.deviceKeepsPlacement
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
-import reikai.domain.backup.mergedHistory
 import reikai.domain.backup.restoredFavoriteAt
+import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.backup.restoredNextUpdate
 import reikai.domain.category.BackedUpCategory
 import reikai.domain.category.CategoryContentType
@@ -333,10 +333,8 @@ class NovelRestorer(
             .forEach { history ->
                 val chapterId = chapterIdsByUrl[history.chapterUrl] ?: return@forEach
                 val device = storedByChapter[chapterId]
-                // The later read and the longer time, by the kernel manga's restore calls too.
-                val (readAt, added) =
-                    mergedHistory(history.readAt, history.readDuration, device?.readAt, device?.readDuration ?: 0L)
-                novelHistoryRepository.restoreHistory(chapterId, readAt, added)
+                val (readAt, duration) = restoredHistoryValues(history, device?.readAt, device?.readDuration ?: 0L)
+                novelHistoryRepository.restoreHistory(chapterId, readAt, duration)
             }
         // Copies of one chapter are one chapter's listening, as their read time is.
         backupHistory.groupBy { it.url }.forEach { (url, copies) ->

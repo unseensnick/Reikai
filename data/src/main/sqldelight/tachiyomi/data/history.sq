@@ -58,6 +58,18 @@ ON CONFLICT(chapter_id) DO UPDATE SET
     read_at = excluded.read_at,
     read_duration = read_duration + excluded.read_duration;
 
+-- RK -->
+restoreHistory:
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+SELECT manga_id, id, :readAt, :readDuration
+FROM chapter
+WHERE id = :chapterId
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = excluded.read_at,
+    read_duration = excluded.read_duration;
+
+-- total() also handles sums beyond SQLite's integer accumulator.
 getReadDuration:
-SELECT coalesce(sum(read_duration), 0)
+SELECT coalesce(CAST(total(CASE WHEN read_duration BETWEEN 0 AND :maxDuration THEN read_duration ELSE 0 END) AS INTEGER), 0)
 FROM history;
+-- RK <--

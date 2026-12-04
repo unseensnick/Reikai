@@ -28,7 +28,7 @@ Every session counts, library or not: `titleSessions` puts a merged member's und
 
 Sessions follow history: clearing all history clears them per type, Clear database's removal of reset manga history takes those chapters' sessions, a backup carries them by chapter url (`BackupReadingSession`, field 701 on `BackupManga`, 28 on `BackupNovel`), and a restore puts them on the chapter with that url, dropping one with no time, more than a week of it or an end outside the epoch to the year 3000 (`isLoggableSession`). A migration, copy or replace, and the gallery-version merge move each source chapter's sessions onto one target (`sessionMoves`, the first matched), so the time counts once. `(chapter_id, ended_at)` is unique, so a restore or a move repeated over the same data adds nothing.
 
-A restore keeps the longer of the backup's and the device's history time per chapter, but adds the backup's sessions to the device's. Restoring the same data again changes neither; merging two devices' reading makes the Reading time screen's total for a series exceed its history time.
+A restore keeps the longer of the backup's and the device's valid history time per chapter and adds the backup's sessions to the device's. Restoring the same data again changes neither. Merging two devices' reading can make the Reading time screen's total for a series exceed its history time. Statistics ignores negative history durations and durations above 36,600 days per chapter, including ones already stored by older restores.
 
 ### Charts
 

@@ -511,7 +511,7 @@ class NovelRefreshTest {
         chapters.update(moved) shouldBe true
         val history = NovelHistoryRepositoryImpl(database)
         val lastRead = Instant.fromEpochMilliseconds(1_000L)
-        history.restoreHistory(moved.id, lastRead, addedDuration = 800L)
+        history.restoreHistory(moved.id, lastRead, duration = 800L)
         val source = PagedSource(
             firstPage = emptyList(),
             otherPages = mapOf(

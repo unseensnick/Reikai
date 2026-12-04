@@ -73,6 +73,12 @@ fun <T> List<T>.foldChapterCopies(
  */
 fun backupChapterReadAhead(device: Double, backup: Double): Double? = backup.takeIf { it > device }
 
+/** A generous lifetime allowance for one chapter, including repeat reads. */
+const val MAX_CHAPTER_HISTORY_DURATION_MS = 100L * 366 * 24 * 60 * 60 * 1_000
+
+fun validHistoryDuration(duration: Long): Long =
+    duration.takeIf { it in 0L..MAX_CHAPTER_HISTORY_DURATION_MS } ?: 0L
+
 /**
  * A backup can hold one entry per copy of a duplicated chapter; they are one chapter's history, so they
  * fold to the latest read and the total time before meeting the device's row (mihon 553762fae).
@@ -80,16 +86,29 @@ fun backupChapterReadAhead(device: Double, backup: Double): Double? = backup.tak
 fun List<RestoredHistory>.foldHistoryCopies(): List<RestoredHistory> =
     groupBy { it.chapterUrl }.map { (chapterUrl, copies) ->
         val readAt = copies.mapNotNull { it.readAt }.maxOrNull()
-        RestoredHistory(chapterUrl, readAt, copies.sumOf { it.readDuration })
+        val duration = copies.fold(0L) { total, copy ->
+            (total + validHistoryDuration(copy.readDuration)).coerceAtMost(MAX_CHAPTER_HISTORY_DURATION_MS)
+        }
+        RestoredHistory(chapterUrl, readAt, duration)
     }
+
+/** A restore writes the final duration so even a corrupt device value can be replaced without a delta. */
+fun restoredHistoryValues(
+    backup: RestoredHistory,
+    storedReadAt: Instant?,
+    storedDuration: Long,
+): Pair<Instant?, Long> {
+    val stored = validHistoryDuration(storedDuration)
+    val (readAt, added) = mergedHistory(backup.readAt, validHistoryDuration(backup.readDuration), storedReadAt, stored)
+    return readAt to (stored + added)
+}
 
 /**
  * The (read time, duration to add) that brings a stored history row to the later read and the longer
  * duration of it and an incoming row; a caller with no stored row passes null and 0. A null read time is
  * removed history, which a known time on either side replaces. Shaped for the additive `upsert` in
  * history.sq and novel_history.sq: it adds nothing once the row holds both, so a retry adds no time, and
- * the longer duration rather than the sum counts a chapter read on both copies once. Both types' restores
- * and the novel migrate carry call it.
+ * the longer duration rather than the sum counts a chapter read on both copies once.
  */
 fun mergedHistory(
     readAt: Instant?,

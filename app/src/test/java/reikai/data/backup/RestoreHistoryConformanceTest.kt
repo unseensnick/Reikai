@@ -4,6 +4,7 @@ import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.mangaRestorer
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupChapterTombstone
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
@@ -17,6 +18,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.novel.NovelChapterRepositoryImpl
@@ -37,6 +39,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.UrlReadingSession
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
@@ -85,6 +88,67 @@ class RestoreHistoryConformanceTest {
         type.restore(database, copies = listOf(Copy(readAt = 100L, duration = 3L), Copy(readAt = 200L, duration = 4L)))
 
         type.history(database) shouldBe Stored(readAt = 500L, duration = 10L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `corrupt copies contribute no duration and preserve the latest read`(type: Type) = runTest {
+        type.seed(driver, device = Stored(readAt = 50L, duration = 2L))
+
+        type.restore(
+            database,
+            copies = listOf(Copy(100L, 4L), Copy(200L, Long.MAX_VALUE), Copy(300L, Long.MAX_VALUE), Copy(400L, -1L)),
+        )
+
+        type.history(database) shouldBe Stored(readAt = 400L, duration = 4L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `valid copy durations accumulate up to the per-chapter limit`(type: Type) = runTest {
+        val limit = 100L * 366 * 24 * 60 * 60 * 1_000
+        type.seed(driver, device = null)
+
+        type.restore(database, copies = listOf(Copy(100L, limit - 1L), Copy(200L, 2L)))
+
+        type.history(database) shouldBe Stored(readAt = 200L, duration = limit)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `restoring valid history repairs a corrupt duration already stored for that chapter`(type: Type) = runTest {
+        type.seed(driver, device = Stored(readAt = 300L, duration = Long.MIN_VALUE))
+        val copies = listOf(Copy(200L, 4L))
+
+        type.restore(database, copies)
+        type.restore(database, copies)
+
+        type.history(database) shouldBe Stored(readAt = 300L, duration = 4L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `overall reading time ignores corrupt durations already stored`(type: Type) = runTest {
+        type.seedLegacyHistory(driver, database)
+
+        type.totalDuration(database) shouldBe 7L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `per-series reading time ignores corrupt durations already stored`(type: Type) = runTest {
+        type.seedLegacyHistory(driver, database)
+
+        ReadingLogRepositoryImpl(database).readDurationByEntry(type.contentType).single().duration shouldBe 7L
+    }
+
+    @Test
+    fun `a restored removed chapter keeps its read date without a corrupt duration`() {
+        val row = BackupChapterTombstone("c", historyReadAt = 300L, historyDuration = Long.MAX_VALUE)
+            .toChapterTombstone(maxProgress = 10_000L)
+
+        row.historyReadAt shouldBe Instant.fromEpochMilliseconds(300L)
+        row.historyDuration shouldBe 0L
     }
 
     // A backup writes 0 for history the user removed, which the database holds as no read time.
@@ -179,6 +243,19 @@ class RestoreHistoryConformanceTest {
                 .getHistoryByMangaId(1L)
                 .awaitAsOneOrNull()
                 ?.let { Stored(it.read_at?.toEpochMilliseconds(), it.read_duration) }
+
+            override val secondChapter =
+                "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, " +
+                    "user_read, user_bookmark, user_last_page_read, remote_chapter_number, " +
+                    "remote_order, state_date_fetch, remote_date_upload, remote_memo) VALUES (2, 1, " +
+                    "'next', 'Next', NULL, 1, 0, 0, 2.0, 1, 0, 0, '{}')"
+
+            override suspend fun writeSecondHistory(database: Database, readAt: Instant) {
+                val _ = database.historyQueries.upsert(chapterId = 2L, readAt = readAt, readDuration = 7L)
+            }
+
+            override suspend fun totalDuration(database: Database) =
+                HistoryRepositoryImpl(database).getTotalReadDuration()
         },
         NOVEL {
             override fun statements(device: Stored?) = listOfNotNull(
@@ -231,6 +308,19 @@ class RestoreHistoryConformanceTest {
             override suspend fun history(database: Database) =
                 NovelHistoryRepositoryImpl(database).getHistoryByNovelId(1L).singleOrNull()
                     ?.let { Stored(it.readAt?.toEpochMilliseconds(), it.readDuration) }
+
+            override val secondChapter =
+                "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
+                    "chapter_number, source_order, date_fetch, date_upload) " +
+                    "VALUES (2, 1, 'next', 'Next', 1, 0, 0, 2.0, " +
+                    "1, 0, 0)"
+
+            override suspend fun writeSecondHistory(database: Database, readAt: Instant) {
+                val _ = database.novel_historyQueries.upsert(chapterId = 2L, readAt = readAt, timeRead = 7L)
+            }
+
+            override suspend fun totalDuration(database: Database) =
+                NovelHistoryRepositoryImpl(database).getTotalReadDuration()
         },
         ;
 
@@ -245,6 +335,16 @@ class RestoreHistoryConformanceTest {
         )
 
         abstract suspend fun history(database: Database): Stored?
+
+        abstract val secondChapter: String
+        abstract suspend fun writeSecondHistory(database: Database, readAt: Instant)
+        abstract suspend fun totalDuration(database: Database): Long
+
+        suspend fun seedLegacyHistory(driver: JdbcSqliteDriver, database: Database) {
+            seed(driver, Stored(readAt = 100L, duration = Long.MAX_VALUE))
+            val _ = driver.execute(null, secondChapter, 0).await()
+            writeSecondHistory(database, Instant.fromEpochMilliseconds(200L))
+        }
 
         suspend fun seed(driver: JdbcSqliteDriver, device: Stored?) =
             statements(device).forEach { driver.execute(null, it, 0).await() }

@@ -101,13 +101,15 @@ INNER JOIN novels N ON N._id = C.novel_id;
 
 -- Each entry's own title and lifetime reading time from history, which predates the log, for Statistics.
 readDurationByManga:
-SELECT H.manga_id, M.remote_title AS title, coalesce(sum(H.read_duration), 0)
+SELECT H.manga_id, M.remote_title AS title,
+    coalesce(CAST(total(CASE WHEN H.read_duration BETWEEN 0 AND :maxDuration THEN H.read_duration ELSE 0 END) AS INTEGER), 0)
 FROM history H
 INNER JOIN manga M ON M.id = H.manga_id
 GROUP BY H.manga_id;
 
 readDurationByNovel:
-SELECT C.novel_id, N.title, coalesce(sum(H.time_read), 0)
+SELECT C.novel_id, N.title,
+    coalesce(CAST(total(CASE WHEN H.time_read BETWEEN 0 AND :maxDuration THEN H.time_read ELSE 0 END) AS INTEGER), 0)
 FROM novel_history H
 INNER JOIN novel_chapters C ON C._id = H.chapter_id
 INNER JOIN novels N ON N._id = C.novel_id

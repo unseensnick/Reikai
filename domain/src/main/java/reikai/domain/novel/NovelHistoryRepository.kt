@@ -40,10 +40,9 @@ interface NovelHistoryRepository {
     suspend fun getUrlKeyedHistoryByNovelIds(novelIds: List<Long>): Map<Long, List<RestoredHistory>>
 
     /**
-     * Backup restore of one chapter's history as `mergedHistory` folded it: the read time as given, null
-     * for history the user removed, and [addedDuration] added to the row's own.
+     * Store the restored chapter's final [duration]. A null [readAt] preserves the removed-history marker.
      */
-    suspend fun restoreHistory(chapterId: Long, readAt: Instant?, addedDuration: Long)
+    suspend fun restoreHistory(chapterId: Long, readAt: Instant?, duration: Long)
 
     /**
      * Backup restore of an old backup's novel-level Last read stamp: a novel with no history row gets

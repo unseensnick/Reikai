@@ -47,7 +47,7 @@ WHERE last_read IS NULL;
 -- Total novel reading time across all chapters, backing the novel Stats screen (twin of history.sq's
 -- getReadDuration). Soft-deleted rows keep their time_read, matching the manga sum.
 getTotalReadDuration:
-SELECT coalesce(sum(time_read), 0)
+SELECT coalesce(CAST(total(CASE WHEN time_read BETWEEN 0 AND :maxDuration THEN time_read ELSE 0 END) AS INTEGER), 0)
 FROM novel_history;
 
 upsert:
@@ -59,6 +59,13 @@ SET
     last_read = :readAt,
     time_read = time_read + :timeRead
 WHERE chapter_id = :chapterId;
+
+restoreHistory:
+INSERT INTO novel_history(chapter_id, last_read, time_read)
+VALUES (:chapterId, :readAt, :duration)
+ON CONFLICT(chapter_id) DO UPDATE SET
+    last_read = excluded.last_read,
+    time_read = excluded.time_read;
 
 -- Every history row of one novel's chapters, twin of history.sq getHistoryByMangaId (the migrate carry).
 -- Soft-deleted rows (last_read NULL) are included, as manga's read includes them: they keep the

@@ -6,6 +6,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import logcat.LogPriority
+import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
 import reikai.domain.library.ContentType
 import reikai.domain.readinglog.EntryReadDuration
 import reikai.domain.readinglog.EntryReadingSession
@@ -96,9 +97,9 @@ class ReadingLogRepositoryImpl(
     override suspend fun readDurationByEntry(contentType: ContentType): List<EntryReadDuration> {
         val mapper = { entryId: Long, title: String, duration: Long -> EntryReadDuration(entryId, title, duration) }
         return if (isManga(contentType)) {
-            queries.readDurationByManga(mapper).awaitAsList()
+            queries.readDurationByManga(MAX_CHAPTER_HISTORY_DURATION_MS, mapper).awaitAsList()
         } else {
-            queries.readDurationByNovel(mapper).awaitAsList()
+            queries.readDurationByNovel(MAX_CHAPTER_HISTORY_DURATION_MS, mapper).awaitAsList()
         }
     }
 

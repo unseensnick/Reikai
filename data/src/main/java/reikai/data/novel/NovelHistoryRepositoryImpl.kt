@@ -10,6 +10,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import reikai.data.readInChunks
+import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelHistoryUpdate
@@ -112,8 +113,8 @@ class NovelHistoryRepositoryImpl(
             }.awaitAsList()
         }.groupBy({ it.first }, { it.second })
 
-    override suspend fun restoreHistory(chapterId: Long, readAt: Instant?, addedDuration: Long) {
-        database.novel_historyQueries.upsert(chapterId, readAt, addedDuration)
+    override suspend fun restoreHistory(chapterId: Long, readAt: Instant?, duration: Long) {
+        val _ = database.novel_historyQueries.restoreHistory(chapterId, readAt, duration)
     }
 
     override suspend fun seedLastRead(novelId: Long, readAt: Instant) {
@@ -121,5 +122,5 @@ class NovelHistoryRepositoryImpl(
     }
 
     override suspend fun getTotalReadDuration(): Long =
-        database.novel_historyQueries.getTotalReadDuration().awaitAsOne()
+        database.novel_historyQueries.getTotalReadDuration(MAX_CHAPTER_HISTORY_DURATION_MS).awaitAsOne()
 }

@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.validHistoryDuration
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.TombstoneSession
 import kotlin.time.Instant
@@ -37,7 +38,7 @@ class BackupChapterTombstone(
         listenedMs = listenedMs,
         dateFetch = Instant.fromEpochMilliseconds(dateFetch),
         historyReadAt = historyReadAt.toInstantOrNull(),
-        historyDuration = historyDuration,
+        historyDuration = historyDuration?.let(::validHistoryDuration),
         sessions = sessions.map { TombstoneSession(it.endedAt, it.duration) },
         removedAt = removedAt,
     )

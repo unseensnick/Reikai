@@ -391,6 +391,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Statistics no longer crashes after restoring a backup with damaged reading times.**
 - **Statistics and its detail screens now show your latest reading when you come back to them, such as after reading a series from one.**
 - **Statistics' Reading time period chips now wrap instead of squeezing at the largest text size.**
 - **Statistics' Reading time screen now moves to the new day when you come back to it after midnight.**
