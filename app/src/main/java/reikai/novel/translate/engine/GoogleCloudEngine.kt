@@ -21,6 +21,8 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
 
     override fun isConfigured() = preferences.googleApiKey().get().isNotBlank()
 
+    override fun settings() = listOf(EngineSetting.Key(preferences.googleApiKey()))
+
     @Serializable
     private class Body(val q: List<String>, val target: String, val source: String? = null, val format: String = "html")
 

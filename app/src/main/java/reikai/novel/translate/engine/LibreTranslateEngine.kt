@@ -24,6 +24,11 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
 
     override fun isConfigured() = preferences.libreTranslateUrl().get().isNotBlank()
 
+    override fun settings() = listOf(
+        EngineSetting.Address(preferences.libreTranslateUrl()),
+        EngineSetting.Key(preferences.libreTranslateApiKey()),
+    )
+
     // The server decides the answers, so another one misses what this one gave
     override val cacheKey get() = "$id:${preferences.libreTranslateUrl().get()}"
 

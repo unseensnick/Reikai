@@ -35,10 +35,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.AiEngine
-import reikai.novel.translate.engine.AiPreset
-import reikai.novel.translate.engine.DeepLEngine
-import reikai.novel.translate.engine.GoogleCloudEngine
-import reikai.novel.translate.engine.LibreTranslateEngine
+import reikai.novel.translate.engine.EngineSetting
 import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -178,52 +175,52 @@ data object SettingsTranslationScreen : SearchableSettings {
     }
 
     @Composable
-    private fun engineGroup(prefs: TranslationPreferences, engine: TranslationEngine): Preference.PreferenceGroup {
-        val settings = when (engine.id) {
-            AiEngine.ID -> aiItems(prefs)
-            DeepLEngine.ID -> listOf(keyItem(prefs.deepLApiKey()))
-            GoogleCloudEngine.ID -> listOf(keyItem(prefs.googleApiKey()))
-            LibreTranslateEngine.ID -> listOf(
-                Preference.PreferenceItem.EditTextPreference(
-                    preference = prefs.libreTranslateUrl(),
-                    title = stringResource(MR.strings.pref_translation_server_address),
-                ),
-                keyItem(prefs.libreTranslateApiKey()),
-            )
-            else -> mlKitItems(prefs)
-        }
+    internal fun engineGroup(prefs: TranslationPreferences, engine: TranslationEngine): Preference.PreferenceGroup {
+        // An engine's settings can depend on one another, as the AI engine's on its provider
+        val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
+        val settings = remember(engine, changed) { engine.settings() }.map { it.item() }
+        val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
         val title = if (engine is AiEngine) stringResource(MR.strings.translation_engine_ai) else engine.name
-        return Preference.PreferenceGroup(title = title, preferenceItems = settings + testItem(prefs, engine))
+        return Preference.PreferenceGroup(title = title, preferenceItems = settings + prompts + testItem(prefs, engine))
     }
 
     @Composable
-    private fun aiItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
-        val presetName by prefs.aiPreset().collectAsState()
-        val preset = AiPreset.entries.firstOrNull { it.name == presetName } ?: AiPreset.OPENAI
-        val baseUrlPref = remember(presetName) { prefs.aiBaseUrl(presetName) }
-        val keyPref = remember(presetName) { prefs.aiApiKey(presetName) }
-        val modelPref = remember(presetName) { prefs.aiModel(presetName) }
-        val baseUrl by baseUrlPref.collectAsState()
-        val model by modelPref.collectAsState()
+    private fun EngineSetting.item(): Preference.PreferenceItem<out Any, out Any> = when (this) {
+        is EngineSetting.Choice -> Preference.PreferenceItem.ListPreference(
+            preference = preference,
+            entries = entries,
+            title = stringResource(title),
+        )
+        is EngineSetting.Address -> {
+            val address by preference.collectAsState()
+            Preference.PreferenceItem.EditTextPreference(
+                preference = preference,
+                title = stringResource(MR.strings.pref_translation_server_address),
+                subtitle = default?.let { address.ifBlank { defaultOf(it) }.escaped() },
+            )
+        }
+        is EngineSetting.Key -> keyItem(preference)
+        is EngineSetting.Model -> {
+            val model by preference.collectAsState()
+            Preference.PreferenceItem.EditTextPreference(
+                preference = preference,
+                title = stringResource(MR.strings.pref_translation_model),
+                subtitle = model.ifBlank { defaultOf(default) }.escaped(),
+            )
+        }
+        is EngineSetting.Switch -> Preference.PreferenceItem.SwitchPreference(
+            preference = preference,
+            title = stringResource(title),
+        )
+        is EngineSetting.Note -> Preference.PreferenceItem.InfoPreference(stringResource(text))
+        EngineSetting.LanguageModels -> modelsItem()
+    }
+
+    @Composable
+    private fun promptItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val prompts by prefs.prompts().collectAsState()
         val navigator = LocalNavigator.current
-        return listOfNotNull(
-            Preference.PreferenceItem.ListPreference(
-                preference = prefs.aiPreset(),
-                entries = AiPreset.entries.associate { it.name to it.label },
-                title = stringResource(MR.strings.pref_translation_ai_provider),
-            ),
-            Preference.PreferenceItem.EditTextPreference(
-                preference = baseUrlPref,
-                title = stringResource(MR.strings.pref_translation_server_address),
-                subtitle = baseUrl.ifBlank { defaultOf(preset.baseUrl) }.escaped(),
-            ),
-            keyItem(keyPref).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
-            Preference.PreferenceItem.EditTextPreference(
-                preference = modelPref,
-                title = stringResource(MR.strings.pref_translation_model),
-                subtitle = model.ifBlank { defaultOf(preset.model) }.escaped(),
-            ),
+        return listOf(
             Preference.PreferenceItem.ListPreference(
                 preference = prefs.promptId(),
                 // A rewrite prompt is never the global one, so no global setting polishes every novel
@@ -262,16 +259,6 @@ data object SettingsTranslationScreen : SearchableSettings {
             },
         )
     }
-
-    @Composable
-    private fun mlKitItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> = listOf(
-        modelsItem(),
-        Preference.PreferenceItem.SwitchPreference(
-            preference = prefs.mlKitWifiOnly(),
-            title = stringResource(MR.strings.pref_translation_mlkit_wifi_only),
-        ),
-        Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_translation_mlkit_note)),
-    )
 
     /** The language models on the device, each deletable; a deleted one is fetched again when a chapter needs it. */
     @Composable

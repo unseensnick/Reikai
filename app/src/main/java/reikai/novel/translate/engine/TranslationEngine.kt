@@ -27,6 +27,9 @@ interface TranslationEngine {
 
     /** Reads a user's prompt, the glossary listed in it, and can name what it met: the AI engines. */
     val takesPrompt: Boolean get() = false
+
+    /** What Settings > Translation shows for this engine, read again as any translation setting changes. */
+    fun settings(): List<EngineSetting> = emptyList()
 }
 
 enum class Readiness {

@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import tachiyomi.i18n.MR
 import java.util.Locale
 
 /** A provider of the OpenAI chat API: where it answers, the model it defaults to, and whether it wants a key. */
@@ -54,6 +55,18 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
 
     override fun isConfigured() =
         baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || apiKey.isNotBlank())
+
+    // By the preset picked now, so switching provider shows that provider's own address, key and model
+    override fun settings() = listOfNotNull(
+        EngineSetting.Choice(
+            preferences.aiPreset(),
+            MR.strings.pref_translation_ai_provider,
+            AiPreset.entries.associate { it.name to it.label },
+        ),
+        EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
+        EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
+        EngineSetting.Model(preferences.aiModel(preset.name), default = preset.model),
+    )
 
     @Serializable
     private class Message(val role: String, val content: String)

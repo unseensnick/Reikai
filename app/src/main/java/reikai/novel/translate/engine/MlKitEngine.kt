@@ -9,6 +9,7 @@ import logcat.LogPriority
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.mlkit.MlKitTranslator
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.MR
 
 /**
  * Google's on-device translation: free, offline once a language's model is on the device, plain text only (every
@@ -34,6 +35,12 @@ class MlKitEngine(
     private val fetching = mutableSetOf<String>()
 
     override fun isConfigured() = translator.included
+
+    override fun settings() = listOf(
+        EngineSetting.LanguageModels,
+        EngineSetting.Switch(preferences.mlKitWifiOnly(), MR.strings.pref_translation_mlkit_wifi_only),
+        EngineSetting.Note(MR.strings.pref_translation_mlkit_note),
+    )
 
     override suspend fun readiness(from: String, to: String): Readiness {
         if (!translator.supports(from) || !translator.supports(to)) return Readiness.UNSUPPORTED

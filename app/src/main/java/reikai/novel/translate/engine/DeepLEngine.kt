@@ -21,6 +21,8 @@ class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPre
 
     override fun isConfigured() = preferences.deepLApiKey().get().isNotBlank()
 
+    override fun settings() = listOf(EngineSetting.Key(preferences.deepLApiKey()))
+
     @Serializable
     private class Response(val translations: List<Translation>)
 
