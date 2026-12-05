@@ -3,9 +3,14 @@ package reikai.novel.translate.engine
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import okhttp3.FormBody
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,6 +56,50 @@ class TranslationEnginesTest {
     private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
 
     private fun request(vararg texts: String) = TranslationRequest(texts.toList(), "ko", "en")
+
+    // A Messages answer as Claude sends it, an empty thinking block before the text
+    private fun claude(text: String) = buildJsonObject {
+        put("stop_reason", "end_turn")
+        putJsonArray("content") {
+            addJsonObject {
+                put("type", "thinking")
+                put("thinking", "")
+            }
+            addJsonObject {
+                put("type", "text")
+                put("text", text)
+            }
+        }
+    }.toString()
+
+    @Test
+    fun `Claude is sent the contract as its system prompt, the context and units in one turn, and no sampling`() =
+        runTest {
+            preferences.claudeApiKey().set("ck")
+            answers += 200 to claude("""{"translations":["A","B"]}""")
+
+            val result = ClaudeEngine(http(), preferences)
+                .translate(request("가", "나").copy(context = listOf(ContextUnit("앞"))))
+
+            val call = sent.single()
+            val body = call.text()
+            result shouldBe TranslationResult.Success(listOf("A", "B"))
+            (call.header("x-api-key") to call.header("anthropic-version")) shouldBe ("ck" to "2026-10-21")
+            body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
+            body shouldContain AiEngine.CONTEXT_LEAD.replace("\n", "\\n") + "앞"
+            body shouldNotContain "temperature"
+        }
+
+    @Test
+    fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
+        preferences.claudeApiKey().set("ck")
+        answers += 200 to """{"stop_reason":"refusal","content":[]}"""
+
+        val result = ClaudeEngine(http(), preferences).translate(request("가", "나"))
+
+        (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        sent.size shouldBe 1
+    }
 
     @Test
     fun `DeepL sends the tags as XML and reads entities back once`() = runTest {

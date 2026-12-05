@@ -22,6 +22,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.AiEngine
+import reikai.novel.translate.engine.ClaudeEngine
 import reikai.novel.translate.engine.DeepLEngine
 import reikai.novel.translate.engine.GoogleCloudEngine
 import reikai.novel.translate.engine.LibreTranslateEngine
@@ -71,6 +72,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 listOf("Provider", "Server address", "Model") + prompts + TEST,
                 preset = "OLLAMA",
             ) { AiEngine(http, it) },
+            Case("Claude", listOf("API key", "Model") + prompts + TEST) { ClaudeEngine(http, it) },
             Case("DeepL", listOf("API key", TEST)) { DeepLEngine(http, it) },
             Case("Google Cloud", listOf("API key", TEST)) { GoogleCloudEngine(http, it) },
             Case("LibreTranslate", listOf("Server address", "API key", TEST)) { LibreTranslateEngine(http, it) },

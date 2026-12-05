@@ -145,11 +145,7 @@ Also add "names" to the object: the proper names the strings contain (characters
                 Locale.forLanguageTag(code).getDisplayName(Locale.ENGLISH)
             }
 
-        /**
-         * A chat answer read as the contract asks: content given as a string or as text parts (Gemini sends either),
-         * a reasoning block and code fences dropped, and the object between the first `{` and the last `}`. A
-         * malformed `names` costs the names, never the translations; a name is kept only if its source is in [sent].
-         */
+        /** A chat answer's content, given as a string or as text parts (Gemini sends either), read by the contract. */
         private fun answerOf(body: String, sent: List<String>): Answer {
             val content = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray?.firstOrNull()
                 ?.jsonObject?.get("message")?.jsonObject?.get("content")
@@ -160,7 +156,17 @@ Also add "names" to the object: the proper names the strings contain (characters
                     (it as? JsonObject)?.get("text")?.jsonPrimitive?.content.orEmpty()
                 }
                 else -> ""
-            }.replace(thinking, "")
+            }
+            return contractAnswer(text, sent)
+        }
+
+        /**
+         * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
+         * dropped, and the object between the first `{` and the last `}`. A malformed `names` costs the names, never
+         * the translations; a name is kept only if its source is in [sent].
+         */
+        fun contractAnswer(answerText: String, sent: List<String>): Answer {
+            val text = answerText.replace(thinking, "")
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
             require(start in 0..<end) { "No JSON object in the answer" }

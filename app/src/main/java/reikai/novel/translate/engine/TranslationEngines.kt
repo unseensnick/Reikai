@@ -46,6 +46,7 @@ class TranslationEngines(
         listOfNotNull(
             onDevice,
             AiEngine(http, preferences),
+            ClaudeEngine(http, preferences),
             DeepLEngine(http, preferences),
             GoogleCloudEngine(http, preferences),
             LibreTranslateEngine(http, preferences),

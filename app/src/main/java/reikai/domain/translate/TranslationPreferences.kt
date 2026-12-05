@@ -70,6 +70,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     fun libreTranslateApiKey() = secret("translation_libretranslate_api_key", "")
 
+    fun claudeApiKey() = secret("translation_claude_api_key", "")
+
+    /** Claude's model; blank means the engine's default. */
+    fun claudeModel() = preferenceStore.getString("translation_claude_model", "")
+
     /** The OpenAI-compatible engine's provider preset, by [reikai.novel.translate.engine.AiPreset] name. */
     fun aiPreset() = preferenceStore.getString("translation_ai_preset", "OPENAI")
 
