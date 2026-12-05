@@ -1,0 +1,26 @@
+package reikai.presentation.reader
+
+import kotlinx.coroutines.flow.Flow
+import reikai.novel.translate.TranslationStatus
+
+/**
+ * The open series' translation, which the line under the top bar and the settings sheet show and change. Its own
+ * capability rather than part of the typography, so a type translated without being text has it too.
+ */
+interface ReaderTranslation {
+    /** Whether the open chapter was translated, which the translation line shows. */
+    val status: Flow<TranslationStatus>
+
+    /** Whether this series is translated whatever the global switch says, null when it follows it. */
+    val own: Flow<Boolean?>
+
+    fun setOwn(on: Boolean?)
+
+    /** Asks for the open chapter's translation again, after a failure or a stop. */
+    fun retry()
+
+    /** The language translated into, blank for the device's; a global setting, not this series'. */
+    val targetLanguage: Flow<String>
+
+    fun setTargetLanguage(code: String)
+}

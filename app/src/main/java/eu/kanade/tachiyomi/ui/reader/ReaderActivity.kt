@@ -665,6 +665,7 @@ class ReaderActivity : BaseActivity() {
                             filters,
                             engine.orientation,
                             engine::setOrientation,
+                            engine.provider.translation,
                         ) {
                             appGraph.novelFontManager.installed()
                         }
@@ -1232,19 +1233,19 @@ class ReaderActivity : BaseActivity() {
             onOpenCharacters = {
                 engine.provider.openChapterEntry()?.let { engine.openDialog(ReaderDialog.CharacterSheet(it)) }
             },
-            translationLine = engine.textSettings?.let { text ->
+            translationLine = engine.provider.translation?.let { translation ->
                 {
-                    val status by text.translation.collectAsState(TranslationStatus.Off)
-                    val own by text.ownTranslation.collectAsState(null)
-                    val target by text.targetLanguage.collectAsState("")
+                    val status by translation.status.collectAsState(TranslationStatus.Off)
+                    val own by translation.own.collectAsState(null)
+                    val target by translation.targetLanguage.collectAsState("")
                     ReaderTranslationLine(
                         status = status,
                         ownTranslation = own,
                         targetLanguage = target,
-                        onPickLanguage = text::setTargetLanguage,
-                        onShowOriginal = { text.setTranslation(false) },
-                        onTranslate = { text.setTranslation(true) },
-                        onRetry = text::retryTranslation,
+                        onPickLanguage = translation::setTargetLanguage,
+                        onShowOriginal = { translation.setOwn(false) },
+                        onTranslate = { translation.setOwn(true) },
+                        onRetry = translation::retry,
                     )
                 }
             },

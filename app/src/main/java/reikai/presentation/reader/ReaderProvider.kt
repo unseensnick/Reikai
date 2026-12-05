@@ -185,6 +185,9 @@ interface ReaderProvider {
     /** Typography, or null for a type whose pages are images rather than text. */
     val textSettings: ReaderTextSettings?
 
+    /** The open series' translation, or null for a type that is not translated. */
+    val translation: ReaderTranslation?
+
     /** Whether auto-scroll starts when the reader opens. Read once; running it from the bar never writes it. */
     val autoScrollOnOpen: Preference<Boolean>
 

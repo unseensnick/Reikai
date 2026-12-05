@@ -335,6 +335,9 @@ class MangaReaderProvider(
     // act on. The buttons are absent rather than shown doing nothing.
     override val textSettings: ReaderTextSettings? = null
 
+    // Manga pages are not translated: there is no text in them to send
+    override val translation: ReaderTranslation? = null
+
     override val autoScrollOnOpen = readerPreferences.autoScrollOnOpen
 
     // Same reason as the typography above: an image has no words whose openings could be bolded.

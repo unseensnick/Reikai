@@ -263,24 +263,26 @@ class NovelReaderProvider(
 
         override fun setRenderingMode(mode: NovelRenderingMode?) = viewModel.setRenderingMode(mode)
 
-        override val translation: Flow<TranslationStatus> =
-            viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
-
-        override val ownTranslation: Flow<Boolean?> = viewModel.ownTranslation
-
-        override fun setTranslation(on: Boolean?) = viewModel.setTranslation(on)
-
-        override fun retryTranslation() = viewModel.retryTranslation()
-
-        override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
-
-        override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
-
         override val pageLayout: Flow<NovelPageLayout?> = viewModel.pageLayout
 
         override val effectivePageLayout: StateFlow<NovelPageLayout> = viewModel.effectivePageLayout
 
         override fun setPageLayout(layout: NovelPageLayout?) = viewModel.setPageLayout(layout)
+    }
+
+    override val translation: ReaderTranslation = object : ReaderTranslation {
+        override val status: Flow<TranslationStatus> =
+            viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
+
+        override val own: Flow<Boolean?> = viewModel.ownTranslation
+
+        override fun setOwn(on: Boolean?) = viewModel.setTranslation(on)
+
+        override fun retry() = viewModel.retryTranslation()
+
+        override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
+
+        override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
     }
 
     override val autoScrollOnOpen = novelPreferences.readerAutoScrollOnOpen()

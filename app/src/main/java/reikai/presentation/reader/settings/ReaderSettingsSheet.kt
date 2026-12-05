@@ -44,6 +44,7 @@ import reikai.presentation.reader.ReaderDisplayFilters
 import reikai.presentation.reader.ReaderFlash
 import reikai.presentation.reader.ReaderRanges
 import reikai.presentation.reader.ReaderTextSettings
+import reikai.presentation.reader.ReaderTranslation
 import reikai.presentation.reader.ViewportAutoScroll
 import reikai.presentation.reader.autoScrollSpeedLabel
 import reikai.presentation.reader.readerFlashColors
@@ -79,6 +80,8 @@ sealed interface ReaderSettingsPages {
         /** The novel's own rotation flag and its setter, as the session answers them. */
         val orientation: Flow<Int>,
         val onChangeOrientation: (Int) -> Unit,
+        /** The novel's translation, its own switch and the target language; null leaves their rows out. */
+        val translation: ReaderTranslation? = null,
         /** The fonts the user added, listed off the main thread when the font picker opens. */
         val installedFonts: suspend () -> List<NovelFont>,
     ) : ReaderSettingsPages
