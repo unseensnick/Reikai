@@ -49,6 +49,7 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
+import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslationFiles
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.engine.TranslationEngines
@@ -110,6 +111,7 @@ interface ReikaiGraph {
     val translationCache: TranslationCacheRepository
     val translationFiles: TranslationFiles
     val mlKitTranslator: MlKitTranslator
+    val titleTranslator: TitleTranslator
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by

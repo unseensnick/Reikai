@@ -204,7 +204,7 @@ class ChapterTranslationService(
 
     override val hasEngine: Boolean get() = engines.selected() != null
 
-    fun targetLanguage(): String = preferences.targetLanguage().get().ifBlank { Locale.getDefault().language }
+    fun targetLanguage(): String = preferences.targetOrDevice()
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 

@@ -190,6 +190,7 @@ fun MangaScreen(
                 },
                 onMorePreviews = { navigator.push(PagePreviewRoute(successState.manga.id)) },
                 onOpenFolder = { scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) } },
+                translatesDetails = remember { context.appGraph.titleTranslator.hasEngine }, // RK
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
                 onOpenSourceSettings = successState.shownSource

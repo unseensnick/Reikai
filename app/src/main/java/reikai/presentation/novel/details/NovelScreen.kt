@@ -186,6 +186,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 onWordCount = viewModel::showWordCountDialog,
                 // A local novel's books are EPUB files on the device already.
                 onExport = viewModel::showExportDialog.takeIf { !LocalNovelSource.isLocal(s.novel.source) },
+                translatesDetails = remember { context.appGraph.titleTranslator.hasEngine },
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },

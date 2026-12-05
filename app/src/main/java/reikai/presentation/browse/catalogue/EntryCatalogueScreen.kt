@@ -75,6 +75,7 @@ import reikai.presentation.novel.browse.NovelBrowseViewModel
 import reikai.presentation.novel.browse.NovelBulkFavoriteViewModel
 import reikai.presentation.novel.browse.NovelSourceFilterSheet
 import reikai.presentation.novel.browse.NovelSourceSettingsSheet
+import reikai.presentation.translate.BrowseTitlesModel
 import reikai.presentation.webview.webViewRoute
 import tachiyomi.core.common.Constants
 import tachiyomi.i18n.MR
@@ -304,6 +305,8 @@ private fun Catalogue(
     val navigator = LocalNavigator.current
     val setAssistUrl = LocalAssistUrl.current
     val opener = rememberDetailsOpener()
+    val titlesModel = assistedMetroViewModel<BrowseTitlesModel, BrowseTitlesModel.Factory> { create(sourceKey) }
+    val titles by titlesModel.titles.collectAsState()
     val state by behavior.state.collectAsState()
     val rows = behavior.rows.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -454,6 +457,8 @@ private fun Catalogue(
             onHelpClick = onHelpClick,
             localSource = localSource,
             gestures = gestures,
+            titles = titles,
+            onTitleShown = titlesModel::shown,
         )
     }
 

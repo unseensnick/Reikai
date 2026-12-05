@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import reikai.translate.mlkit.MlKitBuild
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import java.util.Locale
 
 /**
  * Novel translation's settings, ported from Tsundoku's `TranslationPreferences` (tsundoku d73638cd0, Apache-2.0).
@@ -27,6 +28,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Blank means the device's language. */
     fun targetLanguage() = preferenceStore.getString("translation_target_language", "")
+
+    /** The language translated into, the device's where none is set. */
+    fun targetOrDevice(): String = targetLanguage().get().ifBlank { Locale.getDefault().language }
+
+    /** Translate titles in browse and a details page's title and description, for display only. */
+    fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)
 
     /** How many units one request carries. */
     fun chunkSize() = preferenceStore.getInt("translation_chunk_size", 20)

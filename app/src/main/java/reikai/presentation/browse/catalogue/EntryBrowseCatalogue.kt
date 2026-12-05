@@ -76,6 +76,9 @@ fun EntryBrowseCatalogue(
     onHelpClick: (() -> Unit)?,
     gestures: EntryGestures<EntryBrowseRow>,
     localSource: LocalSourceActions? = null,
+    /** Titles translated for display, by row key, and the report of a row coming on screen. */
+    titles: Map<String, String> = emptyMap(),
+    onTitleShown: (key: String, title: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
 
@@ -147,6 +150,8 @@ fun EntryBrowseCatalogue(
                 contentPadding = contentPadding,
                 onClick = gestures.onClick,
                 onLongClick = gestures.onLongClick,
+                titles = titles,
+                onTitleShown = onTitleShown,
             )
         }
     }
@@ -161,13 +166,17 @@ private fun StandardRows(
     contentPadding: PaddingValues,
     onClick: (EntryBrowseRow) -> Unit,
     onLongClick: (EntryBrowseRow) -> Unit,
+    titles: Map<String, String>,
+    onTitleShown: (key: String, title: String) -> Unit,
 ) {
     val cell: @Composable (Int) -> Unit = { index ->
         val row = rows[index]
         if (row != null) {
             val content by row.content.collectAsState()
+            LaunchedEffect(row.key) { onTitleShown(row.key, content.ui.title) }
+            val translated = titles[row.key]
             EntryBrowseGridCell(
-                ui = content.ui,
+                ui = if (translated == null) content.ui else content.ui.copy(title = translated),
                 displayMode = displayMode,
                 onClick = { onClick(row) },
                 onLongClick = { onLongClick(row) },

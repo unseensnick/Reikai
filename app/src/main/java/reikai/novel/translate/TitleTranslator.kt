@@ -1,0 +1,69 @@
+package reikai.novel.translate
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.lang.Hash
+import reikai.domain.source.SourceKey
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
+import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.ChapterTranslationService.Companion.AUTO
+import reikai.novel.translate.ChapterTranslationService.Companion.engineLanguage
+import reikai.novel.translate.ChapterTranslationService.Companion.sameLanguage
+import reikai.novel.translate.engine.EngineSelection
+import reikai.novel.translate.engine.Readiness
+import reikai.novel.translate.engine.TranslationRequest
+import reikai.novel.translate.engine.TranslationResult
+import tachiyomi.domain.source.service.SourceManager
+
+/**
+ * Titles and descriptions in browse and on a details page, manga and novels alike, translated for display only: the
+ * stored title, duplicate checks and tracker search never see them. One request per batch of one source's texts, the
+ * answers cached by engine, languages and text, with no glossary and no names learned.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class TitleTranslator(
+    private val preferences: TranslationPreferences,
+    private val engines: EngineSelection,
+    private val cache: TranslationCacheRepository,
+    private val mangaSources: SourceManager,
+    private val novelSources: NovelSourceManager,
+) {
+    /** Whether an engine is set up, so a details page's title and description can be translated on request. */
+    val hasEngine: Boolean get() = engines.selected() != null
+
+    /** Whether browse titles are translated: the setting on and an engine set up. */
+    val enabled: Boolean get() = preferences.translateTitles().get() && hasEngine
+
+    /** The language [source]'s titles are written in, as the engines take it. */
+    suspend fun languageOf(source: SourceKey): String = engineLanguage(
+        when (source) {
+            is SourceKey.Manga -> mangaSources.get(source.id)?.lang.orEmpty()
+            is SourceKey.Novel -> novelSources.langOf(source.id)
+        },
+    )
+
+    /** [texts] of a source in [from], by text; a text left out was not translated. */
+    suspend fun translate(texts: Collection<String>, from: String): Map<String, String> {
+        val engine = engines.selected() ?: return emptyMap()
+        val to = preferences.targetOrDevice()
+        // An engine on the device needs a language, and cannot find one from a title
+        if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return emptyMap()
+        if (engine.readiness(from, to) != Readiness.READY) return emptyMap()
+        val wanted = texts.filter { it.isNotBlank() }.distinct()
+        val keys = wanted.associateWith {
+            listOf("title", engine.cacheKey, from, to, Hash.sha256(it)).joinToString("|")
+        }
+        val stored = cache.get(keys.values)
+        val found = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
+        val missing = wanted.filter { it !in found }
+        if (missing.isEmpty()) return found
+        val result = engine.translate(TranslationRequest(missing, from, to)) as? TranslationResult.Success
+            ?: return found
+        val answered = missing.zip(result.texts).toMap()
+        cache.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
+        return found + answered
+    }
+}

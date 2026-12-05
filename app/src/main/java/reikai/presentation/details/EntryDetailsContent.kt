@@ -71,6 +71,7 @@ import reikai.presentation.novel.details.novelPageText
 import reikai.presentation.reader.chapterRowTitle
 import reikai.presentation.reader.chapterTitleWords
 import reikai.presentation.recommendation.RelatedMangaCarousel
+import reikai.presentation.translate.DetailsTranslationDialog
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
@@ -118,6 +119,8 @@ data class EntryDetailsNavigation(
     val onOpenSourceSettings: (() -> Unit)? = null,
     /** Hands the viewed source's download folder to a file manager. */
     val onOpenFolder: (() -> Unit)? = null,
+    /** Whether an engine is set up, which offers the title and description translated. */
+    val translatesDetails: Boolean = false,
 )
 
 /**
@@ -629,6 +632,15 @@ private fun EntryDetailsToolbar(
     val openOwnFolder: () -> Unit = {
         scope.launch { openDownloadFolder(context, behavior.volumePicking.seriesFolder(state.entryId)) }
     }
+    var translatingDetails by rememberSaveable { mutableStateOf(false) }
+    if (translatingDetails) {
+        DetailsTranslationDialog(
+            source = nav.perType.viewedSource.key,
+            title = state.details.header.title,
+            description = state.details.description,
+            onDismissRequest = { translatingDetails = false },
+        )
+    }
     EntryToolbar(
         modifier = modifier,
         title = state.details.header.title,
@@ -641,6 +653,7 @@ private fun EntryDetailsToolbar(
         onClickEditNotes = nav.shared.onEditNotes,
         onClickCharacters = nav.shared.onOpenCharacters,
         onClickGlossary = nav.shared.onOpenGlossary,
+        onClickTranslateDetails = { translatingDetails = true }.takeIf { nav.perType.translatesDetails },
         onClickShare = web.share,
         onClickManageSources = { behavior.showManageSourcesDialog() }.takeIf { state.isMerged },
         onClickMigrate = nav.shared.onMigrate,
