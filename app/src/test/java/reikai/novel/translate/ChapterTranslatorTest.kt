@@ -75,6 +75,8 @@ class ChapterTranslatorTest {
             writes++
             stored.putAll(entries)
         }
+
+        override suspend fun clearAll() = stored.clear()
     }
 
     private val engine = FakeEngine()
@@ -159,6 +161,30 @@ class ChapterTranslatorTest {
 
         result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"))
         engine.requests.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a stored chapter whose name was never translated is still served whole`() = runTest {
+        val units = listOf("가", "나", chapter.chapterName)
+        listOf("가", "나").forEach { cache.rows[ChapterTranslator.unitKey(spec(units), it)] = "EN $it" }
+
+        val result = translator().translate(spec(units), TranslationCaller(canTranslate = false) { true })
+
+        result.shouldBeInstanceOf<Translated>()
+    }
+
+    @Test
+    fun `a job running across Clear translations stores nothing after it`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val job = async { translator.translate(spec(), always) }
+        runCurrent()
+
+        translator.clearAll()
+        engine.gate!!.complete(Unit)
+        val _ = job.await()
+
+        (cache.rows to files.stored) shouldBe (emptyMap<String, String>() to emptyMap<String, String>())
     }
 
     @Test

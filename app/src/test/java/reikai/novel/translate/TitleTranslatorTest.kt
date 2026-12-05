@@ -2,6 +2,7 @@ package reikai.novel.translate
 
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -9,10 +10,12 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.EngineSelection
+import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -32,10 +35,13 @@ class TitleTranslatorTest {
         override val isRateLimited = false
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
+        var readiness = Readiness.READY
+
+        override suspend fun readiness(from: String, to: String) = readiness
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
-            return TranslationResult.Success(request.texts.map { "EN $it" })
+            return TranslationResult.Success(request.texts.map { "${request.to.uppercase()} $it" })
         }
     }
 
@@ -52,6 +58,7 @@ class TitleTranslatorTest {
         targetLanguage().set("en")
     }
     private val cache = Cache()
+    private val modelsReady = MutableSharedFlow<Unit>()
     private val translator get() = TitleTranslator(
         preferences,
         object : EngineSelection {
@@ -90,6 +97,25 @@ class TitleTranslatorTest {
             (emptyMap<String, String>() to emptyList<List<String>>())
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["a language model lands", "the target language changes"])
+    fun `a title shown before it could be answered is asked again`(event: String) = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        if (event == "a language model lands") engine.readiness = Readiness.DOWNLOADING
+        model.shown("a", "가")
+        advanceUntilIdle()
+
+        if (event == "a language model lands") {
+            engine.readiness = Readiness.READY
+            modelsReady.emit(Unit)
+        } else {
+            preferences.targetLanguage().set("de")
+        }
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe if (event == "a language model lands") "EN 가" else "DE 가"
+    }
+
     @Test
     fun `a page of rows coming on screen together costs one request, later ones the next`() = runTest {
         val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
@@ -108,6 +134,7 @@ class TitleTranslatorTest {
         preferences,
         object : EngineSelection {
             override fun selected() = engine
+            override val modelsReady = this@TitleTranslatorTest.modelsReady
         },
         cache,
         mockk(),

@@ -20,7 +20,7 @@ Every engine answers `TranslationEngine.translate(TranslationRequest)`. The netw
 
 ### The cache and the storage folder
 
-`translation_segment` holds units by a key of engine and model, the prompt's hash, kernel version, languages, the unit's text, the user's glossary terms it holds (`GlossarySwap.keyPart`) and the novel's epoch (`unitKey`). It is evicted least recently used past its cap. `TranslationFolder` keeps a file per chapter and target language in the storage folder's `translations`, laid out as novel downloads are, so a reinstall pointed at the same folder keeps what an engine was paid for; it is never evicted. Clear translations deletes both.
+`translation_segment` holds units by a key of engine and model, the prompt's hash, kernel version, languages, the unit's text, the user's glossary terms it holds (`GlossarySwap.keyPart`) and the novel's epoch (`unitKey`). It is evicted least recently used past its cap. `TranslationFolder` keeps a file per chapter and target language in the storage folder's `translations`, laid out as novel downloads are, so a reinstall pointed at the same folder keeps what an engine was paid for; it is never evicted. Clear translations deletes both, through `ChapterTranslator.clearAll`, so a job running across it stores nothing more.
 
 ### Prompts, glossary and learned names
 
@@ -32,7 +32,7 @@ Saved prompts are a preference (`TranslationPreferences.prompts`): Translate and
 
 ### Downloads, export, browse and details
 
-With Translate downloaded chapters on, a chapter a download saves for a translated novel joins the background queue (`PretranslateDownloads` through `NovelChapterSaved`); `TranslationJob` runs it as a foreground job only while there is work, and the downloads screen shows what waits (`TranslationQueueSection`, novels only). Export as EPUB offers Original, Translated or Both when the novel is translated (`EpubTextMode`); Both puts each translation after its original in the same block. `TitleTranslator` translates browse titles and a details page's title and description for display only, one request per batch of a source's texts, cached by engine, languages and text (`BrowseTitlesModel` batches a page of rows).
+With Translate downloaded chapters on, a chapter a download saves for a translated novel joins the background queue (`PretranslateDownloads` through `NovelChapterSaved`); `TranslationJob` runs it as a foreground job only while there is work, and the downloads screen shows what waits (`TranslationQueueSection`, novels only). Export as EPUB offers Original, Translated or Both when the novel is translated (`EpubTextMode`); Both puts each translation after its original in the same block. `TitleTranslator` translates browse titles and a details page's title and description for display only, one request per batch of a source's texts, cached by engine, languages and text (`BrowseTitlesModel` batches a page of rows, and asks again for the rows it has shown when a language model lands or the target language changes).
 
 ## Key files
 

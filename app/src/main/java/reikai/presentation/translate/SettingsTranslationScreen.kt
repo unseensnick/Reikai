@@ -312,8 +312,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                graph.translationCache.clear()
-                                graph.translationFiles.clearAll()
+                                graph.chapterTranslator.clearAll()
                                 withUIContext { context.toast(cleared) }
                             }
                         },

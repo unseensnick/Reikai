@@ -4,6 +4,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
@@ -36,6 +39,12 @@ class TitleTranslator(
 
     /** Whether browse titles are translated: the setting on and an engine set up. */
     val enabled: Boolean get() = preferences.translateTitles().get() && hasEngine
+
+    /** Emits as the target language changes, when every title shown is stale. */
+    val targetChanges: Flow<Unit> = preferences.targetLanguage().changes().drop(1).map { }
+
+    /** Emits as an on-device language model lands, when a title asked for before it can be answered. */
+    val modelsReady: Flow<Unit> get() = engines.modelsReady
 
     /** The language [source]'s titles are written in, as the engines take it. */
     suspend fun languageOf(source: SourceKey): String = engineLanguage(

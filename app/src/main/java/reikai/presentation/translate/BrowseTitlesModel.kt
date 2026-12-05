@@ -34,14 +34,35 @@ class BrowseTitlesModel(
         field = MutableStateFlow(emptyMap())
 
     private val pending = mutableMapOf<String, String>()
-    private val asked = mutableSetOf<String>()
+
+    // Every row reported, so a title asked before its answer could come is asked again; touched only on Main
+    private val seen = mutableMapOf<String, String>()
     private var batch: Job? = null
+
+    init {
+        viewModelScope.launch {
+            translator.targetChanges.collect {
+                titles.value = emptyMap()
+                retry()
+            }
+        }
+        viewModelScope.launch { translator.modelsReady.collect { retry() } }
+    }
 
     /** A row came on screen with [title]; nothing is sent while titles are not translated. */
     fun shown(key: String, title: String) {
-        if (!translator.enabled || !asked.add(key)) return
-        pending[key] = title
-        if (batch?.isActive == true) return
+        if (!translator.enabled || key in seen) return
+        seen[key] = title
+        ask(mapOf(key to title))
+    }
+
+    private fun retry() {
+        if (translator.enabled) ask(seen.filterKeys { it !in titles.value })
+    }
+
+    private fun ask(rows: Map<String, String>) {
+        pending += rows
+        if (pending.isEmpty() || batch?.isActive == true) return
         // On Main, where rows report, so the pending rows are only ever touched there
         batch = viewModelScope.launch {
             // Rows that came on screen while a batch was out go in the next one

@@ -9,6 +9,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
@@ -101,6 +103,10 @@ class ChapterTranslator(
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
+    // Bumped by a clear, so a job running across it stores nothing after it; every store takes [storing]
+    @Volatile private var generation = 0
+    private val storing = Mutex()
+
     private class Job(val spec: ChapterJobSpec) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
@@ -109,7 +115,9 @@ class ChapterTranslator(
     suspend fun translate(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
         if (!caller.canTranslate) {
             val stored = Stored(spec).also { it.load() }.byText()
-            val whole = spec.units.all { it in stored || plainCovered(it, stored) }
+            // The chapter's name is left out: a chapter stored before names were translated is still whole
+            val whole = spec.units.filter { it != spec.chapter.chapterName }
+                .all { it in stored || plainCovered(it, stored) }
             return if (whole) {
                 ChapterTranslationResult.Translated(stored)
             } else {
@@ -125,6 +133,16 @@ class ChapterTranslator(
             synchronized(jobs) { job.callers -= caller }
         }
     }
+
+    /** Deletes every stored translation; a job running across the clear still answers, but stores none of it. */
+    suspend fun clearAll() = storing.withLock {
+        generation++
+        cache.clear()
+        files.clearAll()
+    }
+
+    private suspend fun storeSince(since: Int, block: suspend () -> Unit) =
+        storing.withLock { if (generation == since) block() }
 
     private fun start(job: Job) {
         appScope.launch {
@@ -159,14 +177,16 @@ class ChapterTranslator(
                         stored.byText(),
                     )
                 val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
-                cache.put(entries)
+                storeSince(stored.since) { cache.put(entries) }
                 fresh += entries
                 stored.add(answered)
                 context = chunk.takeLast(CONTEXT_UNITS)
             }
             return ChapterTranslationResult.Translated(stored.byText())
         } finally {
-            if (fresh.isNotEmpty()) withContext(NonCancellable) { files.write(spec.chapter, spec.to, fresh) }
+            if (fresh.isNotEmpty()) {
+                withContext(NonCancellable) { storeSince(stored.since) { files.write(spec.chapter, spec.to, fresh) } }
+            }
         }
     }
 
@@ -175,6 +195,7 @@ class ChapterTranslator(
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
         private val keys = mutableMapOf<String, String>()
         private val found = mutableMapOf<String, String>()
+        val since = generation
 
         fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
 
@@ -188,7 +209,7 @@ class ChapterTranslator(
             } else {
                 emptyMap()
             }
-            if (fromFile.isNotEmpty()) cache.put(fromFile)
+            if (fromFile.isNotEmpty()) storeSince(since) { cache.put(fromFile) }
             (cached + fromFile).forEach { (key, translation) -> found[byKey.getValue(key)] = translation }
         }
 
