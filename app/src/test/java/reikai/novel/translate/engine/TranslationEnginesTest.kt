@@ -22,16 +22,19 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Each engine's request and answer against its documented shape, over a transport answering canned bodies. */
 class TranslationEnginesTest {
 
     private val sent = mutableListOf<Request>()
     private val answers = ArrayDeque<Pair<Int, String>>()
+    private val readTimeouts = mutableListOf<Int>()
 
     private val client = OkHttpClient.Builder().addInterceptor(
         Interceptor { chain ->
             sent += chain.request()
+            readTimeouts += chain.readTimeoutMillis()
             val (code, body) = answers.removeFirst()
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
                 .body(body.toResponseBody("application/json".toMediaType())).build()
@@ -227,6 +230,21 @@ class TranslationEnginesTest {
 
         ((result as TranslationResult.Error).code to sent.size) shouldBe
             (TranslationResult.ErrorCode.API_KEY_INVALID to 1)
+    }
+
+    @Test
+    fun `a request waits for its answer as long as the setting says, read as each one is sent`() = runTest {
+        var limit = 45.seconds
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource, timeout = { limit })
+        preferences.libreTranslateUrl().set("https://lt.example/translate")
+        answers += 200 to """{"translatedText":"a"}"""
+        answers += 200 to """{"translatedText":"b"}"""
+
+        val _ = LibreTranslateEngine(http, preferences).translate(request("가"))
+        limit = 90.seconds
+        val _ = LibreTranslateEngine(http, preferences).translate(request("나"))
+
+        readTimeouts shouldBe listOf(45_000, 90_000)
     }
 
     @Test

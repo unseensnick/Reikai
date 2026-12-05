@@ -53,6 +53,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
 
+    /** How long one request to a network engine may take; a model on a home server can be slow to answer. */
+    fun requestTimeoutSeconds() = preferenceStore.getInt("translation_request_timeout_seconds", 120)
+
     fun deepLApiKey() = secret("translation_deepl_api_key", "")
 
     fun googleApiKey() = secret("translation_google_api_key", "")

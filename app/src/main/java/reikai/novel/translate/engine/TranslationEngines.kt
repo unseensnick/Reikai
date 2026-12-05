@@ -12,6 +12,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.mlkit.MlKitTranslator
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** The engine the settings picked, as the translation service asks for it. */
 interface EngineSelection {
@@ -37,7 +38,11 @@ class TranslationEngines(
 
     // Built on first use, since the network stack loads WebView
     val all: List<TranslationEngine> by lazy {
-        val http = TranslationHttp(network().client, { preferences.requestDelayMs().get().milliseconds })
+        val http = TranslationHttp(
+            network().client,
+            { preferences.requestDelayMs().get().milliseconds },
+            timeout = { preferences.requestTimeoutSeconds().get().seconds },
+        )
         listOfNotNull(
             onDevice,
             AiEngine(http, preferences),

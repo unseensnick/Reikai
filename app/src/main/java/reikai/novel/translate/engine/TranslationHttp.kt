@@ -12,6 +12,7 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+import kotlin.time.toJavaDuration
 
 /**
  * The one HTTP layer every network engine sends through: one mapping from status to [ErrorCode], one retry rule
@@ -22,8 +23,24 @@ class TranslationHttp(
     private val client: OkHttpClient,
     private val spacing: () -> Duration,
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    /** How long one request may take, reading the answer included; the shared client's own when null. */
+    private val timeout: () -> Duration? = { null },
 ) {
     private val gates = mutableMapOf<Long, Gate>()
+
+    // Built again only when the setting changes; a built client shares the shared one's connections
+    @Volatile private var timed: Pair<Duration, OkHttpClient>? = null
+
+    private fun clientFor(limit: Duration?): OkHttpClient {
+        if (limit == null) return client
+        timed?.takeIf { it.first == limit }?.let { return it.second }
+        return client.newBuilder()
+            .callTimeout(limit.toJavaDuration())
+            .readTimeout(limit.toJavaDuration())
+            .writeTimeout(limit.toJavaDuration())
+            .build()
+            .also { timed = limit to it }
+    }
 
     private class Gate {
         val lock = Mutex()
@@ -36,7 +53,7 @@ class TranslationHttp(
         while (true) {
             if (engine.isRateLimited) paced(engine.id)
             val (code, body) = try {
-                withIOContext { client.newCall(request).execute().use { it.code to it.body.string() } }
+                withIOContext { clientFor(timeout()).newCall(request).execute().use { it.code to it.body.string() } }
             } catch (e: IOException) {
                 throw TranslationFailure(e.message ?: "Network error", ErrorCode.NETWORK_ERROR)
             }

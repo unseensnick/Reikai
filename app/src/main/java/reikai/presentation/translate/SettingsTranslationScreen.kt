@@ -134,6 +134,13 @@ data object SettingsTranslationScreen : SearchableSettings {
                         // Only a network engine is paced
                         visible = engine?.isRateLimited == true,
                     ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = prefs.requestTimeoutSeconds(),
+                        title = stringResource(MR.strings.pref_translation_request_timeout),
+                        valueText = { "$it s" },
+                        valueRange = 30..300 step 30,
+                        visible = engine?.isRateLimited == true,
+                    ),
                 ),
             ),
             Preference.PreferenceGroup(
