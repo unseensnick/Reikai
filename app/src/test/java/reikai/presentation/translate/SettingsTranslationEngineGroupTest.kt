@@ -25,6 +25,7 @@ import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.ClaudeEngine
 import reikai.novel.translate.engine.DeepLEngine
 import reikai.novel.translate.engine.GoogleCloudEngine
+import reikai.novel.translate.engine.GoogleFreeEngine
 import reikai.novel.translate.engine.LibreTranslateEngine
 import reikai.novel.translate.engine.MlKitEngine
 import reikai.novel.translate.engine.TranslationEngine
@@ -73,6 +74,13 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 preset = "OLLAMA",
             ) { AiEngine(http, it) },
             Case("Claude", listOf("API key", "Model") + prompts + TEST) { ClaudeEngine(http, it) },
+            Case(
+                "Google free",
+                listOf(
+                    "Uses Google Translate on the web, with no key. Google may slow or stop it without notice.",
+                    TEST,
+                ),
+            ) { GoogleFreeEngine(http) },
             Case("DeepL", listOf("API key", TEST)) { DeepLEngine(http, it) },
             Case("Google Cloud", listOf("API key", TEST)) { GoogleCloudEngine(http, it) },
             Case("LibreTranslate", listOf("Server address", "API key", TEST)) { LibreTranslateEngine(http, it) },

@@ -91,6 +91,19 @@ class TranslationEnginesTest {
         }
 
     @Test
+    fun `free Google is sent a batch as one text in a form body and read back split where it was joined`() =
+        runTest {
+            // Its sentences as the live endpoint answers them, each line's break kept at its end
+            answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Two.","둘.",null,null,10]],null,"ko",null]"""
+
+            val result = GoogleFreeEngine(http()).translate(request("하나.", "둘."))
+
+            val call = sent.single()
+            result shouldBe TranslationResult.Success(listOf("One.", "Two."), "ko")
+            (call.url.queryParameter("client") to (call.body as FormBody).value(0)) shouldBe ("gtx" to "하나.\n둘.")
+        }
+
+    @Test
     fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
         preferences.claudeApiKey().set("ck")
         answers += 200 to """{"stop_reason":"refusal","content":[]}"""

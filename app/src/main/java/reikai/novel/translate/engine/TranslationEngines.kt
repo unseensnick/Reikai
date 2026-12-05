@@ -47,6 +47,7 @@ class TranslationEngines(
             onDevice,
             AiEngine(http, preferences),
             ClaudeEngine(http, preferences),
+            GoogleFreeEngine(http),
             DeepLEngine(http, preferences),
             GoogleCloudEngine(http, preferences),
             LibreTranslateEngine(http, preferences),
