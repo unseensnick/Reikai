@@ -104,6 +104,34 @@ class TranslationEnginesTest {
         }
 
     @Test
+    fun `a custom service is sent its request filled in and read at its answer path`() = runTest {
+        preferences.customHttpUrl().set("https://mt.example/api")
+        preferences.customHttpHeaders().set("X-Team: novels\nnot a header")
+        preferences.customHttpTemplate().set("""{"q": {texts}, "to": "{target}"}""")
+        preferences.customHttpPath().set("data.items")
+        answers += 200 to """{"data":{"items":[{"translatedText":"A"},{"text":"B"}]}}"""
+
+        val result = CustomHttpEngine(http(), preferences).translate(request("가", "나"))
+
+        val call = sent.single()
+        result shouldBe TranslationResult.Success(listOf("A", "B"))
+        (call.text() to call.header("X-Team")) shouldBe ("""{"q": ["가","나"], "to": "en"}""" to "novels")
+    }
+
+    @Test
+    fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest {
+        preferences.customHttpUrl().set("https://mt.example/t?q={text}&sl={source}")
+        preferences.customHttpMethod().set("GET")
+        preferences.customHttpPath().set("result[0]")
+        answers += 200 to """{"result":["Hello world"]}"""
+
+        val result = CustomHttpEngine(http(), preferences).translate(request("안녕 세상"))
+
+        result shouldBe TranslationResult.Success(listOf("Hello world"))
+        sent.single().url.queryParameter("q") shouldBe "안녕 세상"
+    }
+
+    @Test
     fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
         preferences.claudeApiKey().set("ck")
         answers += 200 to """{"stop_reason":"refusal","content":[]}"""

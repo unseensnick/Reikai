@@ -48,6 +48,7 @@ class TranslationEngines(
             AiEngine(http, preferences),
             ClaudeEngine(http, preferences),
             GoogleFreeEngine(http),
+            CustomHttpEngine(http, preferences),
             DeepLEngine(http, preferences),
             GoogleCloudEngine(http, preferences),
             LibreTranslateEngine(http, preferences),

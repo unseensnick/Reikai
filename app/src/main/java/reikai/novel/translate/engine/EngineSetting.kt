@@ -25,6 +25,13 @@ sealed interface EngineSetting {
     /** The model asked for; blank means [default]. */
     data class Model(val preference: Preference<String>, val default: String) : EngineSetting
 
+    /** Free text, shown as written unless [hidden], when only whether it is set shows. */
+    data class Text(
+        val preference: Preference<String>,
+        val title: StringResource,
+        val hidden: Boolean = false,
+    ) : EngineSetting
+
     data class Switch(val preference: Preference<Boolean>, val title: StringResource) : EngineSetting
 
     data class Note(val text: StringResource) : EngineSetting

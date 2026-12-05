@@ -2280,6 +2280,11 @@
     <string name="translation_not_set">Not set</string>
     <string name="translation_provider_default">Provider default (%1$s)</string>
     <string name="pref_translation_mlkit_wifi_only">Download language models on Wi-Fi only</string>
+    <string name="pref_translation_method">Method</string>
+    <string name="pref_translation_headers">Headers</string>
+    <string name="pref_translation_request">Request</string>
+    <string name="pref_translation_answer_path">Translations in the answer</string>
+    <string name="translation_set">Set</string>
     <string name="pref_translation_google_free_note">Uses Google Translate on the web, with no key. Google may slow or stop it without notice.</string>
     <string name="pref_translation_mlkit_note">ML Kit translates on your device. Google receives usage data about it.</string>
     <string name="pref_translation_chunk_size">Paragraphs per request</string>

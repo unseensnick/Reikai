@@ -70,6 +70,26 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     fun libreTranslateApiKey() = secret("translation_libretranslate_api_key", "")
 
+    // A service of the user's own: where it is, how it is asked, and where its answer is read
+
+    fun customHttpUrl() = secret("translation_custom_http_url", "")
+
+    fun customHttpApiKey() = secret("translation_custom_http_api_key", "")
+
+    /** POST or GET. */
+    fun customHttpMethod() = preferenceStore.getString("translation_custom_http_method", "POST")
+
+    /** `Name: value`, one a line; private, since one may carry a token. */
+    fun customHttpHeaders() = secret("translation_custom_http_headers", "")
+
+    fun customHttpTemplate() = preferenceStore.getString(
+        "translation_custom_http_template",
+        "{\"q\": {texts}, \"source\": \"{source}\", \"target\": \"{target}\"}",
+    )
+
+    /** Where the translations are in the answer: names and `[n]` indexes, `data.translations[0]`; blank for all of it. */
+    fun customHttpPath() = preferenceStore.getString("translation_custom_http_path", "translatedText")
+
     fun claudeApiKey() = secret("translation_claude_api_key", "")
 
     /** Claude's model; blank means the engine's default. */

@@ -259,6 +259,18 @@ data object SettingsTranslationScreen : SearchableSettings {
                 subtitle = model.ifBlank { defaultOf(default) }.escaped(),
             )
         }
+        is EngineSetting.Text -> {
+            val text by preference.collectAsState()
+            Preference.PreferenceItem.EditTextPreference(
+                preference = preference,
+                title = stringResource(title),
+                subtitle = when {
+                    text.isBlank() -> stringResource(MR.strings.translation_not_set)
+                    hidden -> stringResource(MR.strings.translation_set)
+                    else -> text.escaped()
+                },
+            )
+        }
         is EngineSetting.Switch -> Preference.PreferenceItem.SwitchPreference(
             preference = preference,
             title = stringResource(title),

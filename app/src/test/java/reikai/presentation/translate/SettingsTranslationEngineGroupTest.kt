@@ -23,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.ClaudeEngine
+import reikai.novel.translate.engine.CustomHttpEngine
 import reikai.novel.translate.engine.DeepLEngine
 import reikai.novel.translate.engine.GoogleCloudEngine
 import reikai.novel.translate.engine.GoogleFreeEngine
@@ -81,6 +82,10 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                     TEST,
                 ),
             ) { GoogleFreeEngine(http) },
+            Case(
+                "Custom HTTP",
+                listOf("Server address", "API key", "Method", "Headers", "Request", "Translations in the answer", TEST),
+            ) { CustomHttpEngine(http, it) },
             Case("DeepL", listOf("API key", TEST)) { DeepLEngine(http, it) },
             Case("Google Cloud", listOf("API key", TEST)) { GoogleCloudEngine(http, it) },
             Case("LibreTranslate", listOf("Server address", "API key", TEST)) { LibreTranslateEngine(http, it) },
