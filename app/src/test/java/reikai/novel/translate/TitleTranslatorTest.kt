@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
@@ -102,23 +101,58 @@ class TitleTranslatorTest {
             (emptyMap<String, String>() to emptyList<List<String>>())
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["a language model lands", "the target language changes"])
-    fun `a title shown before it could be answered is asked again`(event: String) = runTest {
+    @Test
+    fun `a title shown while its language model downloaded is asked again once it lands`() = runTest {
         val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
-        if (event == "a language model lands") engine.readiness = Readiness.DOWNLOADING
+        engine.readiness = Readiness.DOWNLOADING
         model.shown("a", "가")
         advanceUntilIdle()
 
-        if (event == "a language model lands") {
-            engine.readiness = Readiness.READY
-            modelsReady.emit(Unit)
-        } else {
-            preferences.targetLanguage().set("de")
-        }
+        engine.readiness = Readiness.READY
+        modelsReady.emit(Unit)
         advanceUntilIdle()
 
-        model.titles.value["a"] shouldBe if (event == "a language model lands") "EN 가" else "DE 가"
+        model.titles.value["a"] shouldBe "EN 가"
+    }
+
+    @Test
+    fun `a new target language asks for every title again in it`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        model.shown("a", "가")
+        advanceUntilIdle()
+
+        preferences.targetLanguage().set("de")
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "DE 가"
+    }
+
+    @Test
+    fun `a row failed twice is not asked for again with later rows`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        engine.fail = true
+        listOf("a" to "가", "b" to "나").forEach { (key, title) ->
+            model.shown(key, title)
+            advanceUntilIdle()
+        }
+        engine.requests.clear()
+
+        model.shown("c", "다")
+        advanceUntilIdle()
+
+        engine.requests shouldBe listOf(listOf("나", "다"))
+    }
+
+    @Test
+    fun `a row whose title changes on screen is asked for the new one`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        model.shown("a", "가")
+        advanceUntilIdle()
+
+        model.shown("a", "나")
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "EN 나"
     }
 
     @Test

@@ -19,13 +19,17 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     @Volatile private var generation = 0
     private val writing = Mutex()
 
-    fun session() = Session(generation)
+    // One per generation, so the writes a job makes in one keep together
+    @Volatile private var current = Session(0)
+
+    fun session() = current
 
     /** Deletes every stored translation. */
     suspend fun clear() = writing.withLock {
         cache.clear()
         files.clearAll()
         generation += 1
+        current = Session(generation)
     }
 
     inner class Session internal constructor(private val since: Int) {

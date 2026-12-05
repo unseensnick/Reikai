@@ -2,6 +2,7 @@ package reikai.novel.translate
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -180,26 +181,43 @@ class ChapterTranslatorTest {
         result.shouldBeInstanceOf<Translated>()
     }
 
-    @ParameterizedTest(name = "a job started {0}")
-    @ValueSource(strings = ["before it", "while it deletes"])
-    fun `a job overlapping Clear translations stores nothing back`(started: String) = runTest {
+    @Test
+    fun `a job running across Clear translations keeps only the chunks it sent after it`() = runTest {
         val translator = translator()
         files.stored[ChapterTranslator.unitKey(spec(), "가")] = "A"
         files.clearing = CompletableDeferred()
         engine.gate = CompletableDeferred()
-        val before = if (started == "before it") async { translator.translate(spec(), always) } else null
+        val job = async { translator.translate(spec(), always) }
         runCurrent()
         val clear = launch { storage.clear() }
-        runCurrent()
-        val during = if (started == "while it deletes") async { translator.translate(spec(), always) } else null
         runCurrent()
 
         files.clearing!!.complete(Unit)
         engine.gate!!.complete(Unit)
         clear.join()
-        val _ = (before ?: during)!!.await()
+        val _ = job.await()
 
-        (cache.rows to files.stored) shouldBe (emptyMap<String, String>() to emptyMap<String, String>())
+        // 가 came from the file, so the chunks were 나 and 다, sent before the clear, then 라 after it
+        val after = setOf(ChapterTranslator.unitKey(spec(), "라"))
+        (cache.rows.keys to files.stored.keys) shouldBe (after to after)
+    }
+
+    @Test
+    fun `a job that reads the old file while Clear translations deletes stores none of it back`() = runTest {
+        val translator = translator()
+        val old = ChapterTranslator.unitKey(spec(), "가")
+        files.stored[old] = "A"
+        files.clearing = CompletableDeferred()
+        val clear = launch { storage.clear() }
+        runCurrent()
+        val job = async { translator.translate(spec(), always) }
+        runCurrent()
+
+        files.clearing!!.complete(Unit)
+        clear.join()
+        val _ = job.await()
+
+        (cache.rows.keys + files.stored.keys) shouldNotContain old
     }
 
     @Test
@@ -303,6 +321,16 @@ class ChapterTranslatorTest {
         val _ = translator().translate(spec(units = listOf("가나 왔다", "다")).copy(terms = terms), always)
 
         engine.listed shouldBe listOf(listOf("가나" to "Gana"))
+    }
+
+    @Test
+    fun `an answer naming more than a request could hold teaches no names`() = runTest {
+        engine.takesPrompt = true
+        engine.names = (10..30).map { LearnedName("가$it", "Ga$it", "character") }
+
+        val _ = translator().translate(spec(units = listOf("가", "나")).copy(learnNames = true), always)
+
+        glossary.terms(StoredType.NOVELS, chapter.novelId) shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "learning {0}")

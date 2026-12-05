@@ -167,7 +167,8 @@ internal fun shownTitle(
     titles: Map<String, String>,
     onTitleShown: (key: String, title: String) -> Unit,
 ): String {
-    LaunchedEffect(key) { onTitleShown(key, title) }
+    // By title as well, so a row whose title changes on screen is asked for the new one
+    LaunchedEffect(key, title) { onTitleShown(key, title) }
     return titles[key] ?: title
 }
 

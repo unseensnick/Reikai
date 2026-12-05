@@ -100,5 +100,6 @@ class MlKitTranslator(private val scope: CoroutineScope) {
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
     addOnSuccessListener { continuation.resume(it) }
     addOnFailureListener { continuation.resumeWithException(it) }
-    addOnCanceledListener { continuation.cancel() }
+    // ML Kit cancelling its own task is a failure to the caller, never the caller's coroutine being cancelled
+    addOnCanceledListener { continuation.resumeWithException(IllegalStateException("ML Kit cancelled the task")) }
 }

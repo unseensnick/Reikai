@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -365,7 +366,13 @@ class NovelTextViewport(
             }
             if (e.actionMasked == MotionEvent.ACTION_DOWN) longPressTaken = false
             pictureLongPress.onTouchEvent(e)
-            if (longPressTaken) return true
+            if (longPressTaken) {
+                // A lift with no move since the long press ends here, never reaching onTouchEvent's own reset
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    pagedLayoutManager?.fingerDown = false
+                }
+                return true
+            }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchDownX = e.x
@@ -1462,13 +1469,23 @@ class NovelTextViewport(
         val layout = chunk.layout ?: return null
         val line = layout.getLineForVertical((y - bounds.top - chunk.totalPaddingTop).toInt())
         val inX = x - bounds.left - chunk.totalPaddingLeft
-        // The character under the finger, not the nearest boundary, which at a stretch's end is the next one's start
+        // The character whose drawn extent holds the finger, not the nearest boundary, which at a stretch's end is
+        // the next one's start; by extent, so a right-to-left line reads the same
         val boundary = layout.getOffsetForHorizontal(line, inX)
-        val at = if (boundary > layout.getLineStart(line) && layout.getPrimaryHorizontal(boundary) > inX) {
-            boundary - 1
-        } else {
-            boundary
+        val lineEnd = layout.getLineEnd(line)
+        val rtl = layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
+        // Past the line's last character its edge is the line's own, not the next line's start
+        val edge = { i: Int ->
+            when {
+                i < lineEnd -> layout.getPrimaryHorizontal(i)
+                rtl -> layout.getLineLeft(line)
+                else -> layout.getLineRight(line)
+            }
         }
+        val at = listOf(boundary - 1, boundary).firstOrNull { c ->
+            c >= layout.getLineStart(line) && c < lineEnd &&
+                inX in minOf(edge(c), edge(c + 1))..maxOf(edge(c), edge(c + 1))
+        } ?: boundary
         val span = text.getSpans(at, at + 1, OriginalSpan::class.java)
             .firstOrNull { text.getSpanStart(it) <= at && at < text.getSpanEnd(it) } ?: return null
         return slot.chapter.chapterId to span.index

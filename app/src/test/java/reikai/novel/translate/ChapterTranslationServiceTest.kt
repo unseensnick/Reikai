@@ -11,12 +11,14 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.ValueSource
+import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.FakeNovelTranslationSettings
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
@@ -256,23 +258,19 @@ class ChapterTranslationServiceTest {
         engine.prompts shouldBe listOf(TranslationPrompt.TRANSLATE_TEXT, "Be terse.")
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["target", "prompt", "Retranslate", "glossary"])
-    fun `a change to a setting that decides a chapter's answers moves the settings version`(setting: String) = runTest {
-        val service = service()
-        runCurrent()
-        val before = service.settingsVersion()
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changes")
+    fun `a change moves a novel's settings version only when it decides that novel's answers`(change: Change) =
+        runTest {
+            val service = service()
+            runCurrent()
+            val before = service.settingsVersion(1)
 
-        when (setting) {
-            "target" -> preferences.targetLanguage().set("de")
-            "prompt" -> preferences.promptId().set("mine")
-            "Retranslate" -> service.retranslate(1)
-            else -> service.glossaryChanged()
+            change.apply(Changes(service, preferences, glossary))
+            runCurrent()
+
+            service.settingsVersion(1) shouldBe before + change.moves
         }
-        runCurrent()
-
-        service.settingsVersion() shouldBe before + 1
-    }
 
     @Test
     fun `an engine that reads no prompt is sent none`() = runTest {
@@ -301,5 +299,30 @@ class ChapterTranslationServiceTest {
     @Test
     fun `the chapter's name is translated with its text`() = runTest {
         translate().title shouldBe "EN Chapter"
+    }
+
+    class Changes(
+        val service: ChapterTranslationService,
+        val preferences: TranslationPreferences,
+        val glossary: FakeGlossaryRepository,
+    )
+
+    class Change(private val name: String, val moves: Long, val apply: suspend Changes.() -> Unit) {
+        override fun toString() = name
+    }
+
+    companion object {
+        private val term = GlossaryTerm("레온", "Leon")
+
+        @JvmStatic
+        fun changes() = listOf(
+            Change("the target language", 1) { preferences.targetLanguage().set("de") },
+            Change("the global prompt", 1) { preferences.promptId().set("mine") },
+            Change("Retranslate", 1) { service.retranslate(1) },
+            Change("a glossary term", 1) { glossary.put(StoredType.NOVELS, 1, term) },
+            Change("another novel's Retranslate", 0) { service.retranslate(2) },
+            Change("another novel's glossary term", 0) { glossary.put(StoredType.NOVELS, 2, term) },
+            Change("a manga's glossary term", 0) { glossary.put(StoredType.MANGA, 1, term) },
+        )
     }
 }

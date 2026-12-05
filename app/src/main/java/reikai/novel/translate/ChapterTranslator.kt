@@ -145,7 +145,8 @@ class ChapterTranslator(
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
         val stored = Stored(spec).also { it.load() }
-        val fresh = mutableMapOf<String, String>()
+        // By the session each chunk was sent in, so a clear drops what was answered before it and keeps what after
+        val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
             val missing = spec.units.filter { !stored.has(it) }
             var context = emptyList<String>()
@@ -153,21 +154,22 @@ class ChapterTranslator(
                 if (!wanted(job)) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
+                val session = storage.session()
                 val answered = Chunk(spec, chunk, context).send()
                     ?: return ChapterTranslationResult.Original(
                         ChapterTranslationResult.Reason.ENGINE_FAILED,
                         stored.byText(),
                     )
                 val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
-                stored.session.put(entries)
-                fresh += entries
+                session.put(entries)
+                fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
                 context = chunk.takeLast(CONTEXT_UNITS)
             }
             return ChapterTranslationResult.Translated(stored.byText())
         } finally {
-            if (fresh.isNotEmpty()) {
-                withContext(NonCancellable) { stored.session.write(spec.chapter, spec.to, fresh) }
+            withContext(NonCancellable) {
+                fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
         }
     }
@@ -256,7 +258,8 @@ class ChapterTranslator(
             // A spelling the glossary swapped in comes back as a name of its own, which would shadow the entry
             val names = (result as? TranslationResult.Success)?.names.orEmpty()
                 .filter { name -> spec.terms.none { it.target == name.source } }
-            if (spec.learnNames && names.isNotEmpty()) {
+            // More names than a request could hold is a model listing everything it saw, so none of them is a name
+            if (spec.learnNames && names.isNotEmpty() && names.size <= maxOf(MAX_NAMES, texts.size)) {
                 // Insert-if-absent, so a user's own entry and an earlier learned one are never changed
                 glossary.learn(
                     StoredType.NOVELS,
@@ -277,6 +280,7 @@ class ChapterTranslator(
         const val FALLBACK = ""
 
         private const val CONTEXT_UNITS = 3
+        private const val MAX_NAMES = 20
         private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
 
         /** A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. */

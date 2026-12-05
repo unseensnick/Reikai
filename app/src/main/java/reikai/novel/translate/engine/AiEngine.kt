@@ -79,9 +79,6 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     companion object {
         const val ID = 2L
 
-        // More than a chapter's worth of new names in one answer is a model listing everything it saw
-        private const val MAX_NAMES = 20
-
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
@@ -154,7 +151,6 @@ Also add "names" to the object: the proper names the strings contain (characters
                 }
             }.getOrDefault(emptyList())
                 .filter { it.source.length >= 2 && it.target.isNotEmpty() && it.source in joined }
-                .take(MAX_NAMES)
             return Answer(translations, names = names)
         }
     }

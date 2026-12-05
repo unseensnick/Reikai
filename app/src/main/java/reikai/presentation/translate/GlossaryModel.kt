@@ -118,8 +118,6 @@ class GlossaryModel(
     private fun write(block: suspend () -> Unit) {
         appScope.launch {
             block()
-            // Only a novel's chapters are translated, so only its terms change an answer
-            if (canRetranslate) translation.glossaryChanged()
             reload()
         }
     }

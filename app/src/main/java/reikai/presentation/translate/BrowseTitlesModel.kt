@@ -21,9 +21,9 @@ import tachiyomi.core.common.util.lang.withIOContext
 
 /**
  * The titles a per-source browse grid shows, translated for display: rows report their title as they come on screen,
- * and those reported within a moment go out as one batch, so a page costs one request. Every batch asks for each row
- * shown and not yet answered, so a row asked while a language model downloaded, or while the engine failed, is asked
- * again with the next; a model landing or a new target language sends one of its own.
+ * and those reported within a moment go out as one batch, so a page costs one request. A row left unanswered goes
+ * in the next batch too, once, so a passing failure costs one retry and a title the engine always fails is not paid
+ * for on every page; a language model landing or a new target language asks for every unanswered row again.
  */
 @AssistedInject
 class BrowseTitlesModel(
@@ -37,6 +37,7 @@ class BrowseTitlesModel(
 
     // Touched only on Main, where rows report and the batches run
     private val shown = mutableMapOf<String, String>()
+    private val tries = mutableMapOf<String, Int>()
     private var asking = false
     private var targetChanges = 0
     private var batch: Job? = null
@@ -46,16 +47,23 @@ class BrowseTitlesModel(
             translator.targetChanges.collect {
                 targetChanges++
                 titles.value = emptyMap()
-                ask()
+                askAgain()
             }
         }
-        viewModelScope.launch { translator.modelsReady.collect { ask() } }
+        viewModelScope.launch { translator.modelsReady.collect { askAgain() } }
     }
 
-    /** A row came on screen with [title]. */
+    /** A row came on screen with [title], or its title changed while it was. */
     fun shown(key: String, title: String) {
-        if (key in shown) return
+        if (shown[key] == title) return
         shown[key] = title
+        tries -= key
+        titles.update { it - key }
+        ask()
+    }
+
+    private fun askAgain() {
+        tries.clear()
         ask()
     }
 
@@ -67,12 +75,14 @@ class BrowseTitlesModel(
             while (asking) {
                 asking = false
                 delay(BATCH_WINDOW_MS)
-                // Read once a batch, not once a row
-                if (!translator.enabled) return@launch
+                // Once a batch, off Main: the first read builds the engines
+                if (!withIOContext { translator.enabled }) return@launch
                 // The latest first, so rows on screen are asked before older ones a failing engine left behind
-                val rows = shown.filterKeys { it !in titles.value }.entries.toList().takeLast(MAX_BATCH)
+                val rows = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
+                    .entries.toList().takeLast(MAX_BATCH)
                     .associate { it.key to it.value }
                 if (rows.isEmpty()) continue
+                rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
                 val target = targetChanges
                 val answers = withIOContext { translator.translate(rows.values, translator.languageOf(source)) }
                 // Asked in the language before, so its answers would stay in that one
@@ -95,5 +105,6 @@ class BrowseTitlesModel(
 
         // A few pages of rows, so a long run of failures never grows one request past an engine's limit
         const val MAX_BATCH = 60
+        const val MAX_TRIES = 2
     }
 }

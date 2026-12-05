@@ -1,5 +1,6 @@
 package reikai.domain.translate
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.library.StoredType
 
@@ -7,18 +8,22 @@ import reikai.domain.library.StoredType
 class FakeGlossaryRepository : GlossaryRepository {
     val stored = mutableMapOf<Pair<StoredType, Long>, List<GlossaryTerm>>()
 
+    override val userTermsChanged = MutableSharedFlow<Pair<StoredType, Long>>(extraBufferCapacity = 64)
+
     override suspend fun terms(type: StoredType, entryId: Long) = stored[type to entryId].orEmpty()
 
     override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
         stored[type to entryId] = terms(type, entryId).filter { it.source != term.source } + term
+        userTermsChanged.tryEmit(type to entryId)
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) =
         names.filter { name -> terms(type, entryId).none { it.source == name.source } }
-            .forEach { put(type, entryId, it.copy(learned = true)) }
+            .forEach { name -> stored[type to entryId] = terms(type, entryId) + name.copy(learned = true) }
 
     override suspend fun delete(type: StoredType, entryId: Long, source: String) {
         stored[type to entryId] = terms(type, entryId).filter { it.source != source }
+        userTermsChanged.tryEmit(type to entryId)
     }
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>) =

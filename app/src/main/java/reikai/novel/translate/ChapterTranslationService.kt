@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.Readiness
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -55,10 +57,15 @@ class ChapterTranslationService(
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
-    // A novel's own translation settings changed, which the open reader redraws for
-    private val novelChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    // A novel's own translation settings changed, by its id
+    private val novelChanged = MutableSharedFlow<Long>(extraBufferCapacity = CHANGES_BUFFER)
 
-    override val changes: Flow<Unit> = merge(
+    private val novelChanges: Flow<Long> = merge(
+        novelChanged,
+        glossary.userTermsChanged.filter { (type, _) -> type == StoredType.NOVELS }.map { (_, id) -> id },
+    )
+
+    private val globalChanges: Flow<Unit> = merge(
         preferences.translateNovels().changes().drop(1).map {},
         preferences.engineId().changes().drop(1).map {},
         preferences.targetLanguage().changes().drop(1).map {},
@@ -69,18 +76,17 @@ class ChapterTranslationService(
         preferences.promptId().changes().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
-        novelChanged,
     )
 
-    private val settingsVersion = AtomicLong()
+    /** Every setting that decides a chapter's answers, a novel's own included, which the open reader redraws for. */
+    override val changes: Flow<Unit> = merge(globalChanges, novelChanges.map {})
+
+    private val globalVersion = AtomicLong()
+    private val novelVersions = ConcurrentHashMap<Long, Long>()
 
     init {
-        appScope.launch { changes.collect { settingsVersion.incrementAndGet() } }
-    }
-
-    /** A user's own glossary term was added, changed or removed, which changes the answers of its novel's chapters. */
-    fun glossaryChanged() {
-        novelChanged.tryEmit(Unit)
+        appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
+        appScope.launch { novelChanges.collect { id -> novelVersions.merge(id, 1L, Long::plus) } }
     }
 
     /**
@@ -89,22 +95,22 @@ class ChapterTranslationService(
      */
     suspend fun retranslate(novelId: Long) {
         settings.renewEpoch(novelId)
-        novelChanged.tryEmit(Unit)
+        novelChanged.tryEmit(novelId)
     }
 
     /** [novelId]'s own prompt, null for the global one. */
     suspend fun setPrompt(novelId: Long, promptId: String?) {
         settings.setPrompt(novelId, promptId)
-        novelChanged.tryEmit(Unit)
+        novelChanged.tryEmit(novelId)
     }
 
     suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
         settings.setLearnNames(novelId, learn)
-        novelChanged.tryEmit(Unit)
+        novelChanged.tryEmit(novelId)
     }
 
-    /** Counts [changes], the one signal for a setting that decides a chapter's answers, for the queue's chunks. */
-    fun settingsVersion(): Long = settingsVersion.get()
+    /** Counts [changes] that reach [novelId]'s chapters, for the queue's chunks; another novel's own change does not. */
+    fun settingsVersion(novelId: Long): Long = globalVersion.get() + (novelVersions[novelId] ?: 0L)
 
     override suspend fun translate(
         chapter: NovelChapter,
@@ -225,6 +231,9 @@ class ChapterTranslationService(
 
         // Enough text to tell a language apart; a whole chapter only costs time
         private const val IDENTIFY_CHARS = 2_000
+
+        // Listeners only count changes, so a burst past the buffer loses nothing they need
+        private const val CHANGES_BUFFER = 64
 
         /** A source's language as the engines take it: a declared name made a code, none or several as `auto`. */
         fun engineLanguage(language: String): String = when (val code = language.toLangCode()) {

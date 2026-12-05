@@ -1,5 +1,6 @@
 package reikai.domain.translate
 
+import kotlinx.coroutines.flow.Flow
 import reikai.domain.library.StoredType
 
 /** Translated units by cache key, shared by every surface that translates. */
@@ -27,6 +28,9 @@ data class GlossaryTerm(
 }
 
 interface GlossaryRepository {
+    /** The entry whose own terms were put, deleted or carried in; a learned name changes no answer, so never sends. */
+    val userTermsChanged: Flow<Pair<StoredType, Long>>
+
     suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm>
 
     suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm)

@@ -75,7 +75,7 @@ class TranslationQueueTest {
     private inner class Specs : ChapterSpecs {
         var target = "en"
         var version = 0L
-        override fun settingsVersion() = version
+        override fun settingsVersion(task: TranslationTask) = version
         override suspend fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
                 task.novelId,
@@ -189,7 +189,7 @@ class TranslationQueueTest {
     fun `a run stopped at the time limit pauses the queue`() = runTest {
         val queue = queue()
 
-        queue.onRunStopped(atTimeLimit = true)
+        queue.onRunStopped(atTimeLimit = true, ran = true)
 
         paused.value shouldBe true
     }
@@ -259,6 +259,18 @@ class TranslationQueueTest {
         queue.enqueue(1, listOf(20L to 2L))
 
         jobStarts shouldBe 2
+    }
+
+    @ParameterizedTest(name = "run reached {0}: jobs started {1}")
+    @CsvSource("false, 2", "true, 1")
+    fun `a job that never reached its run lets the next enqueue start one`(ran: Boolean, starts: Int) = runTest {
+        val queue = queue()
+        queue.enqueue(1, listOf(10L to 1L))
+
+        queue.onRunStopped(atTimeLimit = false, ran = ran)
+        queue.enqueue(1, listOf(20L to 2L))
+
+        jobStarts shouldBe starts
     }
 
     @Test

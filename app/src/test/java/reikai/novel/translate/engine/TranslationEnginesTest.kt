@@ -137,18 +137,6 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `the AI engine keeps no more than twenty names from one answer`() = runTest {
-        preferences.aiPreset().set(AiPreset.OLLAMA.name)
-        val sources = (10..34).map { "가$it" }
-        val names = sources.joinToString(",") { """{"source":"$it","target":"Ga$it"}""" }
-        answers += 200 to chat("""{"translations":["A"],"names":[$names]}""")
-
-        val result = AiEngine(http(), preferences).translate(request(sources.joinToString(" ")).copy(learnNames = true))
-
-        (result as TranslationResult.Success).names.size shouldBe 20
-    }
-
-    @Test
     fun `a malformed names list costs the names, never the translations`() = runTest {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat("""{"translations":["A"],"names":"none"}""")

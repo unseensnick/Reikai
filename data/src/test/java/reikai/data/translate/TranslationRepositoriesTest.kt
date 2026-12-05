@@ -4,6 +4,8 @@ import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -60,6 +62,21 @@ class TranslationRepositoriesTest {
             GlossaryTerm("레온", "Leon", "character"),
             GlossaryTerm("미라", "Mira", "character", learned = true),
         )
+    }
+
+    @Test
+    fun `the user's own glossary edits announce the entry, a learned name does not`() = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        val announced = mutableListOf<Pair<StoredType, Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            glossary.userTermsChanged.collect { announced += it }
+        }
+
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("레온", "Leon"))
+        glossary.learn(StoredType.NOVELS, 1, listOf(GlossaryTerm("미라", "Mira")))
+        glossary.delete(StoredType.NOVELS, 1, "레온")
+
+        announced shouldBe listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L)
     }
 
     @Test

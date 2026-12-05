@@ -43,14 +43,16 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
             combine(queue.queued, queue.current) { queued, _ -> queued.size }
                 .collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it)) }
         }
+        var ran = false
         try {
             setForegroundSafely()
+            ran = true
             queue.run()
         } finally {
             updates.cancel()
             context.cancelNotification(Notifications.ID_TRANSLATION_PROGRESS)
             // Stopped by the system rather than finished or cancelled by the app: paused, so it holds no service
-            withContext(NonCancellable) { queue.onRunStopped(atTimeLimit = !runIsOver()) }
+            withContext(NonCancellable) { queue.onRunStopped(atTimeLimit = !runIsOver(), ran = ran) }
         }
         Result.success()
     }

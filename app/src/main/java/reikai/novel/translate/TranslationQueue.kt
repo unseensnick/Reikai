@@ -40,8 +40,8 @@ interface ChapterSpecs {
     /** The job [task] joins under the settings now, or null when the chapter has nothing to translate. */
     suspend fun specFor(task: TranslationTask): ChapterJobSpec?
 
-    /** Counts every change to a setting that decides a chapter's answers; a running chapter compares it per chunk. */
-    fun settingsVersion(): Long
+    /** Counts every change to a setting that decides [task]'s answers; a running chapter compares it per chunk. */
+    fun settingsVersion(task: TranslationTask): Long
 }
 
 /**
@@ -114,12 +114,13 @@ class TranslationQueue(
     }
 
     /**
-     * The foreground job's end, whether or not its run began: one stopped at the time limit pauses the queue, so it
-     * holds no service until asked, and the next enqueue starts a job again.
+     * The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked.
+     * A job that never reached [run] lets the next enqueue start one again; a run that ended has done so itself, and
+     * an enqueue since may already have started the next.
      */
-    suspend fun onRunStopped(atTimeLimit: Boolean) {
+    suspend fun onRunStopped(atTimeLimit: Boolean, ran: Boolean) {
         if (atTimeLimit) pause()
-        lock.withLock { runDue = false }
+        if (!ran) lock.withLock { runDue = false }
     }
 
     /** Translates tasks until none is runnable (the queue empty or paused); a second call while one runs returns. */
@@ -144,12 +145,12 @@ class TranslationQueue(
 
     private suspend fun translate(task: TranslationTask) {
         while (true) {
-            val settings = specs.settingsVersion()
+            val settings = specs.settingsVersion(task)
             val result = try {
                 val spec = specs.specFor(task) ?: break
                 val caller = TranslationCaller(canTranslate = true) {
                     !pausedFlag.value && queued.value.any { it.chapterId == task.chapterId } &&
-                        specs.settingsVersion() == settings
+                        specs.settingsVersion(task) == settings
                 }
                 translator.translate(spec, caller)
             } catch (e: CancellationException) {
@@ -162,7 +163,7 @@ class TranslationQueue(
             if (result !is Original || result.reason != Reason.STOPPED) break
             // Still in the queue at its place, so a resume picks the chapter up again
             if (pausedFlag.value) return
-            if (specs.settingsVersion() == settings) break
+            if (specs.settingsVersion(task) == settings) break
         }
         edit { tasks -= task.chapterId }
     }

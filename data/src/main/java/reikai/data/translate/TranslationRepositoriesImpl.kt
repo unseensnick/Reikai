@@ -7,6 +7,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
@@ -63,6 +64,8 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 
     private val queries = database.translationQueries
 
+    override val userTermsChanged = MutableSharedFlow<Pair<StoredType, Long>>(extraBufferCapacity = CHANGES_BUFFER)
+
     private val toTerm = { source: String, target: String, kind: String, origin: Long, locked: Long ->
         GlossaryTerm(source, target, kind, learned = origin == 1L, locked = locked == 1L)
     }
@@ -79,6 +82,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
             StoredType.MANGA -> queries.putMangaTerm(entryId, term.source, term.target, term.kind, origin, locked)
             StoredType.NOVELS -> queries.putNovelTerm(entryId, term.source, term.target, term.kind, origin, locked)
         }
+        userTermsChanged.tryEmit(type to entryId)
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) {
@@ -98,6 +102,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
             StoredType.MANGA -> queries.deleteMangaTerm(entryId, source)
             StoredType.NOVELS -> queries.deleteNovelTerm(entryId, source)
         }
+        userTermsChanged.tryEmit(type to entryId)
     }
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
@@ -116,6 +121,11 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
         database.transaction {
             carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
         }
+    }
+
+    private companion object {
+        // Listeners only count changes, so a burst past the buffer loses nothing they need
+        const val CHANGES_BUFFER = 64
     }
 }
 
