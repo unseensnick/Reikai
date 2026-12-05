@@ -44,6 +44,7 @@ import reikai.domain.manga.AdultContentChecker
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
+import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.asNovelCover
 import reikai.domain.novel.model.withCustomInfo
 import reikai.domain.novel.ownersOf
@@ -52,6 +53,9 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.EpubBook
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.PreparedChapters
+import reikai.novel.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -95,6 +99,17 @@ class NovelEpubExportWorker(
     @Inject private lateinit var securityPreferences: SecurityPreferences
 
     @Inject private lateinit var adultChecker: AdultContentChecker
+
+    @Inject private lateinit var preparedChapters: PreparedChapters
+
+    @Inject private lateinit var translation: ChapterTranslationService
+
+    private val mode by lazy {
+        EpubTextMode.entries.getOrElse(inputData.getInt(KEY_MODE, 0)) { EpubTextMode.ORIGINAL }
+    }
+
+    // Chapters a translated export put in as their original, which the finished notice counts
+    private var untranslated = 0
 
     private val exportIds = EpubExportIds(context)
 
@@ -176,6 +191,8 @@ class NovelEpubExportWorker(
                     context.pluralStringResource(MR.plurals.export_epub_failed_count, failed.size, failed.size)
                 else -> context.stringResource(MR.strings.export_epub_failed, failed.joinToString { it.title })
             },
+            untranslated.takeIf { it > 0 }
+                ?.let { context.pluralStringResource(MR.plurals.export_epub_untranslated, it, it) },
         )
         return if (written > 0 || failed.isEmpty()) Result.success() else Result.failure()
     }
@@ -201,13 +218,17 @@ class NovelEpubExportWorker(
             author = novel.author,
             description = novel.description,
             // A local novel's own language, else its source's; a local source's own is a placeholder.
-            language = bookLanguage(
-                entryLanguage(
-                    LocalNovelSource.isLocal(novel.source),
-                    localNovelLanguages.get(novel.url),
-                    sourceManager.langOf(novel.source),
-                ),
-            ),
+            language = if (mode == EpubTextMode.ORIGINAL) {
+                bookLanguage(
+                    entryLanguage(
+                        LocalNovelSource.isLocal(novel.source),
+                        localNovelLanguages.get(novel.url),
+                        sourceManager.langOf(novel.source),
+                    ),
+                )
+            } else {
+                translation.targetLanguage()
+            },
             genres = novel.genre.orEmpty(),
             identifier = "${EpubBook.REIKAI_IDENTIFIER_PREFIX}novel:${novel.source}:${novel.url}",
             cover = cover(novel),
@@ -218,7 +239,9 @@ class NovelEpubExportWorker(
             chapters = chosen.map { chapter ->
                 val sourceId = owners[chapter.novelId]?.source
                 ExportChapter(chapter.name, chapter.url, { imageRequests.localPicture(it, sourceId) }) {
-                    downloadedTexts.storedHtml(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
+                    val stored =
+                        downloadedTexts.storedHtml(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
+                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter) ?: stored.also { untranslated++ }
                 }
             },
         )
@@ -236,6 +259,22 @@ class NovelEpubExportWorker(
             (UniFile.fromUri(context, target) ?: throw IOException("No file")).writeBookOver(context, write)
         }
         return true
+    }
+
+    /**
+     * [chapter] translated as [mode] asks, joining its chapter's job so an export and the queue never pay twice; null
+     * when it was not, so it goes in as its original. Exported chapters are translated in order, for names to be learned.
+     */
+    private suspend fun translated(chapter: NovelChapter): String? {
+        val result = translation.translate(chapter, preparedChapters.of(chapter), mayTranslate = true) { !isStopped }
+        return when (result.status) {
+            is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
+                EpubTextMode.both(result.content.text, result.originals)
+            } else {
+                result.content.text
+            }
+            else -> null
+        }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */
@@ -261,6 +300,7 @@ class NovelEpubExportWorker(
         private const val KEY_FROM = "from"
         private const val KEY_FIRST_ID = "first_id"
         private const val KEY_LAST_ID = "last_id"
+        private const val KEY_MODE = "mode"
         private const val NO_RUN = -1L
 
         /**
@@ -274,6 +314,7 @@ class NovelEpubExportWorker(
             toFolder: Boolean,
             includePictures: Boolean,
             run: EpubRun? = null,
+            mode: EpubTextMode = EpubTextMode.ORIGINAL,
         ) {
             val request = OneTimeWorkRequestBuilder<NovelEpubExportWorker>()
                 .addTag(WORK_NAME)
@@ -288,6 +329,7 @@ class NovelEpubExportWorker(
                         KEY_FROM to (run?.position ?: 0),
                         KEY_FIRST_ID to (run?.firstId ?: NO_RUN),
                         KEY_LAST_ID to (run?.lastId ?: NO_RUN),
+                        KEY_MODE to mode.ordinal,
                     ),
                 )
                 .build()
@@ -337,10 +379,11 @@ class NovelEpubExportWorker(
             true
         }
 
-        private fun notifyResult(context: Context, title: String) {
+        private fun notifyResult(context: Context, title: String, text: String? = null) {
             context.notify(Notifications.ID_EPUB_EXPORT_RESULT, Notifications.CHANNEL_COMMON) {
                 setSmallIcon(MaterialSymbolsR.drawable.rounded_book)
                 setContentTitle(title)
+                if (text != null) setContentText(text)
                 setAutoCancel(true)
             }
         }

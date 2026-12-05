@@ -193,6 +193,7 @@ class NovelNoticeTitleHalf : NoticeTitleHalf {
                         CustomNovelInfo(novelId = id, title = DownloadNoticeTitleConformanceTest.MINE)
                 },
                 sourceContacts = realTimeSourceContacts(),
+                chapterSaved = { _, _, _ -> },
             )
             val notifier = NovelDownloadNotifier(context, securityPreferences)
             manager.downloadChapters(listOf(chapter))

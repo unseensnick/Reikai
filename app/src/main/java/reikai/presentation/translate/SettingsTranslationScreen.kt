@@ -98,6 +98,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_translation_engine),
                     subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
                 ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = prefs.translateDownloads(),
+                    title = stringResource(MR.strings.pref_translate_downloads),
+                    subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = prefs.targetLanguage(),
                     entries = languages,

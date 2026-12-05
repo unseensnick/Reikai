@@ -178,6 +178,7 @@ class NovelTitleRenameHalf : TitleRenameHalf {
             sourceTitles = mockk { coEvery { otherNovelTitles(setOf("src"), 1L) } returns otherTitles },
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = realTimeSourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
 
         val _ = manager.renameNovel(novel, newTitle) { true }

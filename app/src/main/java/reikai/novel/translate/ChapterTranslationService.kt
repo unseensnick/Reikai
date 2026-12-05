@@ -123,8 +123,8 @@ class ChapterTranslationService(
         val shown = result is ChapterTranslationResult.Translated ||
             (result as ChapterTranslationResult.Original).reason == ChapterTranslationResult.Reason.NOT_ASKED
         if (!shown || result.translations.isEmpty()) return Translation(prepared, status)
-        val html = plan.segments.rebuild(result.translations, plan.spec.to).html
-        return Translation(NovelChapterContent(html, isPlainText = false), status)
+        val rebuilt = plan.segments.rebuild(result.translations, plan.spec.to)
+        return Translation(NovelChapterContent(rebuilt.html, isPlainText = false), status, rebuilt.originals)
     }
 
     /** What translating [chapter] would join, or why it is not translated. */
@@ -136,10 +136,8 @@ class ChapterTranslationService(
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
-        // The novel's own switch over the global one, shared by a merged series' members
         val own = NovelTranslation.ofFlags(novel.viewerFlags)
-        val wanted = own ?: preferences.translateNovels().get()
-        if (!wanted) return Planned.Skip(TranslationStatus.Off)
+        if (!translates(novel.viewerFlags)) return Planned.Skip(TranslationStatus.Off)
         val engine =
             engines.selected() ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         val isLocal = LocalNovelSource.isLocal(novel.source)
@@ -199,7 +197,12 @@ class ChapterTranslationService(
                 AUTO
         }
 
-    private fun targetLanguage() = preferences.targetLanguage().get().ifBlank { Locale.getDefault().language }
+    override fun translates(viewerFlags: Long): Boolean =
+        NovelTranslation.ofFlags(viewerFlags) ?: preferences.translateNovels().get()
+
+    override val hasEngine: Boolean get() = engines.selected() != null
+
+    fun targetLanguage(): String = preferences.targetLanguage().get().ifBlank { Locale.getDefault().language }
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 

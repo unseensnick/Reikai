@@ -204,6 +204,7 @@ class ParallelSourceLimitConformanceTest {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = testScheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
         manager.downloadChapters(chapters)
         val drain = launch { manager.runQueue(onProgress = {}, onError = { _, _, _, _ -> }) }

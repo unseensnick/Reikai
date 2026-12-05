@@ -2284,6 +2284,12 @@
     <string name="translations_cleared">Translations cleared</string>
     <string name="action_glossary">Glossary</string>
     <string name="action_translation">Translation</string>
+    <string name="export_epub_text">Text</string>
+    <string name="export_epub_text_original">Original</string>
+    <string name="export_epub_text_translated">Translated</string>
+    <string name="export_epub_text_both">Both</string>
+    <string name="pref_translate_downloads">Translate downloaded chapters</string>
+    <string name="pref_translate_downloads_summary">Downloads of a translated novel open translated</string>
     <string name="translation_for_novel">For this novel</string>
     <string name="pref_translation_prompt">Prompt</string>
     <string name="pref_translation_prompts">Saved prompts</string>

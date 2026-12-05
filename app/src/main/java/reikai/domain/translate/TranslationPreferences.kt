@@ -31,6 +31,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** How many units one request carries. */
     fun chunkSize() = preferenceStore.getInt("translation_chunk_size", 20)
 
+    /** Queue each downloaded chapter of a novel set to translate, so it opens translated. */
+    fun translateDownloads() = preferenceStore.getBoolean("translation_downloads", false)
+
     /** Whether the background queue is paused; app state, not a setting. */
     fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
 

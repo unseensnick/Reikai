@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import reikai.novel.export.EpubTextMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -36,10 +37,11 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun NovelExportDialog(
     dialog: NovelDetailsDialog.ExportEpub,
     onDownloadMissing: () -> Unit,
-    onExport: (includePictures: Boolean, from: Int, to: Int) -> Unit,
+    onExport: (includePictures: Boolean, from: Int, to: Int, mode: EpubTextMode) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     var pictures by rememberSaveable { mutableStateOf(true) }
+    var mode by rememberSaveable { mutableStateOf(EpubTextMode.ORIGINAL) }
     var wholeBook by rememberSaveable { mutableStateOf(true) }
     var from by rememberSaveable { mutableStateOf("1") }
     var to by rememberSaveable(dialog.onDevice) { mutableStateOf(dialog.onDevice?.toString().orEmpty()) }
@@ -68,6 +70,22 @@ fun NovelExportDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(MR.strings.export_epub_pictures), modifier = Modifier.weight(1f))
                         Switch(checked = pictures, onCheckedChange = { pictures = it })
+                    }
+                    if (dialog.translates) {
+                        Text(stringResource(MR.strings.export_epub_text), style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                            listOf(
+                                EpubTextMode.ORIGINAL to MR.strings.export_epub_text_original,
+                                EpubTextMode.TRANSLATED to MR.strings.export_epub_text_translated,
+                                EpubTextMode.BOTH to MR.strings.export_epub_text_both,
+                            ).forEach { (option, label) ->
+                                FilterChip(
+                                    selected = mode == option,
+                                    onClick = { mode = option },
+                                    label = { Text(stringResource(label)) },
+                                )
+                            }
+                        }
                     }
                     Text(stringResource(MR.strings.chapters), style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
@@ -103,7 +121,7 @@ fun NovelExportDialog(
             TextButton(
                 onClick = {
                     val (first, last) = if (wholeBook) 0 to 0 else range
-                    onExport(pictures, first, last)
+                    onExport(pictures, first, last, mode.takeIf { dialog.translates } ?: EpubTextMode.ORIGINAL)
                 },
                 enabled = onDevice != null && onDevice > 0 && rangeValid,
             ) {

@@ -150,6 +150,7 @@ import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
 import reikai.novel.download.toDownloadState
 import reikai.novel.export.EpubRun
+import reikai.novel.export.EpubTextMode
 import reikai.novel.export.NovelEpubExportWorker
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.RunSources
@@ -157,6 +158,7 @@ import reikai.novel.install.unreachable
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.NovelChapterTranslation
 import reikai.presentation.browse.AddFavoriteResult
 import reikai.presentation.browse.DuplicatePrompt
 import reikai.presentation.details.AddToLibraryOffer
@@ -251,6 +253,7 @@ class NovelDetailsViewModel(
     private val autoBindTrackers: AutoBindTrackers,
     private val downloadedTexts: NovelDownloadedTexts,
     private val sourceContacts: SourceContacts,
+    private val translation: NovelChapterTranslation,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -1695,7 +1698,15 @@ class NovelDetailsViewModel(
     /** The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book. */
     fun showExportDialog() {
         val loaded = state.value as? NovelDetailsState.Loaded ?: return
-        showDialog(NovelDetailsDialog.ExportEpub(onDevice = null, total = 0, missing = emptyList()))
+        showDialog(
+            NovelDetailsDialog.ExportEpub(
+                onDevice = null,
+                total = 0,
+                missing = emptyList(),
+                // A translated book needs an engine and a novel set to translate, or every chapter stays as it is
+                translates = translation.hasEngine && translation.translates(loaded.novel.viewerFlags),
+            ),
+        )
         viewModelScope.launchIO {
             val scope = downloadedTexts.chaptersOf(loaded.novel.id, sourceScoped = false)
             exportCounted = scope.onDisk.map { it.id }
@@ -1732,10 +1743,10 @@ class NovelDetailsViewModel(
      * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
      * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
      */
-    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?) {
+    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) {
         dismissDialog()
         appScope.launchIO {
-            NovelEpubExportWorker.start(context, listOf(novelId), target, toFolder = false, includePictures, run)
+            NovelEpubExportWorker.start(context, listOf(novelId), target, toFolder = false, includePictures, run, mode)
         }
     }
 
@@ -1949,7 +1960,12 @@ sealed interface NovelDetailsDialog {
     ) : NovelDetailsDialog
 
     /** [onDevice] is null until the chapters on the device are counted. */
-    data class ExportEpub(val onDevice: Int?, val total: Int, val missing: List<NovelChapter>) : NovelDetailsDialog
+    data class ExportEpub(
+        val onDevice: Int?,
+        val total: Int,
+        val missing: List<NovelChapter>,
+        val translates: Boolean = false,
+    ) : NovelDetailsDialog
 
     data class ClearDownloads(val target: ClearDownloadsTarget) : NovelDetailsDialog
     data class RemoveFromLibrary(val removal: DetailsRemoval) : NovelDetailsDialog

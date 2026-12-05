@@ -167,6 +167,7 @@ class NovelDownloadManagerDrainTest {
             sourceTitles = mockk { coEvery { otherNovelTitles(any(), any()) } returns emptyList() },
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = contacts,
+            chapterSaved = { _, _, _ -> },
         )
     }
 

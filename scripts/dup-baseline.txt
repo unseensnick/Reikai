@@ -93,8 +93,10 @@ app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/no
 app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	b6209dcf8a65ef21
 app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	f9b7c46a24f662d8
 app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2c29e37627a0b44e
+app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	af41b8070e407a68
 app/src/main/java/exh/md/MangaDexSyncWorker.kt	app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	b6209dcf8a65ef21
 app/src/main/java/exh/md/MangaDexSyncWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2c29e37627a0b44e
+app/src/main/java/exh/md/MangaDexSyncWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	af41b8070e407a68
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	64ea0f137ea77c7e
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	7c09e819292482f9
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	abfb0aee4c193079
@@ -107,8 +109,8 @@ app/src/main/java/reikai/data/local/CombineLocalVolumes.kt	app/src/main/java/rei
 app/src/main/java/reikai/data/local/CombineLocalVolumes.kt	app/src/main/java/reikai/presentation/stats/StatsLibrary.kt	a59d9dd94fc6eeca
 app/src/main/java/reikai/data/local/LocalImport.kt	app/src/main/java/reikai/presentation/stats/StatsLibrary.kt	0cc11220938e45ab
 app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2ec218252f58acee
-app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	a22d3ead731f9d1c
-app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	a22d3ead731f9d1c
+app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	55f2315bafdcdcc2
+app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	2ec218252f58acee
 app/src/main/java/reikai/domain/library/updateerror/LibraryUpdateErrorInteractors.kt	app/src/main/java/reikai/domain/novel/updateerror/NovelUpdateErrorInteractors.kt	2f49a3018a725c47
 app/src/main/java/reikai/domain/manga/MangaChapterSettings.kt	app/src/main/java/reikai/domain/novel/NovelChapterSettings.kt	300b40388ffade53
 app/src/main/java/reikai/domain/manga/MangaGroupStitcher.kt	app/src/main/java/reikai/domain/novel/NovelGroupStitcher.kt	dc46ce2e4834625c

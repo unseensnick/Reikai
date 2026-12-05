@@ -385,6 +385,7 @@ class SourcePaceConformanceTest {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = contacts,
+            chapterSaved = { _, _, _ -> },
         )
         val scope = this
         // A pause stops the worker, and stopping the worker cancels the drain it runs.

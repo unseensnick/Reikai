@@ -1,0 +1,100 @@
+package reikai.presentation.translate
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
+import reikai.domain.library.ContentType
+import reikai.domain.library.includes
+import reikai.novel.translate.TranslationQueue
+import reikai.presentation.components.LocalShownContent
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
+
+/** The background translation queue as the downloads screen shows it: how many chapters wait, and whether it runs. */
+data class TranslationQueueView(val left: Int, val paused: Boolean)
+
+@Inject
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
+class TranslationQueueModel(
+    private val queue: TranslationQueue,
+    @AppCoroutineScope private val appScope: CoroutineScope,
+) : ViewModel() {
+
+    val view: StateFlow<TranslationQueueView> = combine(queue.queued, queue.paused) { queued, paused ->
+        TranslationQueueView(queued.size, paused)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), TranslationQueueView(0, false))
+
+    fun pause() = queue.pause()
+
+    fun resume() {
+        appScope.launch { queue.resume() }
+    }
+
+    fun clear() {
+        appScope.launch { queue.clear() }
+    }
+
+    private companion object {
+        const val STOP_MILLIS = 5_000L
+    }
+}
+
+/**
+ * Chapters waiting to be translated after their download, with Pause or Resume and Clear; novels only, since a manga
+ * chapter has no text, and drawn only while the queue holds something.
+ */
+@Composable
+fun TranslationQueueSection(modifier: Modifier = Modifier) {
+    if (!LocalShownContent.current.includes(ContentType.NOVELS)) return
+    val model = metroViewModel<TranslationQueueModel>()
+    val view by model.view.collectAsStateWithLifecycle()
+    if (view.left == 0) return
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(MR.strings.translation_queue_running), style = MaterialTheme.typography.titleSmall)
+            Text(
+                pluralStringResource(MR.plurals.translation_queue_left, view.left, view.left),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (view.paused) {
+            TextButton(onClick = model::resume) { Text(stringResource(MR.strings.action_resume)) }
+        } else {
+            TextButton(onClick = model::pause) { Text(stringResource(MR.strings.action_pause)) }
+        }
+        TextButton(onClick = model::clear) { Text(stringResource(MR.strings.action_clear)) }
+    }
+}

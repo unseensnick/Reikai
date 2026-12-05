@@ -97,6 +97,7 @@ class NovelDownloadManager(
     private val sourceTitles: SourceTitlesRepository,
     private val getEntryCustomInfo: GetEntryCustomInfo,
     private val sourceContacts: SourceContacts,
+    private val chapterSaved: NovelChapterSaved,
 ) {
 
     private val store = NovelDownloadStore(context, chapterRepo)
@@ -645,6 +646,9 @@ class NovelDownloadManager(
         // A dropped row is already out of the queue and the store, and neither finished nor failed.
         if (ok && !dropped) {
             completions.record(next.novelId)
+            // Never fails the download it follows: the chapter is saved, and only its translation is lost
+            runCatchingCancellable { chapterSaved.saved(next.novelId, next.chapterId, chapter.sourceOrder) }
+                .onFailure { logcat(LogPriority.WARN, it) { "Queueing a downloaded chapter's translation failed" } }
             // Together, or the launch restore could land between them and bring the finished row back.
             synchronized(storeLock) {
                 _queueState.update { q -> q.filter { it.chapterId != next.chapterId } }
@@ -728,4 +732,9 @@ class NovelDownloadManager(
         /** How often a drain paused for the network checks it again. */
         private const val NETWORK_RECHECK_MS = 5_000L
     }
+}
+
+/** Told of each chapter a download saved, for work that follows a download without being part of it. */
+fun interface NovelChapterSaved {
+    suspend fun saved(novelId: Long, chapterId: Long, sourceOrder: Long)
 }

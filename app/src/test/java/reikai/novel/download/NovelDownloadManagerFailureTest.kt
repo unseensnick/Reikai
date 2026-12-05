@@ -173,6 +173,7 @@ class NovelDownloadManagerFailureTest {
                 coEvery { await(EntryId.Novel(3L)) } returns null
             },
             sourceContacts = scheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
     }
 

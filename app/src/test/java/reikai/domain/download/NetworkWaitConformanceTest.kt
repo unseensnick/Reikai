@@ -255,6 +255,7 @@ class NovelNetworkWaitHalf : NetworkWaitHalf {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = test.testScheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
         manager.downloadChapters(listOf(chapter))
         // The worker's part, which WorkManager would run.

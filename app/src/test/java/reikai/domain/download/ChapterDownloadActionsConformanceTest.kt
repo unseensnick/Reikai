@@ -453,6 +453,7 @@ class NovelDownloadActionsHalf : DownloadActionsHalf {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = scheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         ),
     ).also { spy ->
         every { spy.deleteChapters(any()) } answers { deleted += firstArg<List<NovelChapter>>().map { it.id } }

@@ -2,6 +2,8 @@ package reikai.novel.translate
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -12,12 +14,18 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.novel.NovelRepository
+import reikai.domain.novel.model.Novel
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
+import reikai.presentation.recents.EmittingPreferenceStore
 
 /** The background queue over the real chapter job, with a fake engine, cache, folder and saved queue. */
 class TranslationQueueTest {
@@ -219,5 +227,25 @@ class TranslationQueueTest {
 
         (second to queue.queued.value.size) shouldBe (0 to 1)
         engine.requests.shouldBeEmpty()
+    }
+
+    @ParameterizedTest(name = "setting {0}, novel translated {1}: queued {2}")
+    @CsvSource("true, true, true", "true, false, false", "false, true, false")
+    fun `a downloaded chapter is queued only with the setting on and its novel translated`(
+        setting: Boolean,
+        translated: Boolean,
+        queued: Boolean,
+    ) = runTest {
+        paused.value = true
+        val queue = queue()
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { translateDownloads().set(setting) }
+        val translation = object : NovelChapterTranslation by NovelChapterTranslation.Off {
+            override fun translates(viewerFlags: Long) = translated
+        }
+        val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns Novel.create().copy(id = 1L) }
+
+        PretranslateDownloads(preferences, novels, queue, translation).saved(1L, 10L, 0L)
+
+        queue.queued.value.map { it.chapterId } shouldBe listOfNotNull(10L.takeIf { queued })
     }
 }

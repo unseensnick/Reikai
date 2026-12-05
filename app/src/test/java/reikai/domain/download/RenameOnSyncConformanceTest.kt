@@ -216,6 +216,7 @@ class RenameOnSyncConformanceTest {
                 sourceTitles = mockk(),
                 getEntryCustomInfo = mockk(),
                 sourceContacts = realTimeSourceContacts(),
+                chapterSaved = { _, _, _ -> },
             )
 
             private suspend fun sync(database: Database, name: String, downloads: NovelDownloadManager) {

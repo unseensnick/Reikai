@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.ui.download
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ import reikai.presentation.download.DownloadQueueSortSheet
 import reikai.presentation.download.EntryDownloadCardList
 import reikai.presentation.download.EntryDownloadQueueViewModel
 import reikai.presentation.download.EntryDownloadSeriesSheet
+import reikai.presentation.translate.TranslationQueueSection
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -160,23 +166,33 @@ fun DownloadQueueScreen() {
             )
         },
     ) { contentPadding ->
-        // RK --> one shared card list for every queued series, manga and novels together
-        if (!hasQueue) {
-            EmptyScreen(
-                stringRes = MR.strings.information_no_downloads,
-                modifier = Modifier.padding(contentPadding),
+        // RK --> one shared card list for every queued series, manga and novels together, under the chapters
+        // waiting to be translated after their download
+        val layoutDirection = LocalLayoutDirection.current
+        Column(Modifier.padding(top = contentPadding.calculateTopPadding())) {
+            TranslationQueueSection()
+            val listPadding = PaddingValues(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                bottom = contentPadding.calculateBottomPadding(),
             )
-        } else {
-            EntryDownloadCardList(
-                items = state.cards,
-                showTypeBadge = state.showTypeBadge,
-                onReorder = screenModel::reorder,
-                onCancel = screenModel::cancel,
-                onOpen = screenModel::openSeries,
-                contentPadding = contentPadding,
-                // Feed the FAB-collapse-on-scroll connection.
-                modifier = Modifier.nestedScroll(nestedScrollConnection),
-            )
+            if (!hasQueue) {
+                EmptyScreen(
+                    stringRes = MR.strings.information_no_downloads,
+                    modifier = Modifier.padding(listPadding),
+                )
+            } else {
+                EntryDownloadCardList(
+                    items = state.cards,
+                    showTypeBadge = state.showTypeBadge,
+                    onReorder = screenModel::reorder,
+                    onCancel = screenModel::cancel,
+                    onOpen = screenModel::openSeries,
+                    contentPadding = listPadding,
+                    // Feed the FAB-collapse-on-scroll connection.
+                    modifier = Modifier.nestedScroll(nestedScrollConnection),
+                )
+            }
         }
 
         sheet?.let { opened ->

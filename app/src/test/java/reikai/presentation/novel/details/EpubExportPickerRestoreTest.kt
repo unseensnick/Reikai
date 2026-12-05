@@ -15,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.novel.export.EpubRun
+import reikai.novel.export.EpubTextMode
 
 /** The system picker's answer reaching a page rebuilt after the process died still exports the chapters picked before. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,23 +42,29 @@ class EpubExportPickerRestoreTest {
     }
 
     @Test
-    fun `an answer reaching a restored page exports the chapters picked before`() {
+    fun `an answer reaching a restored page exports the chapters and text picked before`() {
         val restoration = StateRestorationTester(compose)
         val exports = mutableListOf<Export>()
-        var start: ((Boolean, EpubRun?, String) -> Unit)? = null
+        var start: ((Boolean, EpubRun?, EpubTextMode, String) -> Unit)? = null
         restoration.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-                start = rememberEpubExport { target, pictures, run -> exports += Export(target, pictures, run) }
+                start =
+                    rememberEpubExport { target, pictures, run, mode -> exports += Export(target, pictures, run, mode) }
             }
         }
-        compose.runOnIdle { start!!(true, EpubRun(2, 21L, 30L), "Series.epub") }
+        compose.runOnIdle { start!!(true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, "Series.epub") }
 
         restoration.emulateSavedInstanceStateRestore()
         val target = Uri.parse("content://documents/Series.epub")
         compose.runOnIdle { registry.dispatchResult(launched.single(), target) }
 
-        exports shouldBe listOf(Export(target, includePictures = true, run = EpubRun(2, 21L, 30L)))
+        exports shouldBe listOf(Export(target, includePictures = true, run = EpubRun(2, 21L, 30L), EpubTextMode.BOTH))
     }
 
-    private data class Export(val target: Uri, val includePictures: Boolean, val run: EpubRun?)
+    private data class Export(
+        val target: Uri,
+        val includePictures: Boolean,
+        val run: EpubRun?,
+        val mode: EpubTextMode,
+    )
 }

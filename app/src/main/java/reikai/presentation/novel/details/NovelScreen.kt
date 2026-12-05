@@ -41,6 +41,7 @@ import reikai.domain.novel.model.withCustomInfo
 import reikai.domain.source.SourceKey
 import reikai.navigation.ReaderReturn
 import reikai.novel.export.EpubRun
+import reikai.novel.export.EpubTextMode
 import reikai.novel.export.epubFileName
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSettings
@@ -200,11 +201,11 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             adapter,
             viewModel::dismissDialog,
         )
-        NovelDetailsDialogs(s, viewModel) { pictures, from, to ->
+        NovelDetailsDialogs(s, viewModel) { pictures, from, to, mode ->
             val run = viewModel.exportRun(from, to)
             // A range past what the dialog counted is never widened to every chapter.
             if (from >= 1 && run == null) return@NovelDetailsDialogs
-            exportEpub(pictures, run, epubFileName(s.novel.title))
+            exportEpub(pictures, run, mode, epubFileName(s.novel.title))
         }
     }
 }
@@ -215,25 +216,27 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
  */
 @Composable
 internal fun rememberEpubExport(
-    export: (target: Uri, includePictures: Boolean, run: EpubRun?) -> Unit,
-): (includePictures: Boolean, run: EpubRun?, fileName: String) -> Unit {
+    export: (target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) -> Unit,
+): (includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, fileName: String) -> Unit {
     val context = LocalContext.current
-    // Pictures, then the run's position and its end chapters' ids, a position of 0 exporting every chapter.
+    // Pictures, then the run's position and its end chapters' ids, a position of 0 exporting every chapter, then the
+    // text mode.
     var exportChoice by rememberSaveable { mutableStateOf(longArrayOf()) }
     val saveEpub = remember { ActivityResultContracts.CreateDocument(LocalImport.EPUB_TYPE) }
     val epubSaver = rememberLauncherForActivityResult(saveEpub) { uri ->
         val choice = exportChoice
-        if (uri != null && choice.size == 4) {
+        if (uri != null && choice.size == 5) {
             val run = choice[1].takeIf { it > 0 }?.let { EpubRun(it.toInt(), choice[2], choice[3]) }
-            export(uri, choice[0] == 1L, run)
+            export(uri, choice[0] == 1L, run, EpubTextMode.entries[choice[4].toInt()])
         }
     }
-    return { pictures, run, fileName ->
+    return { pictures, run, mode, fileName ->
         exportChoice = longArrayOf(
             if (pictures) 1L else 0L,
             run?.position?.toLong() ?: 0L,
             run?.firstId ?: 0L,
             run?.lastId ?: 0L,
+            mode.ordinal.toLong(),
         )
         epubSaver.launchOrToast(context, fileName)
     }
@@ -245,7 +248,7 @@ internal fun rememberEpubExport(
 private fun NovelDetailsDialogs(
     state: NovelDetailsState.Loaded,
     viewModel: NovelDetailsViewModel,
-    onExport: (includePictures: Boolean, from: Int, to: Int) -> Unit,
+    onExport: (includePictures: Boolean, from: Int, to: Int, mode: EpubTextMode) -> Unit,
 ) {
     val navigator = LocalNavigator.current
     when (val dialog = state.dialog) {

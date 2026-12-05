@@ -204,6 +204,7 @@ class NovelDownloadManagerEnqueueTest {
             sourceTitles = mockk { coEvery { otherNovelTitles(any(), any()) } returns emptyList() },
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = io.scheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
     }
 

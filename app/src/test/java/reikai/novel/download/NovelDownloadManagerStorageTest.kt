@@ -98,6 +98,7 @@ class NovelDownloadManagerStorageTest {
         sourceTitles = mockk(),
         getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
         sourceContacts = scheduler.sourceContacts(),
+        chapterSaved = { _, _, _ -> },
     )
 
     @BeforeEach

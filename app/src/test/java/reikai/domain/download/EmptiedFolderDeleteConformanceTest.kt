@@ -334,6 +334,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 },
                 getEntryCustomInfo = mockk(),
                 sourceContacts = realTimeSourceContacts(),
+                chapterSaved = { _, _, _ -> },
             )
         }
     }

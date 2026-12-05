@@ -67,6 +67,12 @@ interface NovelChapterTranslation {
     /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
     val readAheadIsFree: Boolean
 
+    /** Whether a novel with [viewerFlags] is translated: its own switch over the global one, shared by a merged series. */
+    fun translates(viewerFlags: Long): Boolean
+
+    /** Whether an engine is picked and set up, so a translated export or download has something to run on. */
+    val hasEngine: Boolean
+
     /**
      * [prepared] translated as the settings ask for [chapter], or as it is with why not. [mayTranslate] false
      * makes no engine call and serves what is stored; [wanted] turning false stops the chapter's job.
@@ -78,12 +84,20 @@ interface NovelChapterTranslation {
         wanted: () -> Boolean,
     ): Translation
 
-    data class Translation(val content: NovelChapterContent, val status: TranslationStatus)
+    /** [originals]`[N]` is the markup a stretch marked `data-rk-src="N"` in [content] was translated from. */
+    data class Translation(
+        val content: NovelChapterContent,
+        val status: TranslationStatus,
+        val originals: List<String> = emptyList(),
+    )
 
     /** Translation that never translates, for a reader built without it. */
     object Off : NovelChapterTranslation {
         override val changes: Flow<Unit> = emptyFlow()
         override val readAheadIsFree = true
+        override val hasEngine = false
+
+        override fun translates(viewerFlags: Long) = false
 
         override suspend fun translate(
             chapter: NovelChapter,

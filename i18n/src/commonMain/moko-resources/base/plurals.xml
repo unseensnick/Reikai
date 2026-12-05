@@ -309,6 +309,10 @@
         <item quantity="one">%d chapter left</item>
         <item quantity="other">%d chapters left</item>
     </plurals>
+    <plurals name="export_epub_untranslated">
+        <item quantity="one">%d chapter could not be translated and is in its original</item>
+        <item quantity="other">%d chapters could not be translated and are in their original</item>
+    </plurals>
     <plurals name="translation_models_downloaded">
         <item quantity="one">%d language on this device</item>
         <item quantity="other">%d languages on this device</item>

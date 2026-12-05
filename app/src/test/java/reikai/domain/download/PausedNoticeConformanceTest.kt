@@ -370,6 +370,7 @@ class NovelPausedNoticeHalf : PausedNoticeHalf {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = test.testScheduler.sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
         manager.downloadChapters(listOf(chapter))
     }

@@ -194,6 +194,7 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
             sourceTitles = mockk(),
             getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
             sourceContacts = checkNotNull(currentCoroutineContext()[TestCoroutineScheduler]).sourceContacts(),
+            chapterSaved = { _, _, _ -> },
         )
 
         restubDefaultDispatcher()

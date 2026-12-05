@@ -298,6 +298,7 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
                 sourceTitles = mockk { coEvery { otherNovelTitles(any(), any()) } returns emptyList() },
                 getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
                 sourceContacts = test.testScheduler.sourceContacts(),
+                chapterSaved = { _, _, _ -> },
             )
             manager.downloadChapters(chapters)
             val drain = if (pause == EmptiedPausedQueueConformanceTest.Pause.USER) {
