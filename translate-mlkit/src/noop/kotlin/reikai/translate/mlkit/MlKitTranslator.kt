@@ -1,0 +1,22 @@
+package reikai.translate.mlkit
+
+import kotlinx.coroutines.CoroutineScope
+
+/** A FOSS build's stand-in: no Google code, so nothing translates on the device and no language is identified. */
+@Suppress("UNUSED_PARAMETER")
+class MlKitTranslator(scope: CoroutineScope) {
+
+    val included = false
+
+    fun supports(language: String): Boolean = false
+
+    suspend fun downloaded(): Set<String> = emptySet()
+
+    suspend fun download(language: String, wifiOnly: Boolean): Unit = error("Not in this build")
+
+    suspend fun delete(language: String) = Unit
+
+    suspend fun translate(texts: List<String>, from: String, to: String): List<String> = error("Not in this build")
+
+    suspend fun identify(text: String): String? = null
+}

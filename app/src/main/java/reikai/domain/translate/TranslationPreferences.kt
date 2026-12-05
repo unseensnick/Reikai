@@ -18,7 +18,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate novels not in your language; off by default, so nothing is translated until asked. */
     fun translateNovels() = preferenceStore.getBoolean("translation_novels_enabled", false)
 
-    /** The engine in use, by its id; none until one is picked. */
+    /** The engine in use, by its id; none picked means ML Kit where the build carries it, else none. */
     fun engineId() = preferenceStore.getLong("translation_engine_id", NO_ENGINE)
 
     /** Blank means the device's language. */
@@ -29,6 +29,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Whether the background queue is paused; app state, not a setting. */
     fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
+
+    /** ML Kit fetches a language's model only on Wi-Fi. */
+    fun mlKitWifiOnly() = preferenceStore.getBoolean("translation_mlkit_wifi_only", false)
 
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)

@@ -10,6 +10,9 @@ interface BuildConfig {
 
     // RK: link the in-app docs to the nightly docs under /preview/ instead of the stable ones
     val previewDocs: Boolean
+
+    // RK: Google's on-device translation, left out of FOSS builds
+    val includeMlKit: Boolean
 }
 
 private enum class Distribution {
@@ -39,6 +42,9 @@ val Project.Config: BuildConfig get() = object : BuildConfig {
 
     // RK: no distribution default, because our nightly and stable are both GITHUB and differ only here
     override val previewDocs: Boolean = project.flag("preview-docs") ?: false
+
+    // RK: on by default except for FOSS, which ships no Google code
+    override val includeMlKit: Boolean = project.flag("include-mlkit") ?: (distribution != Distribution.FOSS)
 }
 
 private val distributionNames = Distribution.entries.joinToString { it.name.lowercase() }

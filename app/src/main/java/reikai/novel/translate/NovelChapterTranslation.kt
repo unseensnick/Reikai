@@ -27,13 +27,31 @@ sealed interface TranslationStatus {
 
         /** Translation is on but no engine is set up. */
         NO_ENGINE,
+
+        /** The engine's model for a language is being fetched; the chapter is translated once it lands. */
+        DOWNLOADING,
+
+        /** The engine cannot translate between these two languages. */
+        UNSUPPORTED_LANGUAGE,
     }
 }
 
-/** Shown as its original only because nobody paid or waited for it, so an explicit open asks again. */
+/** A chapter's language read from its text, where the build can (ML Kit's language identification). */
+fun interface ChapterLanguage {
+    /** [text]'s language as a tag, or null when it cannot tell. */
+    suspend fun identify(text: String): String?
+}
+
+/** Shown as its original only because nobody paid, waited or had the model yet, so an explicit open asks again. */
 val TranslationStatus.isReplaceable: Boolean
     get() = this is TranslationStatus.Original &&
-        (reason == TranslationStatus.Reason.NOT_ASKED || reason == TranslationStatus.Reason.STOPPED)
+        reason in REPLACEABLE
+
+private val REPLACEABLE = setOf(
+    TranslationStatus.Reason.NOT_ASKED,
+    TranslationStatus.Reason.STOPPED,
+    TranslationStatus.Reason.DOWNLOADING,
+)
 
 /**
  * The step between [reikai.novel.content.NovelContentPipeline]'s prepare and finish that translates a chapter,

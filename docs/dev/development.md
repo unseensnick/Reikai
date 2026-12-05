@@ -51,6 +51,7 @@ Multi-module Gradle project; convention plugins live in `gradle/build-logic` (`i
 | `source-api` | Extension contract loaded by 3rd-party extensions |
 | `source-local` | Local source |
 | `telemetry` | Optional telemetry (gated by `Config.includeTelemetry`) |
+| `translate-mlkit` | Google's on-device translation for novels (gated by `Config.includeMlKit`, on except in FOSS builds, which get a no-op stand-in) |
 | `baseline-profile` | Baseline profile generation (startup / scroll) |
 
 ## Key technologies

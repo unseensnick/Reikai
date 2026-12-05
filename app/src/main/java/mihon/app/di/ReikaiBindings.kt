@@ -38,11 +38,13 @@ import reikai.domain.recommendation.taste.TrackerLibraryFetcher
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
+import reikai.novel.translate.ChapterLanguage
 import reikai.novel.translate.ChapterSpecs
 import reikai.novel.translate.ChapterTranslator
 import reikai.novel.translate.TranslationJob
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationQueueStore
+import reikai.translate.mlkit.MlKitTranslator
 
 /**
  * The Reikai-owned bindings that cannot be a plain annotation on the class.
@@ -54,6 +56,15 @@ object ReikaiBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun providesSourceContacts(): SourceContacts = SourceContacts(SystemClock::elapsedRealtime)
+
+    /** Google's on-device translation, or the FOSS stand-in that offers none. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesMlKitTranslator(@AppCoroutineScope scope: CoroutineScope): MlKitTranslator = MlKitTranslator(scope)
+
+    /** A chapter's language read from its text, where the build can. */
+    @Provides
+    fun providesChapterLanguage(mlKit: MlKitTranslator): ChapterLanguage = ChapterLanguage(mlKit::identify)
 
     /** Novel translation's background queue, its pause kept in a preference and its job a WorkManager run. */
     @Provides

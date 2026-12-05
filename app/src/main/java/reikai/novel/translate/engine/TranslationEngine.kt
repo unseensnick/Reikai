@@ -17,10 +17,23 @@ interface TranslationEngine {
 
     suspend fun translate(request: TranslationRequest): TranslationResult
 
+    /** Whether [from] into [to] can be translated now; an engine with models to fetch starts fetching them. */
+    suspend fun readiness(from: String, to: String): Readiness = Readiness.READY
+
     /** The engine and its model, as the part of a unit's cache key that a change of either misses by. */
     val cacheKey: String get() = id.toString()
 
     fun isConfigured(): Boolean = true
+}
+
+enum class Readiness {
+    READY,
+
+    /** A model is being fetched; the engine says so once it is ready ([EngineSelection.modelsReady]). */
+    DOWNLOADING,
+
+    /** The engine cannot translate this pair at all. */
+    UNSUPPORTED,
 }
 
 /** How an engine carries the kernel's numbered tags. */

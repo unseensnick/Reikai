@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import org.jsoup.Jsoup
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
@@ -23,6 +24,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
+import reikai.novel.translate.engine.Readiness
 import java.util.Locale
 
 /**
@@ -42,6 +44,7 @@ class ChapterTranslationService(
     private val localLanguages: LocalNovelLanguageRepository,
     private val settings: NovelTranslationSettingsRepository,
     private val glossary: GlossaryRepository,
+    private val chapterLanguage: ChapterLanguage,
 ) : NovelChapterTranslation {
 
     override val changes: Flow<Unit> = merge(
@@ -51,6 +54,8 @@ class ChapterTranslationService(
         preferences.aiModel().changes().drop(1).map {},
         preferences.aiPreset().changes().drop(1).map {},
         preferences.aiBaseUrl().changes().drop(1).map {},
+        // A model that lands translates the chapters shown as their original while it was fetched
+        engines.modelsReady,
     )
 
     /** The global settings a queued chapter compares against before each chunk. */
@@ -105,13 +110,23 @@ class ChapterTranslationService(
             engines.selected() ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val isLocal = LocalNovelSource.isLocal(novel.source)
-        val from = engineLanguage(
+        val declared = engineLanguage(
             entryLanguage(isLocal, if (isLocal) localLanguages.get(novel.url) else null, sources.langOf(novel.source)),
         )
-        val to = targetLanguage()
-        if (sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
+        // A source of several languages is read for its own, where the build can; otherwise the engine finds it
+        val from = if (declared != AUTO) declared else identified(html) ?: AUTO
+        val to = targetLanguage()
+        if (sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
+        when (engine.readiness(from, to)) {
+            Readiness.READY -> Unit
+            Readiness.DOWNLOADING -> return Planned.Skip(
+                TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING),
+            )
+            Readiness.UNSUPPORTED ->
+                return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
+        }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
         val spec = ChapterJobSpec(
@@ -128,12 +143,21 @@ class ChapterTranslationService(
         return Planned.Job(spec, segments)
     }
 
+    private suspend fun identified(html: String): String? =
+        chapterLanguage.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf {
+            it !=
+                AUTO
+        }
+
     private fun targetLanguage() = preferences.targetLanguage().get().ifBlank { Locale.getDefault().language }
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 
     companion object {
         const val AUTO = "auto"
+
+        // Enough text to tell a language apart; a whole chapter only costs time
+        private const val IDENTIFY_CHARS = 2_000
 
         /** A source's language as the engines take it: a declared name made a code, none or several as `auto`. */
         fun engineLanguage(language: String): String = when (val code = language.toLangCode()) {

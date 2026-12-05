@@ -5,26 +5,41 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.mlkit.MlKitTranslator
 import kotlin.time.Duration.Companion.milliseconds
 
 /** The engine the settings picked, as the translation service asks for it. */
-fun interface EngineSelection {
+interface EngineSelection {
     /** The engine picked, or null when none is, or it is not set up. */
     fun selected(): TranslationEngine?
+
+    /** Emits when an engine's model lands, so a chapter shown as its original meanwhile is translated. */
+    val modelsReady: Flow<Unit> get() = emptyFlow()
 }
 
 /** Every translation engine, on one HTTP layer, and the one the settings picked. */
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class TranslationEngines(network: () -> NetworkHelper, private val preferences: TranslationPreferences) :
-    EngineSelection {
+class TranslationEngines(
+    network: () -> NetworkHelper,
+    private val preferences: TranslationPreferences,
+    mlKit: MlKitTranslator,
+    @AppCoroutineScope scope: CoroutineScope,
+) : EngineSelection {
+
+    private val onDevice = MlKitEngine(mlKit, preferences, scope).takeIf { mlKit.included }
 
     // Built on first use, since the network stack loads WebView
     val all: List<TranslationEngine> by lazy {
         val http = TranslationHttp(network().client, { preferences.requestDelayMs().get().milliseconds })
-        listOf(
+        listOfNotNull(
+            onDevice,
             AiEngine(http, preferences),
             DeepLEngine(http, preferences),
             GoogleCloudEngine(http, preferences),
@@ -32,6 +47,11 @@ class TranslationEngines(network: () -> NetworkHelper, private val preferences: 
         )
     }
 
-    override fun selected(): TranslationEngine? =
-        all.firstOrNull { it.id == preferences.engineId().get() }?.takeIf { it.isConfigured() }
+    override val modelsReady: Flow<Unit> = onDevice?.modelsReady ?: emptyFlow()
+
+    override fun selected(): TranslationEngine? {
+        // None picked means the free one on the device, where the build carries it
+        val id = preferences.engineId().get().takeIf { it != TranslationPreferences.NO_ENGINE } ?: onDevice?.id
+        return all.firstOrNull { it.id == id }?.takeIf { it.isConfigured() }
+    }
 }

@@ -18,6 +18,8 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.TranslationStatus.Reason
+import reikai.novel.translate.engine.EngineSelection
+import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -37,6 +39,8 @@ class ChapterTranslationServiceTest {
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
         var stop: () -> Unit = {}
+        var ready = Readiness.READY
+        override suspend fun readiness(from: String, to: String) = ready
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
@@ -65,6 +69,7 @@ class ChapterTranslationServiceTest {
     }
     private var sourceLanguage = "ko"
     private var selected: TranslationEngine? = engine
+    private var identifiedAs: String? = null
 
     private val novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
@@ -75,13 +80,16 @@ class ChapterTranslationServiceTest {
 
     private fun TestScope.service() = ChapterTranslationService(
         preferences,
-        { selected },
+        object : EngineSelection {
+            override fun selected() = selected
+        },
         ChapterTranslator(this, cache, Folder()),
         mockk { coEvery { getById(1) } returns novel },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         FakeNovelTranslationSettings(),
         FakeGlossaryRepository(),
+        { identifiedAs },
     )
 
     private fun html(text: String) = NovelChapterContent(text, isPlainText = false)
@@ -156,6 +164,36 @@ class ChapterTranslationServiceTest {
         (result.status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
         result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
+    }
+
+    @Test
+    fun `a source of several languages is read for its own and sent as that`() = runTest {
+        sourceLanguage = "all"
+        identifiedAs = "ja"
+
+        translate().status shouldBe TranslationStatus.Translated("Engine", "ja")
+    }
+
+    @Test
+    fun `a source of several languages the build cannot read is sent as auto`() = runTest {
+        sourceLanguage = "all"
+
+        translate().status shouldBe TranslationStatus.Translated("Engine", "auto")
+    }
+
+    @Test
+    fun `a chapter whose model is still downloading is shown in its original, with no call`() = runTest {
+        engine.ready = Readiness.DOWNLOADING
+
+        (translate().status to engine.requests) shouldBe
+            (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a pair the engine cannot translate says so`() = runTest {
+        engine.ready = Readiness.UNSUPPORTED
+
+        translate().status shouldBe TranslationStatus.Original(Reason.UNSUPPORTED_LANGUAGE)
     }
 
     @Test
