@@ -24,10 +24,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -170,6 +173,7 @@ import reikai.presentation.reader.setAsCoverMessage
 import reikai.presentation.reader.settings.ReaderSettingsPages
 import reikai.presentation.reader.settings.ReaderSettingsSheet
 import reikai.presentation.reader.text.hasTravelled
+import reikai.presentation.reader.translationProgressText
 import reikai.util.MainActivityTarget
 import reikai.util.runCatchingCancellable // RK
 import tachiyomi.core.common.i18n.stringResource
@@ -559,6 +563,20 @@ class ReaderActivity : BaseActivity() {
             if (firstOpen) {
                 val seed by remember { engine.coverSeed(applicationContext) }.collectAsState(null)
                 key(seed) { AndroidView(factory = { ReaderProgressIndicator(it, seedColor = seed) }) }
+                // On a pill, since the page behind it is whatever colour the reader set
+                engine.translationProgress.collectAsState().value?.let { progress ->
+                    Surface(
+                        modifier = Modifier.padding(top = 112.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        tonalElevation = 2.dp,
+                    ) {
+                        Text(
+                            translationProgressText(progress),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
             }
             ReaderNavigationOverlay(state = navigationOverlayState)
             ReaderChrome()
@@ -650,6 +668,7 @@ class ReaderActivity : BaseActivity() {
                 // RK -->
                 is ReaderDialog.Loading -> ReaderLoadingDialog(
                     dialog = dialog,
+                    translation = engine.translationProgress.collectAsState().value,
                     onOpenInWebView = ::openChapterInWebView,
                     onCancel = engine::withdrawLoad,
                     onCloseReader = ::finish,

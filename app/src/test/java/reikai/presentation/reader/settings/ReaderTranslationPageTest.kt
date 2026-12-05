@@ -31,6 +31,8 @@ class ReaderTranslationPageTest {
                 own.value = on
             }
             override fun retry() = Unit
+
+            override fun progress(chapterId: Long) = flowOf(null)
             override val targetLanguage = flowOf("")
             override fun setTargetLanguage(code: String) = Unit
         }

@@ -45,6 +45,7 @@ import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationJob
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationQueueStore
+import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
 
 /**
@@ -62,6 +63,11 @@ object ReikaiBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun providesMlKitTranslator(@AppCoroutineScope scope: CoroutineScope): MlKitTranslator = MlKitTranslator(scope)
+
+    /** Gemini Nano on the device, or the FOSS stand-in that has none. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesGeminiNano(): GeminiNano = GeminiNano()
 
     /** A chapter's language read from its text, where the build can. */
     @Provides

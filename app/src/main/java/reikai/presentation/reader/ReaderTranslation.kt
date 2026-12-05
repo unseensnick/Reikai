@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import kotlinx.coroutines.flow.Flow
+import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 
 /**
@@ -10,6 +11,9 @@ import reikai.novel.translate.TranslationStatus
 interface ReaderTranslation {
     /** Whether the open chapter was translated, which the translation line shows. */
     val status: Flow<TranslationStatus>
+
+    /** How far [chapterId]'s translation has got while the reader waits on it, null when none is running. */
+    fun progress(chapterId: Long): Flow<TranslationProgress?>
 
     /** Whether this series is translated whatever the global switch says, null when it follows it. */
     val own: Flow<Boolean?>

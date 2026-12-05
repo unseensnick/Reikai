@@ -31,6 +31,9 @@ interface TranslationEngine {
     /** What Settings > Translation shows for this engine, read again as any translation setting changes. */
     fun settings(): List<EngineSetting> = emptyList()
 
+    /** Whether this phone can run the engine at all; one that cannot is not offered. Asks the device, so off Main. */
+    suspend fun isAvailable(): Boolean = true
+
     /** Whether [models] can list the models the server offers, for picking one rather than typing it. */
     val listsModels: Boolean get() = false
 

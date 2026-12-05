@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import reikai.novel.translate.TranslationProgress
 import reikai.presentation.ComposeTestHost
 
 /**
@@ -24,10 +25,11 @@ class ReaderLoadingDialogTest(private val canWithdraw: Boolean, private val labe
 
     private val chosen = mutableListOf<String>()
 
-    private fun show(webUrl: String?) = compose.setContent {
+    private fun show(webUrl: String?, translation: TranslationProgress? = null) = compose.setContent {
         ComposeTestHost {
             ReaderLoadingDialog(
                 dialog = ReaderDialog.Loading(5L, canWithdraw, webUrl),
+                translation = translation,
                 onOpenInWebView = { url, chapterId -> chosen += "web $url $chapterId" },
                 onCancel = { chosen += "cancel" },
                 onCloseReader = { chosen += "close" },
@@ -58,6 +60,13 @@ class ReaderLoadingDialogTest(private val canWithdraw: Boolean, private val labe
         show(webUrl = null)
 
         compose.onAllNodesWithText(WEB_VIEW).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a chapter being translated says how far it has got`() {
+        show(webUrl = null, translation = TranslationProgress(20, 81))
+
+        compose.onAllNodesWithText("Translating, 20 of 81 paragraphs").assertCountEquals(1)
     }
 
     companion object {

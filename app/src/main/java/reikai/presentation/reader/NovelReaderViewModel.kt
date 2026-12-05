@@ -356,6 +356,8 @@ class NovelReaderViewModel(
      *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
     fun retryTranslation() = reloadChapter(fromSource = false)
 
+    fun translationProgress(chapterId: Long) = chapterTranslation.progress(chapterId)
+
     /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand
      *  before read aloud moved on. Stamped only when the open lands, so a withdrawn one leaves history alone. */
     private enum class Departure { None, Step, ReadAloud }

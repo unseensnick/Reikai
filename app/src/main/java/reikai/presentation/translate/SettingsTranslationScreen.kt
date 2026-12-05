@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +77,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val prefs = remember { context.appGraph.translationPreferences }
         val engines = remember { context.appGraph.translationEngines }
         // Built off the main thread, since the first build loads the network stack
-        val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.all } }.value
+        val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.offered() } }.value
         val engineId by prefs.engineId().collectAsState()
         val engine = all.firstOrNull { it.id == engineId }
         val navigator = LocalNavigator.current
@@ -246,6 +248,7 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): Preference.PreferenceItem<out Any, out Any> {
         val scope = rememberCoroutineScope()
         var result by remember(engine.id) { mutableStateOf<String?>(null) }
+        var running by remember(engine.id) { mutableStateOf(false) }
         val sample = stringResource(MR.strings.translation_test_sample)
         val testing = stringResource(MR.strings.translation_testing)
         val downloading = stringResource(MR.strings.translation_downloading)
@@ -253,8 +256,15 @@ data object SettingsTranslationScreen : SearchableSettings {
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_translation_test),
             subtitle = result ?: stringResource(MR.strings.pref_translation_test_summary),
+            // A slow engine takes a while on one sentence, so the row shows it is working until the answer lands
+            widget = if (running) {
+                { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+            } else {
+                null
+            },
             onClick = {
-                if (result == testing) return@TextPreference
+                if (running) return@TextPreference
+                running = true
                 result = testing
                 scope.launchIO {
                     val to = prefs.targetOrDevice()
@@ -274,7 +284,10 @@ data object SettingsTranslationScreen : SearchableSettings {
                     } catch (e: Exception) {
                         e.message ?: e.javaClass.simpleName
                     }
-                    withUIContext { result = answer }
+                    withUIContext {
+                        result = answer
+                        running = false
+                    }
                 }
             },
         )

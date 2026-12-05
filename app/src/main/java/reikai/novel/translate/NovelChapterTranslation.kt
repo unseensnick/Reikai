@@ -2,6 +2,7 @@ package reikai.novel.translate
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
 
@@ -72,6 +73,9 @@ interface NovelChapterTranslation {
     /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
     val readAheadIsFree: Boolean
 
+    /** How far [chapterId]'s translation has got while it runs, null when none is running. */
+    fun progress(chapterId: Long): Flow<TranslationProgress?>
+
     /** Whether a novel with [viewerFlags] is translated: its own switch over the global one, shared by a merged series. */
     fun translates(viewerFlags: Long): Boolean
 
@@ -103,6 +107,8 @@ interface NovelChapterTranslation {
         override val readAheadIsFree = true
 
         override fun translates(viewerFlags: Long) = false
+
+        override fun progress(chapterId: Long): Flow<TranslationProgress?> = flowOf(null)
 
         override suspend fun translate(
             chapter: NovelChapter,

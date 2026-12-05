@@ -280,6 +280,8 @@ class NovelReaderProvider(
 
         override fun retry() = viewModel.retryTranslation()
 
+        override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
+
         override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
 
         override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)

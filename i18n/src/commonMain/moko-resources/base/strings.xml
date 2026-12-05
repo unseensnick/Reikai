@@ -2258,6 +2258,7 @@
     <string name="translation_queue_now">Translating now</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_polished">Polished by %1$s</string>
+    <string name="reader_translating_progress">Translating, %1$d of %2$d paragraphs</string>
     <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>
     <string name="translation_translate">Translate</string>
@@ -2292,6 +2293,7 @@
     <string name="pref_translation_answer_path">Translations in the answer</string>
     <string name="translation_set">Set</string>
     <string name="pref_translation_google_free_note">Uses Google Translate on the web, with no key. Google may slow or stop it without notice.</string>
+    <string name="pref_translation_nano_note">Gemini Nano translates on your device, on the phones Google supports. The app must be open.</string>
     <string name="pref_translation_mlkit_note">ML Kit translates on your device. Google receives usage data about it.</string>
     <string name="pref_translation_chunk_size">Paragraphs per request</string>
     <string name="pref_translation_request_delay">Delay between requests</string>

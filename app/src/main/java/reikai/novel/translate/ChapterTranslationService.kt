@@ -338,6 +338,9 @@ class ChapterTranslationService(
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 
+    override fun progress(chapterId: Long): Flow<TranslationProgress?> =
+        translator.progress.map { it[chapterId] }.distinctUntilChanged()
+
     companion object {
         const val AUTO = "auto"
         const val MAX_CONTEXT = 10

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -54,6 +55,7 @@ import reikai.domain.readinglog.PaceUnit
 import reikai.domain.readinglog.ReadingPace
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.readinglog.learnPace
+import reikai.novel.translate.TranslationProgress
 import tachiyomi.core.common.util.lang.withIOContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -146,6 +148,14 @@ class ReaderEngine(
     /** Whether a chapter is loading or failed, which this raises as a dialog for the host to show. */
     private val loadState: StateFlow<ReaderLoadState> =
         provider.loadState.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderLoadState.Idle)
+
+    /** How far the loading chapter's translation has got, for the spinner to show, null while none runs. */
+    val translationProgress: StateFlow<TranslationProgress?> = loadState
+        .flatMapLatest { state ->
+            val loading = state as? ReaderLoadState.Loading
+            loading?.let { provider.translation?.progress(it.chapterId) } ?: flowOf(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The chapter on screen, -1 before one opens, which is what a new launch is compared against. */
     val currentChapterId: StateFlow<Long> =

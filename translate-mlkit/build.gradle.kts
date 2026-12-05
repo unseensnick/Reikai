@@ -26,5 +26,6 @@ dependencies {
     if (Config.includeMlKit) {
         implementation(libs.mlkit.translate)
         implementation(libs.mlkit.language.id)
+        implementation(libs.mlkit.genai.prompt)
     }
 }

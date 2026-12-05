@@ -8,6 +8,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -77,6 +80,9 @@ data class ChapterJobSpec(
     }
 }
 
+/** How many of a chapter's paragraphs are translated so far, of [total]. */
+data class TranslationProgress(val done: Int, val total: Int)
+
 /** One caller of a job: whether it may pay for engine calls, and whether it still wants the chapter. */
 class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean)
 
@@ -110,6 +116,10 @@ class ChapterTranslator(
     private val glossary: GlossaryRepository,
 ) {
     private val jobs = mutableMapOf<String, Job>()
+
+    /** How far each chapter being translated has got, by chapter id, for the reader to show while it waits. */
+    val progress: StateFlow<Map<Long, TranslationProgress>>
+        field = MutableStateFlow(emptyMap())
 
     private class Job(val spec: ChapterJobSpec) {
         val callers = mutableSetOf<TranslationCaller>()
@@ -188,6 +198,8 @@ class ChapterTranslator(
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
             val missing = spec.units.filter { !stored.has(it) }
+            var done = spec.units.size - missing.size
+            report(spec, done)
             for (chunk in missing.chunked(spec.chunkSize)) {
                 if (!wanted(job)) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
@@ -213,14 +225,20 @@ class ChapterTranslator(
                 session.put(entries)
                 fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
+                done += chunk.size
+                report(spec, done)
             }
             return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
         } finally {
+            progress.update { it - spec.chapter.chapterId }
             withContext(NonCancellable) {
                 if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
         }
     }
+
+    private fun report(spec: ChapterJobSpec, done: Int) =
+        progress.update { it + (spec.chapter.chapterId to TranslationProgress(done, spec.units.size)) }
 
     /** What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece. */
     private inner class Stored(private val spec: ChapterJobSpec) {

@@ -221,6 +221,8 @@ class NovelSheetProbe : SheetProbe {
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit
         override fun retry() = Unit
+
+        override fun progress(chapterId: Long) = flowOf(null)
         override val targetLanguage = flowOf("")
         override fun setTargetLanguage(code: String) = Unit
     }

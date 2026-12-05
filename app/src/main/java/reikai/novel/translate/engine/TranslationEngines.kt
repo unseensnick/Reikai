@@ -8,8 +8,10 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.merge
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -34,10 +36,12 @@ class TranslationEngines(
     network: () -> NetworkHelper,
     private val preferences: TranslationPreferences,
     mlKit: MlKitTranslator,
+    nano: GeminiNano,
     @AppCoroutineScope scope: CoroutineScope,
 ) : EngineSelection {
 
     private val onDevice = MlKitEngine(mlKit, preferences, scope).takeIf { mlKit.included }
+    private val gemini = GeminiNanoEngine(nano, scope).takeIf { nano.included }
 
     // Built on first use, since the network stack loads WebView
     val all: List<TranslationEngine> by lazy {
@@ -48,6 +52,7 @@ class TranslationEngines(
         )
         listOfNotNull(
             onDevice,
+            gemini,
             AiEngine(http, preferences),
             ClaudeEngine(http, preferences),
             GoogleFreeEngine(http),
@@ -58,7 +63,13 @@ class TranslationEngines(
         )
     }
 
-    override val modelsReady: Flow<Unit> = onDevice?.modelsReady ?: emptyFlow()
+    /** [all] but the engines this phone cannot run, as the settings offer them. */
+    suspend fun offered(): List<TranslationEngine> = all.filter { it.isAvailable() }
+
+    override val modelsReady: Flow<Unit> = merge(
+        onDevice?.modelsReady ?: emptyFlow(),
+        gemini?.modelsReady ?: emptyFlow(),
+    )
 
     override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
 

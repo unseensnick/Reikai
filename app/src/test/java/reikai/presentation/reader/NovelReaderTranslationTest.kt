@@ -14,6 +14,7 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
@@ -36,6 +37,8 @@ class NovelReaderTranslationTest {
     ) : NovelChapterTranslation {
 
         override fun translates(viewerFlags: Long) = true
+
+        override fun progress(chapterId: Long): Flow<TranslationProgress?> = emptyFlow()
 
         val calls = mutableListOf<Pair<Long, Boolean>>()
         override val changes: Flow<Unit> = emptyFlow()

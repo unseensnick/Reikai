@@ -177,6 +177,18 @@ class ChapterTranslatorTest {
     }
 
     @Test
+    fun `a running chapter reports the paragraphs done before each chunk, and nothing once it ends`() = runTest {
+        val translator = translator()
+        val seen = mutableListOf<TranslationProgress?>()
+        engine.onRequest = { seen += translator.progress.value[chapter.chapterId] }
+
+        val _ = translator.translate(spec(), always)
+
+        (seen to translator.progress.value) shouldBe
+            (listOf(TranslationProgress(0, 4), TranslationProgress(2, 4)) to emptyMap())
+    }
+
+    @Test
     fun `a chapter nobody wants stops at the next chunk and answers that it stopped`() = runTest {
         var wanted = true
         engine.onRequest = { wanted = false }
