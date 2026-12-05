@@ -102,7 +102,14 @@ class NovelChapterTextLoader(
             config.showRawHtml -> NovelHtmlUtils.htmlAsText(processed.text)
             else -> processed.text
         }
-        return NovelChapterText(html, prepared.baseUrl, prepared.mode, translated.status)
+        return NovelChapterText(
+            html,
+            prepared.baseUrl,
+            prepared.mode,
+            translated.status,
+            translated.originals,
+            translated.title,
+        )
     }
 
     /** A chapter fetched and run through the stages before translation, for this loader and the background queue. */
@@ -180,4 +187,8 @@ data class NovelChapterText(
     val baseUrl: String?,
     val renderingMode: NovelRenderingMode,
     val translation: TranslationStatus = TranslationStatus.Off,
+    /** Each translated stretch's original markup, by its `data-rk-src` index. */
+    val originals: List<String> = emptyList(),
+    /** The chapter's name translated with its text, null where it was not. */
+    val title: String? = null,
 )

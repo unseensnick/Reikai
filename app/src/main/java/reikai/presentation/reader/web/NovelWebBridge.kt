@@ -32,6 +32,8 @@ class NovelWebBridge(
     private val onPagedPicturesLanded: (chapterId: Long) -> Unit,
     /** The reader asked to see the picture at [src], in chapter [chapterId], full screen (NovelPictureGesture). */
     private val onPictureOpened: (src: String, chapterId: Long?) -> Unit,
+    /** A long press on the translated stretch marked `data-rk-src` [index], in chapter [chapterId]. */
+    private val onOriginalAsked: (chapterId: Long, index: Int) -> Unit,
     /** The one call that is not gated: it is what tells the host which token is the page's. */
     private val onReady: (documentToken: String) -> Unit,
 ) {
@@ -90,6 +92,13 @@ class NovelWebBridge(
     @JavascriptInterface
     fun onPictureOpened(documentToken: String, src: String, chapterId: String) =
         fromReader(documentToken) { onPictureOpened.invoke(src, chapterId.toLongOrNull()) }
+
+    @JavascriptInterface
+    fun onOriginalAsked(documentToken: String, index: String, chapterId: String) {
+        val id = chapterId.toLongOrNull() ?: return
+        val at = index.toIntOrNull() ?: return
+        fromReader(documentToken) { onOriginalAsked.invoke(id, at) }
+    }
 
     @JavascriptInterface
     fun onReady(documentToken: String) = onReady.invoke(documentToken)

@@ -109,7 +109,7 @@ class ChapterTranslationService(
             is ChapterTranslationResult.Translated -> if (plan.rewrite) {
                 TranslationStatus.Polished(plan.spec.engine.name)
             } else {
-                TranslationStatus.Translated(plan.spec.engine.name, plan.spec.from)
+                TranslationStatus.Translated(plan.spec.engine.name, plan.spec.from, plan.spec.to)
             }
             is ChapterTranslationResult.Original -> TranslationStatus.Original(
                 when (result.reason) {
@@ -124,7 +124,8 @@ class ChapterTranslationService(
             (result as ChapterTranslationResult.Original).reason == ChapterTranslationResult.Reason.NOT_ASKED
         if (!shown || result.translations.isEmpty()) return Translation(prepared, status)
         val rebuilt = plan.segments.rebuild(result.translations, plan.spec.to)
-        return Translation(NovelChapterContent(rebuilt.html, isPlainText = false), status, rebuilt.originals)
+        val title = result.translations[chapter.name]?.takeIf { it.isNotBlank() && it != chapter.name }
+        return Translation(NovelChapterContent(rebuilt.html, isPlainText = false), status, rebuilt.originals, title)
     }
 
     /** What translating [chapter] would join, or why it is not translated. */
@@ -165,7 +166,8 @@ class ChapterTranslationService(
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
         val spec = ChapterJobSpec(
             chapter = TranslatedChapter(novel.id, chapter.id, novel.source, novel.title, chapter.name, chapter.url),
-            units = segments.texts,
+            // The chapter's name rides along as one more unit, so the reader can show it translated
+            units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
             engine = engine,
             engineKey = engine.cacheKey,
             from = from,

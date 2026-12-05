@@ -1101,6 +1101,26 @@
       (chapter && chapter.getAttribute(CHAPTER_ID_ATTR)) || '');
   }
 
+  /* The translated stretch a touch on [target] lands on, else null; never while text is selectable, where a
+     long press selects. */
+  function originalAt(target) {
+    var mark = target && target.closest ? target.closest('[data-rk-src]') : null;
+    // Beside a short last line the finger is on the block, which answers for the one stretch it holds
+    if (!mark && target && target.querySelectorAll) {
+      var held = target.querySelectorAll(':scope > [data-rk-src]');
+      if (held.length === 1) mark = held[0];
+    }
+    if (!mark || !mark.closest(CHAPTER_SELECTOR)) return null;
+    var style = getComputedStyle(document.body);
+    return (style.webkitUserSelect || style.userSelect) === 'none' ? mark : null;
+  }
+
+  function openOriginal(mark) {
+    var chapter = mark.closest(CHAPTER_SELECTOR);
+    bridge().onOriginalAsked(DOCUMENT_TOKEN, mark.getAttribute('data-rk-src') || '',
+      (chapter && chapter.getAttribute(CHAPTER_ID_ATTR)) || '');
+  }
+
   function installGestures() {
     // `multi`: the touch has had a second finger down, so it is neither a tap nor a swipe (ChapterSwipe.kt).
     var startX = 0, startY = 0, startAt = 0, moved = false, multi = false;
@@ -1110,9 +1130,10 @@
       if (press !== null) clearTimeout(press);
       press = null;
     }
-    // A picture's long press is the viewer's, never the browser's selection or menu.
+    // A picture's long press is the viewer's, and a translated stretch's shows its original, never the browser's
+    // selection or menu.
     document.addEventListener('contextmenu', function (e) {
-      if (pictureAt(e.target)) e.preventDefault();
+      if (pictureAt(e.target) || originalAt(e.target)) e.preventDefault();
     });
     // Only a finger counts. A chapter's own script can build touch events, and the token it cannot
     // read would not stop it: these listeners would send the call for it, stepping the chapter.
@@ -1132,12 +1153,13 @@
       multi = false;
       opened = false;
       var picture = pictureAt(e.target);
-      if (picture) {
+      var original = picture ? null : originalAt(e.target);
+      if (picture || original) {
         press = setTimeout(function () {
           press = null;
           if (moved || multi) return;
           opened = true;
-          openPicture(picture);
+          if (picture) openPicture(picture); else openOriginal(original);
         }, LONG_PRESS_MS);
       }
     }, { passive: true });

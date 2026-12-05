@@ -91,12 +91,27 @@ class SystemTtsEngine(
             .sortedBy { it.displayName }
 
     override fun setVoice(voiceName: String) {
+        chosenVoice = voiceName
         // Asked for again on the next paragraph, whichever voice ends up speaking it.
         voiceLocale = null
         if (voiceName.isBlank()) return
         val voice = runCatching { tts.voices }.getOrNull()?.firstOrNull { it.name == voiceName } ?: return
         val _ = runCatching { tts.voice = voice }
         voiceLocale = voice.locale
+    }
+
+    // The voice the settings chose, which an original chapter goes back to after a translated one
+    private var chosenVoice = ""
+
+    override fun speakIn(language: String?) {
+        if (language == null) return setVoice(chosenVoice)
+        val locale = Locale.forLanguageTag(language)
+        val current = voiceLocale ?: runCatching { tts.voice?.locale }.getOrNull()
+        if (current?.language == locale.language) return
+        // The engine's own voice for the language; the sentences are then split by its rules
+        if (runCatching { tts.setLanguage(locale) }.getOrNull()?.let { it >= TextToSpeech.LANG_AVAILABLE } == true) {
+            voiceLocale = locale
+        }
     }
 
     override fun setRate(rate: Float) {

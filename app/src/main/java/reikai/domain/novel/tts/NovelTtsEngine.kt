@@ -20,6 +20,9 @@ interface NovelTtsEngine {
     fun setRate(rate: Float)
     fun setPitch(pitch: Float)
 
+    /** Speaks in [language] when the chosen voice is another language's, or with the chosen voice again for null. */
+    fun speakIn(language: String?) = Unit
+
     /**
      * [text] as the pieces this engine can speak, each within its input limit. [bySentence] gives every
      * sentence a piece of its own, so the one being spoken can be marked and stepped to.

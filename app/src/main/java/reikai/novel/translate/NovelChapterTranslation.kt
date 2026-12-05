@@ -10,7 +10,8 @@ sealed interface TranslationStatus {
     /** Translation is off for the chapter, or its text is already in the target language. */
     data object Off : TranslationStatus
 
-    data class Translated(val engine: String, val from: String) : TranslationStatus
+    /** Translated by [engine] from [from] into [to], the language read aloud speaks it in. */
+    data class Translated(val engine: String, val from: String, val to: String = "") : TranslationStatus
 
     /** Rewritten in its own language by a rewrite prompt, as a machine translation is polished. */
     data class Polished(val engine: String) : TranslationStatus
@@ -84,11 +85,15 @@ interface NovelChapterTranslation {
         wanted: () -> Boolean,
     ): Translation
 
-    /** [originals]`[N]` is the markup a stretch marked `data-rk-src="N"` in [content] was translated from. */
+    /**
+     * [originals]`[N]` is the markup a stretch marked `data-rk-src="N"` in [content] was translated from; [title] the
+     * chapter's name translated with it, null where it was not.
+     */
     data class Translation(
         val content: NovelChapterContent,
         val status: TranslationStatus,
         val originals: List<String> = emptyList(),
+        val title: String? = null,
     )
 
     /** Translation that never translates, for a reader built without it. */

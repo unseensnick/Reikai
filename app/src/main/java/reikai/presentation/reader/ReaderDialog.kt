@@ -63,6 +63,9 @@ sealed interface ReaderDialog {
     /** The character sheet of [entry], the series whose chapter is open (a merged series' member). */
     data class CharacterSheet(val entry: EntryId) : ReaderDialog
 
+    /** The original of a translated stretch, as its markup, which a long press on the stretch asked for. */
+    data class TranslationOriginal(val markup: String) : ReaderDialog
+
     /** Carries the read-aloud capability, so a session without one cannot raise it. */
     data class SleepTimerSelect(val readAloud: ReaderReadAloud) : ReaderDialog
 }

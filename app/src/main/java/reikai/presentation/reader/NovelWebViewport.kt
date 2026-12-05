@@ -297,6 +297,7 @@ class NovelWebViewport(
                         callbacks.onPictureOpened(model, held.firstOrNull { it.chapterId == chapterId }?.title)
                     }
                 },
+                onOriginalAsked = callbacks.onOriginalAsked,
                 // Auto-scroll is a call into the document, so one that was not up yet dropped it.
                 onReady = { token -> mainHandler.post { onPageReady(token) } },
             ),

@@ -65,6 +65,7 @@ import reikai.presentation.reader.text.NovelSeam
 import reikai.presentation.reader.text.NovelTextRenderer
 import reikai.presentation.reader.text.NovelTextStyle
 import reikai.presentation.reader.text.NovelWindowReach
+import reikai.presentation.reader.text.OriginalSpan
 import reikai.presentation.reader.text.PAGE_SWIPE_MIN_DP
 import reikai.presentation.reader.text.ParagraphShape
 import reikai.presentation.reader.text.ReadAloudBoxDecoration
@@ -310,12 +311,23 @@ class NovelTextViewport(
         true
     }
 
-    /** A long press on a picture opens it ([NovelPictureGesture]), and the rest of the touch is kept from the text. */
+    /**
+     * A long press on a picture opens it ([NovelPictureGesture]), and the rest of the touch is kept from the text. One on
+     * a translated stretch shows its original, unless text is selectable, where a long press selects.
+     */
     private val pictureLongPress: GestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) {
-                val (model, chapterTitle) = pictureAt(e.x, e.y) ?: return
+                val (model, chapterTitle) = pictureAt(e.x, e.y) ?: run {
+                    if (!textSelectable) {
+                        originalAt(e.x, e.y)?.let { (chapterId, index) ->
+                            takenTouch = true
+                            callbacks.onOriginalAsked(chapterId, index)
+                        }
+                    }
+                    return
+                }
                 pictureOpened = true
                 takenTouch = true
                 recycler.findChildViewUnder(e.x, e.y)?.cancelLongPress()
@@ -1439,6 +1451,17 @@ class NovelTextViewport(
         if (drawn == null || drawn is ImageLoadingDrawable || drawn is ImageFailureDrawable) return null
         val model = NovelPictureGesture.modelOf(picture.source, slot.chapter.sourceId) ?: return null
         return model to slot.chapter.title
+    }
+
+    /** The chapter and original index of the translated stretch under [x], [y], if one is there. */
+    private fun originalAt(x: Float, y: Float): Pair<Long, Int>? {
+        val (slot, chunk, bounds) = chunkAt(x, y) ?: return null
+        val text = chunk.text as? Spanned ?: return null
+        val layout = chunk.layout ?: return null
+        val line = layout.getLineForVertical((y - bounds.top - chunk.totalPaddingTop).toInt())
+        val offset = layout.getOffsetForHorizontal(line, x - bounds.left - chunk.totalPaddingLeft)
+        val span = text.getSpans(offset, offset, OriginalSpan::class.java).firstOrNull() ?: return null
+        return slot.chapter.chapterId to span.index
     }
 
     /** The chapter picture under [x], [y], hit where it is drawn, with the chapter it is in. */

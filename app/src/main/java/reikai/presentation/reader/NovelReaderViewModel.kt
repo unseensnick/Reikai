@@ -615,6 +615,8 @@ class NovelReaderViewModel(
         val gapPresent: ChapterGap.Present = ChapterGap.Present.NONE,
         /** Whether the text was translated, which the reader's translation line shows. */
         val translation: TranslationStatus = TranslationStatus.Off,
+        /** Each translated stretch's original markup, by its `data-rk-src` index, which a long-press shows. */
+        val originals: List<String> = emptyList(),
     )
 
     /** The opened entry's own title, which a merged session keeps even as chapters cross sources. */
@@ -1344,7 +1346,7 @@ class NovelReaderViewModel(
         val novel = novelRepo.getById(novelId)
         return LoadedChapter(
             chapterId = id,
-            title = name,
+            title = text.title ?: name,
             url = url,
             html = text.html,
             renderingMode = text.renderingMode,
@@ -1366,6 +1368,7 @@ class NovelReaderViewModel(
             isLast = isLastInOrder(id) == true,
             gapPresent = gapPresent,
             translation = text.translation,
+            originals = text.originals,
         )
     }
 

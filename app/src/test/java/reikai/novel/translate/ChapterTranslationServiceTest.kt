@@ -134,7 +134,7 @@ class ChapterTranslationServiceTest {
     fun `a translated chapter says from what and by which engine, each stretch marked with its original`() = runTest {
         val result = translate()
 
-        result.status shouldBe TranslationStatus.Translated("Engine", "ko")
+        result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
         result.content.text shouldBe
             "<p><span data-rk-src=\"0\">EN 가</span></p><p><span data-rk-src=\"1\">EN 나</span></p>"
     }
@@ -143,7 +143,7 @@ class ChapterTranslationServiceTest {
     fun `a plain-text chapter is translated in its escaped HTML form`() = runTest {
         val result = translate(NovelChapterContent("가 < 나\n\n다", isPlainText = true))
 
-        (result.content.isPlainText to engine.requests.single()) shouldBe (false to listOf("가 < 나", "다"))
+        (result.content.isPlainText to engine.requests.single()) shouldBe (false to listOf("가 < 나", "다", "Chapter"))
         result.content.text shouldContain "<p><span data-rk-src=\"0\">EN 가 &lt; 나</span></p>"
     }
 
@@ -178,14 +178,14 @@ class ChapterTranslationServiceTest {
         sourceLanguage = "all"
         identifiedAs = "ja"
 
-        translate().status shouldBe TranslationStatus.Translated("Engine", "ja")
+        translate().status shouldBe TranslationStatus.Translated("Engine", "ja", "en")
     }
 
     @Test
     fun `a source of several languages the build cannot read is sent as auto`() = runTest {
         sourceLanguage = "all"
 
-        translate().status shouldBe TranslationStatus.Translated("Engine", "auto")
+        translate().status shouldBe TranslationStatus.Translated("Engine", "auto", "en")
     }
 
     @Test
@@ -275,5 +275,10 @@ class ChapterTranslationServiceTest {
         val status = translate().status
 
         (status == TranslationStatus.Polished("Engine")) shouldBe polished
+    }
+
+    @Test
+    fun `the chapter's name is translated with its text`() = runTest {
+        translate().title shouldBe "EN Chapter"
     }
 }

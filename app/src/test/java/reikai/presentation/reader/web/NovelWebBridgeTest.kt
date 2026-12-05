@@ -38,6 +38,7 @@ class NovelWebBridgeTest {
         onPagedMoved = { calls += "paged" },
         onPagedPicturesLanded = { calls += "pictures $it" },
         onPictureOpened = { src, chapterId -> calls += "picture $src $chapterId" },
+        onOriginalAsked = { chapterId, index -> calls += "original $chapterId $index" },
         onReady = {},
     )
 
@@ -63,6 +64,9 @@ class NovelWebBridgeTest {
         PICTURE_OPENED({
             onPictureOpened("token", "data:image/png;base64,AA", "7")
         }, "picture data:image/png;base64,AA 7"),
+
+        // Index first, as the page sends it, then the chapter
+        ORIGINAL_ASKED({ onOriginalAsked("token", "3", "7") }, "original 7 3"),
     }
 
     @ParameterizedTest

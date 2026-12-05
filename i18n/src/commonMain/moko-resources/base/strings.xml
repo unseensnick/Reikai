@@ -2250,6 +2250,7 @@
     <string name="pref_category_translation">Translation</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_polished">Polished by %1$s</string>
+    <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>
     <string name="translation_translate">Translate</string>
     <string name="translation_failed">Couldn't translate this chapter</string>

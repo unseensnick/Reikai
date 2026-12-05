@@ -397,6 +397,11 @@ class NovelReaderProvider(
                 val picture = ReaderDialog.Picture(model, name, viewModel.pictureFolder(), viewModel::setPictureAsCover)
                 host.engine.openDialog(picture)
             },
+            onOriginalAsked = { chapterId, index ->
+                val original = viewModel.window.value.chapters.firstOrNull { it.chapterId == chapterId }
+                    ?.originals?.getOrNull(index)
+                if (original != null) host.engine.openDialog(ReaderDialog.TranslationOriginal(original))
+            },
         )
         // A new viewport reports its own page, and one scrolling reports none.
         shownPage.value = null

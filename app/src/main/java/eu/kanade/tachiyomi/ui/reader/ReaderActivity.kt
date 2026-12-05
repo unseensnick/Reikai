@@ -144,6 +144,7 @@ import reikai.presentation.reader.ReaderEngine
 import reikai.presentation.reader.ReaderLoadingDialog
 import reikai.presentation.reader.ReaderNavigatorShape
 import reikai.presentation.reader.ReaderOrientationDialog
+import reikai.presentation.reader.ReaderOriginalDialog
 import reikai.presentation.reader.ReaderPageLayoutDialog
 import reikai.presentation.reader.ReaderPictureDialog
 import reikai.presentation.reader.ReaderSleepTimerDialog
@@ -733,6 +734,7 @@ class ReaderActivity : BaseActivity() {
                 }
                 // RK -->
                 is ReaderDialog.Picture -> ReaderPictureDialog(dialog, onDismissRequest)
+                is ReaderDialog.TranslationOriginal -> ReaderOriginalDialog(dialog.markup, onDismissRequest)
                 is ReaderDialog.TextSize -> {
                     val text by dialog.settings.state.collectAsState(null)
                     text?.let {

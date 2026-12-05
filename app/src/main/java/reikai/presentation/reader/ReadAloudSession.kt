@@ -62,6 +62,7 @@ import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.util.runCatchingCancellable
@@ -312,6 +313,9 @@ class ReadAloudSession(
 
         val titles = ConcurrentHashMap<Long, String>()
 
+        // The language each loaded chapter was translated into, which read aloud speaks it in
+        val spokenLanguages = ConcurrentHashMap<Long, String>()
+
         var pauseReason = TtsPauseReason.User
 
         /** Set once the session has stopped, which a write still waiting on the order then sees. */
@@ -533,16 +537,21 @@ class ReadAloudSession(
             override suspend fun loadParagraphs(chapterId: Long): List<String> = withIOContext {
                 val row = chapterRepo.getById(chapterId) ?: error("Chapter not found: $chapterId")
                 titles[chapterId] = row.name
-                val (html, baseUrl) = try {
+                val loaded = try {
                     textOf(chapterId, row)
                 } catch (e: EmptyChapterException) {
                     throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
                 }
+                val (html, baseUrl) = loaded
+                val language = (loaded.translation as? TranslationStatus.Translated)?.to?.takeIf { it.isNotEmpty() }
+                if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
                 }
                 withContext(Dispatchers.Default) { text.paragraphs(html, baseUrl) }
             }
+
+            override fun languageOf(chapterId: Long): String? = spokenLanguages[chapterId]
 
             override fun movedTo(chapterId: Long) {
                 moves.value = ReadAloudMove(series, chapterId)

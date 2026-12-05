@@ -29,6 +29,10 @@ class ChapterParagraphsTest(private val name: String, private val html: String) 
             ),
             arrayOf("breaks", "<p>Line<br><br><br>gap</p><pre>a\nb</pre>"),
             arrayOf("links", "<p><a href=\"/x\">Link</a> and <a href=\"#n\">note</a></p>"),
+            arrayOf(
+                "translated",
+                "<p><span data-rk-src=\"0\">One two.</span></p><p>x <span data-rk-src=\"1\">Three</span></p>",
+            ),
         )
     }
 

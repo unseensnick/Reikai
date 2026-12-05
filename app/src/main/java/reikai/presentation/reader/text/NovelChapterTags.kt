@@ -13,6 +13,7 @@ import org.jsoup.nodes.Element
 import org.xml.sax.XMLReader
 import reikai.novel.content.NovelChapterAddress
 import reikai.novel.content.anchorTarget
+import reikai.novel.translate.TranslationSegments
 import reikai.presentation.reader.NovelTextScale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -30,10 +31,15 @@ internal object NovelChapterTags : Html.TagHandler {
 
     private const val RULE_TAG = "rkrule"
     private const val ANCHOR_TAG = "rkanchor"
+    private const val SOURCE_TAG = "rksrc"
 
     /** Rules become [RULE_TAG], and each in-chapter link target gets an [ANCHOR_TAG] its link names. */
     fun prepare(doc: Document, baseUrl: String?) {
         doc.select("hr").forEach { it.replaceWith(Element(RULE_TAG)) }
+        // A translated stretch keeps its original's index ([OriginalSpan]), which a long press shows
+        doc.select("span[${TranslationSegments.SOURCE_ATTR}]").forEach { span ->
+            span.attr(TranslationSegments.SOURCE_ATTR).toIntOrNull()?.let { span.tagName("$SOURCE_TAG$it") }
+        }
         var index = 0
         doc.select("a[href]").forEach { link ->
             val fragment = fragmentWithin(link.attr("href"), baseUrl) ?: return@forEach
@@ -62,6 +68,17 @@ internal object NovelChapterTags : Html.TagHandler {
             name.startsWith(ANCHOR_TAG) -> if (opening) {
                 val index = name.removePrefix(ANCHOR_TAG).toIntOrNull() ?: return
                 output.setSpan(AnchorSpan(index), output.length, output.length, Spanned.SPAN_MARK_MARK)
+            }
+            name.startsWith(SOURCE_TAG) -> if (opening) {
+                output.setSpan(Open(name), output.length, output.length, Spanned.SPAN_MARK_MARK)
+            } else {
+                val open = output.getSpans(0, output.length, Open::class.java).lastOrNull { it.tag == name } ?: return
+                val start = output.getSpanStart(open)
+                output.removeSpan(open)
+                val index = name.removePrefix(SOURCE_TAG).toIntOrNull() ?: return
+                if (start < output.length) {
+                    output.setSpan(OriginalSpan(index), start, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
             }
             name == "rt" || name == "rp" || name == "ruby" -> if (opening) {
                 output.setSpan(Open(name), output.length, output.length, Spanned.SPAN_MARK_MARK)
@@ -216,3 +233,6 @@ internal class RubySpan(private val base: String, private val reading: String) :
         }
     }
 }
+
+/** A translated stretch, by its original's index ([TranslationSegments.SOURCE_ATTR]); draws nothing. */
+internal class OriginalSpan(val index: Int)

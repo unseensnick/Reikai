@@ -43,6 +43,9 @@ interface ReadAloudNavigation {
     /** [chapterId]'s paragraphs with no renderer to ask, read as the reader reads them; throws when it cannot. */
     suspend fun loadParagraphs(chapterId: Long): List<String>
 
+    /** The language [chapterId] was translated into when it was loaded, null for a chapter in its original. */
+    fun languageOf(chapterId: Long): String? = null
+
     /** Speech has moved on to [chapterId] by itself, which a reader of the series follows. */
     fun movedTo(chapterId: Long)
 
@@ -114,6 +117,9 @@ class ReadAloudController(
     private var playback = TtsPlayback.Stopped
     private var chapterId: Long? = null
     private var paragraphs: List<String> = emptyList()
+
+    // The language the engine was last told to speak in, null for the chosen voice
+    private var spokenLanguage: String? = null
 
     /** Words before each paragraph of [paragraphs], then the chapter's total, for [ReadAloudState.progress]. */
     private var wordsBefore: LongArray = LongArray(1)
@@ -416,6 +422,12 @@ class ReadAloudController(
             awaitingInit = true
             return
         }
+        val language = navigation.languageOf(at.chapterId)
+        // Per chapter, so a window mixing translated and original chapters switches as speech crosses
+        if (language != spokenLanguage) {
+            speaker.speakIn(language)
+            spokenLanguage = language
+        }
         val spoken = ++token
         val pieces = speaker.pieces(paragraphs[at.paragraph], bySentence)
         speaking = pieces.isNotEmpty()
@@ -510,6 +522,7 @@ class ReadAloudController(
             return
         }
         engineReady = true
+        spokenLanguage = null
         engine?.let {
             it.setRate(preferences.readerTtsRate().get())
             it.setPitch(preferences.readerTtsPitch().get())

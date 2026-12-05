@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.jsoup.Jsoup
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationStatus.Reason
 import reikai.presentation.translate.TranslationLanguageDialog
@@ -73,4 +76,16 @@ fun ReaderTranslationLine(
         Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(stringResource(label)) } }
     }
+}
+
+/** A translated stretch's original, as plain text, selectable so it can be copied. */
+@Composable
+fun ReaderOriginalDialog(markup: String, onDismissRequest: () -> Unit) {
+    val text = remember(markup) { Jsoup.parse(markup).text() }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(MR.strings.translation_original)) },
+        text = { SelectionContainer { Text(text) } },
+        confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
+    )
 }

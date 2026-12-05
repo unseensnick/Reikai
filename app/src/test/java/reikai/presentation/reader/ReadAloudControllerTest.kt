@@ -644,6 +644,20 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun `a translated chapter is spoken in its language, and the next original one in the chosen voice`() = runTest {
+        preferences.readerTtsAutoPageAdvance().set(true)
+        navigation.after[1L] = 2L
+        navigation.languages[1L] = "de"
+        surface.chapters[2L] = listOf("x", "y")
+        surface.firstVisible = ReadAloudPosition(1L, 2)
+        val _ = playing()
+
+        act { engine.finishLast() }
+
+        engine.spokenIn shouldBe listOf("de", null)
+    }
+
+    @Test
     fun `a chapter spoken to its end is finished`() = runTest {
         surface.firstVisible = ReadAloudPosition(1L, 2)
         val _ = playing()
@@ -1307,6 +1321,12 @@ class ReadAloudControllerTest {
             lastVoice = voiceName
         }
 
+        val spokenIn = mutableListOf<String?>()
+
+        override fun speakIn(language: String?) {
+            spokenIn += language
+        }
+
         override fun setRate(rate: Float) {
             lastRate = rate
         }
@@ -1414,6 +1434,10 @@ class ReadAloudControllerTest {
         }
 
         override fun titleOf(chapterId: Long) = "Chapter $chapterId"
+
+        val languages = mutableMapOf<Long, String>()
+
+        override fun languageOf(chapterId: Long) = languages[chapterId]
     }
 
     private class FakeTransport : ReadAloudTransport {
