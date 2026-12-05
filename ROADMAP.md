@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Novel translation: the rest** `[M]` - titles in global search and the four multi-source lists, translated chapter names and a translated mark in the details chapter list, Show original in the text-selection menu, the in-place reload of an untranslated chapter a seamless cross reaches, and a one-time ask before a paid engine translates a download of more than 50 chapters or a translated export. Also offer a learned character to the character sheet, and check a ten-chapter Korean novel and read aloud in another language on a device (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md).
+- **Novel translation: the rest** `[M]` - titles in global search and the four multi-source lists, translated chapter names and a translated mark in the details chapter list, Show original in the text-selection menu, the in-place reload of an untranslated chapter a seamless cross reaches, and a one-time ask before a paid engine translates a download of more than 50 chapters or a translated export. Also offer a learned character to the character sheet, and check on a device a ten-chapter Korean novel, read aloud in another language, switching AI providers and a queued chapter held while ML Kit downloads its model (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later
