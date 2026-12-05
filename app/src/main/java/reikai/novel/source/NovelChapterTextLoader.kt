@@ -3,18 +3,22 @@ package reikai.novel.source
 import android.content.Context
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelContentConfig
 import reikai.novel.content.NovelContentPipeline
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.describing
 import reikai.novel.local.LocalNovelSource
+import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -35,13 +39,15 @@ class NovelChapterTextLoader(
     private val textCache: NovelChapterTextCache,
     /** The downloaded copy, or null when the chapter is not on disk. */
     private val readDownloaded: (Novel, NovelChapter) -> String?,
+    /** The step between prepare and finish that translates the chapter; off for a loader that never does. */
+    private val translation: NovelChapterTranslation = NovelChapterTranslation.Off,
 ) {
 
     /**
      * Emits when a setting that changes what [load] produces changes. A session caches pipeline output
      * per chapter, so without re-running it a flipped switch reaches the page only on the next open.
      */
-    val settingsChanged: Flow<Unit> = NovelContentConfig.changes(preferences)
+    val settingsChanged: Flow<Unit> = merge(NovelContentConfig.changes(preferences), translation.changes)
 
     private val sourcesByNovel: MutableMap<Long, NovelSource> =
         Collections.synchronizedMap(HashMap())
@@ -70,12 +76,23 @@ class NovelChapterTextLoader(
      * again. The target follows the rendering mode, [own] else the setting, which decides whether embedded CSS and
      * JS survive; the result names the mode, so text processed for one renderer is never drawn by the other.
      */
-    suspend fun load(chapter: NovelChapter, own: NovelRenderingMode?, fromSource: Boolean = false): NovelChapterText {
-        val (raw, baseUrl) = fetch(chapter, fromSource)
-        val mode = NovelRenderingMode.resolve(own, preferences)
-        val config = NovelContentConfig.from(preferences, chapter.url, chapter.name, renderingMode = mode)
+    suspend fun load(
+        chapter: NovelChapter,
+        own: NovelRenderingMode?,
+        fromSource: Boolean = false,
+        mayTranslate: Boolean = true,
+        wanted: () -> Boolean = { true },
+    ): NovelChapterText {
+        val prepared = prepared(chapter, own, fromSource)
+        val config = prepared.config
         val coroutine = currentCoroutineContext()
-        val processed = NovelContentPipeline.process(raw, config) { coroutine.isActive }
+        // Raw-HTML mode shows the source's markup, so it is never translated
+        val translated = if (config.showRawHtml) {
+            NovelChapterTranslation.Translation(prepared.content, TranslationStatus.Off)
+        } else {
+            translation.translate(chapter, prepared.content, mayTranslate) { coroutine.isActive && wanted() }
+        }
+        val processed = NovelContentPipeline.finish(translated.content, config)
         // A plain-text chapter leaves the pipeline unescaped and unsanitised, because a text renderer
         // takes it verbatim. Both readers are HTML sinks, so it is escaped here or a `.txt` chapter's
         // markup becomes live document.
@@ -85,8 +102,24 @@ class NovelChapterTextLoader(
             config.showRawHtml -> NovelHtmlUtils.htmlAsText(processed.text)
             else -> processed.text
         }
-        return NovelChapterText(html, baseUrl, mode)
+        return NovelChapterText(html, prepared.baseUrl, prepared.mode, translated.status)
     }
+
+    /** A chapter fetched and run through the stages before translation, for this loader and the background queue. */
+    suspend fun prepared(chapter: NovelChapter, own: NovelRenderingMode?, fromSource: Boolean = false): Prepared {
+        val (raw, baseUrl) = fetch(chapter, fromSource)
+        val mode = NovelRenderingMode.resolve(own, preferences)
+        val config = NovelContentConfig.from(preferences, chapter.url, chapter.name, renderingMode = mode)
+        val coroutine = currentCoroutineContext()
+        return Prepared(NovelContentPipeline.prepare(raw, config) { coroutine.isActive }, baseUrl, mode, config)
+    }
+
+    class Prepared(
+        val content: NovelChapterContent,
+        val baseUrl: String?,
+        val mode: NovelRenderingMode,
+        val config: NovelContentConfig,
+    )
 
     /** A copy on disk when there is one, unless [fromSource] asks the source regardless and drops the cached text. */
     private suspend fun fetch(chapter: NovelChapter, fromSource: Boolean): Pair<String, String?> {
@@ -142,4 +175,9 @@ class NovelChapterTextLoader(
 class EmptyChapterException : Exception()
 
 /** A chapter's text as [NovelChapterTextLoader.load] processed it, for the [renderingMode] it was processed for. */
-data class NovelChapterText(val html: String, val baseUrl: String?, val renderingMode: NovelRenderingMode)
+data class NovelChapterText(
+    val html: String,
+    val baseUrl: String?,
+    val renderingMode: NovelRenderingMode,
+    val translation: TranslationStatus = TranslationStatus.Off,
+)

@@ -1,0 +1,171 @@
+package reikai.novel.translate
+
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.novel.model.Novel
+import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.FakeNovelTranslationSettings
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
+import reikai.novel.content.NovelChapterContent
+import reikai.novel.translate.TranslationStatus.Reason
+import reikai.novel.translate.engine.TagHandling
+import reikai.novel.translate.engine.TranslationEngine
+import reikai.novel.translate.engine.TranslationRequest
+import reikai.novel.translate.engine.TranslationResult
+import reikai.presentation.recents.EmittingPreferenceStore
+import kotlin.time.Instant
+
+/** Whether a chapter is translated, from which language, and what the reader is shown. */
+class ChapterTranslationServiceTest {
+
+    private class Engine : TranslationEngine {
+        override val id = 9L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isRateLimited = false
+        override val isOffline = false
+        override val tags = TagHandling.AS_WRITTEN
+        val requests = mutableListOf<List<String>>()
+        var stop: () -> Unit = {}
+
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            requests += request.texts
+            stop()
+            return TranslationResult.Success(request.texts.map { "EN $it" })
+        }
+    }
+
+    private class Cache : TranslationCacheRepository {
+        val rows = mutableMapOf<String, String>()
+        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun clear() = rows.clear()
+    }
+
+    private class Folder : TranslationFiles {
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+    }
+
+    private val engine = Engine()
+    private val cache = Cache()
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        translateNovels().set(true)
+        targetLanguage().set("en")
+    }
+    private var sourceLanguage = "ko"
+    private var selected: TranslationEngine? = engine
+
+    private val novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
+    private val chapter = NovelChapter(
+        id = 10L, novelId = 1L, url = "/c", name = "Chapter", read = false, bookmark = false, lastTextProgress = 0L,
+        chapterNumber = 1.0, sourceOrder = 0L, dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null,
+        page = "", scanlator = null,
+    )
+
+    private fun TestScope.service() = ChapterTranslationService(
+        preferences,
+        { selected },
+        ChapterTranslator(this, cache, Folder()),
+        mockk { coEvery { getById(1) } returns novel },
+        mockk { coEvery { langOf("src") } answers { sourceLanguage } },
+        mockk(),
+        FakeNovelTranslationSettings(),
+        FakeGlossaryRepository(),
+    )
+
+    private fun html(text: String) = NovelChapterContent(text, isPlainText = false)
+
+    private suspend fun TestScope.translate(
+        content: NovelChapterContent = html(
+            "<p>가</p><p>나</p>",
+        ),
+        mayTranslate: Boolean = true,
+    ) =
+        service().translate(chapter, content, mayTranslate) { true }
+
+    @Test
+    fun `translation is off until asked for`() = runTest {
+        preferences.translateNovels().set(false)
+
+        (translate().status to engine.requests) shouldBe (TranslationStatus.Off to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `translation on with no engine set up says so`() = runTest {
+        selected = null
+
+        translate().status shouldBe TranslationStatus.Original(Reason.NO_ENGINE)
+    }
+
+    @Test
+    fun `a novel already in the target language is left alone`() = runTest {
+        preferences.targetLanguage().set("ko-KR")
+
+        (translate().status to engine.requests) shouldBe (TranslationStatus.Off to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a translated chapter says from what and by which engine, each stretch marked with its original`() = runTest {
+        val result = translate()
+
+        result.status shouldBe TranslationStatus.Translated("Engine", "ko")
+        result.content.text shouldBe
+            "<p><span data-rk-src=\"0\">EN 가</span></p><p><span data-rk-src=\"1\">EN 나</span></p>"
+    }
+
+    @Test
+    fun `a plain-text chapter is translated in its escaped HTML form`() = runTest {
+        val result = translate(NovelChapterContent("가 < 나\n\n다", isPlainText = true))
+
+        (result.content.isPlainText to engine.requests.single()) shouldBe (false to listOf("가 < 나", "다"))
+        result.content.text shouldContain "<p><span data-rk-src=\"0\">EN 가 &lt; 나</span></p>"
+    }
+
+    @ParameterizedTest(name = "{0} is {1}")
+    @CsvSource("Español, es", "all, auto", "'', auto", "ko, ko")
+    fun `a source's language reaches the engine as its code, several or none as auto`(declared: String, sent: String) {
+        ChapterTranslationService.engineLanguage(declared) shouldBe sent
+    }
+
+    @Test
+    fun `a caller that may not pay is shown what is stored, the rest in the original`() = runTest {
+        val _ = translate()
+        engine.requests.clear()
+        cache.rows.remove(
+            ChapterTranslator.unitKey(
+                service().plan(chapter, html("<p>가</p><p>나</p>")).let {
+                    (it as ChapterTranslationService.Planned.Job).spec
+                },
+                "나",
+            ),
+        )
+
+        val result = translate(mayTranslate = false)
+
+        (result.status to engine.requests) shouldBe
+            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
+        result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
+    }
+
+    @Test
+    fun `a chapter nobody wanted any more is shown in its original`() = runTest {
+        var wanted = true
+        engine.stop = { wanted = false }
+
+        val result = service().translate(chapter, html((1..30).joinToString("") { "<p>가$it</p>" }), true) { wanted }
+
+        (result.status to result.content.text.startsWith("<p>가1</p>")) shouldBe
+            (TranslationStatus.Original(Reason.STOPPED) to true)
+    }
+}

@@ -61,6 +61,7 @@ import reikai.novel.source.NovelChapterText
 import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.NovelChapterTranslation
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.util.runCatchingCancellable
@@ -151,6 +152,7 @@ class ReadAloudSession(
     private val sourceManager: NovelSourceManager,
     private val installer: LnPluginInstaller,
     private val chapterTextCache: NovelChapterTextCache,
+    private val chapterTranslation: NovelChapterTranslation,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val orderResolver: NovelReadingOrderResolver,
     private val progressSlot: NovelProgressSlot,
@@ -293,6 +295,7 @@ class ReadAloudSession(
             preferences = novelPreferences,
             textCache = chapterTextCache,
             readDownloaded = { novel, chapter -> downloadManagerProvider().getChapterText(novel, chapter) },
+            translation = chapterTranslation,
         )
 
         /** The renderer the novel keeps for itself, which its text is processed for, as the reader's is. */

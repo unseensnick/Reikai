@@ -1,11 +1,17 @@
 package mihon.app.di
 
+import android.content.Context
 import android.os.SystemClock
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.download.SourceContacts
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -29,8 +35,14 @@ import reikai.domain.recommendation.taste.KitsuLibraryFetcher
 import reikai.domain.recommendation.taste.MyAnimeListLibraryFetcher
 import reikai.domain.recommendation.taste.ShikimoriLibraryFetcher
 import reikai.domain.recommendation.taste.TrackerLibraryFetcher
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
+import reikai.novel.translate.ChapterSpecs
+import reikai.novel.translate.ChapterTranslator
+import reikai.novel.translate.TranslationJob
+import reikai.novel.translate.TranslationQueue
+import reikai.novel.translate.TranslationQueueStore
 
 /**
  * The Reikai-owned bindings that cannot be a plain annotation on the class.
@@ -42,6 +54,22 @@ object ReikaiBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun providesSourceContacts(): SourceContacts = SourceContacts(SystemClock::elapsedRealtime)
+
+    /** Novel translation's background queue, its pause kept in a preference and its job a WorkManager run. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesTranslationQueue(
+        translator: ChapterTranslator,
+        specs: ChapterSpecs,
+        store: TranslationQueueStore,
+        preferences: TranslationPreferences,
+        context: Context,
+        @AppCoroutineScope scope: CoroutineScope,
+    ): TranslationQueue {
+        val paused = MutableStateFlow(preferences.queuePaused().get())
+        scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
+        return TranslationQueue(translator, specs, store, paused) { TranslationJob.start(context) }
+    }
 
     /** The novel sources the app carries itself, there before any plugin or app loads. */
     @Provides

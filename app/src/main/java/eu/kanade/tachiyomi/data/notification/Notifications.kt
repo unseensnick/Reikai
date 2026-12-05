@@ -68,6 +68,9 @@ object Notifications {
     const val ID_EPUB_EXPORT_PROGRESS = -112
     const val ID_EPUB_EXPORT_RESULT = -113
 
+    // RK: novel translation's background queue, on the common channel
+    const val ID_TRANSLATION_PROGRESS = -114
+
     /**
      * Notification channel and ids used by the downloader.
      */

@@ -15,6 +15,21 @@ import tachiyomi.core.common.preference.PreferenceStore
 @SingleIn(AppScope::class)
 class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
+    /** Translate novels not in your language; off by default, so nothing is translated until asked. */
+    fun translateNovels() = preferenceStore.getBoolean("translation_novels_enabled", false)
+
+    /** The engine in use, by its id; none until one is picked. */
+    fun engineId() = preferenceStore.getLong("translation_engine_id", NO_ENGINE)
+
+    /** Blank means the device's language. */
+    fun targetLanguage() = preferenceStore.getString("translation_target_language", "")
+
+    /** How many units one request carries. */
+    fun chunkSize() = preferenceStore.getInt("translation_chunk_size", 20)
+
+    /** Whether the background queue is paused; app state, not a setting. */
+    fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
+
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
 
@@ -36,6 +51,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Blank means the preset's own default model. */
     fun aiModel() = preferenceStore.getString("translation_ai_model", "")
+
+    companion object {
+        const val NO_ENGINE = -1L
+    }
 
     private fun secret(key: String, default: String) = preferenceStore.getString(Preference.privateKey(key), default)
 }

@@ -2246,4 +2246,5 @@
     <string name="character_none">No characters yet</string>
     <string name="character_pick">Related to</string>
     <string name="migration_notes_characters">Notes and characters</string>
+    <string name="translation_queue_running">Translating chapters</string>
 </resources>

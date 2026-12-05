@@ -1,0 +1,178 @@
+package reikai.presentation.reader
+
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import reikai.domain.novel.model.NovelChapter
+import reikai.novel.content.NovelChapterContent
+import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationStatus
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
+
+/** How the reader keeps, warms and retries a chapter by what its translation answered, over the real model. */
+class NovelReaderTranslationTest {
+
+    @BeforeEach
+    fun setUp() {
+        virtualDispatchers()
+    }
+
+    @AfterEach
+    fun tearDown() = resetVirtualDispatchers()
+
+    /** Answers each chapter as [answer] says, recording which chapter was asked and whether it may pay. */
+    private class Scripted(
+        override val readAheadIsFree: Boolean = false,
+        val answer: (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
+    ) : NovelChapterTranslation {
+        val calls = mutableListOf<Pair<Long, Boolean>>()
+        override val changes: Flow<Unit> = emptyFlow()
+
+        override suspend fun translate(
+            chapter: NovelChapter,
+            prepared: NovelChapterContent,
+            mayTranslate: Boolean,
+            wanted: () -> Boolean,
+        ): NovelChapterTranslation.Translation {
+            calls += chapter.id to mayTranslate
+            val status = answer(chapter.id, mayTranslate, calls.count { it.first == chapter.id })
+            val text = if (status is TranslationStatus.Translated) "<p>EN</p>" else prepared.text
+            return NovelChapterTranslation.Translation(NovelChapterContent(text, prepared.isPlainText), status)
+        }
+
+        fun asked(chapterId: Long) = calls.filter { it.first == chapterId }.map { it.second }
+    }
+
+    private val translated = TranslationStatus.Translated("Engine", "ko")
+    private val failed = TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED)
+    private val notAsked = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+
+    private fun readerTest(block: suspend TestScope.(NovelReaderViewModelHarness) -> Unit) = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { block(it) }
+    }
+
+    @Test
+    fun `a chapter whose translation failed is asked again on Retry`() = readerTest { harness ->
+        val translation = Scripted { _, _, asked -> if (asked == 1) failed else translated }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+
+        model.retryTranslation()
+        advanceUntilIdle()
+
+        (translation.asked(chapter.id).size to model.chapter.value?.html?.contains("EN")) shouldBe (2 to true)
+    }
+
+    @Test
+    fun `a neighbour shown as its original is warmed once, not again and again`() = readerTest { harness ->
+        val translation = Scripted { _, _, _ -> failed }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val opened = harness.chapter(novel, 1.0)
+        val next = harness.chapter(novel, 2.0)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+
+        model.chapterNeighbours.first { it.next == next.id }
+        advanceUntilIdle()
+
+        translation.asked(next.id) shouldBe listOf(true)
+    }
+
+    @Test
+    fun `the previous chapter is warmed without paying, and its button translates it`() = readerTest { harness ->
+        harness.novelPreferences.readerSeamlessChapters().set(true)
+        val translation = Scripted { _, mayTranslate, _ -> if (mayTranslate) translated else notAsked }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val previous = harness.chapter(novel, 1.0)
+        val opened = harness.chapter(novel, 2.0)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+        val warmed = translation.asked(previous.id)
+
+        val _ = model.previousChapter()
+        advanceUntilIdle()
+
+        (warmed to translation.asked(previous.id)) shouldBe (listOf(false) to listOf(false, true))
+    }
+
+    @Test
+    fun `the next chapter is warmed paying, so the next button costs no second call`() = readerTest { harness ->
+        val translation = Scripted { _, mayTranslate, _ -> if (mayTranslate) translated else notAsked }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val opened = harness.chapter(novel, 1.0)
+        val next = harness.chapter(novel, 2.0)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+
+        val _ = model.nextChapter()
+        advanceUntilIdle()
+
+        translation.asked(next.id) shouldBe listOf(true)
+    }
+
+    @Test
+    fun `a chapter warmed without paying is paid for once it becomes the next one`() = readerTest { harness ->
+        harness.novelPreferences.readerSeamlessChapters().set(true)
+        val translation = Scripted { _, mayTranslate, _ -> if (mayTranslate) translated else notAsked }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val first = harness.chapter(novel, 1.0)
+        val second = harness.chapter(novel, 2.0)
+        val third = harness.chapter(novel, 3.0)
+        val model = harness.open(novel, third.id)
+        advanceUntilIdle()
+
+        model.open(first.id)
+        advanceUntilIdle()
+
+        translation.asked(second.id) shouldBe listOf(false, true)
+    }
+
+    @Test
+    fun `a chapter shown as raw HTML is never translated`() = readerTest { harness ->
+        harness.novelPreferences.readerShowRawHtml().set(true)
+        val translation = Scripted { _, _, _ -> translated }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val chapter = harness.chapter(novel, 1.0)
+        harness.open(novel, chapter.id)
+        advanceUntilIdle()
+
+        translation.asked(chapter.id) shouldBe emptyList()
+    }
+
+    @Test
+    fun `an engine on the device warms the previous chapter paying too`() = readerTest { harness ->
+        harness.novelPreferences.readerSeamlessChapters().set(true)
+        val translation = Scripted(readAheadIsFree = true) { _, _, _ -> translated }
+        harness.translation = translation
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val previous = harness.chapter(novel, 1.0)
+        val opened = harness.chapter(novel, 2.0)
+        harness.open(novel, opened.id)
+        advanceUntilIdle()
+
+        translation.asked(previous.id) shouldBe listOf(true)
+    }
+}

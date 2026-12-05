@@ -112,6 +112,7 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.testChapterCache
 import reikai.novel.source.testChapterTextCache
+import reikai.novel.translate.NovelChapterTranslation
 import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -159,6 +160,9 @@ class NovelReaderViewModelHarness private constructor(
     // On the same scheduler, or a chapter read waits on a thread advanceUntilIdle cannot see
     private val cacheScope = CoroutineScope(SupervisorJob() + dispatcher)
     private val chapterTextCache = testChapterTextCache(testChapterCache(cacheScope, dispatcher, Duration.ZERO))
+
+    /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
+    var translation: NovelChapterTranslation = NovelChapterTranslation.Off
 
     private val store = EmittingPreferenceStore()
     val novelPreferences = NovelPreferences(store)
@@ -594,6 +598,7 @@ class NovelReaderViewModelHarness private constructor(
             sourceManager = sourceManager,
             installer = installer,
             chapterTextCache = chapterTextCache,
+            chapterTranslation = translation,
             downloadManagerProvider = { downloadManager },
             orderResolver = NovelReadingOrderResolver(
                 getNextNovelChapter,
@@ -703,6 +708,7 @@ class NovelReaderViewModelHarness private constructor(
             },
             novelDownloadCache = downloadCache,
             chapterTextCache = chapterTextCache,
+            chapterTranslation = translation,
             pageFetcher = mockk { every { chapterSaved } returns pageSaves },
             deleteChaptersBehindReader = deleteChaptersBehindReader,
             basePreferences = basePreferences,

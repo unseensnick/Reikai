@@ -1,0 +1,75 @@
+// Ported from Tsundoku (tsundoku d73638cd0, Apache-2.0), app/.../translation/TranslationJob.kt, with its end fixed:
+// it runs the queue itself, so it ends only once no task is runnable and none is in progress.
+package reikai.novel.translate
+
+import android.content.Context
+import android.content.pm.ServiceInfo
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.util.system.cancelNotification
+import eu.kanade.tachiyomi.util.system.notificationBuilder
+import eu.kanade.tachiyomi.util.system.notify
+import eu.kanade.tachiyomi.util.system.setForegroundSafely
+import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import mihon.app.di.AppGraph
+import mihon.core.metro.metroGraph
+import reikai.data.work.runIsOver
+import tachiyomi.core.common.i18n.pluralStringResource
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.MR
+
+/** The background queue's foreground job; the system stopping it (its daily time limit) pauses the queue. */
+class TranslationJob(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    private val queue get() = context.metroGraph<AppGraph>().translationQueue
+
+    override suspend fun getForegroundInfo() = ForegroundInfo(
+        Notifications.ID_TRANSLATION_PROGRESS,
+        progress(left = 0),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+    )
+
+    override suspend fun doWork(): Result = coroutineScope {
+        setForegroundSafely()
+        val updates = launch {
+            combine(queue.queued, queue.current) { queued, _ -> queued.size }
+                .collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it)) }
+        }
+        try {
+            queue.run()
+        } finally {
+            updates.cancel()
+            context.cancelNotification(Notifications.ID_TRANSLATION_PROGRESS)
+            // Stopped by the system rather than finished or cancelled by the app: paused, so it holds no service
+            if (!runIsOver()) queue.onRunStopped(atTimeLimit = true)
+        }
+        Result.success()
+    }
+
+    private fun progress(left: Int) = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
+        setContentTitle(context.stringResource(MR.strings.translation_queue_running))
+        if (left > 0) setContentText(context.pluralStringResource(MR.plurals.translation_queue_left, left, left))
+        setSmallIcon(android.R.drawable.stat_sys_download)
+        setOngoing(true)
+        setOnlyAlertOnce(true)
+    }.build()
+
+    companion object {
+        private const val TAG = "TranslationJob"
+
+        fun start(context: Context) {
+            context.workManager.enqueueUniqueWork(
+                TAG,
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<TranslationJob>().addTag(TAG).build(),
+            )
+        }
+    }
+}

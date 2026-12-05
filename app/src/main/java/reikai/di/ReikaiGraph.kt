@@ -47,6 +47,7 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
+import reikai.novel.translate.TranslationQueue
 import reikai.novel.update.LnPluginUpdateChecker
 import reikai.novel.update.LnPluginUpdateNotifier
 import reikai.presentation.details.MangaEntryCoverViewModel
@@ -96,6 +97,7 @@ interface ReikaiGraph {
 
     /** Read aloud, which the reader host asks whether a following launch is its own. */
     val readAloudSession: ReadAloudSession
+    val translationQueue: TranslationQueue
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by

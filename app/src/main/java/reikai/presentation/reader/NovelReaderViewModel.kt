@@ -117,6 +117,8 @@ import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelPageFetcher
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.isReplaceable
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.savedPictureFolder
@@ -173,6 +175,7 @@ class NovelReaderViewModel(
     private val setNovelViewerFlags: SetNovelViewerFlags,
     private val novelDownloadCache: NovelDownloadCache,
     private val chapterTextCache: NovelChapterTextCache,
+    private val chapterTranslation: NovelChapterTranslation,
     private val deleteChaptersBehindReader: DeleteNovelChaptersBehindReader,
     private val basePreferences: BasePreferences,
     private val context: Context,
@@ -243,6 +246,7 @@ class NovelReaderViewModel(
         preferences = novelPreferences,
         textCache = chapterTextCache,
         readDownloaded = { novel, chapter -> downloadManager.getChapterText(novel, chapter) },
+        translation = chapterTranslation,
     )
 
     /** Asked for the owner of each chapter written, since a merged novel's members can differ. */
@@ -342,6 +346,12 @@ class NovelReaderViewModel(
     fun retryLoad() {
         textLoader.retryFailedPlugin()
         load(failedDeparture)
+    }
+
+    /** The translation line's Retry: the open chapter shown as its original is translated again. */
+    fun retryTranslation() {
+        htmlCache.remove(currentChapterId)
+        load()
     }
 
     /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand
@@ -456,7 +466,7 @@ class NovelReaderViewModel(
         if (htmlCache.containsKey(edge.chapterId)) {
             viewModelScope.launchIO { rebuildWindow() }
         } else {
-            warmNeighbour(edge.chapterId)
+            warmNeighbour(edge.chapterId, mayTranslate = true)
         }
     }
 
@@ -1189,7 +1199,11 @@ class NovelReaderViewModel(
                 if (registered) while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
                 val text = try {
                     val fromSource = sourceReloadId == row.id
-                    htmlCache[row.id] ?: loadChapterHtml(row, fromSource).also { loaded ->
+                    htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
+                        row,
+                        fromSource,
+                        wanted = { request.ticket == openTickets.get() && generation == textGeneration },
+                    ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
                         if (fromSource) {
                             sourceReloadId = null
@@ -1676,10 +1690,11 @@ class NovelReaderViewModel(
      */
     private fun settleNeighbours(around: Neighbours) {
         chapterNeighbours.value = around
-        warmNeighbour(around.next)
+        warmNeighbour(around.next, mayTranslate = true)
         // Only the window scrolls backwards into a chapter, and the forward warm above already serves
-        // the next-chapter button, so this one is the only warm the setting decides.
-        if (windowedReading()) warmNeighbour(around.previous)
+        // the next-chapter button, so this one is the only warm the setting decides. It pays for an engine
+        // only when that costs nothing; the previous button translates it when pressed.
+        if (windowedReading()) warmNeighbour(around.previous, chapterTranslation.readAheadIsFree)
         extendWindowForward()
         // Off the lane: it reads the whole group, and nothing on the window waits for it.
         viewModelScope.launchIO { maybeDownloadAhead() }
@@ -1694,9 +1709,11 @@ class NovelReaderViewModel(
      * a window the reader can scroll up into has to already hold what is above. One already cached
      * needs nothing, and whoever asked publishes the window it is in.
      */
-    private fun warmNeighbour(chapterId: Long?) {
+    private fun warmNeighbour(chapterId: Long?, mayTranslate: Boolean) {
         val id = chapterId ?: return
-        if (htmlCache.containsKey(id)) return
+        // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
+        val held = htmlCache[id]
+        if (held != null && !(mayTranslate && held.translation.isReplaceable)) return
         if (!warmFailures.mayRetryUnprompted(id, SystemClock.elapsedRealtime())) return
         if (!warmsInFlight.begin(id)) return
         viewModelScope.launchIO {
@@ -1706,7 +1723,11 @@ class NovelReaderViewModel(
                 // than the source, since the reload that change ran skips a warm already running.
                 do {
                     val generation = textGeneration
-                    val cached = cacheIfCurrent(id, loadChapterHtml(row), generation)
+                    val loaded = loadChapterHtml(row, mayTranslate = mayTranslate, wanted = {
+                        generation ==
+                            textGeneration
+                    })
+                    val cached = cacheIfCurrent(id, loaded, generation)
                 } while (!cached)
                 warmFailures.remove(id)
                 rebuildWindow()
@@ -1802,7 +1823,10 @@ class NovelReaderViewModel(
     /** Warms whatever the reach needs that is not cached yet; a warm republishes the window itself. */
     private fun extendWindowForward() {
         if (!windowedReading()) return
-        forwardReach(chapterNeighbours.value.next).forEach(::warmNeighbour)
+        // The first is the next chapter, which its own warm translates; the rest pay only when that costs nothing
+        forwardReach(chapterNeighbours.value.next).forEachIndexed { i, id ->
+            warmNeighbour(id, mayTranslate = i == 0 || chapterTranslation.readAheadIsFree)
+        }
     }
 
     /** A failure only counts at an edge the reader can actually reach: once the chapter is in the
@@ -1832,8 +1856,13 @@ class NovelReaderViewModel(
         }
     }
 
-    private suspend fun loadChapterHtml(chapter: NovelChapter, fromSource: Boolean = false): NovelChapterText = try {
-        textLoader.load(chapter, renderingMode.value, fromSource)
+    private suspend fun loadChapterHtml(
+        chapter: NovelChapter,
+        fromSource: Boolean = false,
+        mayTranslate: Boolean = true,
+        wanted: () -> Boolean = { true },
+    ): NovelChapterText = try {
+        textLoader.load(chapter, renderingMode.value, fromSource, mayTranslate, wanted)
     } catch (e: EmptyChapterException) {
         throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
     }
