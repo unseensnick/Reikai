@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
+import reikai.novel.translate.engine.TranslationResult
 
 /** Whether a chapter's text was translated, and from what or why not, as the reader's translation line shows it. */
 sealed interface TranslationStatus {
@@ -17,8 +18,9 @@ sealed interface TranslationStatus {
     /** Rewritten in its own language by a rewrite prompt, as a machine translation is polished. */
     data class Polished(val engine: String) : TranslationStatus
 
-    /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. */
-    data class Original(val reason: Reason) : TranslationStatus
+    /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
+     *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. */
+    data class Original(val reason: Reason, val error: TranslationResult.ErrorCode? = null) : TranslationStatus
 
     enum class Reason {
         /** The engine answered with an error. */

@@ -21,6 +21,7 @@ import org.jsoup.Jsoup
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationStatus.Reason
 import reikai.presentation.translate.TranslationLanguageDialog
+import reikai.presentation.translate.engineErrorText
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale
@@ -58,7 +59,13 @@ fun ReaderTranslationLine(
                 return
             }
         is TranslationStatus.Original -> when (status.reason) {
-            Reason.ENGINE_FAILED -> stringResource(MR.strings.translation_failed) to
+            Reason.ENGINE_FAILED -> status.error.let { error ->
+                if (error == null) {
+                    stringResource(MR.strings.translation_failed)
+                } else {
+                    stringResource(MR.strings.translation_failed_because, engineErrorText(error))
+                }
+            } to
                 (MR.strings.action_retry to onRetry)
             Reason.NO_ENGINE -> stringResource(MR.strings.translation_no_engine) to null
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null

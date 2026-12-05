@@ -94,8 +94,13 @@ sealed interface ChapterTranslationResult {
     data class Translated(override val translations: Map<String, String>, val engine: String) :
         ChapterTranslationResult
 
-    /** Shown as its original: what was found is carried, but the chapter is not answered whole. */
-    data class Original(val reason: Reason, override val translations: Map<String, String>) : ChapterTranslationResult
+    /** Shown as its original: what was found is carried, but the chapter is not answered whole. [error] is why the
+     *  engine failed, for [Reason.ENGINE_FAILED]. */
+    data class Original(
+        val reason: Reason,
+        override val translations: Map<String, String>,
+        val error: TranslationResult.ErrorCode? = null,
+    ) : ChapterTranslationResult
 
     /** [SETTINGS_CHANGED]: the engine's settings changed while a chunk was out, so the chapter is planned again. */
     enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED, SETTINGS_CHANGED }
@@ -205,10 +210,12 @@ class ChapterTranslator(
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
                 val session = storage.session()
-                val answered = Chunk(spec, chunk, stored.contextBefore(chunk.first())).send()
+                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()))
+                val answered = request.send()
                     ?: return ChapterTranslationResult.Original(
                         ChapterTranslationResult.Reason.ENGINE_FAILED,
                         stored.byText(),
+                        request.error,
                     )
                 // The engine reads its settings as it sends, so one changed since the job began answered under another
                 // key; those answers are not this job's to store
@@ -293,6 +300,10 @@ class ChapterTranslator(
         private val spaced = TranslationSegments.isSpaced(spec.from)
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
 
+        /** Why the engine failed the last request, which the reader names. */
+        var error: TranslationResult.ErrorCode? = null
+            private set
+
         /** Each unit's answer by text, its fallback pieces included; null when the engine failed. */
         suspend fun send(): Map<String, String>? {
             if (spec.engine.tags == TagHandling.NONE) return fallback(units)
@@ -348,7 +359,7 @@ class ChapterTranslator(
                 )
             }
             if (result is TranslationResult.Error) {
-                // The reader shows only that it failed, so the engine's reason goes to the log
+                error = result.code
                 // The code only: a server's own text can echo what it was sent, the key included
                 logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code})" }
             }

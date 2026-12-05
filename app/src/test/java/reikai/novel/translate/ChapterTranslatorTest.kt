@@ -45,6 +45,7 @@ class ChapterTranslatorTest {
         val requests = mutableListOf<List<String>>()
         var gate: CompletableDeferred<Unit>? = null
         var fail = false
+        var failure = TranslationResult.ErrorCode.UNKNOWN
         var dropTags = false
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
@@ -60,7 +61,7 @@ class ChapterTranslatorTest {
             contexts += request.context
             onRequest()
             gate?.await()
-            if (fail) return TranslationResult.Error("down")
+            if (fail) return TranslationResult.Error("down", failure)
             return TranslationResult.Success(
                 request.texts.map { if (dropTags) "EN " + TranslationSegments.plainOf(it) else "EN $it" },
                 names = if (request.learnNames) names else emptyList(),
@@ -186,6 +187,16 @@ class ChapterTranslatorTest {
 
         (seen to translator.progress.value) shouldBe
             (listOf(TranslationProgress(0, 4), TranslationProgress(2, 4)) to emptyMap())
+    }
+
+    @Test
+    fun `a chapter the engine fails carries why, for the reader to name`() = runTest {
+        engine.fail = true
+        engine.failure = TranslationResult.ErrorCode.API_KEY_INVALID
+
+        val result = translator().translate(spec(), always)
+
+        result.shouldBeInstanceOf<Original>().error shouldBe TranslationResult.ErrorCode.API_KEY_INVALID
     }
 
     @Test

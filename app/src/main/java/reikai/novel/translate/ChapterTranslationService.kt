@@ -208,6 +208,7 @@ class ChapterTranslationService(
                     ChapterTranslationResult.Reason.ENGINE_FAILED -> TranslationStatus.Reason.ENGINE_FAILED
                     ChapterTranslationResult.Reason.NOT_ASKED -> TranslationStatus.Reason.NOT_ASKED
                 },
+                result.error,
             )
         }
         // What was found is shown only where nobody may pay for the rest; a stopped or failed chapter shows its original

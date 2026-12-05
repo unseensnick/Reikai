@@ -12,9 +12,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.ComposeTestHost
 
-/** The reader's translation line, where a chapter the engine cannot translate offers another target language. */
+/** The reader's translation line: why a chapter is shown as its original, and what to do about it. */
 @RunWith(RobolectricTestRunner::class)
 class ReaderTranslationLineTest {
 
@@ -43,5 +44,27 @@ class ReaderTranslationLineTest {
         compose.onNodeWithText("German").performClick()
 
         picked shouldBe listOf("de")
+    }
+
+    @Test
+    fun `a chapter the engine failed says why`() {
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Original(
+                        TranslationStatus.Reason.ENGINE_FAILED,
+                        TranslationResult.ErrorCode.API_KEY_INVALID,
+                    ),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Couldn't translate this chapter: the API key was refused").assertExists()
     }
 }

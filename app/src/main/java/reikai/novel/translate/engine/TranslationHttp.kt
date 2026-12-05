@@ -3,6 +3,10 @@ package reikai.novel.translate.engine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
@@ -60,7 +64,7 @@ class TranslationHttp(
             if (code in 200..299) return body
             val error = errorOf(code)
             if (attempt >= RETRIES || (code != 429 && code < 500)) {
-                throw TranslationFailure("HTTP $code: ${body.take(MESSAGE_LENGTH)}", error)
+                throw TranslationFailure(listOfNotNull("HTTP $code", serverMessage(body)).joinToString(": "), error)
             }
             delay(BACKOFF * (1 shl attempt))
             attempt++
@@ -80,6 +84,23 @@ class TranslationHttp(
         const val RETRIES = 2
         private const val MESSAGE_LENGTH = 300
         private val BACKOFF = 1_000.milliseconds
+
+        /**
+         * The reason a server gave in an error [body], from the field the usual APIs put it in (Anthropic, OpenAI and
+         * Google nest it under `error.message`, DeepL uses `message`, LibreTranslate a bare `error`), so a person reads
+         * the sentence rather than the JSON; null for a page that is not plain text, such as a proxy's HTML.
+         */
+        fun serverMessage(body: String): String? {
+            val json = try {
+                engineJson.parseToJsonElement(body) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            }
+            val error = json?.get("error")
+            val field = (error as? JsonObject)?.get("message") ?: error ?: json?.get("message") ?: json?.get("detail")
+            val text = (field as? JsonPrimitive)?.contentOrNull ?: body.takeIf { json == null && '<' !in it }
+            return text?.trim()?.take(MESSAGE_LENGTH)?.ifBlank { null }
+        }
 
         fun errorOf(status: Int): ErrorCode = when (status) {
             401, 403 -> ErrorCode.API_KEY_INVALID

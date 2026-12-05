@@ -1,0 +1,23 @@
+package reikai.presentation.translate
+
+import androidx.compose.runtime.Composable
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
+
+/** Why an engine failed, in words a reader can act on, for the reader's line and Test engine alike. */
+@Composable
+fun engineErrorText(code: ErrorCode): String = stringResource(
+    when (code) {
+        ErrorCode.UNKNOWN -> MR.strings.translation_error_unknown
+        ErrorCode.NETWORK_ERROR -> MR.strings.translation_error_network
+        ErrorCode.API_KEY_INVALID -> MR.strings.translation_error_key_invalid
+        ErrorCode.API_KEY_MISSING -> MR.strings.translation_error_key_missing
+        ErrorCode.RATE_LIMITED -> MR.strings.translation_error_rate_limited
+        ErrorCode.QUOTA_EXCEEDED -> MR.strings.translation_error_quota
+        ErrorCode.LANGUAGE_NOT_SUPPORTED -> MR.strings.translation_error_language
+        ErrorCode.TEXT_TOO_LONG -> MR.strings.translation_error_too_long
+        ErrorCode.SERVICE_UNAVAILABLE -> MR.strings.translation_error_unavailable
+        ErrorCode.BAD_ANSWER -> MR.strings.translation_error_bad_answer
+    },
+)

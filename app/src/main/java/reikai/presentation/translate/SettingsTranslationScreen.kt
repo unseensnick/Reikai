@@ -49,6 +49,7 @@ import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
@@ -253,6 +254,12 @@ data object SettingsTranslationScreen : SearchableSettings {
         val testing = stringResource(MR.strings.translation_testing)
         val downloading = stringResource(MR.strings.translation_downloading)
         val unsupported = stringResource(MR.strings.translation_unsupported)
+        val reasons = ErrorCode.entries.associateWith {
+            stringResource(MR.strings.translation_test_failed, engineErrorText(it))
+        }
+
+        // What went wrong in plain words first, then the engine's own reason, so a refusal is never just a code
+        fun failed(reason: String, detail: String) = "$reason\n$detail"
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_translation_test),
             subtitle = result ?: stringResource(MR.strings.pref_translation_test_summary),
@@ -276,13 +283,13 @@ data object SettingsTranslationScreen : SearchableSettings {
                                 val r = engine.translate(TranslationRequest(listOf(sample), "en", to))
                             ) {
                                 is TranslationResult.Success -> r.texts.joinToString(" ")
-                                is TranslationResult.Error -> r.message
+                                is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
                             }
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        e.message ?: e.javaClass.simpleName
+                        failed(reasons.getValue(ErrorCode.UNKNOWN), e.message ?: e.javaClass.simpleName)
                     }
                     withUIContext {
                         result = answer
