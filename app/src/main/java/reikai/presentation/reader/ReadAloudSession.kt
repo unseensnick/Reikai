@@ -62,7 +62,7 @@ import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.spokenLanguage
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.util.runCatchingCancellable
@@ -543,7 +543,7 @@ class ReadAloudSession(
                     throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
                 }
                 val (html, baseUrl) = loaded
-                val language = (loaded.translation as? TranslationStatus.Translated)?.to?.takeIf { it.isNotEmpty() }
+                val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))

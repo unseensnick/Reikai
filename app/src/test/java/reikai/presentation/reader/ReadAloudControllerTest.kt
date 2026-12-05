@@ -22,6 +22,7 @@ import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.novel.tts.TtsUtteranceSplitter
 import reikai.domain.novel.tts.TtsVoice
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.recents.EmittingPreferenceStore
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
@@ -655,6 +656,28 @@ class ReadAloudControllerTest {
         act { engine.finishLast() }
 
         engine.spokenIn shouldBe listOf("de", null)
+    }
+
+    @Test
+    fun `a translated chapter the reader holds is spoken in its language`() = runTest {
+        surface.translations[1L] = TranslationStatus.Translated("Engine", "ja", "en")
+
+        val _ = playing()
+
+        engine.spokenIn shouldBe listOf("en")
+    }
+
+    @Test
+    fun `a voice picked mid-chapter is told the translated language again`() = runTest {
+        surface.translations[1L] = TranslationStatus.Translated("Engine", "ja", "en")
+        val _ = playing()
+
+        act {
+            preferences.readerTtsVoice().set("ja-voice")
+            engine.finishLast()
+        }
+
+        engine.spokenIn shouldBe listOf("en", "en")
     }
 
     @Test
@@ -1369,6 +1392,10 @@ class ReadAloudControllerTest {
         val chapters: MutableMap<Long, List<String>>,
         var firstVisible: ReadAloudPosition?,
     ) : ReadAloudSurface {
+        val translations = mutableMapOf<Long, TranslationStatus>()
+
+        override fun translationOf(chapterId: Long) = translations[chapterId]
+
         val highlights = mutableListOf<ReadAloudPosition?>()
         val ranges = mutableListOf<IntRange?>()
         val follows = mutableListOf<Boolean>()

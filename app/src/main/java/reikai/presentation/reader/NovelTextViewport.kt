@@ -583,6 +583,9 @@ class NovelTextViewport(
 
     /** Every answer waits out a redraw, which empties the window while it rebuilds the same chapters. */
     override val readAloud: ReadAloudSurface = object : ReadAloudSurface {
+        override fun translationOf(chapterId: Long) = slots.firstOrNull { it.chapter.chapterId == chapterId }
+            ?.chapter?.translation
+
         override suspend fun paragraphs(chapterId: Long): List<String>? = withContext(Dispatchers.Main.immediate) {
             awaitRedraws()
             renderedSlot(chapterId)?.paragraphs?.map { it.text }

@@ -46,6 +46,10 @@ fun interface ChapterLanguage {
     suspend fun identify(text: String): String?
 }
 
+/** The language read aloud speaks a chapter in: its translation's, null for one in its original. */
+val TranslationStatus.spokenLanguage: String?
+    get() = (this as? TranslationStatus.Translated)?.to?.takeIf { it.isNotEmpty() }
+
 /** Shown as its original only because nobody paid, waited or had the model yet, so an explicit open asks again. */
 val TranslationStatus.isReplaceable: Boolean
     get() = this is TranslationStatus.Original &&

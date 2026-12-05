@@ -1086,6 +1086,8 @@ class NovelWebViewport(
     }
 
     override val readAloud: ReadAloudSurface = object : ReadAloudSurface {
+        override fun translationOf(chapterId: Long) = held.firstOrNull { it.chapterId == chapterId }?.translation
+
         override suspend fun paragraphs(chapterId: Long): List<String>? {
             val json = query("rkReader.readAloud.paragraphs(${JSONObject.quote(chapterId.toString())});") ?: return null
             // The page's script can overwrite rkReader, so an answer that will not read is no answer.

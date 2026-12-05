@@ -18,6 +18,7 @@ import reikai.domain.novel.tts.ReadAloudStop
 import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ReadAloudProgress
+import reikai.novel.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
@@ -176,7 +177,11 @@ class ReadAloudController(
     init {
         preferences.readerTtsRate().changes().onEach { readyEngine()?.setRate(it) }.launchIn(scope)
         preferences.readerTtsPitch().changes().onEach { readyEngine()?.setPitch(it) }.launchIn(scope)
-        preferences.readerTtsVoice().changes().onEach { readyEngine()?.setVoice(it) }.launchIn(scope)
+        preferences.readerTtsVoice().changes().onEach {
+            // The new voice is the one in use, so the next paragraph decides its language again
+            spokenLanguage = null
+            readyEngine()?.setVoice(it)
+        }.launchIn(scope)
         preferences.readerTtsEngine().changes()
             .onEach {
                 if (engine == null || it == enginePackage) return@onEach
@@ -422,7 +427,9 @@ class ReadAloudController(
             awaitingInit = true
             return
         }
-        val language = navigation.languageOf(at.chapterId)
+        // The renderer's own answer for a chapter it holds, since its paragraphs never pass through loadParagraphs
+        val held = surface?.translationOf(at.chapterId)
+        val language = if (held != null) held.spokenLanguage else navigation.languageOf(at.chapterId)
         // Per chapter, so a window mixing translated and original chapters switches as speech crosses
         if (language != spokenLanguage) {
             speaker.speakIn(language)

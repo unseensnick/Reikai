@@ -1,5 +1,7 @@
 package reikai.presentation.reader
 
+import reikai.novel.translate.TranslationStatus
+
 /** A paragraph of a chapter, counted as [ReadAloudSurface.paragraphs] counts them. */
 data class ReadAloudPosition(val chapterId: Long, val paragraph: Int)
 
@@ -15,6 +17,9 @@ interface ReadAloudSurface {
 
     /** The chapter's paragraphs as this renderer shows them, or null when it does not hold the chapter. */
     suspend fun paragraphs(chapterId: Long): List<String>?
+
+    /** Whether a chapter this renderer holds was translated, or null when it does not hold the chapter. */
+    fun translationOf(chapterId: Long): TranslationStatus? = null
 
     /** The first paragraph at least partly on screen and clear of the chrome ([TextViewport.setObscured]),
      *  or null while nothing is rendered. */

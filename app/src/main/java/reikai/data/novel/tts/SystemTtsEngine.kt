@@ -104,7 +104,15 @@ class SystemTtsEngine(
     private var chosenVoice = ""
 
     override fun speakIn(language: String?) {
-        if (language == null) return setVoice(chosenVoice)
+        if (language == null) {
+            // With no voice chosen, the engine's own default, which also undoes the language set for a translation
+            if (chosenVoice.isBlank()) {
+                val _ = runCatching { tts.defaultVoice?.let { tts.voice = it } }
+                voiceLocale = null
+                return
+            }
+            return setVoice(chosenVoice)
+        }
         val locale = Locale.forLanguageTag(language)
         val current = voiceLocale ?: runCatching { tts.voice?.locale }.getOrNull()
         if (current?.language == locale.language) return
