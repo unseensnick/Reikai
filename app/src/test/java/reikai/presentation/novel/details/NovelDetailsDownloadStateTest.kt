@@ -76,7 +76,7 @@ class NovelDetailsDownloadStateTest {
                     model.state.filterIsInstance<NovelDetailsState.Loaded>().first { it.chapters.size == 2 }
                 }
 
-                model.showExportDialog()
+                model.showExportDialog(hasEngine = false)
                 val missing = withTimeout(10_000) {
                     model.state.filterIsInstance<NovelDetailsState.Loaded>()
                         .mapNotNull { it.dialog as? NovelDetailsDialog.ExportEpub }

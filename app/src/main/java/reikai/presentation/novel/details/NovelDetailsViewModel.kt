@@ -1695,8 +1695,11 @@ class NovelDetailsViewModel(
     val wordCountChecked: StateFlow<Int>
         field = MutableStateFlow(0)
 
-    /** The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book. */
-    fun showExportDialog() {
+    /**
+     * The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book; [hasEngine]
+     * is the page's own read of whether a translation engine is set up.
+     */
+    fun showExportDialog(hasEngine: Boolean) {
         val loaded = state.value as? NovelDetailsState.Loaded ?: return
         showDialog(
             NovelDetailsDialog.ExportEpub(
@@ -1704,7 +1707,7 @@ class NovelDetailsViewModel(
                 total = 0,
                 missing = emptyList(),
                 // A translated book needs an engine and a novel set to translate, or every chapter stays as it is
-                translates = translation.hasEngine && translation.translates(loaded.novel.viewerFlags),
+                translates = hasEngine && translation.translates(loaded.novel.viewerFlags),
             ),
         )
         viewModelScope.launchIO {

@@ -34,7 +34,6 @@ class NovelReaderTranslationTest {
         override val readAheadIsFree: Boolean = false,
         val answer: (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
-        override val hasEngine = true
 
         override fun translates(viewerFlags: Long) = true
 

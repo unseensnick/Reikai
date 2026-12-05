@@ -94,6 +94,8 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     val setAssistUrl = LocalAssistUrl.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // One read for the page: the toolbar's Translate entry and the export dialog's translated modes
+    val hasEngine = translatesDetails()
     val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)
@@ -186,8 +188,9 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 },
                 onWordCount = viewModel::showWordCountDialog,
                 // A local novel's books are EPUB files on the device already.
-                onExport = viewModel::showExportDialog.takeIf { !LocalNovelSource.isLocal(s.novel.source) },
-                translatesDetails = translatesDetails(),
+                onExport = { viewModel.showExportDialog(hasEngine) }
+                    .takeIf { !LocalNovelSource.isLocal(s.novel.source) },
+                translatesDetails = hasEngine,
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },

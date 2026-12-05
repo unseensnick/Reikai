@@ -220,8 +220,6 @@ class ChapterTranslationService(
     override fun translates(viewerFlags: Long): Boolean =
         NovelTranslation.ofFlags(viewerFlags) ?: preferences.translateNovels().get()
 
-    override val hasEngine: Boolean get() = engines.selected() != null
-
     fun targetLanguage(): String = preferences.targetOrDevice()
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true

@@ -39,7 +39,7 @@ class NovelExportRestoreTest {
             withTimeout(10_000) {
                 model.state.filterIsInstance<NovelDetailsState.Loaded>().first { it.chapters.size == 3 }
             }
-            model.showExportDialog()
+            model.showExportDialog(hasEngine = false)
             withTimeout(10_000) {
                 model.state.filterIsInstance<NovelDetailsState.Loaded>()
                     .first { (it.dialog as? NovelDetailsDialog.ExportEpub)?.onDevice == 3 }
