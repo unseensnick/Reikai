@@ -54,6 +54,20 @@ class CharacterEditSessionTest {
     }
 
     @Test
+    fun `an editor left with nothing typed writes nothing`() = runTest {
+        val leon = SheetCharacter(1, "Leon", "", "")
+        val repository = FakeCharacterRepository(CharacterSheet(listOf(leon), emptyList()))
+        var writes = 0
+        repository.beforeWrite = { writes++ }
+        val session = session(repository, opened = leon)
+
+        session.flush()
+        advanceUntilIdle()
+
+        writes shouldBe 0
+    }
+
+    @Test
     fun `a new character left without a name is never written`() = runTest {
         val repository = FakeCharacterRepository()
         val session = session(repository)

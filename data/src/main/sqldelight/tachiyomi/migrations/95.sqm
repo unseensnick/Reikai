@@ -1,0 +1,3 @@
+-- A sheet is read by its entry, which the dropped entry-key indexes led with.
+CREATE INDEX manga_character_entry_index ON manga_character(manga_id);
+CREATE INDEX novel_character_entry_index ON novel_character(novel_id);

@@ -265,13 +265,7 @@ private fun CharacterEditor(
             onDismiss = { relationDialog = null },
             onSave = { toId, label ->
                 relationDialog = null
-                val replaced = dialog.editing
-                if (replaced != null && replaced.toId != toId) {
-                    model.deleteRelation(self, replaced.toId, replaced.label)
-                    model.setRelation(self, toId, label, replacing = null)
-                } else {
-                    model.setRelation(self, toId, label, replacing = replaced?.label)
-                }
+                model.setRelation(self, toId, label, replacing = dialog.editing)
             },
         )
     }

@@ -1,11 +1,10 @@
--- A series' characters, one table per content type. name_key is characterNameKey(name), the only way two
--- sheets' characters are matched; nothing makes it unique. A relation is stored once, on the character it
--- was written on, and both ends belong to one entry's sheet.
+-- A series' characters, one table per content type. Two sheets' characters are matched by
+-- characterNameKey(name), computed in Kotlin; nothing makes a name unique. A relation is stored once, on the
+-- character it was written on, and both ends belong to one entry's sheet.
 CREATE TABLE manga_character(
     _id INTEGER NOT NULL PRIMARY KEY,
     manga_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    name_key TEXT NOT NULL,
     aliases TEXT NOT NULL,
     description TEXT NOT NULL,
     FOREIGN KEY(manga_id) REFERENCES manga (id)
@@ -16,7 +15,6 @@ CREATE TABLE novel_character(
     _id INTEGER NOT NULL PRIMARY KEY,
     novel_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    name_key TEXT NOT NULL,
     aliases TEXT NOT NULL,
     description TEXT NOT NULL,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
@@ -45,8 +43,8 @@ CREATE TABLE novel_character_relation(
     ON DELETE CASCADE
 );
 
-CREATE INDEX manga_character_entry_key_index ON manga_character(manga_id, name_key);
-CREATE INDEX novel_character_entry_key_index ON novel_character(novel_id, name_key);
+CREATE INDEX manga_character_entry_index ON manga_character(manga_id);
+CREATE INDEX novel_character_entry_index ON novel_character(novel_id);
 CREATE INDEX manga_character_relation_to_index ON manga_character_relation(to_id);
 CREATE INDEX novel_character_relation_to_index ON novel_character_relation(to_id);
 
@@ -79,21 +77,21 @@ novelEntriesWithCharacters:
 SELECT DISTINCT novel_id FROM novel_character WHERE novel_id IN :entryIds;
 
 insertManga:
-INSERT INTO manga_character(manga_id, name, name_key, aliases, description)
-VALUES (:entryId, :name, :nameKey, :aliases, :description);
+INSERT INTO manga_character(manga_id, name, aliases, description)
+VALUES (:entryId, :name, :aliases, :description);
 
 insertNovel:
-INSERT INTO novel_character(novel_id, name, name_key, aliases, description)
-VALUES (:entryId, :name, :nameKey, :aliases, :description);
+INSERT INTO novel_character(novel_id, name, aliases, description)
+VALUES (:entryId, :name, :aliases, :description);
 
 updateManga:
 UPDATE manga_character
-SET name = :name, name_key = :nameKey, aliases = :aliases, description = :description
+SET name = :name, aliases = :aliases, description = :description
 WHERE _id = :id;
 
 updateNovel:
 UPDATE novel_character
-SET name = :name, name_key = :nameKey, aliases = :aliases, description = :description
+SET name = :name, aliases = :aliases, description = :description
 WHERE _id = :id;
 
 deleteManga:

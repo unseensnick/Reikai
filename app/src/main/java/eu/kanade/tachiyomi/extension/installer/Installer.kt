@@ -11,6 +11,7 @@ import logcat.LogPriority
 import mihon.app.di.appGraph
 import tachiyomi.core.common.util.system.logcat
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -53,7 +54,12 @@ abstract class Installer(private val service: Service) {
      * @param uri Uri of APK to install
      */
     fun addToQueue(downloadId: Long, uri: Uri) {
-        queue.add(Entry(downloadId, uri))
+        // RK --> the service starts asynchronously, so a cancel can land before this; it is honoured here.
+        //     Under the queue's lock, which cancelQueue's lookup takes too, so the cancel sees one or the other.
+        synchronized(queue) {
+            if (!cancelledIds.remove(downloadId)) queue.add(Entry(downloadId, uri))
+        }
+        // RK <--
         checkQueue()
     }
 
@@ -204,7 +210,24 @@ abstract class Installer(private val service: Service) {
          * @param downloadId Download ID as known by [ExtensionManager]
          */
         fun cancelInstallQueue(downloadId: Long) {
+            cancelledIds += downloadId // RK: before the listeners, for an install no installer has queued yet
             cancelListeners.forEach { it(downloadId) }
         }
+
+        // RK -->
+
+        /** Every cancel, kept until its install is next handed over: one can land before the service queues
+         *  the entry, which [addToQueue] then drops. */
+        private val cancelledIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+        /** Called as an install is handed to an installer, so a cancel of an earlier attempt does not drop it. */
+        fun clearCancel(downloadId: Long) {
+            cancelledIds -= downloadId
+        }
+
+        /** Takes the cancel of an install whose screen is only now opening; true if there was one. */
+        fun takeCancel(downloadId: Long): Boolean = cancelledIds.remove(downloadId)
+
+        // RK <--
     }
 }

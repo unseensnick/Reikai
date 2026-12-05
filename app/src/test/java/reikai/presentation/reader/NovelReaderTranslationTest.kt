@@ -32,7 +32,7 @@ class NovelReaderTranslationTest {
     /** Answers each chapter as [answer] says, recording which chapter was asked and whether it may pay. */
     private class Scripted(
         override val readAheadIsFree: Boolean = false,
-        val answer: (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
+        val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
 
         override fun translates(viewerFlags: Long) = true
@@ -77,6 +77,30 @@ class NovelReaderTranslationTest {
         advanceUntilIdle()
 
         (translation.asked(chapter.id).size to model.chapter.value?.html?.contains("EN")) shouldBe (2 to true)
+    }
+
+    /** A seamless crossing moves the reader into a chapter without opening it, so Retry must not reopen the first. */
+    @Test
+    fun `Retry after a seamless crossing translates the chapter crossed into`() = readerTest { harness ->
+        harness.novelPreferences.readerSeamlessChapters().set(true)
+        // The chapter after joins the window at once, so there is one to cross into.
+        harness.novelPreferences.readerAutoLoadNextAt().set(0)
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val first = harness.chapter(novel, 1.0)
+        val second = harness.chapter(novel, 2.0)
+        val translation = Scripted { id, _, asked -> if (id == second.id && asked == 1) failed else translated }
+        harness.translation = translation
+        val model = harness.open(novel, first.id)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+        model.reportVisibleChapter(second.id)
+        advanceUntilIdle()
+
+        model.retryTranslation()
+        advanceUntilIdle()
+
+        (model.chapter.value?.chapterId to translation.asked(second.id).size) shouldBe (second.id to 2)
     }
 
     @Test
@@ -183,9 +207,12 @@ class NovelReaderTranslationTest {
     @Test
     fun `Show original redraws the chapter untranslated and keeps the choice on every source of a merged novel`() =
         readerTest { harness ->
-            val translation = Scripted { _, _, asked -> if (asked == 1) translated else TranslationStatus.Off }
-            harness.translation = translation
             val owner = harness.novel(harness.source("alpha"))
+            // Answers from the stored choice, so a redraw before the write lands draws the translation again
+            harness.translation = Scripted { _, _, _ ->
+                val shown = NovelTranslation.ofFlags(harness.viewerFlagsOf(owner)) != false
+                if (shown) translated else TranslationStatus.Off
+            }
             val sibling = harness.novel(harness.source("beta"))
             harness.merge(owner, sibling)
             val chapter = harness.chapter(owner, 1.0)

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.extension.installer.Installer
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import eu.kanade.tachiyomi.util.system.toast
@@ -31,6 +32,13 @@ class ExtensionInstallActivity : Activity() {
         super.onCreate(savedInstanceState)
         appGraph.inject(this)
         extensionManager.onLegacyInstallScreenShown(intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)) // RK
+        // RK --> the start is asynchronous, so a cancel can land before this screen opens; it is honoured here
+        if (Installer.takeCancel(intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID))) {
+            checkInstallationResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+        // RK <--
 
         @Suppress("DEPRECATION")
         val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE)

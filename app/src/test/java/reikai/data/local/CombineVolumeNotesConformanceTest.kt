@@ -274,14 +274,14 @@ class CombineVolumeNotesConformanceTest(private val type: StoredType) {
     fun `a combine carries the absorbed series' character sheet onto the kept one`() = runTest {
         combined()
 
-        world.characters.carried.map { it.first } shouldBe listOf(KEPT)
+        world.characters.carried shouldBe listOf(KEPT to world.characters.stored.value.toPortable())
     }
 
     @Test
     fun `a restore that lends a series whole carries its character sheet onto the one listing it`() = runTest {
         restoreOwnerRow()
 
-        world.characters.carried.map { it.first } shouldBe listOf(KEPT)
+        world.characters.carried shouldBe listOf(KEPT to world.characters.stored.value.toPortable())
     }
 
     private suspend fun combined() =

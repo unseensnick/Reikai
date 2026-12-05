@@ -54,8 +54,8 @@ interface CharacterRepository {
     /** Deletes the character and every relation either way. */
     suspend fun delete(type: StoredType, id: Long)
 
-    /** Writes a relation, replacing the one labelled [replacing] between the same two characters. */
-    suspend fun setRelation(type: StoredType, fromId: Long, toId: Long, label: String, replacing: String?)
+    /** Writes a relation and deletes [replacing], the one it was edited from, together. */
+    suspend fun setRelation(type: StoredType, fromId: Long, toId: Long, label: String, replacing: SheetRelation?)
 
     suspend fun deleteRelation(type: StoredType, fromId: Long, toId: Long, label: String)
 

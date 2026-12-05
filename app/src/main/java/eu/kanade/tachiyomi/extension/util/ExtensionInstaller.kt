@@ -120,6 +120,8 @@ class ExtensionInstaller(
                     throw Exception("Extension isn't signed with the key of ${extension.store.name}")
                 }
 
+                // RK: before the last cancellation check, so a cancel after it is kept for the installer to drop
+                Installer.clearCancel(downloadId)
                 ensureActive()
                 step.value = InstallStep.Installing
                 // RK --> Legacy opens a system screen per install and returns at once, so Update all stacked one

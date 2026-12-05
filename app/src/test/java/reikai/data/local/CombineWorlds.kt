@@ -107,7 +107,10 @@ internal abstract class CombineWorld(val type: StoredType, protected val context
     lateinit var volumes: LocalVolumeRepositoryImpl
     lateinit var notesWrites: FlakyNotes
     lateinit var combine: CombineLocalVolumes
-    val characters = FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()))
+
+    // The absorbed series' own (the tests' OTHER), so a sheet read off the wrong series carries nothing
+    val characters =
+        FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()), owner = 2L)
     lateinit var import: LocalImport
 
     /** Builds the world with series [ids] (id to folder), each with its first volume, listed. */

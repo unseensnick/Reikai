@@ -102,8 +102,21 @@ class CharacterRepositoryTest {
         repository.setRelation(type, leon, mira, "brother", null)
         repository.setRelation(type, leon, mira, "sibling", null)
 
-        repository.setRelation(type, leon, mira, "brother", replacing = "sibling")
+        repository.setRelation(type, leon, mira, "brother", replacing = SheetRelation(leon, mira, "sibling"))
 
         repository.sheet(type, 1).first().relations shouldBe listOf(SheetRelation(leon, mira, "brother"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a relation moved to another character leaves only the new link`(type: StoredType) = runTest {
+        val leon = add(type, "Leon")
+        val mira = add(type, "Mira")
+        val kai = add(type, "Kai")
+        repository.setRelation(type, leon, mira, "brother", null)
+
+        repository.setRelation(type, leon, kai, "brother", replacing = SheetRelation(leon, mira, "brother"))
+
+        repository.sheet(type, 1).first().relations shouldBe listOf(SheetRelation(leon, kai, "brother"))
     }
 }

@@ -1,0 +1,17 @@
+-- Drop the character tables' name_key: matching recomputes characterNameKey from the name, and nothing read
+-- the column. The entry-key indexes cover it, so they go first; 95.sqm recreates them on the entry alone.
+DROP INDEX manga_character_entry_key_index;
+DROP INDEX novel_character_entry_key_index;
+ALTER TABLE manga_character DROP COLUMN name_key;
+ALTER TABLE novel_character DROP COLUMN name_key;
+
+-- Dropping a column makes SQLite rewrite every double-quoted string in the schema to single quotes, so
+-- the system category trigger is created again with the text category.sq declares, as 87.sqm does.
+DROP TRIGGER system_category_delete_trigger;
+CREATE TRIGGER system_category_delete_trigger BEFORE DELETE
+ON category
+BEGIN SELECT CASE
+    WHEN old.id <= 0 THEN
+        RAISE(ABORT, "System category can't be deleted")
+    END;
+END;

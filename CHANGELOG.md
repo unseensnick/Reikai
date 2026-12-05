@@ -468,7 +468,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)
 - **The Browse badge and the extension update notice no longer count an update for the extension the built-in adult sources replace.**
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
-- **Cancelling an extension update no longer lets it install anyway when its store listing was still loading.**
+- **Cancelling an extension update no longer lets it install anyway, whether its store listing was still loading or its install was just starting.**
 - **Saved searches no longer reopen with reset filters after you close the filter sheet without applying.**
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Browse -> Extensions now says so when the extension language list fails to load (from Mihon).**

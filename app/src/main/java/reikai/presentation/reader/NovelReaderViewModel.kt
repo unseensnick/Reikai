@@ -348,22 +348,27 @@ class NovelReaderViewModel(
 
     fun retryLoad() {
         textLoader.retryFailedPlugin()
-        load(failedDeparture)
+        val failed = failedRequest
+        load(failed?.departure ?: Departure.None, fromSource = failed?.fromSource == true)
     }
 
-    /** The translation line's Retry: the open chapter shown as its original is translated again. */
-    fun retryTranslation() {
-        htmlCache.remove(currentChapterId)
-        load()
-    }
+    /** The translation line's Retry: the chapter on screen, shown as its original, is translated again.
+     *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
+    fun retryTranslation() = reloadChapter(fromSource = false)
 
     /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand
      *  before read aloud moved on. Stamped only when the open lands, so a withdrawn one leaves history alone. */
     private enum class Departure { None, Step, ReadAloud }
 
     /** An open in flight. Only the latest ticket commits or reports, so Cancel withdraws one by taking a new
-     *  ticket, and the fetch runs on without landing. */
-    private class OpenRequest(val ticket: Long, @Volatile var requested: Long, val departure: Departure) {
+     *  ticket, and the fetch runs on without landing. [fromSource] skips a downloaded copy for this open
+     *  alone, so the open a page save starts in its place reads the saved copy. */
+    private class OpenRequest(
+        val ticket: Long,
+        @Volatile var requested: Long,
+        val departure: Departure,
+        val fromSource: Boolean,
+    ) {
         @Volatile var target: Long = requested
     }
 
@@ -380,9 +385,9 @@ class NovelReaderViewModel(
     @Volatile
     private var isOpening = false
 
-    /** The departure of the open that failed last, which a Retry repeats. */
+    /** The open that failed last, whose departure and source read a Retry repeats. */
     @Volatile
-    private var failedDeparture = Departure.None
+    private var failedRequest: OpenRequest? = null
 
     /** The chapter a step is opening to the chapter it left that fit on the screen, which landing marks finished:
      *  it has no scroll room, so the step is the only point it can be called finished. Changed in the lane. */
@@ -416,7 +421,6 @@ class NovelReaderViewModel(
                 pendingChapterId = currentChapterId
                 skipMark = null
                 finishedMark = null
-                sourceReloadId = null
                 if (request.departure == Departure.ReadAloud) {
                     readAloudSession.stop()
                     resolveReadingOrder(around = currentChapterId)
@@ -426,11 +430,6 @@ class NovelReaderViewModel(
             }
         }
     }
-
-    /** The chapter the pending open fetches from its source rather than its downloaded copy. Any other
-     *  open clears it, and Retry keeps it. */
-    @Volatile
-    private var sourceReloadId: Long? = null
 
     /** The chapter a step is opening to the chapter it left, which the skip setting marks once whichever load
      *  of that step commits: a text change mid-step starts the step's load over. Changed in the lane. */
@@ -445,11 +444,10 @@ class NovelReaderViewModel(
         viewModelScope.launchIO {
             val id = lane.withLock {
                 if (loadState.value is ReaderLoadState.Loading) return@launchIO
-                sourceReloadId = currentChapterId.takeIf { fromSource }
                 currentChapterId.also { pendingChapterId = it }
             }
             htmlCache.remove(id)
-            load()
+            load(fromSource = fromSource)
         }
     }
 
@@ -1030,17 +1028,16 @@ class NovelReaderViewModel(
                 // without opening it, so the load would otherwise reopen the one the session started
                 // on. Not done in cross(), which would also redirect a retry. A step still loading keeps
                 // its target, or the reload silently dropped it. In the lane, as goTo sets it there.
-                val departure = lane.withLock {
+                val replaced = lane.withLock {
                     if (loadState.value !is ReaderLoadState.Loading) {
                         pendingChapterId = currentChapterId
-                        sourceReloadId = null
-                        Departure.None
+                        null
                     } else {
                         // The step it replaces still stamps the chapter it leaves when this load lands
-                        openRequest?.departure ?: Departure.None
+                        openRequest
                     }
                 }
-                load(departure)
+                load(replaced?.departure ?: Departure.None, fromSource = replaced?.fromSource == true)
             }
             .launchIn(viewModelScope)
         // Reports reach the next chapter by crossing the threshold, which a threshold lowered below the
@@ -1156,7 +1153,6 @@ class NovelReaderViewModel(
             // so a crossing cannot move the chapter the marks are for.
             lane.withLock {
                 pendingChapterId = chapterId
-                sourceReloadId = null
                 // One that fit on the screen was read in full, whatever the skip setting says
                 val fits = markDepartedRead && currentChapterId in fitsOnScreen
                 finishedMark = (chapterId to currentChapterId).takeIf { fits }
@@ -1171,9 +1167,10 @@ class NovelReaderViewModel(
      * and reports [ReaderLoadState.Failed], so the host offers a retry rather than tearing down or
      * leaving the reader looking like nothing happened.
      */
-    private fun load(departure: Departure = Departure.None, readsSaved: Boolean = false) {
+    private fun load(departure: Departure = Departure.None, readsSaved: Boolean = false, fromSource: Boolean = false) {
         val request = synchronized(openLock) {
-            OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure).also { openRequest = it }
+            OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure, fromSource)
+                .also { openRequest = it }
         }
         // An explicit open is the reader asking for chapters afresh, so nothing a previous warm
         // recorded may go on suppressing one. Without this the window strands on a chapter that has
@@ -1222,7 +1219,6 @@ class NovelReaderViewModel(
                 val registered = !readsSaved
                 if (registered) while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
                 val text = try {
-                    val fromSource = sourceReloadId == row.id
                     htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
                         row,
                         fromSource,
@@ -1230,7 +1226,6 @@ class NovelReaderViewModel(
                     ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
                         if (fromSource) {
-                            sourceReloadId = null
                             // The source's own addresses, before the renderer asks for them: a download's copy
                             // has its pictures inlined, so the one on screen names none of what is cached.
                             pictureCache.evict(loaded.html, loaded.baseUrl, novelRepo.getById(row.novelId)?.source)
@@ -1275,7 +1270,7 @@ class NovelReaderViewModel(
                         skipMark = null
                         markReadOnSkip(left)
                     }
-                    failedDeparture = Departure.None
+                    failedRequest = null
                     endOpen(request)
                 }
                 loadState.value = ReaderLoadState.Idle
@@ -1286,7 +1281,7 @@ class NovelReaderViewModel(
                 if (request.ticket != openTickets.get()) return@launchIO
                 logcat(LogPriority.ERROR, e) { "Failed to load novel chapter ${request.target}" }
                 // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
-                failedDeparture = request.departure
+                failedRequest = request
                 endOpen(request)
                 loadState.value = ReaderLoadState.Failed(
                     with(context) { e.loadFailureMessage },
@@ -1498,7 +1493,6 @@ class NovelReaderViewModel(
         viewModelScope.launchIO {
             lane.withLock {
                 pendingChapterId = chapterId
-                sourceReloadId = null
                 skipMark = null
                 finishedMark = null
                 resolveReadingOrder(around = chapterId)

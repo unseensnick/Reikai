@@ -5,8 +5,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import reikai.domain.library.StoredType
 
-/** One entry's sheet in memory; [beforeWrite] runs ahead of every insert and update, to hold one up. */
-class FakeCharacterRepository(initial: CharacterSheet = CharacterSheet.EMPTY) : CharacterRepository {
+/** One entry's sheet in memory; [beforeWrite] runs ahead of every insert and update, to hold one up. A read
+ *  answers for [owner] alone when one is given, so a test can tell which entry's sheet was read. */
+class FakeCharacterRepository(
+    initial: CharacterSheet = CharacterSheet.EMPTY,
+    private val owner: Long? = null,
+) : CharacterRepository {
 
     val stored = MutableStateFlow(initial)
     var beforeWrite: suspend () -> Unit = {}
@@ -15,7 +19,9 @@ class FakeCharacterRepository(initial: CharacterSheet = CharacterSheet.EMPTY) : 
     override fun sheet(type: StoredType, entryId: Long): Flow<CharacterSheet> = stored
 
     override suspend fun getSheets(type: StoredType, entryIds: Collection<Long>) =
-        entryIds.associateWith { stored.value }.filterValues { it.characters.isNotEmpty() }
+        entryIds.filter { owner == null || it == owner }
+            .associateWith { stored.value }
+            .filterValues { it.characters.isNotEmpty() }
 
     override suspend fun entriesWithSheet(type: StoredType, entryIds: Collection<Long>) = getSheets(type, entryIds).keys
 
@@ -49,9 +55,15 @@ class FakeCharacterRepository(initial: CharacterSheet = CharacterSheet.EMPTY) : 
         )
     }
 
-    override suspend fun setRelation(type: StoredType, fromId: Long, toId: Long, label: String, replacing: String?) =
+    override suspend fun setRelation(
+        type: StoredType,
+        fromId: Long,
+        toId: Long,
+        label: String,
+        replacing: SheetRelation?,
+    ) =
         stored.update { sheet ->
-            val kept = sheet.relations.filter { it != SheetRelation(fromId, toId, replacing.orEmpty()) }
+            val kept = sheet.relations.filter { it != replacing }
             sheet.copy(relations = (kept + SheetRelation(fromId, toId, label)).distinct())
         }
 

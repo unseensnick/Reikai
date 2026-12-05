@@ -40,8 +40,16 @@ class CharacterEditSession(
     private val lock = Mutex()
     private var pending: Job? = null
 
+    /** Set by a keystroke and cleared by the write that takes it, so leaving with nothing typed writes nothing. */
+    @Volatile
+    private var dirty = false
+
+    /** Whether typing has yet to land, which a reopening of this character must not seed past. */
+    val isWriting get() = dirty || lock.isLocked
+
     fun edit(new: CharacterText) {
         text.value = new
+        dirty = true
         pending?.cancel()
         pending = appScope.launch {
             delay(SAVE_DELAY_MILLIS)
@@ -57,6 +65,9 @@ class CharacterEditSession(
 
     private suspend fun write() = withContext(NonCancellable) {
         lock.withLock {
+            if (!dirty) return@withLock
+            // Cleared before the draft is read, so a keystroke between the two is written again rather than lost
+            dirty = false
             val draft = text.value
             // A cleared name keeps the last one, and a character never gets a row without one
             val name = draft.name.takeUnless { characterNameKey(it).isEmpty() } ?: savedName ?: return@withLock

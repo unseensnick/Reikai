@@ -23,6 +23,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.character.CharacterRepository
 import reikai.domain.character.CharacterSheet
 import reikai.domain.character.SheetCharacter
+import reikai.domain.character.SheetRelation
 import reikai.domain.character.listed
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
@@ -56,14 +57,21 @@ class CharacterSheetModel(
         this.query.value = query
     }
 
+    /** Editors opened here. One left with typing still to land is the one a reopening gets, since the listed
+     *  sheet only shows a write once it has landed. */
+    private val sessions = mutableListOf<CharacterEditSession>()
+
     /** An editor for [character], or for a new one when null. */
-    fun open(character: SheetCharacter?) = CharacterEditSession(type, entryId, character, repository, appScope)
+    fun open(character: SheetCharacter?): CharacterEditSession {
+        val writing = character?.let { target -> sessions.firstOrNull { it.id.value == target.id && it.isWriting } }
+        return writing ?: CharacterEditSession(type, entryId, character, repository, appScope).also { sessions += it }
+    }
 
     fun delete(id: Long) {
         appScope.launch { repository.delete(type, id) }
     }
 
-    fun setRelation(fromId: Long, toId: Long, label: String, replacing: String?) {
+    fun setRelation(fromId: Long, toId: Long, label: String, replacing: SheetRelation?) {
         appScope.launch { repository.setRelation(type, fromId, toId, label, replacing) }
     }
 

@@ -16,7 +16,6 @@ import reikai.domain.character.PortableSheet
 import reikai.domain.character.SheetCharacter
 import reikai.domain.character.SheetRelation
 import reikai.domain.character.carrySheet
-import reikai.domain.character.characterNameKey
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -72,19 +71,17 @@ class CharacterRepositoryImpl(
         database.transactionWithResult { insertCharacter(type, entryId, text) }
 
     private suspend fun insertCharacter(type: StoredType, entryId: Long, text: CharacterText): Long {
-        val key = characterNameKey(text.name)
         when (type) {
-            StoredType.MANGA -> queries.insertManga(entryId, text.name, key, text.aliases, text.description)
-            StoredType.NOVELS -> queries.insertNovel(entryId, text.name, key, text.aliases, text.description)
+            StoredType.MANGA -> queries.insertManga(entryId, text.name, text.aliases, text.description)
+            StoredType.NOVELS -> queries.insertNovel(entryId, text.name, text.aliases, text.description)
         }
         return queries.selectLastInsertedRowId().awaitAsOne()
     }
 
     override suspend fun update(type: StoredType, id: Long, text: CharacterText) {
-        val key = characterNameKey(text.name)
         when (type) {
-            StoredType.MANGA -> queries.updateManga(text.name, key, text.aliases, text.description, id)
-            StoredType.NOVELS -> queries.updateNovel(text.name, key, text.aliases, text.description, id)
+            StoredType.MANGA -> queries.updateManga(text.name, text.aliases, text.description, id)
+            StoredType.NOVELS -> queries.updateNovel(text.name, text.aliases, text.description, id)
         }
     }
 
@@ -95,9 +92,15 @@ class CharacterRepositoryImpl(
         }
     }
 
-    override suspend fun setRelation(type: StoredType, fromId: Long, toId: Long, label: String, replacing: String?) {
+    override suspend fun setRelation(
+        type: StoredType,
+        fromId: Long,
+        toId: Long,
+        label: String,
+        replacing: SheetRelation?,
+    ) {
         database.transaction {
-            if (replacing != null) deleteRelation(type, fromId, toId, replacing)
+            if (replacing != null) deleteRelation(type, replacing.fromId, replacing.toId, replacing.label)
             insertRelation(type, fromId, toId, label)
         }
     }

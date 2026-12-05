@@ -877,6 +877,25 @@ class NovelReaderViewModelTest {
         model.chapter.value?.html.orEmpty() shouldContain "Chapter one on disk"
     }
 
+    /** The page is saved past the site check the reload is stuck on, so the reopen reads it, not the source. */
+    @Test
+    fun `a page saved while a reload from the source is stuck opens from the save`() = readerTest { harness ->
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val opened = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+        source.holding[opened.url] = CompletableDeferred()
+        model.reloadChapter(fromSource = true)
+        advanceUntilIdle()
+        harness.download(opened, "<p>Saved from the page</p>")
+
+        harness.pageSaves.emit(opened.id)
+        advanceUntilIdle()
+
+        model.chapter.value?.html.orEmpty() shouldContain "Saved from the page"
+    }
+
     /** The provider maps an emission that can arrive after the session moved to another source's chapter. */
     @Test
     fun `a chapter of another source of a merged novel gets that source's web address`() = readerTest { harness ->
