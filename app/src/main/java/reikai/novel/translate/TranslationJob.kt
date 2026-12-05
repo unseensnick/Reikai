@@ -15,9 +15,11 @@ import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import reikai.data.work.runIsOver
@@ -37,18 +39,18 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
     )
 
     override suspend fun doWork(): Result = coroutineScope {
-        setForegroundSafely()
         val updates = launch {
             combine(queue.queued, queue.current) { queued, _ -> queued.size }
                 .collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it)) }
         }
         try {
+            setForegroundSafely()
             queue.run()
         } finally {
             updates.cancel()
             context.cancelNotification(Notifications.ID_TRANSLATION_PROGRESS)
             // Stopped by the system rather than finished or cancelled by the app: paused, so it holds no service
-            if (!runIsOver()) queue.onRunStopped(atTimeLimit = true)
+            withContext(NonCancellable) { queue.onRunStopped(atTimeLimit = !runIsOver()) }
         }
         Result.success()
     }
@@ -67,7 +69,8 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
         fun start(context: Context) {
             context.workManager.enqueueUniqueWork(
                 TAG,
-                ExistingWorkPolicy.KEEP,
+                // Behind a run that is ending, which the queue no longer counts on to take this task
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<TranslationJob>().addTag(TAG).build(),
             )
         }

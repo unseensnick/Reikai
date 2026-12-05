@@ -45,7 +45,7 @@ class GlossaryModel(
     private val type = entry.storedType
     private val entryId = entry.rawId
 
-    /** Only a novel has an epoch; a manga's titles are translated afresh from the glossary as it stands. */
+    /** Only a novel has an epoch, which Retranslate renews. */
     val canRetranslate = entry is EntryId.Novel
 
     /** Null until the glossary is first read. */
@@ -103,7 +103,7 @@ class GlossaryModel(
         glossary.put(type, entryId, term.savedOver(old))
     }
 
-    /** A locked learned name is the user's choice, so it joins the cache key and stays as spelled. */
+    /** A locked learned name is the user's choice, so it is swapped into the text and joins the cache key. */
     fun setLocked(
         term: GlossaryTerm,
         locked: Boolean,
@@ -118,6 +118,8 @@ class GlossaryModel(
     private fun write(block: suspend () -> Unit) {
         appScope.launch {
             block()
+            // Only a novel's chapters are translated, so only its terms change an answer
+            if (canRetranslate) translation.glossaryChanged()
             reload()
         }
     }

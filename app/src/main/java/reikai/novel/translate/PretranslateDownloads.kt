@@ -4,6 +4,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
 import reikai.domain.novel.NovelRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.download.NovelChapterSaved
@@ -20,13 +23,17 @@ class PretranslateDownloads(
     private val novels: NovelRepository,
     private val queue: TranslationQueue,
     private val service: NovelChapterTranslation,
+    @AppCoroutineScope private val scope: CoroutineScope,
 ) : NovelChapterSaved {
 
     override suspend fun saved(novelId: Long, chapterId: Long, sourceOrder: Long) {
         if (!preferences.translateDownloads().get()) return
-        val novel = novels.getById(novelId) ?: return
-        if (service.translates(novel.viewerFlags)) {
-            val _ = queue.enqueue(novelId, listOf(chapterId to sourceOrder))
+        // The download goes on to its next chapter while this one is looked up and queued
+        scope.launch {
+            val novel = novels.getById(novelId) ?: return@launch
+            if (service.translates(novel.viewerFlags)) {
+                val _ = queue.enqueue(novelId, listOf(chapterId to sourceOrder))
+            }
         }
     }
 }

@@ -241,7 +241,7 @@ class NovelEpubExportWorker(
                 ExportChapter(chapter.name, chapter.url, { imageRequests.localPicture(it, sourceId) }) {
                     val stored =
                         downloadedTexts.storedHtml(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
-                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter) ?: stored.also { untranslated++ }
+                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter, stored)
                 }
             },
         )
@@ -262,10 +262,11 @@ class NovelEpubExportWorker(
     }
 
     /**
-     * [chapter] translated as [mode] asks, joining its chapter's job so an export and the queue never pay twice; null
-     * when it was not, so it goes in as its original. Exported chapters are translated in order, for names to be learned.
+     * [chapter] translated as [mode] asks, joining its chapter's job so an export and the queue never pay twice; [stored]
+     * when it was not, counted as untranslated unless it needed no translation. Exported chapters are translated in
+     * order, for names to be learned.
      */
-    private suspend fun translated(chapter: NovelChapter): String? {
+    private suspend fun translated(chapter: NovelChapter, stored: String): String {
         val result = translation.translate(chapter, preparedChapters.of(chapter), mayTranslate = true) { !isStopped }
         return when (result.status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
@@ -273,7 +274,9 @@ class NovelEpubExportWorker(
             } else {
                 result.content.text
             }
-            else -> null
+            // Already in the target language, or no text to translate: the original is what was asked for
+            TranslationStatus.Off -> stored
+            is TranslationStatus.Original -> stored.also { untranslated++ }
         }
     }
 

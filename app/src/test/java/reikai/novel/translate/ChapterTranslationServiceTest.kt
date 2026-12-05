@@ -6,10 +6,12 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -90,13 +92,14 @@ class ChapterTranslationServiceTest {
         object : EngineSelection {
             override fun selected() = selected
         },
-        ChapterTranslator(this, cache, Folder(), glossary),
+        ChapterTranslator(this, TranslationStorage(cache, Folder()), glossary),
         mockk { coEvery { getById(1) } answers { novel } },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         settings,
         glossary,
         { identifiedAs },
+        backgroundScope,
     )
 
     private fun html(text: String) = NovelChapterContent(text, isPlainText = false)
@@ -251,6 +254,24 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         engine.prompts shouldBe listOf(TranslationPrompt.TRANSLATE_TEXT, "Be terse.")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["target", "prompt", "Retranslate", "glossary"])
+    fun `a change to a setting that decides a chapter's answers moves the settings version`(setting: String) = runTest {
+        val service = service()
+        runCurrent()
+        val before = service.settingsVersion()
+
+        when (setting) {
+            "target" -> preferences.targetLanguage().set("de")
+            "prompt" -> preferences.promptId().set("mine")
+            "Retranslate" -> service.retranslate(1)
+            else -> service.glossaryChanged()
+        }
+        runCurrent()
+
+        service.settingsVersion() shouldBe before + 1
     }
 
     @Test

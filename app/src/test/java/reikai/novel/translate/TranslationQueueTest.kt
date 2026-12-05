@@ -64,15 +64,18 @@ class TranslationQueueTest {
 
     private class Saved : TranslationQueueStore {
         var tasks = emptyList<TranslationTask>()
+        var saves = 0
         override suspend fun load() = tasks
         override suspend fun save(tasks: List<TranslationTask>) {
+            saves++
             this.tasks = tasks
         }
     }
 
     private inner class Specs : ChapterSpecs {
         var target = "en"
-        override fun settingsNow() = target
+        var version = 0L
+        override fun settingsVersion() = version
         override suspend fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
                 task.novelId,
@@ -100,7 +103,13 @@ class TranslationQueueTest {
     private var jobStarts = 0
 
     private fun queue(scope: CoroutineScope) =
-        TranslationQueue(ChapterTranslator(scope, cache, Folder(), FakeGlossaryRepository()), specs, saved, paused) {
+        TranslationQueue(
+            ChapterTranslator(scope, TranslationStorage(cache, Folder()), FakeGlossaryRepository()),
+            specs,
+            saved,
+            paused,
+            scope,
+        ) {
             jobStarts++
         }
 
@@ -189,7 +198,12 @@ class TranslationQueueTest {
     fun `a setting changed mid-chapter stops the old job and starts the chapter under the new one`() = runTest {
         val queue = queue()
         queue.enqueue(1, listOf(10L to 1L))
-        engine.onRequest = { if (it == 1) specs.target = "de" }
+        engine.onRequest = {
+            if (it == 1) {
+                specs.target = "de"
+                specs.version++
+            }
+        }
 
         queue.run()
 
@@ -214,8 +228,47 @@ class TranslationQueueTest {
         queue.enqueue(1, listOf(10L to 1L))
 
         queue.run()
+        runCurrent()
 
         (engine.requests.size to saved.tasks) shouldBe (1 to emptyList())
+    }
+
+    @Test
+    fun `an enqueue starts a job only when none is started or running`() = runTest {
+        val queue = queue()
+        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(1, listOf(15L to 1L))
+        engine.onRequest = { if (it == 1) launch { queue.enqueue(1, listOf(20L to 2L)) } }
+
+        queue.run()
+        queue.enqueue(1, listOf(30L to 3L))
+
+        jobStarts shouldBe 2
+    }
+
+    @Test
+    fun `a run cancelled mid-chapter lets the next enqueue start a job`() = runTest {
+        val killed =
+            CoroutineScope(SupervisorJob() + testScheduler.let { kotlinx.coroutines.test.StandardTestDispatcher(it) })
+        val queue = queue(killed)
+        queue.enqueue(1, listOf(10L to 1L))
+        engine.onRequest = { if (it == 1) killed.cancel() }
+        killed.launch { queue.run() }
+        runCurrent()
+
+        queue.enqueue(1, listOf(20L to 2L))
+
+        jobStarts shouldBe 2
+    }
+
+    @Test
+    fun `edits made together write the saved queue once`() = runTest {
+        val queue = queue()
+
+        listOf(10L, 20L, 30L).forEach { queue.enqueue(1, listOf(it to it)) }
+        runCurrent()
+
+        (saved.saves to saved.tasks.size) shouldBe (1 to 3)
     }
 
     @Test
@@ -244,7 +297,8 @@ class TranslationQueueTest {
         }
         val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns Novel.create().copy(id = 1L) }
 
-        PretranslateDownloads(preferences, novels, queue, translation).saved(1L, 10L, 0L)
+        PretranslateDownloads(preferences, novels, queue, translation, this).saved(1L, 10L, 0L)
+        runCurrent()
 
         queue.queued.value.map { it.chapterId } shouldBe listOfNotNull(10L.takeIf { queued })
     }

@@ -71,6 +71,7 @@ import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
+import reikai.presentation.translate.translatesDetails
 
 /**
  * Light-novel details screen, the novel twin of `MangaScreen`, pinned by [EntryDetailsContent]. Builds a
@@ -186,7 +187,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 onWordCount = viewModel::showWordCountDialog,
                 // A local novel's books are EPUB files on the device already.
                 onExport = viewModel::showExportDialog.takeIf { !LocalNovelSource.isLocal(s.novel.source) },
-                translatesDetails = remember { context.appGraph.titleTranslator.hasEngine },
+                translatesDetails = translatesDetails(),
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },

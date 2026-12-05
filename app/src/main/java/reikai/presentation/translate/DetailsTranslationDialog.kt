@@ -16,7 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,9 +29,11 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import mihon.app.di.appGraph
 import reikai.domain.source.SourceKey
 import reikai.novel.translate.TitleTranslator
 import tachiyomi.core.common.util.lang.withIOContext
@@ -47,15 +52,30 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
     val translation: StateFlow<DetailsTranslation?>
         field = MutableStateFlow<DetailsTranslation?>(null)
 
+    private var asking: Job? = null
+
     fun translate(source: SourceKey, title: String, description: String?) {
         translation.value = null
-        viewModelScope.launch {
+        // The page's text changed while one was out, whose answer is for the text before
+        asking?.cancel()
+        asking = viewModelScope.launch {
             val answers = withIOContext {
                 translator.translate(listOfNotNull(title, description), translator.languageOf(source))
             }
             translation.value = DetailsTranslation(answers[title], description?.let(answers::get))
         }
     }
+}
+
+/**
+ * Whether a details page offers Translate title and description, for manga and novels alike: an engine is set up.
+ * Read off the main thread, since it reads the engine settings; false until known.
+ */
+@Composable
+fun translatesDetails(): Boolean {
+    val context = LocalContext.current
+    val translator = remember { context.appGraph.titleTranslator }
+    return produceState(false) { value = withIOContext { translator.hasEngine } }.value
 }
 
 /** The page's title and description in your language, selectable to copy; the page itself is left as it is. */

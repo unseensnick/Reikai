@@ -16,7 +16,7 @@ class QueueChapterSpecs(
     private val service: ChapterTranslationService,
 ) : ChapterSpecs {
 
-    override fun settingsNow(): String = service.settingsNow()
+    override fun settingsVersion(): Long = service.settingsVersion()
 
     override suspend fun specFor(task: TranslationTask): ChapterJobSpec? {
         val chapter = chapters.getById(task.chapterId) ?: return null

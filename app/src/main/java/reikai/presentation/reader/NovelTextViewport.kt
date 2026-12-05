@@ -287,8 +287,8 @@ class NovelTextViewport(
      *  whose long press must not select ([NovelPictureGesture]). */
     private var takenTouch = false
 
-    /** Whether the touch on screen opened a picture, which leaves it no tap. */
-    private var pictureOpened = false
+    /** Whether the touch on screen was taken by a long press (a picture or a stretch's original), leaving it no tap. */
+    private var longPressTaken = false
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -319,21 +319,20 @@ class NovelTextViewport(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) {
-                val (model, chapterTitle) = pictureAt(e.x, e.y) ?: run {
-                    if (!textSelectable) {
-                        originalAt(e.x, e.y)?.let { (chapterId, index) ->
-                            takenTouch = true
-                            callbacks.onOriginalAsked(chapterId, index)
-                        }
-                    }
-                    return
-                }
-                pictureOpened = true
+                val picture = pictureAt(e.x, e.y)
+                // Selectable text keeps its long press for selection
+                val original = if (picture == null && !textSelectable) originalAt(e.x, e.y) else null
+                if (picture == null && original == null) return
+                longPressTaken = true
                 takenTouch = true
                 recycler.findChildViewUnder(e.x, e.y)?.cancelLongPress()
-                // The Editor's own long press can land first and select the picture's character.
-                if (textSelectable) recycler.findFocus()?.clearFocus()
-                callbacks.onPictureOpened(model, chapterTitle)
+                if (picture != null) {
+                    // The Editor's own long press can land first and select the picture's character.
+                    if (textSelectable) recycler.findFocus()?.clearFocus()
+                    callbacks.onPictureOpened(picture.first, picture.second)
+                } else if (original != null) {
+                    callbacks.onOriginalAsked(original.first, original.second)
+                }
             }
         },
     )
@@ -364,9 +363,9 @@ class NovelTextViewport(
                 pagedLayoutManager?.fingerDown = false
                 return true
             }
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) pictureOpened = false
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) longPressTaken = false
             pictureLongPress.onTouchEvent(e)
-            if (pictureOpened) return true
+            if (longPressTaken) return true
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchDownX = e.x
@@ -415,7 +414,7 @@ class NovelTextViewport(
                     takenTouch = false
                     pagedLayoutManager?.fingerDown = false
                     onPointerUp(e.x, e.y)
-                    if (!dragging && !multiTouch && !pictureOpened) onTap(e.x, e.y)
+                    if (!dragging && !multiTouch && !longPressTaken) onTap(e.x, e.y)
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     takenTouch = false
@@ -1462,8 +1461,16 @@ class NovelTextViewport(
         val text = chunk.text as? Spanned ?: return null
         val layout = chunk.layout ?: return null
         val line = layout.getLineForVertical((y - bounds.top - chunk.totalPaddingTop).toInt())
-        val offset = layout.getOffsetForHorizontal(line, x - bounds.left - chunk.totalPaddingLeft)
-        val span = text.getSpans(offset, offset, OriginalSpan::class.java).firstOrNull() ?: return null
+        val inX = x - bounds.left - chunk.totalPaddingLeft
+        // The character under the finger, not the nearest boundary, which at a stretch's end is the next one's start
+        val boundary = layout.getOffsetForHorizontal(line, inX)
+        val at = if (boundary > layout.getLineStart(line) && layout.getPrimaryHorizontal(boundary) > inX) {
+            boundary - 1
+        } else {
+            boundary
+        }
+        val span = text.getSpans(at, at + 1, OriginalSpan::class.java)
+            .firstOrNull { text.getSpanStart(it) <= at && at < text.getSpanEnd(it) } ?: return null
         return slot.chapter.chapterId to span.index
     }
 

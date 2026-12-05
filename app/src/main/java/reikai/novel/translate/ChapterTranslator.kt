@@ -9,15 +9,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.TranslationCacheRepository
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -97,15 +94,10 @@ sealed interface ChapterTranslationResult {
 @SingleIn(AppScope::class)
 class ChapterTranslator(
     @AppCoroutineScope private val appScope: CoroutineScope,
-    private val cache: TranslationCacheRepository,
-    private val files: TranslationFiles,
+    private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
 ) {
     private val jobs = mutableMapOf<String, Job>()
-
-    // Bumped by a clear, so a job running across it stores nothing after it; every store takes [storing]
-    @Volatile private var generation = 0
-    private val storing = Mutex()
 
     private class Job(val spec: ChapterJobSpec) {
         val callers = mutableSetOf<TranslationCaller>()
@@ -133,16 +125,6 @@ class ChapterTranslator(
             synchronized(jobs) { job.callers -= caller }
         }
     }
-
-    /** Deletes every stored translation; a job running across the clear still answers, but stores none of it. */
-    suspend fun clearAll() = storing.withLock {
-        generation++
-        cache.clear()
-        files.clearAll()
-    }
-
-    private suspend fun storeSince(since: Int, block: suspend () -> Unit) =
-        storing.withLock { if (generation == since) block() }
 
     private fun start(job: Job) {
         appScope.launch {
@@ -177,7 +159,7 @@ class ChapterTranslator(
                         stored.byText(),
                     )
                 val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
-                storeSince(stored.since) { cache.put(entries) }
+                stored.session.put(entries)
                 fresh += entries
                 stored.add(answered)
                 context = chunk.takeLast(CONTEXT_UNITS)
@@ -185,7 +167,7 @@ class ChapterTranslator(
             return ChapterTranslationResult.Translated(stored.byText())
         } finally {
             if (fresh.isNotEmpty()) {
-                withContext(NonCancellable) { storeSince(stored.since) { files.write(spec.chapter, spec.to, fresh) } }
+                withContext(NonCancellable) { stored.session.write(spec.chapter, spec.to, fresh) }
             }
         }
     }
@@ -195,21 +177,21 @@ class ChapterTranslator(
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
         private val keys = mutableMapOf<String, String>()
         private val found = mutableMapOf<String, String>()
-        val since = generation
+        val session = storage.session()
 
         fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
 
         suspend fun load() {
             val byKey = texts.associateBy(::keyOf)
-            val cached = cache.get(byKey.keys)
+            val cached = session.get(byKey.keys)
             val fromFile = if (cached.size <
                 byKey.size
             ) {
-                files.read(spec.chapter, spec.to).filterKeys { it in byKey && it !in cached }
+                session.read(spec.chapter, spec.to).filterKeys { it in byKey && it !in cached }
             } else {
                 emptyMap()
             }
-            if (fromFile.isNotEmpty()) storeSince(since) { cache.put(fromFile) }
+            if (fromFile.isNotEmpty()) session.put(fromFile)
             (cached + fromFile).forEach { (key, translation) -> found[byKey.getValue(key)] = translation }
         }
 

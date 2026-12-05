@@ -41,6 +41,7 @@ import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.roundedfilled.MenuBook
 import reikai.presentation.browse.catalogue.EntryBrowseRow
+import reikai.presentation.browse.catalogue.shownTitle
 import reikai.presentation.icons.ReikaiIcons
 import reikai.presentation.icons.Star
 import tachiyomi.domain.manga.model.Manga
@@ -61,6 +62,8 @@ fun BrowseSourceEHentaiList(
     selectedKeys: Set<String>,
     onClick: (EntryBrowseRow) -> Unit,
     onLongClick: (EntryBrowseRow) -> Unit,
+    titles: Map<String, String>,
+    onTitleShown: (key: String, title: String) -> Unit,
 ) {
     LazyColumn(
         contentPadding = contentPadding,
@@ -78,6 +81,7 @@ fun BrowseSourceEHentaiList(
 
             BrowseSourceEHentaiListItem(
                 manga = manga as Manga,
+                title = shownTitle(row.key, manga.title, titles, onTitleShown),
                 metadata = metadata as RaisedSearchMetadata?,
                 onClick = { onClick(row) },
                 onLongClick = { onLongClick(row) },
@@ -100,6 +104,7 @@ fun BrowseSourceEHentaiList(
 @Composable
 private fun BrowseSourceEHentaiListItem(
     manga: Manga,
+    title: String,
     metadata: RaisedSearchMetadata?,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
@@ -161,7 +166,7 @@ private fun BrowseSourceEHentaiListItem(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = manga.title,
+                    text = title,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall,

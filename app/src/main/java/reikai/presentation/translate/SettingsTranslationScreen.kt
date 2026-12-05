@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
@@ -150,7 +151,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 if (result == testing) return@TextPreference
                 result = testing
                 scope.launchIO {
-                    val to = prefs.targetLanguage().get().ifBlank { Locale.getDefault().language }
+                    val to = prefs.targetOrDevice()
                     val answer = try {
                         when (engine.readiness("en", to)) {
                             Readiness.DOWNLOADING -> downloading
@@ -162,6 +163,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                                 is TranslationResult.Error -> r.message
                             }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         e.message ?: e.javaClass.simpleName
                     }
@@ -312,7 +315,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                graph.chapterTranslator.clearAll()
+                                graph.translationStorage.clear()
                                 withUIContext { context.toast(cleared) }
                             }
                         },

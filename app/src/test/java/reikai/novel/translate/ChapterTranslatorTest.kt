@@ -76,7 +76,12 @@ class ChapterTranslatorTest {
             stored.putAll(entries)
         }
 
-        override suspend fun clearAll() = stored.clear()
+        var clearing: CompletableDeferred<Unit>? = null
+
+        override suspend fun clearAll() {
+            clearing?.await()
+            stored.clear()
+        }
     }
 
     private val engine = FakeEngine()
@@ -89,7 +94,9 @@ class ChapterTranslatorTest {
 
     private val glossary = FakeGlossaryRepository()
 
-    private fun TestScope.translator() = ChapterTranslator(this, cache, files, glossary)
+    private val storage = TranslationStorage(cache, files)
+
+    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary)
 
     private val always = TranslationCaller(canTranslate = true) { true }
 
@@ -173,16 +180,24 @@ class ChapterTranslatorTest {
         result.shouldBeInstanceOf<Translated>()
     }
 
-    @Test
-    fun `a job running across Clear translations stores nothing after it`() = runTest {
+    @ParameterizedTest(name = "a job started {0}")
+    @ValueSource(strings = ["before it", "while it deletes"])
+    fun `a job overlapping Clear translations stores nothing back`(started: String) = runTest {
         val translator = translator()
+        files.stored[ChapterTranslator.unitKey(spec(), "가")] = "A"
+        files.clearing = CompletableDeferred()
         engine.gate = CompletableDeferred()
-        val job = async { translator.translate(spec(), always) }
+        val before = if (started == "before it") async { translator.translate(spec(), always) } else null
+        runCurrent()
+        val clear = launch { storage.clear() }
+        runCurrent()
+        val during = if (started == "while it deletes") async { translator.translate(spec(), always) } else null
         runCurrent()
 
-        translator.clearAll()
+        files.clearing!!.complete(Unit)
         engine.gate!!.complete(Unit)
-        val _ = job.await()
+        clear.join()
+        val _ = (before ?: during)!!.await()
 
         (cache.rows to files.stored) shouldBe (emptyMap<String, String>() to emptyMap<String, String>())
     }

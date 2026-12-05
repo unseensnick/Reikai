@@ -668,6 +668,17 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun `a translated chapter keeps its language after the reader closes`() = runTest {
+        surface.translations[1L] = TranslationStatus.Translated("Engine", "ja", "en")
+        val controller = playing()
+        controller.detach(surface)
+
+        act { engine.finishLast() }
+
+        engine.spokenIn shouldBe listOf("en")
+    }
+
+    @Test
     fun `a voice picked mid-chapter is told the translated language again`() = runTest {
         surface.translations[1L] = TranslationStatus.Translated("Engine", "ja", "en")
         val _ = playing()

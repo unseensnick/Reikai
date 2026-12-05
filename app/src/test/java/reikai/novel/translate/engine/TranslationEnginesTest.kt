@@ -78,7 +78,7 @@ class TranslationEnginesTest {
         val result = GoogleCloudEngine(http(), preferences).translate(request("<i1>정말 <b2>바보</b2></i1> <3"))
 
         result shouldBe TranslationResult.Success(listOf("<i1>truly a <b2>fool</b2></i1> <3"))
-        sent.single().url.queryParameter("key") shouldBe "key"
+        (sent.single().header(GoogleCloudEngine.KEY_HEADER) to sent.single().url.query) shouldBe ("key" to null)
         sent.single().text() shouldBe
             """{"q":["<span data-t=\"i1\">정말 <span data-t=\"b2\">바보</span></span> &lt;3"],"target":"en","source":"ko","format":"html"}"""
     }
@@ -137,6 +137,18 @@ class TranslationEnginesTest {
     }
 
     @Test
+    fun `the AI engine keeps no more than twenty names from one answer`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        val sources = (10..34).map { "가$it" }
+        val names = sources.joinToString(",") { """{"source":"$it","target":"Ga$it"}""" }
+        answers += 200 to chat("""{"translations":["A"],"names":[$names]}""")
+
+        val result = AiEngine(http(), preferences).translate(request(sources.joinToString(" ")).copy(learnNames = true))
+
+        (result as TranslationResult.Success).names.size shouldBe 20
+    }
+
+    @Test
     fun `a malformed names list costs the names, never the translations`() = runTest {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat("""{"translations":["A"],"names":"none"}""")
@@ -145,7 +157,14 @@ class TranslationEnginesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["{\"translations\":[\"A B\"]}", "Sure! Here is the translation: A B", "{\"names\":[]}"])
+    @ValueSource(
+        strings = [
+            "{\"translations\":[\"A B\"]}",
+            "Sure! Here is the translation: A B",
+            "{\"names\":[]}",
+            "{\"translations\":[\"A\",null]}",
+        ],
+    )
     fun `a batch answered with the wrong count or unreadably is sent again a unit at a time`(first: String) = runTest {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat(first)

@@ -3,10 +3,15 @@
 package reikai.novel.translate
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import logcat.LogPriority
 import reikai.novel.translate.ChapterTranslationResult.Original
@@ -35,8 +40,8 @@ interface ChapterSpecs {
     /** The job [task] joins under the settings now, or null when the chapter has nothing to translate. */
     suspend fun specFor(task: TranslationTask): ChapterJobSpec?
 
-    /** The global settings a running chapter is checked against before each chunk. */
-    fun settingsNow(): String
+    /** Counts every change to a setting that decides a chapter's answers; a running chapter compares it per chunk. */
+    fun settingsVersion(): Long
 }
 
 /**
@@ -51,6 +56,8 @@ class TranslationQueue(
     private val specs: ChapterSpecs,
     private val store: TranslationQueueStore,
     private val pausedFlag: MutableStateFlow<Boolean>,
+    /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
+    private val saveScope: CoroutineScope,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -59,6 +66,11 @@ class TranslationQueue(
     private var loaded = false
     private var nextId = 0L
     private val tasks = mutableMapOf<Long, TranslationTask>()
+
+    // Under [lock]: whether a job has been started and its run has not yet ended, so an enqueue needs no job of its own
+    private var runDue = false
+    private var unsaved: List<TranslationTask>? = null
+    private var saver: Job? = null
 
     val queued: StateFlow<List<TranslationTask>>
         field = MutableStateFlow(emptyList())
@@ -70,14 +82,15 @@ class TranslationQueue(
 
     /** Queues [chapters] of [novelId] (chapter id to source order), skipping any already queued. Returns how many. */
     suspend fun enqueue(novelId: Long, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
-        val added = edit {
-            chapters.count { (chapterId, sourceOrder) ->
+        val (added, start) = edit {
+            val added = chapters.count { (chapterId, sourceOrder) ->
                 if (chapterId in tasks || current.value?.chapterId == chapterId) return@count false
                 tasks[chapterId] = TranslationTask(++nextId, novelId, chapterId, sourceOrder, priority)
                 true
             }
+            (added > 0 && !pausedFlag.value && !runDue).also { if (it) runDue = true }.let { added to it }
         }
-        if (added > 0 && !pausedFlag.value) startJob()
+        if (start) startJob()
         return added
     }
 
@@ -93,43 +106,50 @@ class TranslationQueue(
         pausedFlag.value = false
         if (lock.withLock {
                 load()
-                tasks.isNotEmpty()
+                (tasks.isNotEmpty() && !runDue).also { if (it) runDue = true }
             }
         ) {
             startJob()
         }
     }
 
-    /** The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked. */
-    fun onRunStopped(atTimeLimit: Boolean) {
+    /**
+     * The foreground job's end, whether or not its run began: one stopped at the time limit pauses the queue, so it
+     * holds no service until asked, and the next enqueue starts a job again.
+     */
+    suspend fun onRunStopped(atTimeLimit: Boolean) {
         if (atTimeLimit) pause()
+        lock.withLock { runDue = false }
     }
 
     /** Translates tasks until none is runnable (the queue empty or paused); a second call while one runs returns. */
     suspend fun run() {
         if (!running.tryLock()) return
         try {
-            while (!pausedFlag.value) {
-                val task = edit { next()?.also { current.value = it } } ?: return
+            while (true) {
+                // Decided under the lock an enqueue takes, so a task added after the last is taken starts a job
+                val task = edit { next()?.also { current.value = it }.also { runDue = it != null } } ?: return
                 try {
                     translate(task)
                 } finally {
-                    edit { if (current.value == task) current.value = null }
+                    withContext(NonCancellable) { edit { if (current.value == task) current.value = null } }
                 }
             }
         } finally {
+            // A run cancelled mid-chapter takes no more tasks, so the next enqueue starts a job again
+            withContext(NonCancellable) { lock.withLock { runDue = false } }
             running.unlock()
         }
     }
 
     private suspend fun translate(task: TranslationTask) {
         while (true) {
-            val settings = specs.settingsNow()
+            val settings = specs.settingsVersion()
             val result = try {
                 val spec = specs.specFor(task) ?: break
                 val caller = TranslationCaller(canTranslate = true) {
                     !pausedFlag.value && queued.value.any { it.chapterId == task.chapterId } &&
-                        specs.settingsNow() == settings
+                        specs.settingsVersion() == settings
                 }
                 translator.translate(spec, caller)
             } catch (e: CancellationException) {
@@ -142,13 +162,14 @@ class TranslationQueue(
             if (result !is Original || result.reason != Reason.STOPPED) break
             // Still in the queue at its place, so a resume picks the chapter up again
             if (pausedFlag.value) return
-            if (specs.settingsNow() == settings) break
+            if (specs.settingsVersion() == settings) break
         }
         edit { tasks -= task.chapterId }
     }
 
     /** The highest priority, then the novel queued first, then reading order. */
     private fun next(): TranslationTask? {
+        if (pausedFlag.value) return null
         val firstOfNovel = tasks.values.groupBy { it.novelId }.mapValues { (_, it) -> it.minOf { task -> task.id } }
         return tasks.values.minWithOrNull(
             compareByDescending<TranslationTask> { it.priority }
@@ -165,7 +186,22 @@ class TranslationQueue(
             val now = tasks.values.sortedBy { it.id }
             queued.value = now
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
-            if (now != before.sortedBy { it.id }) store.save(now)
+            if (now != before.sortedBy { it.id }) {
+                unsaved = now
+                if (saver == null) saver = saveScope.launch { saveLatest() }
+            }
+        }
+    }
+
+    private suspend fun saveLatest() {
+        while (true) {
+            val latest = lock.withLock {
+                val next = unsaved
+                unsaved = null
+                if (next == null) saver = null
+                next
+            } ?: return
+            store.save(latest)
         }
     }
 

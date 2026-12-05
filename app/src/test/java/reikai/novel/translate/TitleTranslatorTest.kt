@@ -3,6 +3,7 @@ package reikai.novel.translate
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -36,11 +37,15 @@ class TitleTranslatorTest {
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
         var readiness = Readiness.READY
+        var fail = false
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
         override suspend fun readiness(from: String, to: String) = readiness
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            gate?.await()
+            if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(request.texts.map { "${request.to.uppercase()} $it" })
         }
     }
@@ -64,7 +69,7 @@ class TitleTranslatorTest {
         object : EngineSelection {
             override fun selected() = engine
         },
-        cache,
+        TranslationStorage(cache, mockk()),
         mockk(),
         mockk(),
     )
@@ -117,6 +122,49 @@ class TitleTranslatorTest {
     }
 
     @Test
+    fun `a row whose batch failed is asked again with the next`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        engine.fail = true
+        model.shown("a", "가")
+        advanceUntilIdle()
+
+        engine.fail = false
+        model.shown("b", "나")
+        advanceUntilIdle()
+
+        model.titles.value shouldBe mapOf("a" to "EN 가", "b" to "EN 나")
+    }
+
+    @Test
+    fun `a batch asks for sixty rows at most, the latest shown`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        engine.fail = true
+        (1..70).forEach { model.shown("$it", "가$it") }
+        advanceUntilIdle()
+        engine.requests.clear()
+
+        engine.fail = false
+        model.shown("71", "가71")
+        advanceUntilIdle()
+
+        engine.requests.single().let { it.size to it.last() } shouldBe (60 to "가71")
+    }
+
+    @Test
+    fun `a batch out as the target language changes leaves no title in the language before`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        engine.gate = kotlinx.coroutines.CompletableDeferred()
+        model.shown("a", "가")
+        advanceTimeBy(1_000)
+
+        preferences.targetLanguage().set("de")
+        engine.gate!!.complete(Unit)
+        advanceUntilIdle()
+
+        model.titles.value shouldBe mapOf("a" to "DE 가")
+    }
+
+    @Test
     fun `a page of rows coming on screen together costs one request, later ones the next`() = runTest {
         val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
 
@@ -136,7 +184,7 @@ class TitleTranslatorTest {
             override fun selected() = engine
             override val modelsReady = this@TitleTranslatorTest.modelsReady
         },
-        cache,
+        TranslationStorage(cache, mockk()),
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } returns language },
     )

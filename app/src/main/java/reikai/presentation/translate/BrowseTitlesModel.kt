@@ -21,7 +21,9 @@ import tachiyomi.core.common.util.lang.withIOContext
 
 /**
  * The titles a per-source browse grid shows, translated for display: rows report their title as they come on screen,
- * and those reported within a moment go out as one batch, so a page costs one request.
+ * and those reported within a moment go out as one batch, so a page costs one request. Every batch asks for each row
+ * shown and not yet answered, so a row asked while a language model downloaded, or while the engine failed, is asked
+ * again with the next; a model landing or a new target language sends one of its own.
  */
 @AssistedInject
 class BrowseTitlesModel(
@@ -33,45 +35,49 @@ class BrowseTitlesModel(
     val titles: StateFlow<Map<String, String>>
         field = MutableStateFlow(emptyMap())
 
-    private val pending = mutableMapOf<String, String>()
-
-    // Every row reported, so a title asked before its answer could come is asked again; touched only on Main
-    private val seen = mutableMapOf<String, String>()
+    // Touched only on Main, where rows report and the batches run
+    private val shown = mutableMapOf<String, String>()
+    private var asking = false
+    private var targetChanges = 0
     private var batch: Job? = null
 
     init {
         viewModelScope.launch {
             translator.targetChanges.collect {
+                targetChanges++
                 titles.value = emptyMap()
-                retry()
+                ask()
             }
         }
-        viewModelScope.launch { translator.modelsReady.collect { retry() } }
+        viewModelScope.launch { translator.modelsReady.collect { ask() } }
     }
 
-    /** A row came on screen with [title]; nothing is sent while titles are not translated. */
+    /** A row came on screen with [title]. */
     fun shown(key: String, title: String) {
-        if (!translator.enabled || key in seen) return
-        seen[key] = title
-        ask(mapOf(key to title))
+        if (key in shown) return
+        shown[key] = title
+        ask()
     }
 
-    private fun retry() {
-        if (translator.enabled) ask(seen.filterKeys { it !in titles.value })
-    }
-
-    private fun ask(rows: Map<String, String>) {
-        pending += rows
-        if (pending.isEmpty() || batch?.isActive == true) return
-        // On Main, where rows report, so the pending rows are only ever touched there
+    private fun ask() {
+        asking = true
+        if (batch?.isActive == true) return
         batch = viewModelScope.launch {
             // Rows that came on screen while a batch was out go in the next one
-            while (pending.isNotEmpty()) {
+            while (asking) {
+                asking = false
                 delay(BATCH_WINDOW_MS)
-                val rows = pending.toMap().also { pending.clear() }
+                // Read once a batch, not once a row
+                if (!translator.enabled) return@launch
+                // The latest first, so rows on screen are asked before older ones a failing engine left behind
+                val rows = shown.filterKeys { it !in titles.value }.entries.toList().takeLast(MAX_BATCH)
+                    .associate { it.key to it.value }
+                if (rows.isEmpty()) continue
+                val target = targetChanges
                 val answers = withIOContext { translator.translate(rows.values, translator.languageOf(source)) }
-                val translated = rows.mapNotNull { (key, title) -> answers[title]?.let { key to it } }
-                titles.update { it + translated }
+                // Asked in the language before, so its answers would stay in that one
+                if (target != targetChanges) continue
+                titles.update { it + rows.mapNotNull { (key, title) -> answers[title]?.let { key to it } } }
             }
         }
     }
@@ -86,5 +92,8 @@ class BrowseTitlesModel(
     private companion object {
         // Long enough for a page of rows to come on screen together
         const val BATCH_WINDOW_MS = 300L
+
+        // A few pages of rows, so a long run of failures never grows one request past an engine's limit
+        const val MAX_BATCH = 60
     }
 }

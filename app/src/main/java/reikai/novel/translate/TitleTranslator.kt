@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import reikai.domain.source.SourceKey
-import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.ChapterTranslationService.Companion.AUTO
@@ -30,7 +29,7 @@ import tachiyomi.domain.source.service.SourceManager
 class TitleTranslator(
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
-    private val cache: TranslationCacheRepository,
+    private val storage: TranslationStorage,
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
 ) {
@@ -65,14 +64,15 @@ class TitleTranslator(
         val keys = wanted.associateWith {
             listOf("title", engine.cacheKey, from, to, Hash.sha256(it)).joinToString("|")
         }
-        val stored = cache.get(keys.values)
+        val session = storage.session()
+        val stored = session.get(keys.values)
         val found = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
         val missing = wanted.filter { it !in found }
         if (missing.isEmpty()) return found
         val result = engine.translate(TranslationRequest(missing, from, to)) as? TranslationResult.Success
             ?: return found
         val answered = missing.zip(result.texts).toMap()
-        cache.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
+        session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
         return found + answered
     }
 }

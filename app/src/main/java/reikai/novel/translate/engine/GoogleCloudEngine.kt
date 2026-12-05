@@ -4,7 +4,6 @@ package reikai.novel.translate.engine
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -36,8 +35,9 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val body = engineJson.encodeToString(Body(texts, request.to, request.from.takeIf { it != "auto" }))
-        val url = URL.toHttpUrl().newBuilder().addQueryParameter("key", preferences.googleApiKey().get()).build()
-        val call = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType())).build()
+        // In a header, which verbose network logs redact, rather than the URL they print whole
+        val call = Request.Builder().url(URL).header(KEY_HEADER, preferences.googleApiKey().get())
+            .post(body.toRequestBody("application/json".toMediaType())).build()
         val translations = engineJson.decodeFromString<Response>(http.call(this, call)).data.translations
         return Answer(translations.map { it.translatedText }, translations.firstOrNull()?.detectedSourceLanguage)
     }
@@ -45,5 +45,8 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
     companion object {
         const val ID = 7L
         const val URL = "https://translation.googleapis.com/language/translate/v2"
+
+        // Redacted by name in NetworkHelper's verbose logging
+        const val KEY_HEADER = "X-Goog-Api-Key"
     }
 }

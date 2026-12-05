@@ -4,11 +4,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
 import org.jsoup.Jsoup
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
@@ -29,6 +32,7 @@ import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.Readiness
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Decides whether a novel chapter is translated, in which languages and by which engine, and joins its chapter's
@@ -48,6 +52,7 @@ class ChapterTranslationService(
     private val settings: NovelTranslationSettingsRepository,
     private val glossary: GlossaryRepository,
     private val chapterLanguage: ChapterLanguage,
+    @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
     // A novel's own translation settings changed, which the open reader redraws for
@@ -66,6 +71,17 @@ class ChapterTranslationService(
         engines.modelsReady,
         novelChanged,
     )
+
+    private val settingsVersion = AtomicLong()
+
+    init {
+        appScope.launch { changes.collect { settingsVersion.incrementAndGet() } }
+    }
+
+    /** A user's own glossary term was added, changed or removed, which changes the answers of its novel's chapters. */
+    fun glossaryChanged() {
+        novelChanged.tryEmit(Unit)
+    }
 
     /**
      * Gives [novelId] a new epoch, so each of its chapters misses its stored units and is translated again as it is
@@ -87,12 +103,8 @@ class ChapterTranslationService(
         novelChanged.tryEmit(Unit)
     }
 
-    /** The global settings a queued chapter compares against before each chunk. */
-    fun settingsNow(): String = listOf(
-        preferences.translateNovels().get(),
-        engines.selected()?.cacheKey,
-        targetLanguage(),
-    ).joinToString("|")
+    /** Counts [changes], the one signal for a setting that decides a chapter's answers, for the queue's chunks. */
+    fun settingsVersion(): Long = settingsVersion.get()
 
     override suspend fun translate(
         chapter: NovelChapter,

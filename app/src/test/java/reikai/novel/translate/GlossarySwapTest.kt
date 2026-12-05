@@ -2,6 +2,8 @@ package reikai.novel.translate
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.GlossaryTerm
 
 class GlossarySwapTest {
@@ -17,6 +19,15 @@ class GlossarySwapTest {
     @Test
     fun `a term is swapped only at word edges in a spaced script`() {
         swap("Leonard met Leo.", "Leo" to "Reo").text shouldBe "Leonard met Reo."
+    }
+
+    @ParameterizedTest(name = "learned {0}, locked {1}: swapped {2}")
+    @CsvSource("false, false, true", "true, false, false", "true, true, true")
+    fun `only the user's own terms are swapped into the text`(learned: Boolean, locked: Boolean, swapped: Boolean) {
+        val term = GlossaryTerm("레온", "Leon", learned = learned, locked = locked)
+
+        GlossarySwap.of("레온 왔다", listOf(term), spacedSource = true).text shouldBe
+            if (swapped) "Leon 왔다" else "레온 왔다"
     }
 
     @Test

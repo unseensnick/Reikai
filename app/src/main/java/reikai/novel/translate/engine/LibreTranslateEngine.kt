@@ -7,7 +7,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -46,7 +45,7 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
             .build()
         // One text comes back as a string, several as an array
         val answer = engineJson.decodeFromString<Response>(http.call(this, call)).translatedText
-        return Answer((answer as? JsonArray)?.map { it.jsonPrimitive.content } ?: listOf(answer.jsonPrimitive.content))
+        return Answer((answer as? JsonArray)?.map { it.answerText() } ?: listOf(answer.answerText()))
     }
 
     companion object {

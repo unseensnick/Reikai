@@ -3,10 +3,11 @@ package reikai.novel.translate
 import reikai.domain.translate.GlossaryTerm
 
 /**
- * A glossary applied to a unit for every engine alike: each term (two characters at least, longest first, at word
- * edges in a spaced source script) is swapped for its chosen spelling before the unit goes out, outside the kernel's
- * tags. An engine may change a spelling's case, so [restore] puts each spelling back exactly, only in a unit where
- * it was swapped in and no more times than it was.
+ * A glossary applied to a unit for every engine alike: each of the user's own terms (two characters at least,
+ * longest first, at word edges in a spaced source script) is swapped for its chosen spelling before the unit goes
+ * out, outside the kernel's tags. A learned name is only ever listed to an AI engine, since it is the model's guess
+ * and stays out of the cache key. An engine may change a spelling's case, so [restore] puts each spelling back
+ * exactly, only in a unit where it was swapped in and no more times than it was.
  */
 class GlossarySwap private constructor(val text: String, private val swapped: Map<String, Int>) {
 
@@ -28,12 +29,11 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
 
         fun of(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): GlossarySwap {
             val usable = terms.filter {
-                it.source.length >= 2 && it.source in unit
+                it.isUsers && it.source.length >= 2 && it.source in unit
             }.sortedByDescending { it.source.length }
             if (usable.isEmpty()) return GlossarySwap(unit, emptyMap())
             val counts = mutableMapOf<String, Int>()
-            val edge = if (spacedSource) "(?<![\\p{L}\\p{N}])" to "(?![\\p{L}\\p{N}])" else "" to ""
-            val pattern = Regex(usable.joinToString("|") { edge.first + Regex.escape(it.source) + edge.second })
+            val pattern = Regex(usable.joinToString("|") { pattern(it, spacedSource) })
             val byTerm = usable.associate { it.source to it.target }
             val out = StringBuilder()
             var from = 0
@@ -54,8 +54,8 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
         }
 
         /**
-         * The terms a batch's [texts] hold, as an AI engine's prompt lists them: a particle or an inflection attached
-         * to a name defeats the swap, and only what occurs is listed, to keep the prompt short.
+         * The terms a batch's [texts] hold, as an AI engine's prompt lists them, learned names included: a particle or
+         * an inflection attached to a name defeats the swap, and only what occurs is listed, to keep the prompt short.
          */
         fun listed(texts: List<String>, terms: List<GlossaryTerm>): List<Pair<String, String>> =
             terms.filter { term -> term.source.length >= 2 && texts.any { term.source in it } }
@@ -66,5 +66,11 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
             terms.filter { it.isUsers && it.source in unit }
                 .sortedBy { it.source }
                 .joinToString("\u0001") { it.source + "\u0002" + it.target }
+
+        // At word edges in a spaced script, so a term is never swapped inside a longer word
+        private fun pattern(term: GlossaryTerm, spacedSource: Boolean): String {
+            val escaped = Regex.escape(term.source)
+            return if (spacedSource) "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])" else escaped
+        }
     }
 }

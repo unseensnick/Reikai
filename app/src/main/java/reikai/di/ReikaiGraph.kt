@@ -48,9 +48,9 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
-import reikai.novel.translate.ChapterTranslator
 import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslationQueue
+import reikai.novel.translate.TranslationStorage
 import reikai.novel.translate.engine.TranslationEngines
 import reikai.novel.update.LnPluginUpdateChecker
 import reikai.novel.update.LnPluginUpdateNotifier
@@ -107,7 +107,7 @@ interface ReikaiGraph {
     // The translation settings screen's engine list, its test and Clear translations
     val translationPreferences: TranslationPreferences
     val translationEngines: TranslationEngines
-    val chapterTranslator: ChapterTranslator
+    val translationStorage: TranslationStorage
     val mlKitTranslator: MlKitTranslator
     val titleTranslator: TitleTranslator
 

@@ -119,6 +119,9 @@ class ReadAloudController(
     private var chapterId: Long? = null
     private var paragraphs: List<String> = emptyList()
 
+    // The language [paragraphs] are in, null for an original chapter
+    private var paragraphsLanguage: String? = null
+
     // The language the engine was last told to speak in, null for the chosen voice
     private var spokenLanguage: String? = null
 
@@ -248,6 +251,7 @@ class ReadAloudController(
         engine?.stop()
         chapterId = null
         paragraphs = emptyList()
+        paragraphsLanguage = null
         position = null
         saved = null
         sentence = null
@@ -427,13 +431,10 @@ class ReadAloudController(
             awaitingInit = true
             return
         }
-        // The renderer's own answer for a chapter it holds, since its paragraphs never pass through loadParagraphs
-        val held = surface?.translationOf(at.chapterId)
-        val language = if (held != null) held.spokenLanguage else navigation.languageOf(at.chapterId)
         // Per chapter, so a window mixing translated and original chapters switches as speech crosses
-        if (language != spokenLanguage) {
-            speaker.speakIn(language)
-            spokenLanguage = language
+        if (paragraphsLanguage != spokenLanguage) {
+            speaker.speakIn(paragraphsLanguage)
+            spokenLanguage = paragraphsLanguage
         }
         val spoken = ++token
         val pieces = speaker.pieces(paragraphs[at.paragraph], bySentence)
@@ -576,6 +577,11 @@ class ReadAloudController(
     private fun takeUp(chapter: List<String>) {
         paragraphs = chapter
         wordsBefore = wordsBeforeOf(chapter)
+        // Taken with the paragraphs, so it outlives a reader that closes while they are spoken. The renderer's own
+        // answer for a chapter it holds, since its paragraphs never pass through loadParagraphs.
+        val id = chapterId
+        val held = id?.let { surface?.translationOf(it) }
+        paragraphsLanguage = if (held != null) held.spokenLanguage else id?.let(navigation::languageOf)
     }
 
     private fun wordsBeforeOf(chapter: List<String>): LongArray {

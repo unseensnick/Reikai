@@ -66,6 +66,7 @@ import reikai.presentation.manga.EhRemoveFavoriteDialog
 import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.recommendation.browse.RelatedMangasBrowseRoute
 import reikai.presentation.recommendation.relatedDestination
+import reikai.presentation.translate.translatesDetails // RK
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -190,7 +191,7 @@ fun MangaScreen(
                 },
                 onMorePreviews = { navigator.push(PagePreviewRoute(successState.manga.id)) },
                 onOpenFolder = { scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) } },
-                translatesDetails = remember { context.appGraph.titleTranslator.hasEngine }, // RK
+                translatesDetails = translatesDetails(), // RK
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
                 onOpenSourceSettings = successState.shownSource

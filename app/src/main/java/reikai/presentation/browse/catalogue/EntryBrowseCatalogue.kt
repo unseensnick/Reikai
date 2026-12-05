@@ -141,6 +141,8 @@ fun EntryBrowseCatalogue(
                 selectedKeys = selectedKeys,
                 onClick = gestures.onClick,
                 onLongClick = gestures.onLongClick,
+                titles = titles,
+                onTitleShown = onTitleShown,
             )
             is EntryBrowseRowStyle.Standard -> StandardRows(
                 rows = rows,
@@ -155,6 +157,18 @@ fun EntryBrowseCatalogue(
             )
         }
     }
+}
+
+/** A row's title as every layout draws it: translated where [titles] has it, and reported once it is on screen. */
+@Composable
+internal fun shownTitle(
+    key: String,
+    title: String,
+    titles: Map<String, String>,
+    onTitleShown: (key: String, title: String) -> Unit,
+): String {
+    LaunchedEffect(key) { onTitleShown(key, title) }
+    return titles[key] ?: title
 }
 
 @Composable
@@ -173,10 +187,9 @@ private fun StandardRows(
         val row = rows[index]
         if (row != null) {
             val content by row.content.collectAsState()
-            LaunchedEffect(row.key) { onTitleShown(row.key, content.ui.title) }
-            val translated = titles[row.key]
+            val title = shownTitle(row.key, content.ui.title, titles, onTitleShown)
             EntryBrowseGridCell(
-                ui = if (translated == null) content.ui else content.ui.copy(title = translated),
+                ui = if (title == content.ui.title) content.ui else content.ui.copy(title = title),
                 displayMode = displayMode,
                 onClick = { onClick(row) },
                 onLongClick = { onLongClick(row) },

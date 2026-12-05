@@ -79,6 +79,9 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     companion object {
         const val ID = 2L
 
+        // More than a chapter's worth of new names in one answer is a model listing everything it saw
+        private const val MAX_NAMES = 20
+
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
@@ -138,18 +141,20 @@ Also add "names" to the object: the proper names the strings contain (characters
             require(start in 0..<end) { "No JSON object in the answer" }
             val answer = engineJson.parseToJsonElement(text.substring(start, end + 1)).jsonObject
             val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
-                .jsonArray.map { it.jsonPrimitive.content }
+                .jsonArray.map { it.answerText() }
             val joined = sent.joinToString("\n")
             val names = runCatching {
-                answer["names"]?.jsonArray.orEmpty().map { it.jsonObject }.map { name ->
+                answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
+                    val fields = name as? JsonObject ?: return@mapNotNull null
                     LearnedName(
-                        name["source"]!!.jsonPrimitive.content.trim(),
-                        name["target"]!!.jsonPrimitive.content.trim(),
-                        name["kind"]?.jsonPrimitive?.content.orEmpty(),
+                        fields["source"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                        fields["target"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                        fields["kind"]?.stringOrNull().orEmpty(),
                     )
                 }
             }.getOrDefault(emptyList())
                 .filter { it.source.length >= 2 && it.target.isNotEmpty() && it.source in joined }
+                .take(MAX_NAMES)
             return Answer(translations, names = names)
         }
     }

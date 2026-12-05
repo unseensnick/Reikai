@@ -79,7 +79,7 @@ object ReikaiBindings {
     ): TranslationQueue {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
-        return TranslationQueue(translator, specs, store, paused) { TranslationJob.start(context) }
+        return TranslationQueue(translator, specs, store, paused, scope) { TranslationJob.start(context) }
     }
 
     /** The novel sources the app carries itself, there before any plugin or app loads. */

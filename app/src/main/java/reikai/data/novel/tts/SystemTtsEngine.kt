@@ -92,27 +92,29 @@ class SystemTtsEngine(
 
     override fun setVoice(voiceName: String) {
         chosenVoice = voiceName
-        // Asked for again on the next paragraph, whichever voice ends up speaking it.
-        voiceLocale = null
-        if (voiceName.isBlank()) return
-        val voice = runCatching { tts.voices }.getOrNull()?.firstOrNull { it.name == voiceName } ?: return
-        val _ = runCatching { tts.voice = voice }
-        voiceLocale = voice.locale
+        useChosenVoice()
     }
 
     // The voice the settings chose, which an original chapter goes back to after a translated one
     private var chosenVoice = ""
 
+    /**
+     * The chosen voice, or the engine's default when none is chosen or it is no longer installed; either undoes the
+     * language set for a translation.
+     */
+    private fun useChosenVoice() {
+        // Asked for again on the next paragraph, whichever voice ends up speaking it.
+        voiceLocale = null
+        val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+        val voice = voices.firstOrNull { chosenVoice.isNotBlank() && it.name == chosenVoice }
+            ?: runCatching { tts.defaultVoice }.getOrNull()
+            ?: return
+        val _ = runCatching { tts.voice = voice }
+        voiceLocale = voice.locale
+    }
+
     override fun speakIn(language: String?) {
-        if (language == null) {
-            // With no voice chosen, the engine's own default, which also undoes the language set for a translation
-            if (chosenVoice.isBlank()) {
-                val _ = runCatching { tts.defaultVoice?.let { tts.voice = it } }
-                voiceLocale = null
-                return
-            }
-            return setVoice(chosenVoice)
-        }
+        if (language == null) return useChosenVoice()
         val locale = Locale.forLanguageTag(language)
         val current = voiceLocale ?: runCatching { tts.voice?.locale }.getOrNull()
         if (current?.language == locale.language) return

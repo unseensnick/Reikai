@@ -1,5 +1,6 @@
 package reikai.novel.translate.engine
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,6 +45,8 @@ class MlKitEngine(
 
     override suspend fun translate(request: TranslationRequest): TranslationResult = try {
         TranslationResult.Success(translator.translate(request.texts, request.from, request.to))
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         TranslationResult.Error(e.message.orEmpty())
     }
@@ -54,6 +57,8 @@ class MlKitEngine(
             try {
                 translator.download(language, preferences.mlKitWifiOnly().get())
                 modelsReady.tryEmit(Unit)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Downloading the $language translation model failed" }
             } finally {

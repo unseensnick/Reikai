@@ -2,7 +2,16 @@ package reikai.novel.translate.engine
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
+
+/** A JSON string's text, null for anything else: a JSON null is never read as the word "null". */
+internal fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** A translated text, which must be a JSON string; anything else makes the answer unreadable, so it is retried. */
+internal fun JsonElement.answerText(): String =
+    requireNotNull(stringOrNull()) { "A translation in the answer is not text" }
 
 /**
  * What every network engine shares, so none has a rule of its own: batching by request size, the tags in the
