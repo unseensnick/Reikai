@@ -56,6 +56,19 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     override fun isConfigured() =
         baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || apiKey.isNotBlank())
 
+    override val listsModels = true
+
+    // An OpenAI-compatible server lists its models at /models, as LM Studio, OpenRouter and NVIDIA NIM do
+    override suspend fun models(): List<String> {
+        val preset = preset
+        val baseUrl = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
+        val apiKey = preferences.aiApiKey(preset.name).get()
+        val call = Request.Builder().url("$baseUrl/models").get().apply {
+            apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+        }.build()
+        return modelIds(http.call(this, call))
+    }
+
     // By the preset picked now, so switching provider shows that provider's own address, key and model
     override fun settings() = listOfNotNull(
         EngineSetting.Choice(
@@ -118,6 +131,12 @@ Also add "names" to the object: the proper names the strings contain (characters
             return CONTEXT_LEAD + context.joinToString("\n") { it.text } +
                 translations?.let { CONTEXT_TRANSLATED + it.joinToString("\n") }.orEmpty()
         }
+
+        /** The `id` of each entry under `data`, the shape OpenAI's and Anthropic's model lists share, sorted. */
+        internal fun modelIds(body: String): List<String> =
+            requireNotNull(engineJson.parseToJsonElement(body).jsonObject["data"] as? JsonArray) { "No models listed" }
+                .mapNotNull { (it as? JsonObject)?.get("id")?.stringOrNull() }
+                .sorted()
 
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
 

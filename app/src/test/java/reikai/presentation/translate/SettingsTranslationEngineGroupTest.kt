@@ -62,19 +62,20 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
         private val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
         private val prompts = listOf("Prompt", "Saved prompts", "Earlier paragraphs sent along")
         private const val TEST = "Test engine"
+        private const val PICK = "Choose from the server's models"
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases() = listOf(
-            Case("AI with a key", listOf("Provider", "Server address", "API key", "Model") + prompts + TEST) {
+            Case("AI with a key", listOf("Provider", "Server address", "API key", "Model", PICK) + prompts + TEST) {
                 AiEngine(http, it)
             },
             Case(
                 "AI on a server needing no key",
-                listOf("Provider", "Server address", "Model") + prompts + TEST,
+                listOf("Provider", "Server address", "Model", PICK) + prompts + TEST,
                 preset = "OLLAMA",
             ) { AiEngine(http, it) },
-            Case("Claude", listOf("API key", "Model") + prompts + TEST) { ClaudeEngine(http, it) },
+            Case("Claude", listOf("API key", "Model", PICK) + prompts + TEST) { ClaudeEngine(http, it) },
             Case(
                 "Google free",
                 listOf(
@@ -162,6 +163,7 @@ class SettingsTranslationProviderSwitchTest {
             "Provider",
             "Server address",
             "Model",
+            "Choose from the server's models",
             "Prompt",
             "Saved prompts",
             "Earlier paragraphs sent along",

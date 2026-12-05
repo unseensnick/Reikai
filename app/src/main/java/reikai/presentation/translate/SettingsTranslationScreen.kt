@@ -1,8 +1,12 @@
 package reikai.presentation.translate
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +47,7 @@ import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
@@ -163,6 +168,48 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
+    /** Lists the models [engine]'s server offers and sets [preference] to the one picked. */
+    @Composable
+    private fun modelPicker(
+        engine: TranslationEngine,
+        preference: tachiyomi.core.common.preference.Preference<String>,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var listed by remember(engine.id) { mutableStateOf<List<String>?>(null) }
+        var loading by remember(engine.id) { mutableStateOf(false) }
+        listed?.let { models ->
+            ModelListDialog(
+                models = models,
+                onPick = {
+                    preference.set(it)
+                    listed = null
+                },
+                onDismiss = { listed = null },
+            )
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.pref_translation_pick_model),
+            subtitle = if (loading) stringResource(MR.strings.translation_models_loading) else null,
+            onClick = {
+                if (loading) return@TextPreference
+                loading = true
+                scope.launch {
+                    listed = try {
+                        withIOContext { engine.models() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val reason = e.message ?: e.javaClass.simpleName
+                        context.toast(context.stringResource(MR.strings.translation_models_failed, reason))
+                        null
+                    }
+                    loading = false
+                }
+            },
+        )
+    }
+
     /** How many chapters wait to be translated, and whether the queue is paused. */
     @Composable
     private fun queueSummary(): String {
@@ -230,7 +277,13 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): List<Preference.PreferenceItem<out Any, out Any>> {
         // An engine's settings can depend on one another, as the AI engine's on its provider
         val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
-        val settings = remember(engine, changed) { engine.settings() }.map { it.item() }
+        val settings = remember(engine, changed) { engine.settings() }.flatMap { setting ->
+            // Picked from the server's own list where the engine can ask for it, under the field it fills
+            val picker = (setting as? EngineSetting.Model)?.takeIf { engine.listsModels }?.let {
+                modelPicker(engine, it.preference)
+            }
+            listOfNotNull(setting.item(), picker)
+        }
         val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
         return settings + prompts + testItem(prefs, engine)
     }
@@ -397,6 +450,30 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")
+}
+
+/** The models a server lists, one tap picking one. */
+@Composable
+private fun ModelListDialog(models: List<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.pref_translation_model)) },
+        text = {
+            if (models.isEmpty()) {
+                Text(stringResource(MR.strings.translation_models_none_listed))
+            } else {
+                LazyColumn {
+                    items(models) { model ->
+                        Text(
+                            model,
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(model) }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
 }
 
 /** The language models on the device; English is built in and has no delete. */

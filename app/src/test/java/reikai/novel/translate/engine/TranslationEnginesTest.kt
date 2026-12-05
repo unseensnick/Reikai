@@ -132,6 +132,20 @@ class TranslationEnginesTest {
     }
 
     @Test
+    fun `an AI server's models are asked of its own address with its own key, listed sorted`() = runTest {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiApiKey(AiPreset.CUSTOM.name).set("lk")
+        answers += 200 to """{"data":[{"id":"qwen"},{"id":"gemma"},{"object":"model"}]}"""
+
+        val models = AiEngine(http(), preferences).models()
+
+        val call = sent.single()
+        models shouldBe listOf("gemma", "qwen")
+        (call.url.toString() to call.header("Authorization")) shouldBe ("http://host:1234/v1/models" to "Bearer lk")
+    }
+
+    @Test
     fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
         preferences.claudeApiKey().set("ck")
         answers += 200 to """{"stop_reason":"refusal","content":[]}"""

@@ -30,6 +30,12 @@ interface TranslationEngine {
 
     /** What Settings > Translation shows for this engine, read again as any translation setting changes. */
     fun settings(): List<EngineSetting> = emptyList()
+
+    /** Whether [models] can list the models the server offers, for picking one rather than typing it. */
+    val listsModels: Boolean get() = false
+
+    /** The model ids the server offers; throws [TranslationFailure] when it cannot be asked. */
+    suspend fun models(): List<String> = emptyList()
 }
 
 enum class Readiness {
