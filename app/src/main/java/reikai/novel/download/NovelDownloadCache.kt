@@ -30,13 +30,11 @@ import reikai.domain.download.DownloadIndexRules
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.storage.recoverInFlightRenames
+import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
@@ -301,10 +299,7 @@ class NovelDownloadCache(
             delay(1.seconds)
             val snapshot = SavedIndex(tree, lastRenew)
             try {
-                // Moved over the old file once whole, as Mihon's AtomicFile writes its index, so a kill mid-write
-                // keeps the last good copy
-                val part = File(indexFile.path + ".part").apply { writeText(json.encodeToString(snapshot)) }
-                Files.move(part.toPath(), indexFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                indexFile.writeTextWhole(json.encodeToString(snapshot))
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to write the novel download index" }
             }

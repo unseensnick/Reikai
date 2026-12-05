@@ -24,12 +24,13 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
     fun session() = current
 
-    /** Deletes every stored translation. */
-    suspend fun clear() = writing.withLock {
+    /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
+    suspend fun clear(): Boolean = writing.withLock {
         cache.clear()
-        files.clearAll()
+        val whole = files.clearAll()
         generation += 1
         current = Session(generation)
+        whole
     }
 
     inner class Session internal constructor(private val since: Int) {

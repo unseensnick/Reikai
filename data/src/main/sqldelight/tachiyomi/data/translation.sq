@@ -139,10 +139,6 @@ UPDATE novel_translation_settings SET learn_names = :learnNames WHERE novel_id =
 setNovelEpoch:
 UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId;
 
--- Only where none is set, so two first translations racing keep the first one's.
-initNovelEpoch:
-UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId AND epoch IS NULL;
-
 mangaGlossaryOf:
 SELECT manga_id, source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id IN :entryIds;
 

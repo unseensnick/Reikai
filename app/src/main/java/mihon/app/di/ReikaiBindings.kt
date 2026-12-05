@@ -41,6 +41,7 @@ import reikai.novel.source.NovelSource
 import reikai.novel.translate.ChapterLanguage
 import reikai.novel.translate.ChapterSpecs
 import reikai.novel.translate.ChapterTranslator
+import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationJob
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationQueueStore
@@ -74,12 +75,16 @@ object ReikaiBindings {
         specs: ChapterSpecs,
         store: TranslationQueueStore,
         preferences: TranslationPreferences,
+        translation: NovelChapterTranslation,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
-        return TranslationQueue(translator, specs, store, paused, scope) { TranslationJob.start(context) }
+        val queue = TranslationQueue(translator, specs, store, paused, scope) { TranslationJob.start(context) }
+        // A landed language model or a changed setting is when a chapter held for either can go
+        scope.launch { translation.changes.collect { queue.wake() } }
+        return queue
     }
 
     /** The novel sources the app carries itself, there before any plugin or app loads. */

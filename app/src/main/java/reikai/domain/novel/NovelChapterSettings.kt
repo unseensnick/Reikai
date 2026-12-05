@@ -20,5 +20,9 @@ class NovelViewerFlagSettings(novelRepository: NovelRepository) : GroupChapterSe
     flagsOf = { it.viewerFlags },
     withFlags = { copy(viewerFlags = it) },
     load = { novelRepository.getById(it) },
-    write = { ids, flags -> novelRepository.updateAll(ids.map { NovelUpdate(it) { viewerFlags = flags } }) },
+    write = { ids, flags ->
+        novelRepository.updateAll(ids.map { NovelUpdate(it) { viewerFlags = flags } })
+            // The translation switch is among the flags handed over
+            .also { ids.forEach { id -> NovelTranslation.announce(id) } }
+    },
 )

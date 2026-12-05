@@ -9,6 +9,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import reikai.novel.download.NovelDownloadProvider
@@ -44,13 +45,14 @@ class TranslationFolder(
 
     override suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String> = locked(chapter) {
         val dir = novelDir(chapter, make = false) ?: return@locked emptyMap()
-        readFile(dir, fileName(chapter, to))
+        readFile(dir, fileName(chapter, to)).orEmpty()
     }
 
     override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = locked(chapter) {
         val dir = novelDir(chapter, make = true) ?: return@locked
         val name = fileName(chapter, to)
-        val earlier = readFile(dir, name)
+        // A file there but unreadable is left whole: merged into nothing, it would replace every unit paid for
+        val earlier = readFile(dir, name) ?: return@locked
         val merged = earlier + entries
         if (merged == earlier) return@locked
         try {
@@ -64,11 +66,13 @@ class TranslationFolder(
         }
     }
 
-    override suspend fun clearAll() = withIOContext {
-        val root = storageManager.getTranslationsDirectory() ?: return@withIOContext
-        root.listOrNull(context).orEmpty().forEach { it.delete() }
+    override suspend fun clearAll(): Boolean = withIOContext {
         synchronized(dirs) { dirs.clear() }
         synchronized(names) { names.clear() }
+        val root = storageManager.getTranslationsDirectory() ?: return@withIOContext true
+        // An unlistable folder or a file that stays is reported, since what is left is read back on the next open
+        val listed = root.listOrNull(context) ?: return@withIOContext false
+        listed.map { it.delete() }.all { it }
     }
 
     private suspend fun <T> locked(chapter: TranslatedChapter, block: suspend () -> T): T {
@@ -102,19 +106,30 @@ class TranslationFolder(
         }
     }
 
-    private fun readFile(dir: UniFile, name: String): Map<String, String> {
+    /** The file's units, empty when there is none, null when there is one that could not be read. */
+    private fun readFile(dir: UniFile, name: String): Map<String, String>? {
         if (name !in namesIn(dir)) return emptyMap()
-        return try {
-            val text =
-                dir.findFile(name)?.openInputStream()?.use { it.readBytes().decodeToString() } ?: return emptyMap()
-            json.decodeFromString(ChapterFile.serializer(), text).units
+        // Listed once but gone since: there is nothing to keep
+        val file = dir.findFile(name) ?: return emptyMap<String, String>().also { namesIn(dir).remove(name) }
+        val text = try {
+            file.openInputStream().use { it.readBytes().decodeToString() }
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "A chapter's translation file could not be read" }
+            return null
+        }
+        return try {
+            json.decodeFromString(ChapterFile.serializer(), text).units
+        } catch (e: SerializationException) {
+            // Read whole but not a translation file: kept aside for a look, so the chapter is stored again
+            logcat(LogPriority.WARN, e) { "A chapter's translation file is corrupt and was set aside" }
+            val _ = file.renameTo("$name$SET_ASIDE")
+            namesIn(dir).remove(name)
             emptyMap()
         }
     }
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
+        const val SET_ASIDE = ".unreadable"
     }
 }

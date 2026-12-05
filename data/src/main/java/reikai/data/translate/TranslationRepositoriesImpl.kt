@@ -136,11 +136,8 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
 
     private val queries = database.translationQueries
 
-    override suspend fun epoch(novelId: Long): String = database.transactionWithResult {
-        queries.ensureNovelSettings(novelId)
-        queries.initNovelEpoch(UUID.randomUUID().toString(), novelId)
-        checkNotNull(queries.novelSettings(novelId).awaitAsOneOrNull()?.epoch)
-    }
+    override suspend fun epoch(novelId: Long): String =
+        queries.novelSettings(novelId).awaitAsOneOrNull()?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
 
     override suspend fun renewEpoch(novelId: Long): String = database.transactionWithResult {
         val epoch = UUID.randomUUID().toString()

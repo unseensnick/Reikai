@@ -35,10 +35,20 @@ interface TranslationQueueStore {
     suspend fun save(tasks: List<TranslationTask>)
 }
 
+/** What the runner does with a task under the settings now. */
+sealed interface QueuePlan {
+    class Translate(val spec: ChapterJobSpec) : QueuePlan
+
+    /** Nothing to translate: the novel is not translated, or the chapter is in the target language already. */
+    data object Done : QueuePlan
+
+    /** Not yet: its language model is still downloading; it is kept and tried again at the next [TranslationQueue.wake]. */
+    data object Wait : QueuePlan
+}
+
 /** What the runner needs from the rest of the app: a task's job under the settings now, and those settings. */
 interface ChapterSpecs {
-    /** The job [task] joins under the settings now, or null when the chapter has nothing to translate. */
-    suspend fun specFor(task: TranslationTask): ChapterJobSpec?
+    suspend fun planFor(task: TranslationTask): QueuePlan
 
     /** Counts every change to a setting that decides [task]'s answers; a running chapter compares it per chunk. */
     fun settingsVersion(task: TranslationTask): Long
@@ -69,6 +79,9 @@ class TranslationQueue(
 
     // Under [lock]: whether a job has been started and its run has not yet ended, so an enqueue needs no job of its own
     private var runDue = false
+
+    // Under [lock]: chapters held for a language model, skipped until the next wake
+    private val waiting = mutableSetOf<Long>()
     private var unsaved: List<TranslationTask>? = null
     private var saver: Job? = null
 
@@ -79,6 +92,19 @@ class TranslationQueue(
         field = MutableStateFlow(null)
 
     val paused: StateFlow<Boolean> get() = pausedFlag
+
+    /** The saved queue, read and shown, for a screen that opens before anything has touched the queue. */
+    suspend fun restore() = edit { }
+
+    /** A setting or a language model changed: held chapters are tried again, starting a job if none runs. */
+    suspend fun wake() {
+        val start = lock.withLock {
+            load()
+            waiting.clear()
+            (tasks.isNotEmpty() && !pausedFlag.value && !runDue).also { if (it) runDue = true }
+        }
+        if (start) startJob()
+    }
 
     /** Queues [chapters] of [novelId] (chapter id to source order), skipping any already queued. Returns how many. */
     suspend fun enqueue(novelId: Long, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
@@ -147,7 +173,14 @@ class TranslationQueue(
         while (true) {
             val settings = specs.settingsVersion(task)
             val result = try {
-                val spec = specs.specFor(task) ?: break
+                val spec = when (val plan = specs.planFor(task)) {
+                    is QueuePlan.Translate -> plan.spec
+                    QueuePlan.Done -> break
+                    QueuePlan.Wait -> {
+                        lock.withLock { waiting += task.chapterId }
+                        return
+                    }
+                }
                 val caller = TranslationCaller(canTranslate = true) {
                     !pausedFlag.value && queued.value.any { it.chapterId == task.chapterId } &&
                         specs.settingsVersion(task) == settings
@@ -160,7 +193,10 @@ class TranslationQueue(
                 logcat(LogPriority.ERROR, e) { "Translating chapter ${task.chapterId} in the background failed" }
                 break
             }
-            if (result !is Original || result.reason != Reason.STOPPED) break
+            if (result !is Original) break
+            // Answered under settings changed meanwhile and not stored: planned again under the new ones
+            if (result.reason == Reason.SETTINGS_CHANGED) continue
+            if (result.reason != Reason.STOPPED) break
             // Still in the queue at its place, so a resume picks the chapter up again
             if (pausedFlag.value) return
             if (specs.settingsVersion(task) == settings) break
@@ -171,8 +207,9 @@ class TranslationQueue(
     /** The highest priority, then the novel queued first, then reading order. */
     private fun next(): TranslationTask? {
         if (pausedFlag.value) return null
-        val firstOfNovel = tasks.values.groupBy { it.novelId }.mapValues { (_, it) -> it.minOf { task -> task.id } }
-        return tasks.values.minWithOrNull(
+        val runnable = tasks.filterKeys { it !in waiting }
+        val firstOfNovel = runnable.values.groupBy { it.novelId }.mapValues { (_, it) -> it.minOf { task -> task.id } }
+        return runnable.values.minWithOrNull(
             compareByDescending<TranslationTask> { it.priority }
                 .thenBy { firstOfNovel.getValue(it.novelId) }
                 .thenBy { it.sourceOrder }

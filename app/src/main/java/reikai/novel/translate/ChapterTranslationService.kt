@@ -7,8 +7,10 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -63,15 +65,23 @@ class ChapterTranslationService(
     private val novelChanges: Flow<Long> = merge(
         novelChanged,
         glossary.userTermsChanged.filter { (type, _) -> type == StoredType.NOVELS }.map { (_, id) -> id },
+        NovelTranslation.switched,
     )
+
+    // The selected engine's cacheKey is its identity, so a change shows wherever a setting of it changes the key
+    private val engineChanges: Flow<Unit> = merge(
+        preferences.engineId().changes(),
+        preferences.aiPreset().changes(),
+        preferences.aiPreset().changes().flatMapLatest { preset ->
+            merge(preferences.aiBaseUrl(preset).changes(), preferences.aiModel(preset).changes())
+        },
+        preferences.libreTranslateUrl().changes(),
+    ).map { engines.selected()?.cacheKey }.distinctUntilChanged().drop(1).map {}
 
     private val globalChanges: Flow<Unit> = merge(
         preferences.translateNovels().changes().drop(1).map {},
-        preferences.engineId().changes().drop(1).map {},
+        engineChanges,
         preferences.targetLanguage().changes().drop(1).map {},
-        preferences.aiModel().changes().drop(1).map {},
-        preferences.aiPreset().changes().drop(1).map {},
-        preferences.aiBaseUrl().changes().drop(1).map {},
         preferences.prompts().changes().drop(1).map {},
         preferences.promptId().changes().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
@@ -86,7 +96,17 @@ class ChapterTranslationService(
 
     init {
         appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
-        appScope.launch { novelChanges.collect { id -> novelVersions.merge(id, 1L, Long::plus) } }
+        appScope.launch {
+            novelChanges.collect { id ->
+                if (id ==
+                    NovelTranslation.EVERY_NOVEL
+                ) {
+                    globalVersion.incrementAndGet()
+                } else {
+                    novelVersions.merge(id, 1L, Long::plus)
+                }
+            }
+        }
     }
 
     /**
@@ -117,8 +137,17 @@ class ChapterTranslationService(
         prepared: NovelChapterContent,
         mayTranslate: Boolean,
         wanted: () -> Boolean,
+    ): Translation = translateInto(targetLanguage(), chapter, prepared, mayTranslate, wanted)
+
+    /** As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. */
+    suspend fun translateInto(
+        to: String,
+        chapter: NovelChapter,
+        prepared: NovelChapterContent,
+        mayTranslate: Boolean,
+        wanted: () -> Boolean,
     ): Translation {
-        val plan = when (val planned = plan(chapter, prepared)) {
+        val plan = when (val planned = plan(chapter, prepared, to)) {
             is Planned.Skip -> return Translation(prepared, planned.status)
             is Planned.Job -> planned
         }
@@ -131,7 +160,9 @@ class ChapterTranslationService(
             }
             is ChapterTranslationResult.Original -> TranslationStatus.Original(
                 when (result.reason) {
-                    ChapterTranslationResult.Reason.STOPPED -> TranslationStatus.Reason.STOPPED
+                    ChapterTranslationResult.Reason.STOPPED,
+                    ChapterTranslationResult.Reason.SETTINGS_CHANGED,
+                    -> TranslationStatus.Reason.STOPPED
                     ChapterTranslationResult.Reason.ENGINE_FAILED -> TranslationStatus.Reason.ENGINE_FAILED
                     ChapterTranslationResult.Reason.NOT_ASKED -> TranslationStatus.Reason.NOT_ASKED
                 },
@@ -153,7 +184,7 @@ class ChapterTranslationService(
         class Job(val spec: ChapterJobSpec, val segments: TranslationSegments, val rewrite: Boolean = false) : Planned
     }
 
-    suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent): Planned {
+    suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val own = NovelTranslation.ofFlags(novel.viewerFlags)
         if (!translates(novel.viewerFlags)) return Planned.Skip(TranslationStatus.Off)
@@ -167,7 +198,6 @@ class ChapterTranslationService(
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
         // A source of several languages is read for its own, where the build can; otherwise the engine finds it
         val from = if (declared != AUTO) declared else identified(html) ?: AUTO
-        val to = targetLanguage()
         val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
         val prompt = if (engine.takesPrompt) prompt(novelSettings?.promptId, ownOn = own == true) else null
         val rewrite = prompt?.rewrite == true

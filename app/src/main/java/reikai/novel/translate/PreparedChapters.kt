@@ -30,17 +30,21 @@ class PreparedChapters(
     private val textCache: NovelChapterTextCache,
     private val downloads: () -> NovelDownloadManager,
 ) {
-    suspend fun of(chapter: NovelChapter): NovelChapterContent {
-        val loader = NovelChapterTextLoader(
-            context = context,
-            novelRepo = novels,
-            sourceManager = sources,
-            installer = installer,
-            preferences = novelPreferences,
-            textCache = textCache,
-            readDownloaded = { novel, row -> downloads().getChapterText(novel, row) },
-        )
+    suspend fun of(chapter: NovelChapter): NovelChapterContent =
         // The stages before translation do not depend on the renderer, so the novel's own mode is not read
-        return loader.prepared(chapter, own = null).content
-    }
+        loader().prepared(chapter, own = null).content
+
+    /** [chapter] prepared from [raw], its text already read, so nothing is fetched even if the copy is gone since. */
+    suspend fun of(chapter: NovelChapter, raw: String): NovelChapterContent =
+        loader().preparedFrom(chapter, own = null, raw = raw, baseUrl = null).content
+
+    private fun loader() = NovelChapterTextLoader(
+        context = context,
+        novelRepo = novels,
+        sourceManager = sources,
+        installer = installer,
+        preferences = novelPreferences,
+        textCache = textCache,
+        readDownloaded = { novel, row -> downloads().getChapterText(novel, row) },
+    )
 }

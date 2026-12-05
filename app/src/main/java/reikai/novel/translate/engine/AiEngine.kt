@@ -47,12 +47,13 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
 
     private val preset get() = AiPreset.entries.firstOrNull { it.name == preferences.aiPreset().get() }
         ?: AiPreset.OPENAI
-    private val baseUrl get() = preferences.aiBaseUrl().get().ifBlank { preset.baseUrl }.trimEnd('/')
-    val model get() = preferences.aiModel().get().ifBlank { preset.model }
+    private val baseUrl get() = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
+    val model get() = preferences.aiModel(preset.name).get().ifBlank { preset.model }
+    private val apiKey get() = preferences.aiApiKey(preset.name).get()
     override val cacheKey get() = "$id:$baseUrl:$model"
 
     override fun isConfigured() =
-        baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || preferences.aiApiKey().get().isNotBlank())
+        baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || apiKey.isNotBlank())
 
     @Serializable
     private class Message(val role: String, val content: String)
@@ -61,6 +62,11 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     private class Body(val model: String, val messages: List<Message>)
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
+        // Read together, so the key always goes to its own preset's address
+        val preset = preset
+        val baseUrl = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
+        val apiKey = preferences.aiApiKey(preset.name).get()
+        val model = preferences.aiModel(preset.name).get().ifBlank { preset.model }
         val messages = buildList {
             add(Message("system", instruction(request)))
             if (request.context.isNotEmpty()) add(Message("user", CONTEXT_LEAD + request.context.joinToString("\n")))
@@ -70,7 +76,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
             .url("$baseUrl/chat/completions")
             .post(engineJson.encodeToString(Body(model, messages)).toRequestBody("application/json".toMediaType()))
             .apply {
-                preferences.aiApiKey().get().takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+                apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
             }
             .build()
         return answerOf(http.call(this, call), texts)

@@ -24,7 +24,7 @@ class TranslationSegments private constructor(
 ) {
     /** The chapter with every stretch whose units [translations] answers translated; one gap keeps a stretch whole. */
     fun rebuild(translations: Map<String, String>, targetLanguage: String): Rebuilt {
-        val spaced = targetLanguage.substringBefore('-') !in UNSPACED
+        val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
         runs.forEach { run ->
             if (run.pieces.isEmpty()) return@forEach
@@ -59,7 +59,11 @@ class TranslationSegments private constructor(
         private val edges = setOf("br", "img", "hr")
         private val untouched = setOf("style", "script", "pre", "textarea", "code", "noscript")
         private val formatting = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub")
+        private val WORD_JOINER = Char(0x2060)
         private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
+
+        /** Whether [language] separates words with spaces, so a word's edges can be matched. */
+        fun isSpaced(language: String): Boolean = language.substringBefore('-') !in UNSPACED
 
         fun ofHtml(markup: String, source: Locale): TranslationSegments {
             val doc = Jsoup.parseBodyFragment(markup)
@@ -73,8 +77,12 @@ class TranslationSegments private constructor(
             return TranslationSegments(runs.flatMap(Run::pieces).distinct(), runs, doc.body())
         }
 
+        /** Whether [answer] answers [text] at all: a blank answer to words would erase them and stay cached. */
+        fun answers(text: String, answer: String): Boolean = answer.isNotBlank() || !letter.containsMatchIn(text)
+
         /** Whether [answer] returns [unit]'s tags, each once, closed and properly nested. */
         fun accepts(unit: String, answer: String): Boolean {
+            if (!answers(plainOf(unit), answer)) return false
             val wanted = tag.findAll(unit)
                 .filter { it.groupValues[1].isEmpty() }
                 .map { it.groupValues[2] + it.groupValues[3] }
@@ -298,7 +306,8 @@ class TranslationSegments private constructor(
         /** The text an engine sees, with each formatting element numbered into [tags]: no ruby readings, no marks. */
         private fun Node.tagged(into: StringBuilder, tags: MutableList<Element>) {
             when {
-                this is TextNode -> into.append(wholeText)
+                // A tag written as text would be taken for one of ours, so a word joiner breaks it, unseen
+                this is TextNode -> into.append(wholeText.replace(tag) { "<" + WORD_JOINER + it.value.drop(1) })
                 this !is Element || isMark() || normalName() in setOf("rt", "rp") -> Unit
                 isFormatting() -> {
                     tags.add(this)

@@ -6,6 +6,7 @@ import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.Locale
 
 class TranslationSegmentsTest {
@@ -38,6 +39,21 @@ class TranslationSegmentsTest {
     fun `an answer's tags come back as the elements they stand for`() {
         html("<p>그는 <b>검</b>을 들었다.</p>", "그는 <b1>검</b1>을 들었다." to "He took <b1>the sword</b1>.") shouldBe
             "<p>He took <b>the sword</b>.</p>"
+    }
+
+    @Test
+    fun `a tag written as text in the chapter comes back as text`() {
+        val segments = segments("<p>&lt;b1&gt;굵게&lt;/b1&gt; 쓴다.</p>")
+        val unit = segments.texts.single()
+
+        unmarked(segments.rebuild(mapOf(unit to unit.replace("굵게", "bold").replace("쓴다", "writes")), "en").html)
+            .filter { it.code != 0x2060 } shouldBe "<p>&lt;b1&gt;bold&lt;/b1&gt; writes.</p>"
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "   "])
+    fun `a blank answer to words is not taken`(answer: String) {
+        TranslationSegments.accepts("그는 떠났다.", answer) shouldBe false
     }
 
     @Test

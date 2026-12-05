@@ -144,6 +144,20 @@ class TitleTranslatorTest {
     }
 
     @Test
+    fun `an answer for a title a row no longer shows is not put on that row`() = runTest {
+        val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
+        engine.gate = kotlinx.coroutines.CompletableDeferred()
+        model.shown("a", "가")
+        advanceTimeBy(1_000)
+
+        model.shown("a", "나")
+        engine.gate!!.complete(Unit)
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "EN 나"
+    }
+
+    @Test
     fun `a row whose title changes on screen is asked for the new one`() = runTest {
         val model = BrowseTitlesModel(SourceKey.Novel("ko-source"), translatorFor("ko"))
         model.shown("a", "가")

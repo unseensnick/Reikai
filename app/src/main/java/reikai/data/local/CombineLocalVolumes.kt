@@ -48,6 +48,7 @@ import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
 import reikai.domain.novel.model.Novel
+import reikai.domain.translate.CarryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.NovelItem
 import reikai.novel.local.LocalNovelSource
@@ -156,6 +157,7 @@ class CombineLocalVolumes(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val reconcileMergedChapters: ReconcileMergedChapters,
     private val carryCharacterSheet: CarryCharacterSheet,
+    private val carryTranslation: CarryTranslation = CarryTranslation.None,
 ) : LocalVolumeHandBack {
 
     /** The local series of [type] in the library, which a series can be added to as a volume. */
@@ -406,15 +408,22 @@ class CombineLocalVolumes(
         localVolumes.all(type).firstOrNull { it.folder == folder && it.volume == VolumeOwner.WHOLE }?.owner
 
     /**
-     * Adds the character sheet of each series leaving the library to the one that keeps its chapters, each pair
-     * (leaving, kept). The regroup has committed by then, so a failure costs only the sheet and is logged.
+     * Adds the character sheet, glossary and translation settings of each series leaving the library to the one that
+     * keeps its chapters, each pair (leaving, kept). The regroup has committed by then, so a failure costs only what
+     * failed to carry and is logged.
      */
     private suspend fun carrySheets(type: StoredType, moves: List<Pair<Long, Long>>) = moves.forEach { (from, to) ->
+        // Each on its own, so one failing leaves the other carried
+        carryLogged("character sheet") { carryCharacterSheet.await(EntryId.of(type, from), EntryId.of(type, to)) }
+        carryLogged("glossary") { carryTranslation.await(EntryId.of(type, from), EntryId.of(type, to)) }
+    }
+
+    private suspend fun carryLogged(what: String, carry: suspend () -> Unit) {
         try {
-            carryCharacterSheet.await(EntryId.of(type, from), EntryId.of(type, to))
+            carry()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e) { "Carrying a combined series' character sheet failed" }
+            logcat(LogPriority.ERROR, e) { "Carrying a combined series' $what failed" }
         }
     }
 

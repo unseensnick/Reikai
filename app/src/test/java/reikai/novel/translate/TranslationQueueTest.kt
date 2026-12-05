@@ -37,6 +37,7 @@ class TranslationQueueTest {
         override val isRateLimited = false
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
+        override var cacheKey = "9"
         val requests = mutableListOf<List<String>>()
         var onRequest: (Int) -> Unit = {}
         var fail = false
@@ -75,8 +76,12 @@ class TranslationQueueTest {
     private inner class Specs : ChapterSpecs {
         var target = "en"
         var version = 0L
+        var waiting = false
         override fun settingsVersion(task: TranslationTask) = version
-        override suspend fun specFor(task: TranslationTask) = ChapterJobSpec(
+        override suspend fun planFor(task: TranslationTask) =
+            if (waiting) QueuePlan.Wait else QueuePlan.Translate(specFor(task))
+
+        fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
                 task.novelId,
                 task.chapterId,
@@ -87,7 +92,7 @@ class TranslationQueueTest {
             ),
             units = (1..4).map { "${task.chapterId}-$it" },
             engine = engine,
-            engineKey = "fake",
+            engineKey = engine.cacheKey,
             from = "ko",
             to = target,
             epoch = "e",
@@ -271,6 +276,41 @@ class TranslationQueueTest {
         queue.enqueue(1, listOf(20L to 2L))
 
         jobStarts shouldBe starts
+    }
+
+    @Test
+    fun `a chunk answered under settings changed meanwhile is sent again under the new ones`() = runTest {
+        val queue = queue()
+        queue.enqueue(1, listOf(10L to 1L))
+        engine.onRequest = { if (it == 1) engine.cacheKey = "another model" }
+
+        queue.run()
+
+        (engine.requests.size to queue.queued.value) shouldBe (3 to emptyList())
+    }
+
+    @Test
+    fun `a chapter waiting for its language model is kept, and runs at the next wake`() = runTest {
+        val queue = queue()
+        queue.enqueue(1, listOf(10L to 1L))
+        specs.waiting = true
+        queue.run()
+
+        specs.waiting = false
+        queue.wake()
+        queue.run()
+
+        (engine.requests.size to queue.queued.value) shouldBe (2 to emptyList())
+    }
+
+    @Test
+    fun `a saved queue is shown once restored, before anything else touches it`() = runTest {
+        saved.tasks = listOf(TranslationTask(1, 1, 10, 1))
+        val queue = queue()
+
+        queue.restore()
+
+        queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
     }
 
     @Test

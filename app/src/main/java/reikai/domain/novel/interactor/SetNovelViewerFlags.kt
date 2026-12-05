@@ -31,6 +31,7 @@ class SetNovelViewerFlags(
     /** Translates this novel or not whatever the global switch says, or follows it again when [on] is null. */
     suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
         val _ = novelRepository.setViewerFlags(id, NovelTranslation.flagOf(on), NovelTranslation.MASK)
+        NovelTranslation.announce(id)
     }
 
     /** Keeps [layout] for this novel, or follows the reading-mode setting again when it is null. */

@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
+import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeGlossaryRepository
@@ -43,6 +44,7 @@ class ChapterTranslationServiceTest {
         override val isRateLimited = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
+        override var cacheKey = "9"
         val requests = mutableListOf<List<String>>()
         val prompts = mutableListOf<String?>()
         override var takesPrompt = true
@@ -266,7 +268,7 @@ class ChapterTranslationServiceTest {
             runCurrent()
             val before = service.settingsVersion(1)
 
-            change.apply(Changes(service, preferences, glossary))
+            change.apply(Changes(service, preferences, glossary) { engine.cacheKey = it })
             runCurrent()
 
             service.settingsVersion(1) shouldBe before + change.moves
@@ -305,6 +307,7 @@ class ChapterTranslationServiceTest {
         val service: ChapterTranslationService,
         val preferences: TranslationPreferences,
         val glossary: FakeGlossaryRepository,
+        val setEngineKey: (String) -> Unit,
     )
 
     class Change(private val name: String, val moves: Long, val apply: suspend Changes.() -> Unit) {
@@ -323,6 +326,19 @@ class ChapterTranslationServiceTest {
             Change("another novel's Retranslate", 0) { service.retranslate(2) },
             Change("another novel's glossary term", 0) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0) { glossary.put(StoredType.MANGA, 1, term) },
+            Change("the novel's own switch", 1) {
+                SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(1, false)
+            },
+            Change("another novel's own switch", 0) {
+                SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(2, false)
+            },
+            Change("the selected engine's model", 1) {
+                setEngineKey("9:other")
+                preferences.aiModel("OPENAI").set("other")
+            },
+            Change("a model setting that leaves the engine's answers as they were", 0) {
+                preferences.aiModel("OPENAI").set("other")
+            },
         )
     }
 }

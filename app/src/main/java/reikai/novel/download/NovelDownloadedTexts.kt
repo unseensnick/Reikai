@@ -66,15 +66,21 @@ class NovelDownloadedTexts(
      * [chapter]'s HTML as stored on the device, or null when [owners] (from `ownersOf`) lacks its novel or
      * no download file holds it. Throws for a file that cannot be read.
      */
-    suspend fun storedHtml(chapter: NovelChapter, owners: Map<Long, Novel>): String? {
+    suspend fun storedHtml(chapter: NovelChapter, owners: Map<Long, Novel>): String? =
+        storedText(chapter, owners)?.let { htmlOf(it, chapter) }
+
+    /** [raw], a chapter's stored text, as [storedHtml] gives it. */
+    fun htmlOf(raw: String, chapter: NovelChapter): String = NovelHtmlUtils.normalizeContentForHtml(raw, chapter.url)
+
+    /** [chapter]'s text as it is on the device, before any stage runs; null when it is not there. */
+    suspend fun storedText(chapter: NovelChapter, owners: Map<Long, Novel>): String? {
         val owner = owners[chapter.novelId] ?: return null
         // A local chapter's text is its book, which counts as on disk with no download file.
-        val stored = if (LocalNovelSource.isLocal(owner.source)) {
+        return if (LocalNovelSource.isLocal(owner.source)) {
             localNovels.parseChapter(chapter.url)
         } else {
             downloadManager().getChapterText(owner, chapter)
         }
-        return stored?.let { NovelHtmlUtils.normalizeContentForHtml(it, chapter.url) }
     }
 
     /** Hands [onChapter] each of [chapters] with its visible text, or null for a file that cannot be read. */

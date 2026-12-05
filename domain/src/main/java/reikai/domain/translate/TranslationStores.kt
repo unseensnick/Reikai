@@ -48,8 +48,15 @@ interface GlossaryRepository {
 }
 
 interface NovelTranslationSettingsRepository {
-    /** The novel's translation epoch, made at its first translation. */
+    /**
+     * The novel's translation epoch: [FIRST_EPOCH] until Retranslate makes one, so a reinstall pointed at the same
+     * storage folder keys its units as they were written.
+     */
     suspend fun epoch(novelId: Long): String
+
+    companion object {
+        const val FIRST_EPOCH = ""
+    }
 
     /** A new epoch, so every unit of the novel misses and is translated again. */
     suspend fun renewEpoch(novelId: Long): String

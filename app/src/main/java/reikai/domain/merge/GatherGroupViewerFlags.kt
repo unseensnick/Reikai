@@ -58,7 +58,10 @@ class GatherGroupViewerFlags(
                         lastReadAt(novelHistoryRepository.getHistoryByNovelId(id).map { it.readAt }),
                     )
                 },
-                write = novelRepository::setViewerFlags,
+                write = { id, flag, mask ->
+                    novelRepository.setViewerFlags(id, flag, mask)
+                        .also { if (mask == NovelTranslation.MASK) NovelTranslation.announce(id) }
+                },
             )
             ContentType.ALL -> error("A group belongs to one content type")
         }

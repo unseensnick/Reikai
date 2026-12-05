@@ -87,7 +87,11 @@ class BrowseTitlesModel(
                 val answers = withIOContext { translator.translate(rows.values, translator.languageOf(source)) }
                 // Asked in the language before, so its answers would stay in that one
                 if (target != targetChanges) continue
-                titles.update { it + rows.mapNotNull { (key, title) -> answers[title]?.let { key to it } } }
+                // Only to a row still showing the title asked about; one renamed meanwhile is asked again
+                titles.update {
+                    it + rows.filter { (key, title) -> shown[key] == title }
+                        .mapNotNull { (key, title) -> answers[title]?.let { key to it } }
+                }
             }
         }
     }

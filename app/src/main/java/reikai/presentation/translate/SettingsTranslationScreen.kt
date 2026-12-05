@@ -44,6 +44,7 @@ import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -68,10 +69,12 @@ data object SettingsTranslationScreen : SearchableSettings {
         val context = LocalContext.current
         val prefs = remember { context.appGraph.translationPreferences }
         val engines = remember { context.appGraph.translationEngines }
+        // Built off the main thread, since the first build loads the network stack
+        val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.all } }.value
         val engineId by prefs.engineId().collectAsState()
-        val engine = engines.all.firstOrNull { it.id == engineId }
+        val engine = all.firstOrNull { it.id == engineId }
         return listOfNotNull(
-            generalGroup(prefs, engines.all, engine),
+            generalGroup(prefs, all, engine),
             engine?.let { engineGroup(prefs, it) },
         )
     }
@@ -197,8 +200,11 @@ data object SettingsTranslationScreen : SearchableSettings {
     private fun aiItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val presetName by prefs.aiPreset().collectAsState()
         val preset = AiPreset.entries.firstOrNull { it.name == presetName } ?: AiPreset.OPENAI
-        val baseUrl by prefs.aiBaseUrl().collectAsState()
-        val model by prefs.aiModel().collectAsState()
+        val baseUrlPref = remember(presetName) { prefs.aiBaseUrl(presetName) }
+        val keyPref = remember(presetName) { prefs.aiApiKey(presetName) }
+        val modelPref = remember(presetName) { prefs.aiModel(presetName) }
+        val baseUrl by baseUrlPref.collectAsState()
+        val model by modelPref.collectAsState()
         val prompts by prefs.prompts().collectAsState()
         val navigator = LocalNavigator.current
         return listOfNotNull(
@@ -208,13 +214,13 @@ data object SettingsTranslationScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_translation_ai_provider),
             ),
             Preference.PreferenceItem.EditTextPreference(
-                preference = prefs.aiBaseUrl(),
+                preference = baseUrlPref,
                 title = stringResource(MR.strings.pref_translation_server_address),
                 subtitle = baseUrl.ifBlank { defaultOf(preset.baseUrl) }.escaped(),
             ),
-            keyItem(prefs.aiApiKey()).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
+            keyItem(keyPref).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
             Preference.PreferenceItem.EditTextPreference(
-                preference = prefs.aiModel(),
+                preference = modelPref,
                 title = stringResource(MR.strings.pref_translation_model),
                 subtitle = model.ifBlank { defaultOf(preset.model) }.escaped(),
             ),
@@ -303,6 +309,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val graph = remember { context.appGraph }
         var confirming by rememberSaveable { mutableStateOf(false) }
         val cleared = stringResource(MR.strings.translations_cleared)
+        val clearedPartly = stringResource(MR.strings.translations_cleared_partly)
         if (confirming) {
             val dismiss = { confirming = false }
             AlertDialog(
@@ -315,8 +322,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                graph.translationStorage.clear()
-                                withUIContext { context.toast(cleared) }
+                                val whole = graph.translationStorage.clear()
+                                withUIContext { context.toast(if (whole) cleared else clearedPartly) }
                             }
                         },
                     ) { Text(stringResource(MR.strings.action_ok)) }

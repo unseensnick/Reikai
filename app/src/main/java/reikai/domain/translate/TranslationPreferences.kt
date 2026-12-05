@@ -61,13 +61,15 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The OpenAI-compatible engine's provider preset, by [reikai.novel.translate.engine.AiPreset] name. */
     fun aiPreset() = preferenceStore.getString("translation_ai_preset", "OPENAI")
 
-    /** Blank means the preset's own address. */
-    fun aiBaseUrl() = secret("translation_ai_base_url", "")
+    // Per preset, so switching provider never sends one provider's key to another's address
 
-    fun aiApiKey() = secret("translation_ai_api_key", "")
+    /** [preset]'s server address; blank means the preset's own. */
+    fun aiBaseUrl(preset: String) = secret("translation_ai_base_url_$preset", "")
 
-    /** Blank means the preset's own default model. */
-    fun aiModel() = preferenceStore.getString("translation_ai_model", "")
+    fun aiApiKey(preset: String) = secret("translation_ai_api_key_$preset", "")
+
+    /** [preset]'s model; blank means the preset's own default. */
+    fun aiModel(preset: String) = preferenceStore.getString("translation_ai_model_$preset", "")
 
     /** The saved prompts for an AI engine, the two built in until the user changes the list. */
     fun prompts() = preferenceStore.getObjectFromString(

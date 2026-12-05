@@ -24,6 +24,9 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
 
     override fun isConfigured() = preferences.libreTranslateUrl().get().isNotBlank()
 
+    // The server decides the answers, so another one misses what this one gave
+    override val cacheKey get() = "$id:${preferences.libreTranslateUrl().get()}"
+
     @Serializable
     private class Body(
         val q: List<String>,

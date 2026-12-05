@@ -115,6 +115,11 @@ class NovelChapterTextLoader(
     /** A chapter fetched and run through the stages before translation, for this loader and the background queue. */
     suspend fun prepared(chapter: NovelChapter, own: NovelRenderingMode?, fromSource: Boolean = false): Prepared {
         val (raw, baseUrl) = fetch(chapter, fromSource)
+        return preparedFrom(chapter, own, raw, baseUrl)
+    }
+
+    /** [raw], a chapter's text already in hand, run through the same stages, with nothing fetched. */
+    suspend fun preparedFrom(chapter: NovelChapter, own: NovelRenderingMode?, raw: String, baseUrl: String?): Prepared {
         val mode = NovelRenderingMode.resolve(own, preferences)
         val config = NovelContentConfig.from(preferences, chapter.url, chapter.name, renderingMode = mode)
         val coroutine = currentCoroutineContext()

@@ -18,8 +18,16 @@ class QueueChapterSpecs(
 
     override fun settingsVersion(task: TranslationTask): Long = service.settingsVersion(task.novelId)
 
-    override suspend fun specFor(task: TranslationTask): ChapterJobSpec? {
-        val chapter = chapters.getById(task.chapterId) ?: return null
-        return (service.plan(chapter, prepared.of(chapter)) as? ChapterTranslationService.Planned.Job)?.spec
+    override suspend fun planFor(task: TranslationTask): QueuePlan {
+        val chapter = chapters.getById(task.chapterId) ?: return QueuePlan.Done
+        return when (val planned = service.plan(chapter, prepared.of(chapter))) {
+            is ChapterTranslationService.Planned.Job -> QueuePlan.Translate(planned.spec)
+            is ChapterTranslationService.Planned.Skip ->
+                if (planned.status == DOWNLOADING) QueuePlan.Wait else QueuePlan.Done
+        }
+    }
+
+    private companion object {
+        val DOWNLOADING = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
     }
 }

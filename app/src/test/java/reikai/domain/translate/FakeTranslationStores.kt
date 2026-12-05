@@ -36,7 +36,8 @@ class FakeGlossaryRepository : GlossaryRepository {
 class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
     val stored = mutableMapOf<Long, NovelTranslationSettings>()
 
-    override suspend fun epoch(novelId: Long) = stored[novelId]?.epoch ?: renewEpoch(novelId)
+    override suspend fun epoch(novelId: Long) =
+        stored[novelId]?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
 
     override suspend fun renewEpoch(novelId: Long): String {
         val epoch = "epoch-${stored.size}"

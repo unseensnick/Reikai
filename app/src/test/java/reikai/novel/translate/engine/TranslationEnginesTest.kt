@@ -1,6 +1,7 @@
 package reikai.novel.translate.engine
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -97,8 +98,8 @@ class TranslationEnginesTest {
     @Test
     fun `the AI engine sends the units as a JSON array under the contract`() = runTest {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)
-        preferences.aiBaseUrl().set("http://host:1234/v1/")
-        preferences.aiModel().set("m")
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("m")
         answers += 200 to chat("""{"translations":["A","B"]}""")
 
         AiEngine(http(), preferences).translate(request("가", "나").copy(context = listOf("앞")))
@@ -108,6 +109,30 @@ class TranslationEnginesTest {
         body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
         body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
         body shouldContain """{"role":"user","content":"[\"가\",\"나\"]"}"""
+    }
+
+    @Test
+    fun `a key saved for one AI provider is never sent to another`() = runTest {
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk-openai")
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("m")
+        answers += 200 to chat("""{"translations":["A"]}""")
+
+        AiEngine(http(), preferences).translate(request("가"))
+
+        sent.single().header("Authorization") shouldBe null
+    }
+
+    @Test
+    fun `a LibreTranslate server's answers are kept apart from another server's`() = runTest {
+        val engine = LibreTranslateEngine(http(), preferences)
+        preferences.libreTranslateUrl().set("https://one.example/translate")
+        val one = engine.cacheKey
+
+        preferences.libreTranslateUrl().set("https://two.example/translate")
+
+        engine.cacheKey shouldNotBe one
     }
 
     @Test

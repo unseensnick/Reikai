@@ -23,6 +23,7 @@ import reikai.domain.manga.MangaMergeManager
 import reikai.domain.migration.MigrationSwapEffects // RK
 import reikai.domain.readinglog.ReadingLogRepository // RK
 import reikai.domain.readinglog.sessionMoves // RK
+import reikai.domain.translate.CarryTranslation // RK
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -70,6 +71,7 @@ class MigrateMangaUseCase(
     private val hideSeries: HideSeries, // RK: a replace keeps the series hidden from the library
     private val carryCustomInfo: CarryCustomInfo, // RK: the Edit info row, behind its own option
     private val carryCharacterSheet: CarryCharacterSheet, // RK: the character sheet, under the notes option
+    private val carryTranslation: CarryTranslation = CarryTranslation.None, // RK: the glossary, with the sheet
 ) {
     private val enhancedServices by lazy { trackerManager.trackers.filterIsInstance<EnhancedTracker>() }
 
@@ -232,6 +234,7 @@ class MigrateMangaUseCase(
                 // In the swap's transaction, so a failed swap takes the copied sheet back with it
                 if (MigrationFlag.NOTES in flags) {
                     carryCharacterSheet.await(EntryId.Manga(current.id), EntryId.Manga(target.id))
+                    carryTranslation.await(EntryId.Manga(current.id), EntryId.Manga(target.id))
                 }
                 hideSeries.keepAcrossSwap(EntryId.Manga(current.id), EntryId.Manga(target.id), replace) {
                     // The target takes the source's place in the group on a replace, or joins it on a

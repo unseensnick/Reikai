@@ -52,6 +52,11 @@ class TranslationQueueModel(
         TranslationQueueView(queued.size, paused)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), TranslationQueueView(0, false))
 
+    init {
+        // The queue reads its file only when first touched, so one saved paused before a restart shows here too
+        viewModelScope.launch { queue.restore() }
+    }
+
     fun pause() = queue.pause()
 
     fun resume() {

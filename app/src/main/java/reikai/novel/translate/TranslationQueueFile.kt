@@ -8,6 +8,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
@@ -33,7 +34,8 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
 
     override suspend fun save(tasks: List<TranslationTask>) = withIOContext {
         try {
-            if (tasks.isEmpty()) file.delete() else file.writeText(json.encodeToString(serializer, tasks))
+            // Whole or not at all, since a cut-off file reads as an empty queue
+            if (tasks.isEmpty()) file.delete() else file.writeTextWhole(json.encodeToString(serializer, tasks))
             Unit
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "The translation queue could not be saved" }

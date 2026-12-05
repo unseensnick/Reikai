@@ -213,6 +213,8 @@ class NovelEpubExportWorker(
         val chosen = run?.let { chaptersInRun(onDevice, it) { chapter -> chapter.id } } ?: onDevice
         if (chosen.isEmpty()) return false
         val owners = novelRepository.ownersOf(chosen)
+        // Pinned as the export begins, so the book's language and every chapter in it agree
+        val pinnedTarget = translation.targetLanguage()
         val book = EpubExportBook(
             title = novel.title,
             author = novel.author,
@@ -227,7 +229,7 @@ class NovelEpubExportWorker(
                     ),
                 )
             } else {
-                translation.targetLanguage()
+                pinnedTarget
             },
             genres = novel.genre.orEmpty(),
             identifier = "${EpubBook.REIKAI_IDENTIFIER_PREFIX}novel:${novel.source}:${novel.url}",
@@ -239,9 +241,11 @@ class NovelEpubExportWorker(
             chapters = chosen.map { chapter ->
                 val sourceId = owners[chapter.novelId]?.source
                 ExportChapter(chapter.name, chapter.url, { imageRequests.localPicture(it, sourceId) }) {
-                    val stored =
-                        downloadedTexts.storedHtml(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
-                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter, stored)
+                    // Read once: a translation prepared from this copy never fetches the chapter if it goes meanwhile
+                    val raw =
+                        downloadedTexts.storedText(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
+                    val stored = downloadedTexts.htmlOf(raw, chapter)
+                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter, raw, stored, pinnedTarget)
                 }
             },
         )
@@ -266,8 +270,9 @@ class NovelEpubExportWorker(
      * when it was not, counted as untranslated unless it needed no translation. Exported chapters are translated in
      * order, for names to be learned.
      */
-    private suspend fun translated(chapter: NovelChapter, stored: String): String {
-        val result = translation.translate(chapter, preparedChapters.of(chapter), mayTranslate = true) { !isStopped }
+    private suspend fun translated(chapter: NovelChapter, raw: String, stored: String, target: String): String {
+        val prepared = preparedChapters.of(chapter, raw)
+        val result = translation.translateInto(target, chapter, prepared, mayTranslate = true) { !isStopped }
         return when (result.status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
                 EpubTextMode.both(result.content.text, result.originals)

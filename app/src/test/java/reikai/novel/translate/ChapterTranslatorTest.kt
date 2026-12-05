@@ -37,6 +37,7 @@ class ChapterTranslatorTest {
         override val requiresApiKey = false
         override val isRateLimited = false
         override val isOffline = true
+        override var cacheKey = "fake"
         val requests = mutableListOf<List<String>>()
         var gate: CompletableDeferred<Unit>? = null
         var fail = false
@@ -79,9 +80,10 @@ class ChapterTranslatorTest {
 
         var clearing: CompletableDeferred<Unit>? = null
 
-        override suspend fun clearAll() {
+        override suspend fun clearAll(): Boolean {
             clearing?.await()
             stored.clear()
+            return true
         }
     }
 
@@ -278,7 +280,7 @@ class ChapterTranslatorTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "text"])
+    @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "novel", "text"])
     fun `a unit's cache key misses on each part that decides its answer`(part: String) {
         val base = spec().copy(terms = listOf(GlossaryTerm("가", "A")))
         val changed = when (part) {
@@ -288,6 +290,7 @@ class ChapterTranslatorTest {
             "to" -> base.copy(to = "de")
             "epoch" -> base.copy(epoch = "renewed")
             "user term" -> base.copy(terms = listOf(GlossaryTerm("가", "Ga")))
+            "novel" -> base.copy(chapter = base.chapter.copy(novelTitle = "Another novel"))
             else -> base
         }
         val text = if (part == "text") "가나" else "가"
@@ -301,6 +304,16 @@ class ChapterTranslatorTest {
 
         ChapterTranslator.unitKey(base.copy(terms = listOf(GlossaryTerm("가", "A", learned = true))), "가") shouldBe
             ChapterTranslator.unitKey(base, "가")
+    }
+
+    @Test
+    fun `answers given after the engine's settings changed are not stored`() = runTest {
+        engine.onRequest = { engine.cacheKey = "another model" }
+
+        val result = translator().translate(spec(), always)
+
+        (result.shouldBeInstanceOf<Original>().reason to cache.rows) shouldBe
+            (Reason.SETTINGS_CHANGED to emptyMap<String, String>())
     }
 
     @Test

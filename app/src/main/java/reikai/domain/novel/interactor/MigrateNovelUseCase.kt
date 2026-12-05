@@ -34,6 +34,7 @@ import reikai.domain.novel.model.hasCustomCover
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.readinglog.sessionMoves
+import reikai.domain.translate.CarryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.util.system.logcat
@@ -75,6 +76,7 @@ class MigrateNovelUseCase(
     private val hideSeries: HideSeries,
     private val carryCustomInfo: CarryCustomInfo,
     private val carryCharacterSheet: CarryCharacterSheet,
+    private val carryTranslation: CarryTranslation = CarryTranslation.None,
 ) {
 
     private val novelDownloadManager: NovelDownloadManager get() = novelDownloadManagerProvider()
@@ -204,6 +206,7 @@ class MigrateNovelUseCase(
                 // In the swap's transaction, so a failed swap takes the copied sheet back with it
                 if (NovelMigrationFlag.NOTES in flags) {
                     carryCharacterSheet.await(EntryId.Novel(current.id), EntryId.Novel(target.id))
+                    carryTranslation.await(EntryId.Novel(current.id), EntryId.Novel(target.id))
                 }
                 hideSeries.keepAcrossSwap(EntryId.Novel(current.id), EntryId.Novel(target.id), replace) {
                     // Keep the merge consistent: the target takes the source's place in the group on a

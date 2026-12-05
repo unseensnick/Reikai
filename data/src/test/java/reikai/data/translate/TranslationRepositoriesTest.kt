@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.NovelTranslationSettingsRepository
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -80,15 +81,14 @@ class TranslationRepositoriesTest {
     }
 
     @Test
-    fun `a novel's epoch is made once and replaced only on request`() = runTest {
+    fun `a novel's epoch is the same on a fresh install until Retranslate replaces it`() = runTest {
         val settings = NovelTranslationSettingsRepositoryImpl(database)
         val first = settings.epoch(1)
 
-        val again = settings.epoch(1)
         val renewed = settings.renewEpoch(1)
 
-        (again to (renewed != first)) shouldBe (first to true)
-        settings.epoch(1) shouldBe renewed
+        (first to settings.epoch(1)) shouldBe (NovelTranslationSettingsRepository.FIRST_EPOCH to renewed)
+        renewed shouldNotBe first
     }
 
     @Test

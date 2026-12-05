@@ -39,8 +39,8 @@ interface TranslationFiles {
     /** Merges [entries] into [chapter]'s file in [to]. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
 
-    /** Deletes every novel's stored translations. */
-    suspend fun clearAll() = Unit
+    /** Deletes every novel's stored translations; false when some could not be deleted. */
+    suspend fun clearAll(): Boolean = true
 }
 
 /** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
@@ -80,7 +80,8 @@ sealed interface ChapterTranslationResult {
     /** Shown as its original: what was found is carried, but the chapter is not answered whole. */
     data class Original(val reason: Reason, override val translations: Map<String, String>) : ChapterTranslationResult
 
-    enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED }
+    /** [SETTINGS_CHANGED]: the engine's settings changed while a chunk was out, so the chapter is planned again. */
+    enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED, SETTINGS_CHANGED }
 }
 
 /**
@@ -160,6 +161,14 @@ class ChapterTranslator(
                         ChapterTranslationResult.Reason.ENGINE_FAILED,
                         stored.byText(),
                     )
+                // The engine reads its settings as it sends, so one changed since the job began answered under another
+                // key; those answers are not this job's to store
+                if (spec.engine.cacheKey != spec.engineKey) {
+                    return ChapterTranslationResult.Original(
+                        ChapterTranslationResult.Reason.SETTINGS_CHANGED,
+                        stored.byText(),
+                    )
+                }
                 val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
                 session.put(entries)
                 fresh.getOrPut(session, ::mutableMapOf) += entries
@@ -213,7 +222,7 @@ class ChapterTranslator(
 
     /** One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. */
     private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<String>) {
-        private val spaced = spec.from.substringBefore('-') !in UNSPACED
+        private val spaced = TranslationSegments.isSpaced(spec.from)
 
         /** Each unit's answer by text, its fallback pieces included; null when the engine failed. */
         suspend fun send(): Map<String, String>? {
@@ -235,7 +244,9 @@ class ChapterTranslator(
         private suspend fun fallback(units: List<String>): Map<String, String>? {
             val pieces = units.flatMap(TranslationSegments::fallbackTexts).distinct()
             val answers = request(pieces) ?: return null
-            val out = pieces.zip(answers).toMap().toMutableMap()
+            // A piece answered blank is left unstored, so its words show and it is asked again
+            val out = pieces.zip(answers).filter { (piece, answer) -> TranslationSegments.answers(piece, answer) }
+                .toMap().toMutableMap()
             units.filter { TranslationSegments.plainOf(it) != it }.forEach { out[it] = FALLBACK }
             return out
         }
@@ -269,7 +280,8 @@ class ChapterTranslator(
             }
             if (result is TranslationResult.Error) {
                 // The reader shows only that it failed, so the engine's reason goes to the log
-                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code}): ${result.message}" }
+                // The code only: a server's own text can echo what it was sent, the key included
+                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code})" }
             }
             return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap -> swap.restore(answer) }
         }
@@ -281,11 +293,16 @@ class ChapterTranslator(
 
         private const val CONTEXT_UNITS = 3
         private const val MAX_NAMES = 20
-        private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
 
-        /** A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. */
+        /**
+         * A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. The
+         * novel, by what survives a reinstall (its source and title, as the storage folder names it), since its
+         * learned names reach the prompt and stay out of the key, so another novel's answers would carry them.
+         */
         fun unitKey(spec: ChapterJobSpec, text: String): String = Hash.sha256(
             listOf(
+                spec.chapter.source,
+                spec.chapter.novelTitle,
                 spec.engineKey,
                 Hash.sha256(spec.prompt.orEmpty()),
                 TranslationSegments.VERSION.toString(),
