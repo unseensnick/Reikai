@@ -5,8 +5,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.source.NovelSourceManager
@@ -17,6 +19,7 @@ import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.source.service.SourceManager
 
 /**
@@ -39,8 +42,11 @@ class TitleTranslator(
     /** Whether browse titles are translated: the setting on and an engine set up. */
     val enabled: Boolean get() = preferences.translateTitles().get() && hasEngine
 
-    /** Emits as the target language changes, when every title shown is stale. */
-    val targetChanges: Flow<Unit> = preferences.targetLanguage().changes().drop(1).map { }
+    /** Emits as the engine or the target language changes, when every title shown is stale. */
+    val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
+        // Off Main: the first read builds the engines
+        .map { withIOContext { engines.selected()?.cacheKey to preferences.targetOrDevice() } }
+        .distinctUntilChanged().drop(1).map { }
 
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */
     val modelsReady: Flow<Unit> get() = engines.modelsReady

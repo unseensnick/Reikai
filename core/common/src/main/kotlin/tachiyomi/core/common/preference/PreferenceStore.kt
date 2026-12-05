@@ -1,5 +1,7 @@
 package tachiyomi.core.common.preference
 
+import kotlinx.coroutines.flow.Flow
+
 interface PreferenceStore {
 
     fun getString(key: String, defaultValue: String = ""): Preference<String>
@@ -36,6 +38,12 @@ interface PreferenceStore {
     ): Preference<Set<T>>
 
     fun getAll(): Map<String, *>
+
+    // RK -->
+
+    /** The key of each preference written from now on, null when the whole store is cleared. */
+    fun changedKeys(): Flow<String?>
+    // RK <--
 }
 
 fun PreferenceStore.getLongArray(

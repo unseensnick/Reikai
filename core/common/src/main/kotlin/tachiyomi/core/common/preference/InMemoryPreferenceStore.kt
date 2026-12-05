@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -95,6 +96,9 @@ class InMemoryPreferenceStore(
     override fun getAll(): Map<String, *> {
         return preferences
     }
+
+    // RK: each read hands out its own copy, so a write here reaches no other reader to report to
+    override fun changedKeys(): Flow<String?> = emptyFlow()
 
     class InMemoryPreference<T>(
         private val key: String,

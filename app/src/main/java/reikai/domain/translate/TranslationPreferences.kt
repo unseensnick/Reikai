@@ -3,6 +3,9 @@ package reikai.domain.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import reikai.translate.mlkit.MlKitBuild
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -82,9 +85,21 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The prompt a novel with none of its own uses; never a rewrite prompt. */
     fun promptId() = preferenceStore.getString("translation_prompt_id", TranslationPrompt.TRANSLATE)
 
+    /**
+     * Emits when any translation setting is written, an engine's key or address included, so a listener compares
+     * what it reads rather than keeping its own list of the settings that matter.
+     */
+    fun changes(): Flow<Unit> = preferenceStore.changedKeys()
+        .filter { key -> key == null || KEY_PREFIXES.any { key.startsWith(it) } }
+        .map { }
+
     companion object {
         const val NO_ENGINE = -1L
         const val MLKIT_ENGINE = 100L
+
+        // Every key above starts with one of these; the queue's paused state is app state, not a setting
+        private val KEY_PREFIXES = listOf(KEY_PREFIX, Preference.privateKey(KEY_PREFIX))
+        private const val KEY_PREFIX = "translation_"
     }
 
     private fun secret(key: String, default: String) = preferenceStore.getString(Preference.privateKey(key), default)

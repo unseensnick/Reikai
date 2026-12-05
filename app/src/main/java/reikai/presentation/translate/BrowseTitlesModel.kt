@@ -39,13 +39,13 @@ class BrowseTitlesModel(
     private val shown = mutableMapOf<String, String>()
     private val tries = mutableMapOf<String, Int>()
     private var asking = false
-    private var targetChanges = 0
+    private var settingsChanges = 0
     private var batch: Job? = null
 
     init {
         viewModelScope.launch {
-            translator.targetChanges.collect {
-                targetChanges++
+            translator.settingsChanges.collect {
+                settingsChanges++
                 titles.value = emptyMap()
                 askAgain()
             }
@@ -83,10 +83,10 @@ class BrowseTitlesModel(
                     .associate { it.key to it.value }
                 if (rows.isEmpty()) continue
                 rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
-                val target = targetChanges
+                val asked = settingsChanges
                 val answers = withIOContext { translator.translate(rows.values, translator.languageOf(source)) }
-                // Asked in the language before, so its answers would stay in that one
-                if (target != targetChanges) continue
+                // Asked under the settings before, so its answers would stay in that language or engine's
+                if (asked != settingsChanges) continue
                 // Only to a row still showing the title asked about; one renamed meanwhile is asked again
                 titles.update {
                     it + rows.filter { (key, title) -> shown[key] == title }

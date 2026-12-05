@@ -2,6 +2,7 @@ package reikai.presentation.recents
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ class EmittingPreferenceStore : PreferenceStore {
     private val flows = mutableMapOf<String, MutableStateFlow<Any?>>()
     private val written = mutableSetOf<String>()
     private val serializers = mutableMapOf<String, (Any?) -> String>()
+    private val keys = MutableSharedFlow<String?>(extraBufferCapacity = 64)
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> pref(key: String, defaultValue: T): Preference<T> =
@@ -31,6 +33,7 @@ class EmittingPreferenceStore : PreferenceStore {
             defaultValue = defaultValue,
             flow = flows.getOrPut(key) { MutableStateFlow(defaultValue) },
             written = written,
+            onWrite = { keys.tryEmit(it) },
         ) as Preference<T>
 
     override fun getString(key: String, defaultValue: String) = pref(key, defaultValue)
@@ -72,6 +75,8 @@ class EmittingPreferenceStore : PreferenceStore {
 
     // SharedPreferences reports an object preference as the string it stores, and a backup restore
     // checks that type before writing, so reporting the object would turn the restore away.
+    override fun changedKeys(): Flow<String?> = keys
+
     override fun getAll(): Map<String, *> =
         flows.mapValues { (key, flow) -> serializers[key]?.invoke(flow.value) ?: flow.value }
 
@@ -108,6 +113,7 @@ class EmittingPreferenceStore : PreferenceStore {
         private val defaultValue: T,
         private val flow: MutableStateFlow<Any?>,
         private val written: MutableSet<String>,
+        private val onWrite: (String) -> Unit,
     ) : Preference<T> {
 
         override fun key(): String = key
@@ -119,6 +125,7 @@ class EmittingPreferenceStore : PreferenceStore {
         override fun set(value: T) {
             written += key
             flow.value = value
+            onWrite(key)
         }
 
         override fun isSet(): Boolean = key in written
@@ -127,6 +134,7 @@ class EmittingPreferenceStore : PreferenceStore {
         override fun delete() {
             written -= key
             flow.value = defaultValue
+            onWrite(key)
         }
 
         override fun defaultValue(): T = defaultValue

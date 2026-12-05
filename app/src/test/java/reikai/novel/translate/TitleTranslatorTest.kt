@@ -3,8 +3,10 @@ package reikai.novel.translate
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -57,6 +59,7 @@ class TitleTranslatorTest {
     }
 
     private var engine = Engine()
+    private var engineSetUp = true
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         translateTitles().set(true)
         targetLanguage().set("en")
@@ -66,7 +69,7 @@ class TitleTranslatorTest {
     private val translator get() = TitleTranslator(
         preferences,
         object : EngineSelection {
-            override fun selected() = engine
+            override fun selected() = engine.takeIf { engineSetUp }
         },
         TranslationStorage(cache, mockk()),
         mockk(),
@@ -80,6 +83,28 @@ class TitleTranslatorTest {
 
     @AfterEach
     fun tearDown() = resetVirtualDispatchers()
+
+    @ParameterizedTest(name = "{0}: stale {1}")
+    @CsvSource("target language, true", "engine set up, true", "request delay, false")
+    fun `titles shown go stale when a setting that decides them changes`(change: String, stale: Boolean) = runTest {
+        val titles = translator
+        var changes = 0
+        val watching = launch { titles.settingsChanges.collect { changes++ } }
+        runCurrent()
+
+        when (change) {
+            "target language" -> preferences.targetLanguage().set("de")
+            "engine set up" -> {
+                engineSetUp = false
+                preferences.deepLApiKey().set("")
+            }
+            else -> preferences.requestDelayMs().set(2_000)
+        }
+        runCurrent()
+        watching.cancel()
+
+        (changes == 1) shouldBe stale
+    }
 
     @Test
     fun `titles are sent once in one batch, then read from the cache`() = runTest {

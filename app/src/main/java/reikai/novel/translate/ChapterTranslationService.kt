@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import org.jsoup.Jsoup
@@ -34,6 +34,7 @@ import reikai.novel.source.toLangCode
 import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.Readiness
+import reikai.novel.translate.engine.TranslationEngine
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -68,22 +69,35 @@ class ChapterTranslationService(
         NovelTranslation.switched,
     )
 
-    // The selected engine's cacheKey is its identity, so a change shows wherever a setting of it changes the key
-    private val engineChanges: Flow<Unit> = merge(
-        preferences.engineId().changes(),
-        preferences.aiPreset().changes(),
-        preferences.aiPreset().changes().flatMapLatest { preset ->
-            merge(preferences.aiBaseUrl(preset).changes(), preferences.aiModel(preset).changes())
-        },
-        preferences.libreTranslateUrl().changes(),
-    ).map { engines.selected()?.cacheKey }.distinctUntilChanged().drop(1).map {}
+    /**
+     * Everything global [plan] reads, read once per plan, so a setting that decides answers cannot be left out of
+     * [changes]: any translation setting written makes a new one, and only one that differs is a change.
+     */
+    private data class GlobalSettings(
+        val translateNovels: Boolean,
+        val engine: SelectedEngine?,
+        val target: String,
+        val prompts: List<TranslationPrompt>,
+        val promptId: String,
+        val chunkSize: Int,
+    )
+
+    // The key is read with the engine, since its model or address may change after
+    private data class SelectedEngine(val engine: TranslationEngine, val key: String)
+
+    private fun globalSettings(): GlobalSettings {
+        return GlobalSettings(
+            translateNovels = preferences.translateNovels().get(),
+            engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
+            target = preferences.targetLanguage().get(),
+            prompts = preferences.prompts().get(),
+            promptId = preferences.promptId().get(),
+            chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
+        )
+    }
 
     private val globalChanges: Flow<Unit> = merge(
-        preferences.translateNovels().changes().drop(1).map {},
-        engineChanges,
-        preferences.targetLanguage().changes().drop(1).map {},
-        preferences.prompts().changes().drop(1).map {},
-        preferences.promptId().changes().drop(1).map {},
+        preferences.changes().onStart { emit(Unit) }.map { globalSettings() }.distinctUntilChanged().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
     )
@@ -186,10 +200,12 @@ class ChapterTranslationService(
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
+        val global = globalSettings()
         val own = NovelTranslation.ofFlags(novel.viewerFlags)
-        if (!translates(novel.viewerFlags)) return Planned.Skip(TranslationStatus.Off)
-        val engine =
-            engines.selected() ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        if (!translates(novel.viewerFlags, global.translateNovels)) return Planned.Skip(TranslationStatus.Off)
+        val selected =
+            global.engine ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        val engine = selected.engine
         val isLocal = LocalNovelSource.isLocal(novel.source)
         val declared = engineLanguage(
             entryLanguage(isLocal, if (isLocal) localLanguages.get(novel.url) else null, sources.langOf(novel.source)),
@@ -199,7 +215,7 @@ class ChapterTranslationService(
         // A source of several languages is read for its own, where the build can; otherwise the engine finds it
         val from = if (declared != AUTO) declared else identified(html) ?: AUTO
         val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
-        val prompt = if (engine.takesPrompt) prompt(novelSettings?.promptId, ownOn = own == true) else null
+        val prompt = if (engine.takesPrompt) prompt(global, novelSettings?.promptId, ownOn = own == true) else null
         val rewrite = prompt?.rewrite == true
         if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
         when (engine.readiness(from, to)) {
@@ -217,14 +233,14 @@ class ChapterTranslationService(
             // The chapter's name rides along as one more unit, so the reader can show it translated
             units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
             engine = engine,
-            engineKey = engine.cacheKey,
+            engineKey = selected.key,
             from = from,
             to = to,
             epoch = settings.epoch(novel.id),
             terms = glossary.terms(StoredType.NOVELS, novel.id),
             prompt = prompt?.text,
             learnNames = engine.takesPrompt && novelSettings?.learnNames != false,
-            chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
+            chunkSize = global.chunkSize,
         )
         return Planned.Job(spec, segments, rewrite)
     }
@@ -233,9 +249,9 @@ class ChapterTranslationService(
      * The prompt an AI engine is sent: the novel's own where it has one, else the global one. A rewrite prompt is the
      * novel's only while its own switch is on, so following the global switch never sends a novel to be polished.
      */
-    private fun prompt(ownId: String?, ownOn: Boolean): TranslationPrompt {
-        val prompts = preferences.prompts().get()
-        val global = prompts.firstOrNull { it.id == preferences.promptId().get() && !it.rewrite }
+    private fun prompt(settings: GlobalSettings, ownId: String?, ownOn: Boolean): TranslationPrompt {
+        val prompts = settings.prompts
+        val global = prompts.firstOrNull { it.id == settings.promptId && !it.rewrite }
             ?: prompts.first { it.id == TranslationPrompt.TRANSLATE }
         val ownPrompt = prompts.firstOrNull { it.id == ownId } ?: return global
         return if (!ownPrompt.rewrite || ownOn) ownPrompt else global
@@ -248,7 +264,9 @@ class ChapterTranslationService(
         }
 
     override fun translates(viewerFlags: Long): Boolean =
-        NovelTranslation.ofFlags(viewerFlags) ?: preferences.translateNovels().get()
+        translates(viewerFlags, preferences.translateNovels().get())
+
+    private fun translates(viewerFlags: Long, globalOn: Boolean) = NovelTranslation.ofFlags(viewerFlags) ?: globalOn
 
     fun targetLanguage(): String = preferences.targetOrDevice()
 

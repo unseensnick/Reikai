@@ -268,7 +268,7 @@ class ChapterTranslationServiceTest {
             runCurrent()
             val before = service.settingsVersion(1)
 
-            change.apply(Changes(service, preferences, glossary) { engine.cacheKey = it })
+            change.apply(Changes(service, preferences, glossary, select = { selected = it }) { engine.cacheKey = it })
             runCurrent()
 
             service.settingsVersion(1) shouldBe before + change.moves
@@ -307,6 +307,7 @@ class ChapterTranslationServiceTest {
         val service: ChapterTranslationService,
         val preferences: TranslationPreferences,
         val glossary: FakeGlossaryRepository,
+        val select: (TranslationEngine?) -> Unit,
         val setEngineKey: (String) -> Unit,
     )
 
@@ -339,6 +340,12 @@ class ChapterTranslationServiceTest {
             Change("a model setting that leaves the engine's answers as they were", 0) {
                 preferences.aiModel("OPENAI").set("other")
             },
+            // A key is on no list of settings: the engine it sets up or takes away is what changes
+            Change("an API key that takes the engine away", 1) {
+                select(null)
+                preferences.deepLApiKey().set("")
+            },
+            Change("a setting that decides no answer", 0) { preferences.requestDelayMs().set(2_000) },
         )
     }
 }
