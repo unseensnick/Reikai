@@ -67,6 +67,18 @@ CREATE TABLE novel_translation_settings(
     ON DELETE CASCADE
 );
 
+-- A chapter's own epoch, made when its translation is deleted, so its units miss even where the cache or another
+-- chapter holds the same text; a chapter with none keys its units by the novel's epoch alone. By the chapter's url,
+-- as the storage folder and a backup know it, so a chapter row made again keeps it.
+CREATE TABLE novel_chapter_translation(
+    novel_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    PRIMARY KEY(novel_id, chapter_url),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
 CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
 
 ensureTotal:
@@ -124,9 +136,6 @@ DELETE FROM manga_translation_glossary WHERE manga_id = :entryId AND source = :s
 deleteNovelTerm:
 DELETE FROM novel_translation_glossary WHERE novel_id = :entryId AND source = :source;
 
-novelSettings:
-SELECT prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel_id = :novelId;
-
 ensureNovelSettings:
 INSERT OR IGNORE INTO novel_translation_settings(novel_id) VALUES (:novelId);
 
@@ -144,6 +153,16 @@ SELECT manga_id, source, target, kind, origin, locked FROM manga_translation_glo
 
 novelGlossaryOf:
 SELECT novel_id, source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id IN :entryIds;
+
+chapterEpochsOf:
+SELECT novel_id, chapter_url, epoch FROM novel_chapter_translation WHERE novel_id IN :novelIds;
+
+setChapterEpoch:
+INSERT OR REPLACE INTO novel_chapter_translation(novel_id, chapter_url, epoch) VALUES (:novelId, :url, :epoch);
+
+-- A restore fills only what the device has not set.
+restoreChapterEpoch:
+INSERT OR IGNORE INTO novel_chapter_translation(novel_id, chapter_url, epoch) VALUES (:novelId, :url, :epoch);
 
 novelSettingsOf:
 SELECT novel_id, prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel_id IN :novelIds;

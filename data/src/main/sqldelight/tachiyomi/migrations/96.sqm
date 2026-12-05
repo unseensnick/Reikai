@@ -1,0 +1,11 @@
+-- A chapter's own epoch, made when its translation is deleted, so its units miss even where the cache or another
+-- chapter holds the same text; a chapter with none keys its units by the novel's epoch alone. By the chapter's url,
+-- as the storage folder and a backup know it, so a chapter row made again keeps it.
+CREATE TABLE novel_chapter_translation(
+    novel_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    PRIMARY KEY(novel_id, chapter_url),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);

@@ -68,12 +68,19 @@ class ChapterTranslationServiceTest {
     }
 
     private class Folder : TranslationFiles {
+        val deleted = mutableListOf<Long>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun delete(chapter: TranslatedChapter): Boolean {
+            deleted += chapter.chapterId
+            return true
+        }
     }
 
     private val engine = Engine()
     private val cache = Cache()
+    private val folder = Folder()
+    private val storage = TranslationStorage(cache, folder)
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         translateNovels().set(true)
         targetLanguage().set("en")
@@ -96,8 +103,12 @@ class ChapterTranslationServiceTest {
         object : EngineSelection {
             override fun selected() = selected
         },
-        ChapterTranslator(this, TranslationStorage(cache, Folder()), glossary),
-        mockk { coEvery { getById(1) } answers { novel } },
+        ChapterTranslator(this, storage, glossary),
+        storage,
+        mockk {
+            coEvery { getById(1) } answers { novel }
+            coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
+        },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         settings,
@@ -239,6 +250,19 @@ class ChapterTranslationServiceTest {
 
         engine.requests.size shouldBe 2
     }
+
+    @Test
+    fun `a forgotten chapter is translated again, its files deleted, while another of the same text is not`() =
+        runTest {
+            val other = chapter.copy(id = 11L, url = "/c2")
+            val _ = translate()
+
+            service().forget(listOf(chapter)) shouldBe true
+            val _ = translate()
+            val _ = service().translate(other, html("<p>가</p><p>나</p>"), mayTranslate = true) { true }
+
+            (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
+        }
 
     @Test
     fun `an edited prompt sends a stored chapter to the engine again`() = runTest {

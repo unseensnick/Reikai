@@ -31,9 +31,9 @@ class GlossaryAndSettingsCarry(
         // carryGlossary keeps what the other series has, as a restore does
         if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms)
         if (from is EntryId.Novel && to is EntryId.Novel) {
-            // The epoch stays the other novel's own: it keys that novel's units, not these
+            // The epochs stay the other novel's own: they key that novel's units, not these
             val own = settings.settingsOf(listOf(from.rawId))[from.rawId] ?: return
-            settings.restore(to.rawId, own.copy(epoch = null))
+            settings.restore(to.rawId, own.copy(epoch = null, chapterEpochs = emptyMap()))
         }
     }
 }

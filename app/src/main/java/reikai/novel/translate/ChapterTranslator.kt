@@ -41,6 +41,9 @@ interface TranslationFiles {
 
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean = true
+
+    /** Deletes [chapter]'s stored translations in every language; false when some could not be deleted. */
+    suspend fun delete(chapter: TranslatedChapter): Boolean = true
 }
 
 /** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
@@ -103,6 +106,14 @@ class ChapterTranslator(
     private class Job(val spec: ChapterJobSpec) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
+
+        // Its chapter's translation was deleted: it sends nothing more, and stores nothing it was sent
+        @Volatile var stopped = false
+    }
+
+    /** Stops the jobs for [chapterIds] at their next chunk, storing nothing more, as their translation is deleted. */
+    fun stop(chapterIds: Collection<Long>) = synchronized(jobs) {
+        jobs.values.filter { it.spec.chapter.chapterId in chapterIds }.forEach { it.stopped = true }
     }
 
     suspend fun translate(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
@@ -141,7 +152,7 @@ class ChapterTranslator(
         }
     }
 
-    private fun wanted(job: Job) = synchronized(jobs) { job.callers.toList() }.any { it.wanted() }
+    private fun wanted(job: Job) = !job.stopped && synchronized(jobs) { job.callers.toList() }.any { it.wanted() }
 
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
@@ -170,6 +181,9 @@ class ChapterTranslator(
                     )
                 }
                 val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
+                if (job.stopped) {
+                    return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
+                }
                 session.put(entries)
                 fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
@@ -178,7 +192,7 @@ class ChapterTranslator(
             return ChapterTranslationResult.Translated(stored.byText())
         } finally {
             withContext(NonCancellable) {
-                fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
+                if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
         }
     }

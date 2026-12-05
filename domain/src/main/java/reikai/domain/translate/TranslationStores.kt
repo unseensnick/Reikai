@@ -48,18 +48,19 @@ interface GlossaryRepository {
 }
 
 interface NovelTranslationSettingsRepository {
-    /**
-     * The novel's translation epoch: [FIRST_EPOCH] until Retranslate makes one, so a reinstall pointed at the same
-     * storage folder keys its units as they were written.
-     */
-    suspend fun epoch(novelId: Long): String
-
     companion object {
+        /**
+         * A novel's translation epoch until Retranslate makes one, so a reinstall pointed at the same storage folder
+         * keys its units as they were written.
+         */
         const val FIRST_EPOCH = ""
     }
 
     /** A new epoch, so every unit of the novel misses and is translated again. */
     suspend fun renewEpoch(novelId: Long): String
+
+    /** A new epoch for each of [novelId]'s chapters at [urls], so every unit of theirs misses and is sent again. */
+    suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>)
 
     suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings>
 
@@ -78,6 +79,8 @@ data class NovelTranslationSettings(
     val promptId: String? = null,
     val learnNames: Boolean? = null,
     val epoch: String? = null,
+    /** Chapters' own epochs, by chapter url, made as their translations were deleted. */
+    val chapterEpochs: Map<String, String> = emptyMap(),
 )
 
 /**

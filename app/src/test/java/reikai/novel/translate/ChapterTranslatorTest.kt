@@ -114,6 +114,20 @@ class ChapterTranslatorTest {
     }
 
     @Test
+    fun `a stopped job sends no more chunks and stores nothing it was sent`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val result = async { translator.translate(spec(), always) }
+        runCurrent()
+
+        translator.stop(listOf(chapter.chapterId))
+        engine.gate?.complete(Unit)
+
+        result.await().translations shouldBe emptyMap()
+        (engine.requests.size to cache.rows.size + files.stored.size) shouldBe (1 to 0)
+    }
+
+    @Test
     fun `a caller leaving mid-chunk does not cancel the chunk, which is stored`() = runTest {
         val translator = translator()
         engine.gate = CompletableDeferred()

@@ -33,6 +33,12 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
         whole
     }
 
+    /**
+     * Deletes [chapters]' files in the storage folder; false when some could not be deleted. Their units in the cache
+     * are left to age out, since a caller gives the chapters a new epoch first, which no key held there has.
+     */
+    suspend fun delete(chapters: List<TranslatedChapter>): Boolean = chapters.map { files.delete(it) }.all { it }
+
     inner class Session internal constructor(private val since: Int) {
         suspend fun get(keys: Collection<String>) = cache.get(keys)
 

@@ -21,8 +21,10 @@ import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.local.LocalNovelLanguageRepository
+import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.NovelTranslationSettings
 import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
@@ -51,6 +53,7 @@ class ChapterTranslationService(
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
     private val translator: ChapterTranslator,
+    private val storage: TranslationStorage,
     private val novels: NovelRepository,
     private val sources: NovelSourceManager,
     private val localLanguages: LocalNovelLanguageRepository,
@@ -130,6 +133,27 @@ class ChapterTranslationService(
     suspend fun retranslate(novelId: Long) {
         settings.renewEpoch(novelId)
         novelChanged.tryEmit(novelId)
+    }
+
+    /**
+     * Deletes [chapters]' stored translations, so each is translated again as it is opened or queued: a new epoch
+     * first, so their units miss wherever they are still held, then their storage-folder files. An open reader
+     * redraws through [changes]. False when a file could not be deleted.
+     */
+    suspend fun forget(chapters: List<NovelChapter>): Boolean {
+        if (chapters.isEmpty()) return true
+        val byNovel = chapters.groupBy { it.novelId }
+        byNovel.forEach { (novelId, own) -> settings.renewChapterEpochs(novelId, own.map { it.url }) }
+        // Only now: a job begun before the new epoch would pay on and write the old one's answers back
+        translator.stop(chapters.map { it.id })
+        // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
+        byNovel.keys.forEach { novelChanged.tryEmit(it) }
+        val owners = novels.getByIds(byNovel.keys.toList()).associateBy { it.id }
+        return storage.delete(
+            chapters.mapNotNull { chapter ->
+                owners[chapter.novelId]?.let { translated(it, chapter) }
+            },
+        )
     }
 
     /** [novelId]'s own prompt, null for the global one. */
@@ -229,20 +253,30 @@ class ChapterTranslationService(
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
         val spec = ChapterJobSpec(
-            chapter = TranslatedChapter(novel.id, chapter.id, novel.source, novel.title, chapter.name, chapter.url),
+            chapter = translated(novel, chapter),
             // The chapter's name rides along as one more unit, so the reader can show it translated
             units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
             engine = engine,
             engineKey = selected.key,
             from = from,
             to = to,
-            epoch = settings.epoch(novel.id),
+            epoch = epochOf(novelSettings, chapter.url),
             terms = glossary.terms(StoredType.NOVELS, novel.id),
             prompt = prompt?.text,
             learnNames = engine.takesPrompt && novelSettings?.learnNames != false,
             chunkSize = global.chunkSize,
         )
         return Planned.Job(spec, segments, rewrite)
+    }
+
+    private fun translated(novel: Novel, chapter: NovelChapter) =
+        TranslatedChapter(novel.id, chapter.id, novel.source, novel.title, chapter.name, chapter.url)
+
+    // A chapter with no epoch of its own keys its units by the novel's alone, as they were written before forget
+    private fun epochOf(own: NovelTranslationSettings?, chapterUrl: String): String {
+        val novelEpoch = own?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
+        val chapterEpoch = own?.chapterEpochs?.get(chapterUrl) ?: return novelEpoch
+        return "$novelEpoch/$chapterEpoch"
     }
 
     /**

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.download.sourceFoldersById
+import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
@@ -75,13 +76,30 @@ class TranslationFolder(
         listed.map { it.delete() }.all { it }
     }
 
+    /**
+     * By the chapter's own file names, and the folder is left even when emptied: two novels of one title from one
+     * source share it, the other is not under this lock, and a folder's delete takes whatever it holds by then.
+     */
+    override suspend fun delete(chapter: TranslatedChapter): Boolean = locked(chapter) {
+        val dir = novelDir(chapter, make = false) ?: return@locked true
+        val base = fileBase(chapter)
+        val listed = dir.listOrNull(context) ?: return@locked false
+        listed.filter { file -> file.name?.let { isChapterFile(base, it) } == true }
+            .map { file -> file.delete().also { if (it) namesIn(dir).remove(file.name) } }
+            .all { it }
+    }
+
     private suspend fun <T> locked(chapter: TranslatedChapter, block: suspend () -> T): T {
         val lock = synchronized(locks) { locks.getOrPut(chapter.novelId, ::Mutex) }
         return lock.withLock { withIOContext { block() } }
     }
 
-    private fun fileName(chapter: TranslatedChapter, to: String) =
-        provider.chapterFileName(chapter.chapterName, chapter.chapterUrl).removeSuffix(".html") + ".$to.json"
+    private fun fileName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to.json"
+
+    // Always with the url's hash, whatever the downloads' setting: two chapters of one name share no file
+    private fun fileBase(chapter: TranslatedChapter) =
+        provider.chapterFileName(chapter.chapterName, chapter.chapterUrl, enableChapterNameHash = true)
+            .removeSuffix(".html")
 
     // Folders found, by root and then source and title, kept so a lookup lists the root once per run
     private val dirs = mutableMapOf<String, UniFile>()
@@ -128,8 +146,23 @@ class TranslationFolder(
         }
     }
 
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
-        const val SET_ASIDE = ".unreadable"
+    internal companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+        private const val SET_ASIDE = ".unreadable"
+
+        /**
+         * Whether [name] is one of the files of the chapter whose names start [base]: its file in a language, or what
+         * a write left beside it (in flight, the copy stepping aside, one set aside unreadable). Another chapter's
+         * name that merely starts the same, `Chapter 1.5` beside `Chapter 1`, is not.
+         */
+        fun isChapterFile(base: String, name: String): Boolean =
+            name.startsWith("$base.") && FILE_TAIL.matches(name.substring(base.length))
+
+        private val FILE_TAIL =
+            Regex(
+                """\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?\.old|${Regex.escape(
+                    SET_ASIDE,
+                )})?""",
+            )
     }
 }

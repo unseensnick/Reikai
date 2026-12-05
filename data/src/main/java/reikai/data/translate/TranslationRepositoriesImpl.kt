@@ -2,7 +2,6 @@ package reikai.data.translate
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
-import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -136,14 +135,15 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
 
     private val queries = database.translationQueries
 
-    override suspend fun epoch(novelId: Long): String =
-        queries.novelSettings(novelId).awaitAsOneOrNull()?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
-
     override suspend fun renewEpoch(novelId: Long): String = database.transactionWithResult {
         val epoch = UUID.randomUUID().toString()
         queries.ensureNovelSettings(novelId)
         queries.setNovelEpoch(epoch, novelId)
         epoch
+    }
+
+    override suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>) = database.transaction {
+        urls.forEach { queries.setChapterEpoch(novelId, it, UUID.randomUUID().toString()) }
     }
 
     override suspend fun setPrompt(novelId: Long, promptId: String?) = database.transaction {
@@ -158,12 +158,20 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
 
     override suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings> {
         if (novelIds.isEmpty()) return emptyMap()
-        return queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch ->
+        val chapterEpochs = queries.chapterEpochsOf(novelIds).awaitAsList()
+            .groupBy({ it.novel_id }, { it.chapter_url to it.epoch })
+            .mapValues { (_, epochs) -> epochs.toMap() }
+        val settings = queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch ->
             novelId to NovelTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch)
         }.awaitAsList().toMap()
+        // A novel with chapter epochs alone has no settings row
+        return (settings.keys + chapterEpochs.keys).associateWith { id ->
+            (settings[id] ?: NovelTranslationSettings()).copy(chapterEpochs = chapterEpochs[id].orEmpty())
+        }
     }
 
-    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {
+    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) = database.transaction {
+        settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(novelId, url, epoch) }
         queries.restoreNovelSettings(
             novelId,
             settings.promptId,

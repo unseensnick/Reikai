@@ -36,13 +36,17 @@ class FakeGlossaryRepository : GlossaryRepository {
 class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
     val stored = mutableMapOf<Long, NovelTranslationSettings>()
 
-    override suspend fun epoch(novelId: Long) =
-        stored[novelId]?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
-
     override suspend fun renewEpoch(novelId: Long): String {
         val epoch = "epoch-${stored.size}"
         stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(epoch = epoch)
         return epoch
+    }
+
+    private var renewals = 0
+
+    override suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>) {
+        val held = stored[novelId] ?: NovelTranslationSettings()
+        stored[novelId] = held.copy(chapterEpochs = held.chapterEpochs + urls.associateWith { "chapter-${renewals++}" })
     }
 
     override suspend fun setPrompt(novelId: Long, promptId: String?) {
@@ -61,6 +65,7 @@ class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
             held.promptId ?: settings.promptId,
             held.learnNames ?: settings.learnNames,
             held.epoch ?: settings.epoch,
+            settings.chapterEpochs + held.chapterEpochs,
         )
     }
 }

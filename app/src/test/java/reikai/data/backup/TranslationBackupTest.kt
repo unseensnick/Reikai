@@ -48,17 +48,21 @@ class TranslationBackupTest {
 
     @Test
     fun `a novel's translation settings fill only what the device has not set`() = runTest {
-        val written = FakeNovelTranslationSettings().apply { stored[1] = NovelTranslationSettings("p", true, "old") }
+        val written = FakeNovelTranslationSettings().apply {
+            stored[1] = NovelTranslationSettings("p", true, "old", mapOf("/a" to "theirs", "/b" to "theirs"))
+        }
         val backup = BackupNovel(source = "src", url = "/n")
         TranslationBackup(FakeGlossaryRepository(), written).writeNovelSettings(listOf(1L to backup)) { it }
-        val device = FakeNovelTranslationSettings().apply { stored[9] = NovelTranslationSettings(epoch = "mine") }
+        val device = FakeNovelTranslationSettings().apply {
+            stored[9] = NovelTranslationSettings(epoch = "mine", chapterEpochs = mapOf("/a" to "mine"))
+        }
 
         TranslationBackup(
             FakeGlossaryRepository(),
             device,
         ).restoreNovelSettings(WireType.NOVEL.afterTheWire(backup) as BackupNovel, 9)
 
-        device.stored[9] shouldBe NovelTranslationSettings("p", true, "mine")
+        device.stored[9] shouldBe NovelTranslationSettings("p", true, "mine", mapOf("/a" to "mine", "/b" to "theirs"))
     }
 
     enum class WireType(val stored: StoredType) {

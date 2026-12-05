@@ -14,7 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettingsRepository
+import reikai.domain.translate.NovelTranslationSettings
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -81,14 +81,41 @@ class TranslationRepositoriesTest {
     }
 
     @Test
-    fun `a novel's epoch is the same on a fresh install until Retranslate replaces it`() = runTest {
+    fun `a novel has no epoch of its own on a fresh install until Retranslate makes one`() = runTest {
         val settings = NovelTranslationSettingsRepositoryImpl(database)
-        val first = settings.epoch(1)
+        val first = settings.settingsOf(listOf(1L))[1L]?.epoch
 
         val renewed = settings.renewEpoch(1)
 
-        (first to settings.epoch(1)) shouldBe (NovelTranslationSettingsRepository.FIRST_EPOCH to renewed)
-        renewed shouldNotBe first
+        first shouldBe null
+        settings.settingsOf(listOf(1L)).getValue(1L).epoch shouldBe renewed
+    }
+
+    @Test
+    fun `a chapter has no epoch of its own until forgotten, then a new one each time`() = runTest {
+        val settings = NovelTranslationSettingsRepositoryImpl(database)
+        suspend fun epochs() = settings.settingsOf(listOf(1L))[1L]?.chapterEpochs.orEmpty()
+        val before = epochs()
+
+        settings.renewChapterEpochs(1, listOf("/c"))
+        val first = epochs()["/c"]
+        settings.renewChapterEpochs(1, listOf("/c"))
+        val second = epochs()["/c"]
+
+        before shouldBe emptyMap()
+        first shouldNotBe null
+        second shouldNotBe first
+    }
+
+    @Test
+    fun `a restore fills the chapter epochs the device has not set`() = runTest {
+        val settings = NovelTranslationSettingsRepositoryImpl(database)
+        settings.renewChapterEpochs(1, listOf("/a"))
+        val mine = settings.settingsOf(listOf(1L)).getValue(1L).chapterEpochs.getValue("/a")
+
+        settings.restore(1, NovelTranslationSettings(chapterEpochs = mapOf("/a" to "theirs", "/b" to "theirs")))
+
+        settings.settingsOf(listOf(1L)).getValue(1L).chapterEpochs shouldBe mapOf("/a" to mine, "/b" to "theirs")
     }
 
     @Test

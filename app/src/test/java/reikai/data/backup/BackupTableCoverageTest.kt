@@ -123,6 +123,7 @@ class BackupTableCoverageTest {
             "manga_translation_glossary" to on(MANGA, 710),
             "novel_translation_glossary" to on(NOVEL, 710),
             "novel_translation_settings" to on(NOVEL, 711),
+            "novel_chapter_translation" to on(NOVEL, 711),
             "manga_character" to on(MANGA, 709),
             "manga_character_relation" to on(MANGA, 709),
             "novel_character" to on(NOVEL, 709),
