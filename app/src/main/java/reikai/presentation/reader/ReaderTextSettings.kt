@@ -4,8 +4,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelRenderingMode
+import reikai.novel.translate.TranslationStatus
 
 /** What the typography controls show while they are open. */
 @Immutable
@@ -46,4 +48,15 @@ interface ReaderTextSettings {
     val effectivePageLayout: StateFlow<NovelPageLayout>
 
     fun setPageLayout(layout: NovelPageLayout?)
+
+    /** Whether the open chapter was translated, which the translation line shows; never emits where none is. */
+    val translation: Flow<TranslationStatus> get() = emptyFlow()
+
+    /** Whether this novel is translated whatever the global switch says, null when it follows it. */
+    val ownTranslation: Flow<Boolean?> get() = emptyFlow()
+
+    fun setTranslation(on: Boolean?) = Unit
+
+    /** Asks for the open chapter's translation again, after a failure or a stop. */
+    fun retryTranslation() = Unit
 }

@@ -120,6 +120,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress // RK
 import reikai.navigation.ReaderReturn // RK
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.character.ReaderCharacterSheet
 import reikai.presentation.components.copyPictureToClipboard
 import reikai.presentation.details.linkedDetailsIntent // RK
@@ -148,6 +149,7 @@ import reikai.presentation.reader.ReaderPictureDialog
 import reikai.presentation.reader.ReaderSleepTimerDialog
 import reikai.presentation.reader.ReaderTextSizeDialog
 import reikai.presentation.reader.ReaderThemeDialog
+import reikai.presentation.reader.ReaderTranslationLine
 import reikai.presentation.reader.ReaderViewport
 import reikai.presentation.reader.TextViewport
 import reikai.presentation.reader.awaitChapterLink // RK
@@ -1226,6 +1228,19 @@ class ReaderActivity : BaseActivity() {
             onReloadChapter = engine::reloadChapter,
             onOpenCharacters = {
                 engine.provider.openChapterEntry()?.let { engine.openDialog(ReaderDialog.CharacterSheet(it)) }
+            },
+            translationLine = engine.textSettings?.let { text ->
+                {
+                    val status by text.translation.collectAsState(TranslationStatus.Off)
+                    val own by text.ownTranslation.collectAsState(null)
+                    ReaderTranslationLine(
+                        status = status,
+                        ownTranslation = own,
+                        onShowOriginal = { text.setTranslation(false) },
+                        onTranslate = { text.setTranslation(true) },
+                        onRetry = text::retryTranslation,
+                    )
+                }
             },
             autoScrollActive = autoScrollActive,
             onClickAutoScroll = engine::toggleAutoScroll,

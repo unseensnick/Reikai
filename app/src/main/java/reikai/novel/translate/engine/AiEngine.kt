@@ -35,7 +35,9 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
 ) {
 
     override val id = ID
-    override val name get() = preset.label
+
+    // Another server has no name of its own, so the reader's line names the model it ran
+    override val name get() = if (preset == AiPreset.CUSTOM) model else preset.label
     override val requiresApiKey get() = preset.needsKey
     override val tags = TagHandling.AS_WRITTEN
     override val maxBatchCount = 40

@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
+import reikai.domain.novel.NovelTranslation
 
 /**
  * Per-novel reader viewer-flag writes, the novel twin of
@@ -25,6 +26,11 @@ class SetNovelViewerFlags(
     /** Keeps [mode] for this novel, or follows the rendering-mode setting again when it is null. */
     suspend fun awaitSetRenderingMode(id: Long, mode: NovelRenderingMode?) {
         val _ = novelRepository.setViewerFlags(id, NovelRenderingMode.flagOf(mode), NovelRenderingMode.MASK)
+    }
+
+    /** Translates this novel or not whatever the global switch says, or follows it again when [on] is null. */
+    suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
+        val _ = novelRepository.setViewerFlags(id, NovelTranslation.flagOf(on), NovelTranslation.MASK)
     }
 
     /** Keeps [layout] for this novel, or follows the reading-mode setting again when it is null. */

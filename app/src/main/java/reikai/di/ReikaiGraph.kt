@@ -39,6 +39,8 @@ import reikai.domain.recommendation.taste.TrackerLibraryFetcher
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.source.ResolveEntryLink
 import reikai.domain.task.TaskBannerPreferences
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadWorker
 import reikai.novel.export.NovelEpubExportWorker
@@ -47,7 +49,9 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
+import reikai.novel.translate.TranslationFiles
 import reikai.novel.translate.TranslationQueue
+import reikai.novel.translate.engine.TranslationEngines
 import reikai.novel.update.LnPluginUpdateChecker
 import reikai.novel.update.LnPluginUpdateNotifier
 import reikai.presentation.details.MangaEntryCoverViewModel
@@ -98,6 +102,12 @@ interface ReikaiGraph {
     /** Read aloud, which the reader host asks whether a following launch is its own. */
     val readAloudSession: ReadAloudSession
     val translationQueue: TranslationQueue
+
+    // The translation settings screen's engine list, its test and Clear translations
+    val translationPreferences: TranslationPreferences
+    val translationEngines: TranslationEngines
+    val translationCache: TranslationCacheRepository
+    val translationFiles: TranslationFiles
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by

@@ -53,6 +53,7 @@ import reikai.presentation.reader.settings.singlePageRowsShown
 import reikai.presentation.reader.settings.spreadGapRow
 import reikai.presentation.reader.tenthsLabel
 import reikai.presentation.reader.volumeKeyScrollPreference
+import reikai.presentation.translate.SettingsTranslationScreen
 import reikai.util.scaled
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -91,6 +92,22 @@ data object SettingsNovelReaderScreen : SearchableSettings {
             // A flash clears a page turn's ghosting; a scroll has no turn to flash on.
             readerFlashGroup(ReaderFlash.novel(novelPref)).takeIf { pageLayout.isPaged },
             getReadAloudGroup(novelPreferences = novelPref),
+            translationGroup(),
+        )
+    }
+
+    @Composable
+    private fun translationGroup(): Preference.PreferenceGroup {
+        val navigator = LocalNavigator.current
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_category_translation),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_category_translation),
+                    subtitle = stringResource(MR.strings.pref_translation_summary),
+                    onClick = { navigator.push(SettingsTranslationScreen) },
+                ),
+            ),
         )
     }
 

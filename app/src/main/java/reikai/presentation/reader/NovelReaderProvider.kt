@@ -44,6 +44,7 @@ import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.ReaderProgressLook
 import reikai.novel.font.NovelFontManager
 import reikai.novel.network.NovelImageRequests
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.details.novelDetailsIntent
 import reikai.presentation.reader.settings.sheetDualPageRowsShown
@@ -259,6 +260,15 @@ class NovelReaderProvider(
         override val renderingMode: Flow<NovelRenderingMode?> = viewModel.renderingMode
 
         override fun setRenderingMode(mode: NovelRenderingMode?) = viewModel.setRenderingMode(mode)
+
+        override val translation: Flow<TranslationStatus> =
+            viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
+
+        override val ownTranslation: Flow<Boolean?> = viewModel.ownTranslation
+
+        override fun setTranslation(on: Boolean?) = viewModel.setTranslation(on)
+
+        override fun retryTranslation() = viewModel.retryTranslation()
 
         override val pageLayout: Flow<NovelPageLayout?> = viewModel.pageLayout
 

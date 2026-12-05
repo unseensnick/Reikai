@@ -9,6 +9,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recommendation.SettingsRecommendationsScreen
+import reikai.presentation.translate.SettingsTranslationScreen
 import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -25,6 +26,7 @@ internal val contentTypedScreens: Map<Any, ContentType> = mapOf(
     SettingsEhScreen to ContentType.MANGA,
     SettingsMangaDexScreen to ContentType.MANGA,
     SettingsRecommendationsScreen to ContentType.MANGA,
+    SettingsTranslationScreen to ContentType.NOVELS,
 )
 
 // RK: whether a settings screen stays under this Show value, as the list, search and its Browse row ask

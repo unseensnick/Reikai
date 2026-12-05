@@ -88,6 +88,7 @@ import reikai.presentation.stats.details.StatsSeriesRoute
 import reikai.presentation.stats.details.StatsSeriesScreen
 import reikai.presentation.track.EntryTrackSheet
 import reikai.presentation.track.EntryTrackSheetRoute
+import reikai.presentation.translate.SettingsTranslationScreen
 
 /**
  * Every page Reikai adds, registered after upstream's [mihon.core.navigation.appEntries] in the one place a
@@ -123,6 +124,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<SettingsMangaReaderScreen> { SettingsMangaReaderScreen.Content() }
     entry<SettingsNovelReaderScreen> { SettingsNovelReaderScreen.Content() }
     entry<SettingsRecommendationsScreen> { SettingsRecommendationsScreen.Content() }
+    entry<SettingsTranslationScreen> { SettingsTranslationScreen.Content() }
 
     entry<BatchAddRoute> { BatchAddScreen() }
     entry<CharacterSheetRoute> { CharacterSheetScreen(it.entry) }

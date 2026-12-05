@@ -3,6 +3,7 @@ package reikai.domain.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.translate.mlkit.MlKitBuild
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
@@ -18,8 +19,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate novels not in your language; off by default, so nothing is translated until asked. */
     fun translateNovels() = preferenceStore.getBoolean("translation_novels_enabled", false)
 
-    /** The engine in use, by its id; none picked means ML Kit where the build carries it, else none. */
-    fun engineId() = preferenceStore.getLong("translation_engine_id", NO_ENGINE)
+    /** The engine in use, by its id: ML Kit by default where the build carries it, else none until one is picked. */
+    fun engineId() = preferenceStore.getLong(
+        "translation_engine_id",
+        if (MlKitBuild.INCLUDED) MLKIT_ENGINE else NO_ENGINE,
+    )
 
     /** Blank means the device's language. */
     fun targetLanguage() = preferenceStore.getString("translation_target_language", "")
@@ -57,6 +61,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     companion object {
         const val NO_ENGINE = -1L
+        const val MLKIT_ENGINE = 100L
     }
 
     private fun secret(key: String, default: String) = preferenceStore.getString(Preference.privateKey(key), default)

@@ -57,6 +57,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recommendation.SettingsRecommendationsScreen
+import reikai.presentation.translate.SettingsTranslationScreen
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -339,6 +340,8 @@ private val settingScreens = listOf(
     SettingsMangaDexScreen,
     // RK: recommendations settings, a top-level screen of its own.
     SettingsRecommendationsScreen,
+    // RK: novel translation, under the novel reader's settings.
+    SettingsTranslationScreen,
     SettingsAdvancedScreen,
     // RK: About, rebuilt on the preference DSL so "licenses" and "check for updates" are findable.
     AboutScreen,

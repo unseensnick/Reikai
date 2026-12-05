@@ -113,6 +113,8 @@ fun ReaderAppBars(
     onEditBottomButtons: () -> Unit,
     onReloadChapter: (fromSource: Boolean) -> Unit,
     onOpenCharacters: () -> Unit,
+    // Drawn under the top bar, as the open chapter's translation line; null where nothing is translated
+    translationLine: (@Composable () -> Unit)? = null,
     autoScrollActive: Boolean,
     onClickAutoScroll: () -> Unit,
     bionicActive: Boolean,
@@ -177,24 +179,28 @@ fun ReaderAppBars(
             enter = readerBarEnter(fromBottom = false),
             exit = readerBarExit(fromBottom = false),
         ) {
-            ReaderTopBar(
-                modifier = Modifier
-                    .background(backgroundColor)
-                    .clickable(onClick = onClickTopAppBar),
-                mangaTitle = mangaTitle,
-                chapterTitle = chapterTitle,
-                navigateUp = navigateUp,
-                bookmarked = bookmarked,
-                onToggleBookmarked = onToggleBookmarked,
-                onOpenInWebView = onOpenInWebView,
-                onOpenInBrowser = onOpenInBrowser,
-                onShare = onShare,
-                // RK
-                onEditBottomButtons = onEditBottomButtons,
-                onReloadChapter = onReloadChapter,
-                onOpenCharacters = onOpenCharacters,
-                firstOpen = firstOpen,
-            )
+            Column(Modifier.background(backgroundColor)) {
+                // RK: the translation line under the bar
+                ReaderTopBar(
+                    modifier = Modifier
+                        .background(backgroundColor)
+                        .clickable(onClick = onClickTopAppBar),
+                    mangaTitle = mangaTitle,
+                    chapterTitle = chapterTitle,
+                    navigateUp = navigateUp,
+                    bookmarked = bookmarked,
+                    onToggleBookmarked = onToggleBookmarked,
+                    onOpenInWebView = onOpenInWebView,
+                    onOpenInBrowser = onOpenInBrowser,
+                    onShare = onShare,
+                    // RK
+                    onEditBottomButtons = onEditBottomButtons,
+                    onReloadChapter = onReloadChapter,
+                    onOpenCharacters = onOpenCharacters,
+                    firstOpen = firstOpen,
+                )
+                translationLine?.invoke() // RK
+            }
         }
 
         if (chapterNavigatorType.isVertical()) { // RK: NONE draws no rail

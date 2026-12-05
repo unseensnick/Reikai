@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.NovelChapterTranslation
@@ -175,4 +176,24 @@ class NovelReaderTranslationTest {
 
         translation.asked(previous.id) shouldBe listOf(true)
     }
+
+    @Test
+    fun `Show original redraws the chapter untranslated and keeps the choice on every source of a merged novel`() =
+        readerTest { harness ->
+            val translation = Scripted { _, _, asked -> if (asked == 1) translated else TranslationStatus.Off }
+            harness.translation = translation
+            val owner = harness.novel(harness.source("alpha"))
+            val sibling = harness.novel(harness.source("beta"))
+            harness.merge(owner, sibling)
+            val chapter = harness.chapter(owner, 1.0)
+            val model = harness.open(owner, chapter.id)
+            advanceUntilIdle()
+
+            harness.settleAppWrites { model.setTranslation(false) }
+            advanceUntilIdle()
+
+            model.chapter.value?.html?.contains("EN") shouldBe false
+            listOf(owner, sibling).map { NovelTranslation.ofFlags(harness.viewerFlagsOf(it)) } shouldBe
+                listOf(false, false)
+        }
 }

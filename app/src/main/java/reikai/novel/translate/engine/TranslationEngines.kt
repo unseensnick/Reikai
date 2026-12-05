@@ -50,8 +50,7 @@ class TranslationEngines(
     override val modelsReady: Flow<Unit> = onDevice?.modelsReady ?: emptyFlow()
 
     override fun selected(): TranslationEngine? {
-        // None picked means the free one on the device, where the build carries it
-        val id = preferences.engineId().get().takeIf { it != TranslationPreferences.NO_ENGINE } ?: onDevice?.id
+        val id = preferences.engineId().get()
         return all.firstOrNull { it.id == id }?.takeIf { it.isConfigured() }
     }
 }

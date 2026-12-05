@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelReadingOrder
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
+import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.interactor.DeleteNovelChaptersBehindReader
 import reikai.domain.novel.interactor.GetNextNovelChapter
@@ -118,6 +120,7 @@ import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelPageFetcher
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.isReplaceable
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.components.mergeSourceLabels
@@ -504,6 +507,13 @@ class NovelReaderViewModel(
     val renderingMode: StateFlow<NovelRenderingMode?>
         field = MutableStateFlow<NovelRenderingMode?>(null)
 
+    /** Whether this novel is translated whatever the global switch says, null to follow it; in [viewerFlags]. */
+    val ownTranslation: StateFlow<Boolean?>
+        field = MutableStateFlow<Boolean?>(null)
+
+    // Emits once a changed switch is written, since the translation step reads it from the novel's row
+    private val translationSwitched = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     /** The reading mode this novel keeps for itself over the setting, null to follow it; in [viewerFlags]. */
     val pageLayout: StateFlow<NovelPageLayout?>
         field = MutableStateFlow<NovelPageLayout?>(null)
@@ -528,6 +538,15 @@ class NovelReaderViewModel(
         renderingMode.value = mode
         flagWrites.launch {
             withContext(io) { viewerFlags.await().write { setNovelViewerFlags.awaitSetRenderingMode(it, mode) } }
+        }
+    }
+
+    /** The reader's Show original and its sheet's switch: the chapter is reprocessed once the choice is written. */
+    fun setTranslation(on: Boolean?) {
+        ownTranslation.value = on
+        flagWrites.launch {
+            withContext(io) { viewerFlags.await().write { setNovelViewerFlags.awaitSetTranslation(it, on) } }
+            translationSwitched.tryEmit(Unit)
         }
     }
 
@@ -594,6 +613,8 @@ class NovelReaderViewModel(
         val isLast: Boolean,
         /** The numbers the session's chapters carry, which the seam's missing count leaves out. */
         val gapPresent: ChapterGap.Present = ChapterGap.Present.NONE,
+        /** Whether the text was translated, which the reader's translation line shows. */
+        val translation: TranslationStatus = TranslationStatus.Off,
     )
 
     /** The opened entry's own title, which a merged session keeps even as chapters cross sources. */
@@ -952,6 +973,7 @@ class NovelReaderViewModel(
                         renderingMode.value = mode
                     }
                     pageLayout.value = NovelPageLayout.ofFlags(it.viewerFlags)
+                    ownTranslation.value = NovelTranslation.ofFlags(it.viewerFlags)
                     orientationOverride.value = it.readerOrientation.toInt()
                 }
                 opened
@@ -996,7 +1018,7 @@ class NovelReaderViewModel(
             viewerFlagsLoaded.await()
             emitAll(renderingMode.drop(1))
         }
-        merge(textLoader.settingsChanged, modeChanges.map { })
+        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched)
             .onEach {
                 synchronized(htmlCache) {
                     textGeneration++
@@ -1343,6 +1365,7 @@ class NovelReaderViewModel(
             downloaded = novel?.let { novelDownloadCache.isOnDevice(it, this) } == true,
             isLast = isLastInOrder(id) == true,
             gapPresent = gapPresent,
+            translation = text.translation,
         )
     }
 

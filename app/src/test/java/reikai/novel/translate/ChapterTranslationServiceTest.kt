@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeGlossaryRepository
@@ -71,7 +72,7 @@ class ChapterTranslationServiceTest {
     private var selected: TranslationEngine? = engine
     private var identifiedAs: String? = null
 
-    private val novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
+    private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
         id = 10L, novelId = 1L, url = "/c", name = "Chapter", read = false, bookmark = false, lastTextProgress = 0L,
         chapterNumber = 1.0, sourceOrder = 0L, dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null,
@@ -84,7 +85,7 @@ class ChapterTranslationServiceTest {
             override fun selected() = selected
         },
         ChapterTranslator(this, cache, Folder()),
-        mockk { coEvery { getById(1) } returns novel },
+        mockk { coEvery { getById(1) } answers { novel } },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         FakeNovelTranslationSettings(),
@@ -205,5 +206,14 @@ class ChapterTranslationServiceTest {
 
         (result.status to result.content.text.startsWith("<p>가1</p>")) shouldBe
             (TranslationStatus.Original(Reason.STOPPED) to true)
+    }
+
+    @ParameterizedTest(name = "global {0}, own {1}: translated {2}")
+    @CsvSource("false, true, true", "true, false, false", "true, , true", "false, , false")
+    fun `a novel's own switch wins over the global one`(global: Boolean, own: Boolean?, translates: Boolean) = runTest {
+        preferences.translateNovels().set(global)
+        novel = novel.copy(viewerFlags = NovelTranslation.flagOf(own))
+
+        (translate().status is TranslationStatus.Translated) shouldBe translates
     }
 }

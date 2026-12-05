@@ -140,6 +140,23 @@ internal fun ColumnScope.NovelReadingPage(pages: ReaderSettingsPages.Novel) {
         }
     }
 
+    // This novel translated or not whatever the global switch says
+    val ownTranslation by pages.textSettings.ownTranslation.collectAsState(null)
+    SettingsChipRow(MR.strings.pref_category_translation) {
+        listOf(
+            null to MR.strings.label_default,
+            true to MR.strings.translation_translate,
+            false to MR.strings.translation_show_original,
+        )
+            .forEach { (on, label) ->
+                FilterChip(
+                    selected = ownTranslation == on,
+                    onClick = { pages.textSettings.setTranslation(on) },
+                    label = { Text(stringResource(label)) },
+                )
+            }
+    }
+
     HeadingItem(MR.strings.pref_category_text)
     val pageLayout by pages.textSettings.effectivePageLayout.collectAsState()
     // Where manga's sheet has it, beside the paged reading it applies to.

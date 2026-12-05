@@ -113,6 +113,7 @@ import reikai.presentation.track.EntryTrackStatusSelectorRoute
 import reikai.presentation.track.EntryTrackerRemoveRoute
 import reikai.presentation.track.EntryTrackerSearchRoute
 import reikai.presentation.track.trackSheetEntries
+import reikai.presentation.translate.SettingsTranslationScreen
 import java.io.File
 
 /**
@@ -166,6 +167,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             SettingsMangaReaderScreen to DrawnBy.MAIN,
             SettingsNovelReaderScreen to DrawnBy.MAIN,
             SettingsRecommendationsScreen to DrawnBy.MAIN,
+            SettingsTranslationScreen to DrawnBy.MAIN,
             SettingsAdvancedScreen to DrawnBy.MAIN,
             SettingsAppearanceScreen to DrawnBy.MAIN,
             SettingsBrowseScreen to DrawnBy.MAIN,

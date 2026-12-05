@@ -64,6 +64,13 @@ class TranslationFolder(
         }
     }
 
+    override suspend fun clearAll() = withIOContext {
+        val root = storageManager.getTranslationsDirectory() ?: return@withIOContext
+        root.listOrNull(context).orEmpty().forEach { it.delete() }
+        synchronized(dirs) { dirs.clear() }
+        synchronized(names) { names.clear() }
+    }
+
     private suspend fun <T> locked(chapter: TranslatedChapter, block: suspend () -> T): T {
         val lock = synchronized(locks) { locks.getOrPut(chapter.novelId, ::Mutex) }
         return lock.withLock { withIOContext { block() } }

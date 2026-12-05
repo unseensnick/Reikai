@@ -12,6 +12,7 @@ import org.jsoup.Jsoup
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
+import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.GlossaryRepository
@@ -105,10 +106,12 @@ class ChapterTranslationService(
     }
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent): Planned {
-        if (!preferences.translateNovels().get()) return Planned.Skip(TranslationStatus.Off)
+        val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
+        // The novel's own switch over the global one, shared by a merged series' members
+        val wanted = NovelTranslation.ofFlags(novel.viewerFlags) ?: preferences.translateNovels().get()
+        if (!wanted) return Planned.Skip(TranslationStatus.Off)
         val engine =
             engines.selected() ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
-        val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val isLocal = LocalNovelSource.isLocal(novel.source)
         val declared = engineLanguage(
             entryLanguage(isLocal, if (isLocal) localLanguages.get(novel.url) else null, sources.langOf(novel.source)),

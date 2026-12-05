@@ -35,6 +35,9 @@ interface TranslationFiles {
 
     /** Merges [entries] into [chapter]'s file in [to]. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
+
+    /** Deletes every novel's stored translations. */
+    suspend fun clearAll() = Unit
 }
 
 /** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
