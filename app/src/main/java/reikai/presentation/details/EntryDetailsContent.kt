@@ -121,6 +121,8 @@ data class EntryDetailsNavigation(
     val onOpenFolder: (() -> Unit)? = null,
     /** Whether an engine is set up, which offers the title and description translated. */
     val translatesDetails: Boolean = false,
+    /** Translating the chapters; novel-only, since a manga chapter is images. */
+    val chapterTranslation: DetailsChapterTranslation? = null,
 )
 
 /**
@@ -654,6 +656,9 @@ private fun EntryDetailsToolbar(
         onClickCharacters = nav.shared.onOpenCharacters,
         onClickGlossary = nav.shared.onOpenGlossary,
         onClickTranslateDetails = { translatingDetails = true }.takeIf { nav.perType.translatesDetails },
+        chapterTranslation = nav.perType.chapterTranslation?.let {
+            it.copy(translateDownloaded = it.translateDownloaded?.takeIf { state.hasViewedDownloads })
+        },
         onClickShare = web.share,
         onClickManageSources = { behavior.showManageSourcesDialog() }.takeIf { state.isMerged },
         onClickMigrate = nav.shared.onMigrate,

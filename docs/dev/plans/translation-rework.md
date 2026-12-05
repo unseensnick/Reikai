@@ -24,7 +24,7 @@ Six phases, in order. Each phase lands with tests checked by mutation, its CHANG
 
 **Phase 2, engines and requests.** Claude, Google free and Custom HTTP (plain text only: no tags, glossary or learned names); a model list for presets that serve `/models`; a backup engine that runs as its own job and is named in the reader line; a request timeout; a context slider (0 to 10 paragraphs, source and translated); several chapters translated at once by the background queue. HuggingFace and Gemini Nano are spiked first (Nano in a separate test app on a supporting phone) and dropped if they do not work.
 
-**Phase 3, actions.** On the details page, Translate downloaded, and Translate, Retranslate and Delete translation for selected chapters, in a new overflow. In the library, Translate for selected novels and a Translated chapters box in the delete dialog. All go through one queue entry point with the one-time ask before a paid engine translates more than 50 chapters.
+**Phase 3, actions (landed).** On the details page, Translate downloaded, and Translate, Translate again and Delete translation for selected chapters, in the selection overflow. In the library, Translate for selected novels (downloaded chapters, plus an opt-in for the rest with a cost warning) and a Translated chapters box in the delete dialog. All go through `TranslationActions`, with the ask before a billing engine queues more than 50 chapters.
 
 **Phase 4, reader and text.** A source language, global with a per-novel override; cleanup preset rules in the existing rules screen; a bilingual view; translating one paragraph on demand; translated tags for manga and novels.
 

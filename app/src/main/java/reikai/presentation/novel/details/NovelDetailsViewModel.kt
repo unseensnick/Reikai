@@ -159,6 +159,7 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationActions
 import reikai.presentation.browse.AddFavoriteResult
 import reikai.presentation.browse.DuplicatePrompt
 import reikai.presentation.details.AddToLibraryOffer
@@ -189,6 +190,7 @@ import reikai.presentation.novel.selectChaptersForDownloadAction
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.util.runCatchingCancellable
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.util.lang.SubscriberGate
@@ -254,6 +256,7 @@ class NovelDetailsViewModel(
     private val downloadedTexts: NovelDownloadedTexts,
     private val sourceContacts: SourceContacts,
     private val translation: NovelChapterTranslation,
+    private val translationActions: TranslationActions,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -1798,6 +1801,71 @@ class NovelDetailsViewModel(
         showDialog(NovelDetailsDialog.Migrate(currentId = duplicateId, targetId = loaded.novel.id))
     }
 
+    /** Queues the chapters of the viewed list that are on the device, as Translate downloaded does. */
+    fun translateDownloaded() {
+        val loaded = state.value as? NovelDetailsState.Loaded ?: return
+        askTranslate(loaded.unfilteredRows.filter { it.id in loaded.downloadedChapterIds }, again = false)
+    }
+
+    /** Queues the selected chapters, deleting their translations first when [again]. */
+    fun translateSelected(again: Boolean) {
+        val loaded = state.value as? NovelDetailsState.Loaded ?: return
+        val chapters = loaded.selectedRows()
+        clearSelection()
+        askTranslate(chapters, again)
+    }
+
+    // A billing engine past the limit asks first, so a tap never starts a large bill unseen
+    private fun askTranslate(chapters: List<NovelChapter>, again: Boolean) {
+        when {
+            chapters.isEmpty() -> viewModelScope.launch {
+                snackbarHostState.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue))
+            }
+            translationActions.asksFirst(chapters.size) ->
+                showDialog(
+                    NovelDetailsDialog.TranslateChapters(chapters, again, translationActions.billingEngine.orEmpty()),
+                )
+            else -> translateChapters(chapters, again)
+        }
+    }
+
+    // On the app scope, so leaving the page cannot cut the queuing short; the merged series' members share the switch
+    fun translateChapters(chapters: List<NovelChapter>, again: Boolean) {
+        val members = mergeGroup.relatedIds.asList()
+        viewModelScope.launch {
+            var added = 0
+            appScope.launch {
+                added = if (again) {
+                    translationActions.retranslate(chapters, members)
+                } else {
+                    translationActions.translate(chapters, members)
+                }
+            }.join()
+            snackbarHostState.showSnackbar(
+                if (added == 0) {
+                    context.stringResource(MR.strings.translation_already_queued)
+                } else {
+                    context.pluralStringResource(MR.plurals.translation_queued, added, added)
+                },
+            )
+        }
+    }
+
+    fun deleteSelectedTranslations() {
+        val loaded = state.value as? NovelDetailsState.Loaded ?: return
+        val chapters = loaded.selectedRows()
+        if (chapters.isNotEmpty()) showDialog(NovelDetailsDialog.DeleteTranslations(chapters))
+    }
+
+    fun deleteTranslations(chapters: List<NovelChapter>) {
+        clearSelection()
+        viewModelScope.launch {
+            var deleted = true
+            appScope.launch { deleted = translationActions.delete(chapters) }.join()
+            if (!deleted) snackbarHostState.showSnackbar(context.stringResource(MR.strings.translation_delete_failed))
+        }
+    }
+
     /** A dialog opens over a loaded page only, which every verb raising one assumes. */
     private fun showDialog(next: NovelDetailsDialog) {
         if (state.value is NovelDetailsState.Loaded) dialog.value = next
@@ -1970,6 +2038,10 @@ sealed interface NovelDetailsDialog {
         val translates: Boolean = false,
     ) : NovelDetailsDialog
 
+    /** Asked before a billing engine queues more than [TranslationActions.ASK_ABOVE] chapters. */
+    data class TranslateChapters(val chapters: List<NovelChapter>, val again: Boolean, val engine: String) :
+        NovelDetailsDialog
+    data class DeleteTranslations(val chapters: List<NovelChapter>) : NovelDetailsDialog
     data class ClearDownloads(val target: ClearDownloadsTarget) : NovelDetailsDialog
     data class RemoveFromLibrary(val removal: DetailsRemoval) : NovelDetailsDialog
     data class FullCover(val volume: EntryChapterListItem.Volume?) : NovelDetailsDialog

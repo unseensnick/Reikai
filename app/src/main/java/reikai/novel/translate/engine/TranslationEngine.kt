@@ -31,6 +31,9 @@ interface TranslationEngine {
     /** What Settings > Translation shows for this engine, read again as any translation setting changes. */
     fun settings(): List<EngineSetting> = emptyList()
 
+    /** Whether a request may cost the user money: an engine that needs a key, by default. */
+    val chargesPerUse: Boolean get() = requiresApiKey
+
     /** Whether this phone can run the engine at all; one that cannot is not offered. Asks the device, so off Main. */
     suspend fun isAvailable(): Boolean = true
 

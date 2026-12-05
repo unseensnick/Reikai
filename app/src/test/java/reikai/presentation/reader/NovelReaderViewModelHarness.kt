@@ -824,6 +824,7 @@ class NovelReaderViewModelHarness private constructor(
             ),
             sourceContacts = sourceContacts,
             translation = mockk(relaxed = true),
+            translationActions = mockk(relaxed = true),
         ).also { model ->
             track(model)
             restubDefaultDispatcher()

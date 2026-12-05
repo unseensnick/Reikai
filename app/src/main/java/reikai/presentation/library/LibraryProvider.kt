@@ -25,6 +25,9 @@ interface LibraryProvider : LibraryBehavior {
      */
     val settings: LibraryProviderSettings
 
+    /** Translating the selected series' chapters; null for a type whose chapters are images. */
+    val translation: LibraryTranslation?
+
     /**
      * This content type's library rows: filtered, search-matched and merge-collapsed, but unsorted and
      * unbucketed, with the custom-info overlay deliberately NOT applied (it is applied only at the display

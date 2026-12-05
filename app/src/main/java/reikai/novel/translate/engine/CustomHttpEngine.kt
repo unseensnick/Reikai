@@ -24,6 +24,9 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override val requiresApiKey = false
     override val tags = TagHandling.NONE
 
+    // Its key is optional, so a key set is what says the service behind it bills
+    override val chargesPerUse get() = preferences.customHttpApiKey().get().isNotBlank()
+
     private val template get() = preferences.customHttpTemplate().get()
 
     // Only a request that carries every text can take a batch

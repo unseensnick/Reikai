@@ -9,6 +9,7 @@ import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.entry.EntryId
@@ -25,6 +28,7 @@ import reikai.domain.merge.groupedSourceIdsOf
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.track.toUiTrack
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.TranslationActions
 import reikai.presentation.library.novels.NovelLibraryViewModel
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -49,6 +53,9 @@ class NovelLibraryAdapter(
     private val trackerManager: TrackerManager,
     private val novelSourceManager: NovelSourceManager,
     private val novelPreferences: NovelPreferences,
+    private val translationActions: TranslationActions,
+    // Queuing and deleting outlive the library screen, as its other writes do
+    @AppCoroutineScope private val appScope: CoroutineScope,
 ) : LibraryProvider {
 
     @AssistedFactory
@@ -57,6 +64,31 @@ class NovelLibraryAdapter(
     }
 
     override val contentType = ContentType.NOVELS
+
+    override val translation = object : LibraryTranslation {
+        override val billingEngine get() = translationActions.billingEngine
+        override val translates get() = translationActions.hasEngine
+
+        // A merged series' members share its chapters and its translation switch
+        private fun members(entries: Set<EntryId>) = model.state.value.memberIdsFor(entries.ownIds())
+
+        override suspend fun counts(entries: Set<EntryId>) = translationActions.chaptersOf(members(entries))
+            .let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
+
+        override fun translate(entries: Set<EntryId>, all: Boolean, onQueued: (Int) -> Unit) {
+            val ids = members(entries)
+            appScope.launch {
+                val split = translationActions.chaptersOf(ids)
+                val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
+                onQueued(translationActions.translate(picked, ids))
+            }
+        }
+
+        override fun deleteTranslations(entries: Set<EntryId>) {
+            val ids = members(entries)
+            appScope.launch { val _ = translationActions.deleteAll(ids) }
+        }
+    }
 
     // The custom-interval axis follows the novel smart-update restrictions, as manga's follows its own.
     override val settings: LibraryProviderSettings by lazy {

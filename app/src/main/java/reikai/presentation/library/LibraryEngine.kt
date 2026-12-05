@@ -70,6 +70,7 @@ import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.selection.SelectionStore
 import reikai.util.runCatchingCancellable
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.Preference
@@ -754,6 +755,42 @@ class LibraryEngine(
         singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS &&
             !selectionAllLocal(contentType)
 
+    /** Whether Translate takes the selection: an engine set up, and every selected series a type whose chapters are text. */
+    fun canTranslateSelection(contentType: ContentType): Boolean =
+        translationFor(contentType)?.translates == true &&
+            providersFor(contentType).owning(selection.value).all { it.translation != null }
+
+    private fun translationFor(contentType: ContentType): LibraryTranslation? =
+        providersFor(contentType).owning(selection.value).firstNotNullOfOrNull { it.translation }
+
+    // Counted before it opens, so the dialog says how many chapters a tap would queue
+    fun openTranslateDialog(contentType: ContentType) {
+        val entries = selection.value
+        val translation = translationFor(contentType) ?: return
+        // Off Main: counting reads every selected novel's chapters and what is on the device
+        viewModelScope.launchIO {
+            val counts = translation.counts(entries)
+            mutableDialog.value = LibraryDialog.Translate(entries, counts, translation.billingEngine)
+        }
+    }
+
+    fun translateEntries(entries: Set<EntryId>, all: Boolean) {
+        val live = stillSelected(entries)
+        providers.owning(live).forEach { provider ->
+            provider.translation?.translate(live, all) { added ->
+                viewModelScope.launch {
+                    volumeMoves.snackbarHostState.showSnackbar(
+                        if (added == 0) {
+                            context.stringResource(MR.strings.translation_already_queued)
+                        } else {
+                            context.pluralStringResource(MR.plurals.translation_queued, added, added)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     fun unmergeSelection(contentType: ContentType) =
         dispatchAndClear(contentType) { it.unmergeSelection(selection.value) }
 
@@ -803,6 +840,7 @@ class LibraryEngine(
             entries = entries,
             groupedSourceCount = targets.sumOf { it.groupedSourceCount(entries) },
             containsLocal = targets.any { it.containsLocal(entries) },
+            offersTranslations = targets.any { it.translation != null },
         )
     }
 
@@ -828,10 +866,12 @@ class LibraryEngine(
         deleteFromLibrary: Boolean,
         deleteDownloads: Boolean,
         removeGroupedSources: Boolean,
+        deleteTranslations: Boolean,
     ) {
         val live = stillSelected(entries)
         providers.owning(live).forEach {
             it.deleteEntries(live, deleteFromLibrary, deleteDownloads, removeGroupedSources)
+            if (deleteTranslations) it.translation?.deleteTranslations(live)
         }
     }
 

@@ -32,6 +32,15 @@ sealed interface LibraryDialog {
         val entries: Set<EntryId>,
         val groupedSourceCount: Int,
         val containsLocal: Boolean,
+        /** Whether the selection holds a type whose chapters translate, which adds Translated chapters. */
+        val offersTranslations: Boolean = false,
+    ) : LibraryDialog
+
+    /** The Translate confirm: what the selection would queue, and the engine that bills for it, if one does. */
+    data class Translate(
+        val entries: Set<EntryId>,
+        val counts: TranslateCounts,
+        val billingEngine: String?,
     ) : LibraryDialog
 
     /**

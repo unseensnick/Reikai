@@ -621,6 +621,7 @@ class LibraryEngineTest {
             deleteFromLibrary = true,
             deleteDownloads = false,
             removeGroupedSources = false,
+            deleteTranslations = false,
         )
 
         verify { manga.deleteEntries(setOf(m1), true, false, false) }

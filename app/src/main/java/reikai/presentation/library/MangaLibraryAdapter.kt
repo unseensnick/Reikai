@@ -57,6 +57,9 @@ class MangaLibraryAdapter(
 
     override val contentType = ContentType.MANGA
 
+    // A manga chapter is images, so there is no text to translate
+    override val translation: LibraryTranslation? = null
+
     override val settings: LibraryProviderSettings by lazy {
         libraryProviderSettings(
             model.viewModelScope,

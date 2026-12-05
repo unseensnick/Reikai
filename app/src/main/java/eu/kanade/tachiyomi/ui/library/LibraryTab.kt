@@ -101,6 +101,7 @@ import reikai.presentation.library.updateerror.UpdateErrorsRoute
 import reikai.presentation.library.visualLabel
 import reikai.presentation.local.LocalImportRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
+import reikai.presentation.translate.LibraryTranslateDialog
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibrarySort
@@ -524,6 +525,9 @@ fun LibraryTab() {
                     engine.clearSelection()
                     exportFolder.launchOrToast(context, null)
                 }.takeIf { engine.canExportSelection(libraryContentType) },
+                // RK: the selected novels' chapters queued for translation
+                onTranslateClicked = { engine.openTranslateDialog(libraryContentType) }
+                    .takeIf { engine.canTranslateSelection(libraryContentType) },
                 // RK: local series of one type become one series with volumes
                 onCombineClicked = engine::openCombineDialog.takeIf {
                     engine.canCombineSelection(libraryContentType)
@@ -768,13 +772,31 @@ fun LibraryTab() {
                 containsLocalManga = dialog.containsLocal,
                 // RK: offer removing every grouped source when a merged cover is selected
                 groupedSourceCount = dialog.groupedSourceCount,
+                offersTranslations = dialog.offersTranslations,
                 onDismissRequest = onDismissRequest,
-                onConfirm = { deleteEntry, deleteDownloads, removeGrouped ->
-                    engine.deleteEntries(dialog.entries, deleteEntry, deleteDownloads, removeGrouped)
+                onConfirm = { deleteEntry, deleteDownloads, removeGrouped, deleteTranslations ->
+                    engine.deleteEntries(
+                        dialog.entries,
+                        deleteEntry,
+                        deleteDownloads,
+                        removeGrouped,
+                        deleteTranslations,
+                    )
                     engine.clearSelection()
                 },
             )
         }
+        // RK: the selected novels' chapters for translation, downloaded ones unless the box asks for all
+        is LibraryDialog.Translate -> LibraryTranslateDialog(
+            downloaded = dialog.counts.downloaded,
+            more = dialog.counts.notDownloaded,
+            engine = dialog.billingEngine,
+            onConfirm = { all ->
+                engine.translateEntries(dialog.entries, all)
+                engine.clearSelection()
+            },
+            onDismissRequest = onDismissRequest,
+        )
         is LibraryDialog.CombineVolumes -> CombineVolumesDialog(
             series = dialog.series,
             canOrganize = dialog.canOrganize,

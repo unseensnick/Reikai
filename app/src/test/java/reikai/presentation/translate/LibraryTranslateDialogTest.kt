@@ -1,0 +1,44 @@
+package reikai.presentation.translate
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.kotest.matchers.shouldBe
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import reikai.presentation.ComposeTestHost
+
+/** The library's Translate: downloaded chapters unless the box is ticked, with a warning that names what it costs. */
+@RunWith(RobolectricTestRunner::class)
+class LibraryTranslateDialogTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `ticking Include chapters not downloaded counts them, warns of the bill and confirms all`() {
+        val confirmed = mutableListOf<Boolean>()
+        compose.setContent {
+            ComposeTestHost {
+                LibraryTranslateDialog(
+                    downloaded = 3,
+                    more = 40,
+                    engine = "Claude",
+                    onConfirm = { confirmed += it },
+                    onDismissRequest = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Include chapters not downloaded (40 more)").performClick()
+        compose.onNodeWithText("Translate 43 chapters?").assertExists()
+        compose.onNodeWithText(
+            "These chapters are fetched from the source, and Claude charges for every one, so a whole novel can cost a lot",
+        ).assertExists()
+        compose.onNodeWithText("Translate").performClick()
+
+        confirmed shouldBe listOf(true)
+    }
+}

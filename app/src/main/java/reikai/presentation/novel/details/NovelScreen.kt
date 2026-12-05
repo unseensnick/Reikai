@@ -49,6 +49,7 @@ import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
 import reikai.presentation.details.DETAILS_ADAPTER_KEY
+import reikai.presentation.details.DetailsChapterTranslation
 import reikai.presentation.details.DetailsViewedSource
 import reikai.presentation.details.EntryDetailsContent
 import reikai.presentation.details.EntryDetailsDialog
@@ -71,6 +72,8 @@ import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
+import reikai.presentation.translate.DeleteTranslationsDialog
+import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.translatesDetails
 
 /**
@@ -191,6 +194,12 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 onExport = { viewModel.showExportDialog(hasEngine) }
                     .takeIf { !LocalNovelSource.isLocal(s.novel.source) },
                 translatesDetails = hasEngine,
+                chapterTranslation = DetailsChapterTranslation(
+                    translates = hasEngine,
+                    translateDownloaded = viewModel::translateDownloaded,
+                    translateSelected = viewModel::translateSelected,
+                    deleteSelected = viewModel::deleteSelectedTranslations,
+                ),
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },
@@ -257,6 +266,17 @@ private fun NovelDetailsDialogs(
 ) {
     val navigator = LocalNavigator.current
     when (val dialog = state.dialog) {
+        is NovelDetailsDialog.TranslateChapters -> TranslateAskDialog(
+            count = dialog.chapters.size,
+            engine = dialog.engine,
+            onConfirm = { viewModel.translateChapters(dialog.chapters, dialog.again) },
+            onDismissRequest = viewModel::dismissDialog,
+        )
+        is NovelDetailsDialog.DeleteTranslations -> DeleteTranslationsDialog(
+            count = dialog.chapters.size,
+            onConfirm = { viewModel.deleteTranslations(dialog.chapters) },
+            onDismissRequest = viewModel::dismissDialog,
+        )
         is NovelDetailsDialog.ChangeCategory -> ChangeCategoryDialog(
             initialSelection = dialog.initialSelection,
             onDismissRequest = viewModel::dismissDialog,

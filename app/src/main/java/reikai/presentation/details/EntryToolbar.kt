@@ -53,6 +53,8 @@ fun EntryToolbar(
     onClickGlossary: (() -> Unit)? = null,
     // The title and description translated, non-null only while an engine is set up.
     onClickTranslateDetails: (() -> Unit)? = null,
+    // Translate downloaded, and in action mode the selected chapters' translation; novel-only.
+    chapterTranslation: DetailsChapterTranslation? = null,
     onClickShare: (() -> Unit)?,
     onClickManageSources: (() -> Unit)?,
     onClickMigrate: (() -> Unit)?,
@@ -158,6 +160,28 @@ fun EntryToolbar(
                                     title = stringResource(MR.strings.action_hide),
                                     icon = MaterialSymbols.RoundedFilled.VisibilityOff,
                                     onClick = onHide,
+                                ),
+                            )
+                        }
+                        chapterTranslation?.let { translation ->
+                            if (translation.translates) {
+                                add(
+                                    AppBar.OverflowAction(
+                                        title = stringResource(MR.strings.translation_translate),
+                                        onClick = { translation.translateSelected(false) },
+                                    ),
+                                )
+                                add(
+                                    AppBar.OverflowAction(
+                                        title = stringResource(MR.strings.action_translate_again),
+                                        onClick = { translation.translateSelected(true) },
+                                    ),
+                                )
+                            }
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_delete_translation),
+                                    onClick = translation.deleteSelected,
                                 ),
                             )
                         }
@@ -302,6 +326,14 @@ fun EntryToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.action_translation),
                                 onClick = onClickGlossary,
+                            ),
+                        )
+                    }
+                    chapterTranslation?.takeIf { it.translates }?.translateDownloaded?.let {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_translate_downloaded),
+                                onClick = it,
                             ),
                         )
                     }

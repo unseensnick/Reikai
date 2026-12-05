@@ -321,6 +321,26 @@
         <item quantity="one">%d chapter could not be translated and is in its original</item>
         <item quantity="other">%d chapters could not be translated and are in their original</item>
     </plurals>
+    <plurals name="translation_queued">
+        <item quantity="one">%d chapter queued for translation</item>
+        <item quantity="other">%d chapters queued for translation</item>
+    </plurals>
+    <plurals name="translation_ask_title">
+        <item quantity="one">Translate %d chapter?</item>
+        <item quantity="other">Translate %d chapters?</item>
+    </plurals>
+    <plurals name="translation_delete_title">
+        <item quantity="one">Delete %d chapter's translation?</item>
+        <item quantity="other">Delete the translations of %d chapters?</item>
+    </plurals>
+    <plurals name="translation_library_downloaded">
+        <item quantity="one">%d downloaded chapter</item>
+        <item quantity="other">%d downloaded chapters</item>
+    </plurals>
+    <plurals name="translation_library_all">
+        <item quantity="one">Include chapters not downloaded (%d more)</item>
+        <item quantity="other">Include chapters not downloaded (%d more)</item>
+    </plurals>
     <plurals name="translation_models_downloaded">
         <item quantity="one">%d language on this device</item>
         <item quantity="other">%d languages on this device</item>

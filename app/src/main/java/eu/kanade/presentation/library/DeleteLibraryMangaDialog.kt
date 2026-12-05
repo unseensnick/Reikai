@@ -23,8 +23,10 @@ fun DeleteLibraryMangaDialog(
     // RK: total grouped sources behind the selection when it contains a merged cover (else 0). When
     //     set, an opt-in checkbox widens the removal from the primary to all N grouped sources.
     groupedSourceCount: Int = 0,
+    // RK: offers deleting the translations of a selection that holds novels
+    offersTranslations: Boolean = false,
     onDismissRequest: () -> Unit,
-    onConfirm: (Boolean, Boolean, Boolean) -> Unit,
+    onConfirm: (Boolean, Boolean, Boolean, Boolean) -> Unit, // RK: the fourth deletes translations
 ) {
     var list by remember {
         mutableStateOf(
@@ -33,6 +35,7 @@ fun DeleteLibraryMangaDialog(
                 if (!containsLocalManga) {
                     add(CheckboxState.State.None(MR.strings.downloaded_chapters))
                 }
+                if (offersTranslations) add(CheckboxState.State.None(MR.strings.translated_chapters)) // RK
             },
         )
     }
@@ -53,8 +56,10 @@ fun DeleteLibraryMangaDialog(
                     onDismissRequest()
                     onConfirm(
                         list[0].isChecked,
-                        list.getOrElse(1) { CheckboxState.State.None(0) }.isChecked,
+                        // RK: by label, since a local selection drops the downloads row and Translated chapters may follow
+                        list.any { it.value == MR.strings.downloaded_chapters && it.isChecked },
                         grouped.removesGrouped, // RK: remove every grouped source too
+                        list.any { it.value == MR.strings.translated_chapters && it.isChecked }, // RK
                     )
                 },
             ) {
