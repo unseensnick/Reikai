@@ -39,6 +39,14 @@ class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
         return epoch
     }
 
+    override suspend fun setPrompt(novelId: Long, promptId: String?) {
+        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(promptId = promptId)
+    }
+
+    override suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
+        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(learnNames = learn)
+    }
+
     override suspend fun settingsOf(novelIds: Collection<Long>) = stored.filterKeys { it in novelIds }
 
     override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {

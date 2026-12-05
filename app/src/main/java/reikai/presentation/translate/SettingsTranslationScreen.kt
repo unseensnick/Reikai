@@ -29,6 +29,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import reikai.domain.translate.TranslationPreferences
@@ -185,6 +186,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         val preset = AiPreset.entries.firstOrNull { it.name == presetName } ?: AiPreset.OPENAI
         val baseUrl by prefs.aiBaseUrl().collectAsState()
         val model by prefs.aiModel().collectAsState()
+        val prompts by prefs.prompts().collectAsState()
+        val navigator = LocalNavigator.current
         return listOfNotNull(
             Preference.PreferenceItem.ListPreference(
                 preference = prefs.aiPreset(),
@@ -201,6 +204,17 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.aiModel(),
                 title = stringResource(MR.strings.pref_translation_model),
                 subtitle = model.ifBlank { defaultOf(preset.model) }.escaped(),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.promptId(),
+                // A rewrite prompt is never the global one, so no global setting polishes every novel
+                entries = prompts.filterNot { it.rewrite }.associate { it.id to it.name },
+                title = stringResource(MR.strings.pref_translation_prompt),
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.pref_translation_prompts),
+                subtitle = stringResource(MR.strings.pref_translation_prompts_summary),
+                onClick = { navigator.push(PromptListRoute) },
             ),
         )
     }

@@ -52,6 +52,12 @@ interface NovelTranslationSettingsRepository {
 
     suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings>
 
+    /** The novel's own prompt, null to use the global one. */
+    suspend fun setPrompt(novelId: Long, promptId: String?)
+
+    /** Whether an AI engine learns names from the novel, null to follow the default (on). */
+    suspend fun setLearnNames(novelId: Long, learn: Boolean?)
+
     /** Fills what [novelId] has not set from [settings], as a restore does. */
     suspend fun restore(novelId: Long, settings: NovelTranslationSettings)
 }

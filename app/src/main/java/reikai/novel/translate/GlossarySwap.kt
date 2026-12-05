@@ -53,6 +53,14 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
             return GlossarySwap(out.toString(), counts)
         }
 
+        /**
+         * The terms a batch's [texts] hold, as an AI engine's prompt lists them: a particle or an inflection attached
+         * to a name defeats the swap, and only what occurs is listed, to keep the prompt short.
+         */
+        fun listed(texts: List<String>, terms: List<GlossaryTerm>): List<Pair<String, String>> =
+            terms.filter { term -> term.source.length >= 2 && texts.any { term.source in it } }
+                .map { it.source to it.target }
+
         /** The user's own terms [unit] holds, as the part of its cache key a glossary change misses by. */
         fun keyPart(unit: String, terms: List<GlossaryTerm>): String =
             terms.filter { it.isUsers && it.source in unit }

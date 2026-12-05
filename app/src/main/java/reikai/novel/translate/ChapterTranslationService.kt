@@ -19,6 +19,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.local.LocalNovelSource
@@ -49,7 +50,8 @@ class ChapterTranslationService(
     private val chapterLanguage: ChapterLanguage,
 ) : NovelChapterTranslation {
 
-    private val retranslated = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    // A novel's own translation settings changed, which the open reader redraws for
+    private val novelChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     override val changes: Flow<Unit> = merge(
         preferences.translateNovels().changes().drop(1).map {},
@@ -58,9 +60,11 @@ class ChapterTranslationService(
         preferences.aiModel().changes().drop(1).map {},
         preferences.aiPreset().changes().drop(1).map {},
         preferences.aiBaseUrl().changes().drop(1).map {},
+        preferences.prompts().changes().drop(1).map {},
+        preferences.promptId().changes().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
-        retranslated,
+        novelChanged,
     )
 
     /**
@@ -69,7 +73,18 @@ class ChapterTranslationService(
      */
     suspend fun retranslate(novelId: Long) {
         settings.renewEpoch(novelId)
-        retranslated.tryEmit(Unit)
+        novelChanged.tryEmit(Unit)
+    }
+
+    /** [novelId]'s own prompt, null for the global one. */
+    suspend fun setPrompt(novelId: Long, promptId: String?) {
+        settings.setPrompt(novelId, promptId)
+        novelChanged.tryEmit(Unit)
+    }
+
+    suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
+        settings.setLearnNames(novelId, learn)
+        novelChanged.tryEmit(Unit)
     }
 
     /** The global settings a queued chapter compares against before each chunk. */
@@ -91,10 +106,11 @@ class ChapterTranslationService(
         }
         val result = translator.translate(plan.spec, TranslationCaller(mayTranslate, wanted))
         val status = when (result) {
-            is ChapterTranslationResult.Translated -> TranslationStatus.Translated(
-                plan.spec.engine.name,
-                plan.spec.from,
-            )
+            is ChapterTranslationResult.Translated -> if (plan.rewrite) {
+                TranslationStatus.Polished(plan.spec.engine.name)
+            } else {
+                TranslationStatus.Translated(plan.spec.engine.name, plan.spec.from)
+            }
             is ChapterTranslationResult.Original -> TranslationStatus.Original(
                 when (result.reason) {
                     ChapterTranslationResult.Reason.STOPPED -> TranslationStatus.Reason.STOPPED
@@ -115,13 +131,14 @@ class ChapterTranslationService(
     sealed interface Planned {
         data class Skip(val status: TranslationStatus) : Planned
 
-        class Job(val spec: ChapterJobSpec, val segments: TranslationSegments) : Planned
+        class Job(val spec: ChapterJobSpec, val segments: TranslationSegments, val rewrite: Boolean = false) : Planned
     }
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         // The novel's own switch over the global one, shared by a merged series' members
-        val wanted = NovelTranslation.ofFlags(novel.viewerFlags) ?: preferences.translateNovels().get()
+        val own = NovelTranslation.ofFlags(novel.viewerFlags)
+        val wanted = own ?: preferences.translateNovels().get()
         if (!wanted) return Planned.Skip(TranslationStatus.Off)
         val engine =
             engines.selected() ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
@@ -134,7 +151,10 @@ class ChapterTranslationService(
         // A source of several languages is read for its own, where the build can; otherwise the engine finds it
         val from = if (declared != AUTO) declared else identified(html) ?: AUTO
         val to = targetLanguage()
-        if (sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
+        val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
+        val prompt = if (engine.takesPrompt) prompt(novelSettings?.promptId, ownOn = own == true) else null
+        val rewrite = prompt?.rewrite == true
+        if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
         when (engine.readiness(from, to)) {
             Readiness.READY -> Unit
             Readiness.DOWNLOADING -> return Planned.Skip(
@@ -154,9 +174,23 @@ class ChapterTranslationService(
             to = to,
             epoch = settings.epoch(novel.id),
             terms = glossary.terms(StoredType.NOVELS, novel.id),
+            prompt = prompt?.text,
+            learnNames = engine.takesPrompt && novelSettings?.learnNames != false,
             chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
         )
-        return Planned.Job(spec, segments)
+        return Planned.Job(spec, segments, rewrite)
+    }
+
+    /**
+     * The prompt an AI engine is sent: the novel's own where it has one, else the global one. A rewrite prompt is the
+     * novel's only while its own switch is on, so following the global switch never sends a novel to be polished.
+     */
+    private fun prompt(ownId: String?, ownOn: Boolean): TranslationPrompt {
+        val prompts = preferences.prompts().get()
+        val global = prompts.firstOrNull { it.id == preferences.promptId().get() && !it.rewrite }
+            ?: prompts.first { it.id == TranslationPrompt.TRANSLATE }
+        val ownPrompt = prompts.firstOrNull { it.id == ownId } ?: return global
+        return if (!ownPrompt.rewrite || ownOn) ownPrompt else global
     }
 
     private suspend fun identified(html: String): String? =

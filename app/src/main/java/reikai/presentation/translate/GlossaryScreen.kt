@@ -16,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import mihon.icons.materialsymbols.rounded.LockOpen
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.GlossaryTerm
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 
@@ -56,8 +58,12 @@ fun GlossaryScreen(entry: EntryId) {
     val terms by model.terms.collectAsState()
     val groups by model.groups.collectAsState()
     val query by model.query.collectAsState()
+    val own by model.own.collectAsState()
     Surface(Modifier.fillMaxSize()) {
         GlossaryContent(
+            header = {
+                own?.let { OwnTranslationSection(it, onPrompt = model::setPrompt, onLearnNames = model::setLearnNames) }
+            },
             loaded = terms != null,
             isEmpty = terms.isNullOrEmpty(),
             groups = groups,
@@ -85,13 +91,15 @@ fun GlossaryContent(
     /** Null where the entry has no epoch to renew. */
     onRetranslate: (() -> Unit)?,
     onClose: () -> Unit,
+    /** The novel's own translation settings, above its glossary. */
+    header: @Composable () -> Unit = {},
 ) {
     // The term being edited; a new one is an empty term, null with no dialog open
     var editing by remember { mutableStateOf<Pair<GlossaryTerm?, GlossaryTerm>?>(null) }
     var confirmingRetranslate by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         AppBar(
-            title = stringResource(MR.strings.action_glossary),
+            title = stringResource(MR.strings.action_translation),
             navigateUp = onClose,
             actions = {
                 IconButton(onClick = { editing = null to GlossaryTerm("", "") }) {
@@ -109,6 +117,7 @@ fun GlossaryContent(
                 }
             },
         )
+        header()
         when {
             !loaded -> Unit
             isEmpty -> EmptyScreen(MR.strings.glossary_none)
@@ -285,4 +294,69 @@ private fun GlossaryTermDialog(
             ) { Text(stringResource(MR.strings.action_save)) }
         },
     )
+}
+
+@Composable
+private fun OwnTranslationSection(
+    own: OwnTranslation,
+    onPrompt: (String?) -> Unit,
+    onLearnNames: (Boolean) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    val defaultLabel = stringResource(MR.strings.translation_prompt_default, own.globalPrompt)
+    Text(
+        stringResource(MR.strings.translation_for_novel),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+    Row(
+        Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(MR.strings.pref_translation_prompt), modifier = Modifier.weight(1f))
+        Text(
+            own.prompts.firstOrNull { it.id == own.promptId }?.name ?: defaultLabel,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable {
+            onLearnNames(!own.learnNames)
+        }.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(MR.strings.translation_learn_names))
+            Text(
+                stringResource(MR.strings.translation_learn_names_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = own.learnNames, onCheckedChange = null)
+    }
+    if (picking) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text(stringResource(MR.strings.pref_translation_prompt)) },
+            text = {
+                Column {
+                    (listOf(null to defaultLabel) + own.prompts.map { it.id to it.name }).forEach { (id, name) ->
+                        RadioItem(
+                            label = name,
+                            selected = id == own.promptId,
+                            onClick = {
+                                onPrompt(id)
+                                picking = false
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { picking = false }) { Text(stringResource(MR.strings.action_close)) }
+            },
+        )
+    }
 }

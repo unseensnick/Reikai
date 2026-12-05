@@ -45,6 +45,8 @@ fun ReaderTranslationLine(
             Locale.forLanguageTag(status.from).getDisplayLanguage(Locale.getDefault()).ifBlank { status.from },
             status.engine,
         ) to (MR.strings.translation_show_original to onShowOriginal)
+        is TranslationStatus.Polished -> stringResource(MR.strings.translation_line_polished, status.engine) to
+            (MR.strings.translation_show_original to onShowOriginal)
         TranslationStatus.Off ->
             // Only a novel set to show its original says so, so it can be translated again from here
             if (ownTranslation == false) {

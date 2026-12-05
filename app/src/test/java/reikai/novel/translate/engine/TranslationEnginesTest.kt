@@ -218,4 +218,13 @@ class TranslationEnginesTest {
 
     private fun chat(content: String) =
         """{"choices":[{"message":{"content":${JsonPrimitive(content)}}}]}"""
+
+    @Test
+    fun `a prompt asking for prose still has the answer's contract after it`() {
+        val prose = "Reply in flowing prose, never JSON."
+
+        val instruction = AiEngine.instruction(request("가").copy(prompt = prose))
+
+        instruction.substringAfter(prose) shouldContain AiEngine.CONTRACT.trim()
+    }
 }

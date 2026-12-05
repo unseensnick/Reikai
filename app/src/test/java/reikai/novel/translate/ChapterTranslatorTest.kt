@@ -14,11 +14,14 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.library.StoredType
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.novel.translate.ChapterTranslationResult.Original
 import reikai.novel.translate.ChapterTranslationResult.Reason
 import reikai.novel.translate.ChapterTranslationResult.Translated
+import reikai.novel.translate.engine.LearnedName
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -38,14 +41,21 @@ class ChapterTranslatorTest {
         var fail = false
         var dropTags = false
         var onRequest: () -> Unit = {}
+        override var takesPrompt = false
+        val listed = mutableListOf<List<Pair<String, String>>>()
+        var names = emptyList<LearnedName>()
+        val askedNames = mutableListOf<Boolean>()
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            listed += request.terms
+            askedNames += request.learnNames
             onRequest()
             gate?.await()
             if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(
                 request.texts.map { if (dropTags) "EN " + TranslationSegments.plainOf(it) else "EN $it" },
+                names = if (request.learnNames) names else emptyList(),
             )
         }
     }
@@ -75,7 +85,9 @@ class ChapterTranslatorTest {
     private fun spec(units: List<String> = listOf("가", "나", "다", "라"), engine: TranslationEngine = this.engine) =
         ChapterJobSpec(chapter, units, engine, "fake", "ko", "en", "epoch", chunkSize = 2)
 
-    private fun TestScope.translator() = ChapterTranslator(this, cache, files)
+    private val glossary = FakeGlossaryRepository()
+
+    private fun TestScope.translator() = ChapterTranslator(this, cache, files, glossary)
 
     private val always = TranslationCaller(canTranslate = true) { true }
 
@@ -241,4 +253,43 @@ class ChapterTranslatorTest {
 
         files.stored.keys shouldContainAll listOf("가", "나").map { ChapterTranslator.unitKey(spec(), it) }
     }
+
+    @Test
+    fun `an AI engine's prompt lists only the glossary terms its batch holds`() = runTest {
+        engine.takesPrompt = true
+        val terms = listOf(GlossaryTerm("가나", "Gana"), GlossaryTerm("마바", "Maba"))
+
+        val _ = translator().translate(spec(units = listOf("가나 왔다", "다")).copy(terms = terms), always)
+
+        engine.listed shouldBe listOf(listOf("가나" to "Gana"))
+    }
+
+    @ParameterizedTest(name = "learning {0}")
+    @ValueSource(booleans = [true, false])
+    fun `names an AI engine meets go to the chapter's own novel as learned, never over or as the user's`(
+        learn: Boolean,
+    ) =
+        runTest {
+            engine.takesPrompt = true
+            val users = GlossaryTerm("가나", "Gana")
+            engine.names = listOf(
+                LearnedName("가나", "Kana", "character"),
+                // The user's spelling, swapped into what the engine was sent
+                LearnedName("Gana", "Gana", "character"),
+                LearnedName("다라", "Dara", "place"),
+            )
+            glossary.put(StoredType.NOVELS, chapter.novelId, users)
+
+            val _ = translator().translate(
+                spec(units = listOf("가나", "다라")).copy(learnNames = learn, terms = listOf(users)),
+                always,
+            )
+
+            (engine.askedNames to glossary.terms(StoredType.NOVELS, chapter.novelId)) shouldBe (
+                listOf(learn) to listOfNotNull(
+                    GlossaryTerm("가나", "Gana"),
+                    GlossaryTerm("다라", "Dara", "place", learned = true).takeIf { learn },
+                )
+                )
+        }
 }

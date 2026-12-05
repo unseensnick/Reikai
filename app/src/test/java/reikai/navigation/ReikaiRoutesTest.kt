@@ -114,6 +114,7 @@ import reikai.presentation.track.EntryTrackerRemoveRoute
 import reikai.presentation.track.EntryTrackerSearchRoute
 import reikai.presentation.track.trackSheetEntries
 import reikai.presentation.translate.GlossaryRoute
+import reikai.presentation.translate.PromptListRoute
 import reikai.presentation.translate.SettingsTranslationScreen
 import java.io.File
 
@@ -162,6 +163,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             EntryTrackSheetRoute(EntryId.Manga(1L)) to DrawnBy.MAIN,
             CharacterSheetRoute(EntryId.Novel(1L)) to DrawnBy.MAIN,
             GlossaryRoute(EntryId.Novel(1L)) to DrawnBy.MAIN,
+            PromptListRoute to DrawnBy.MAIN,
             NovelSourcePreferencesRoute("plugin") to DrawnBy.MAIN,
             AboutScreen to DrawnBy.MAIN,
             SettingsEhScreen to DrawnBy.MAIN,

@@ -12,6 +12,9 @@ sealed interface TranslationStatus {
 
     data class Translated(val engine: String, val from: String) : TranslationStatus
 
+    /** Rewritten in its own language by a rewrite prompt, as a machine translation is polished. */
+    data class Polished(val engine: String) : TranslationStatus
+
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. */
     data class Original(val reason: Reason) : TranslationStatus
 

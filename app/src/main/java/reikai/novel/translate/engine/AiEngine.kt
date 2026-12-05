@@ -15,6 +15,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import java.util.Locale
 
 /** A provider of the OpenAI chat API: where it answers, the model it defaults to, and whether it wants a key. */
@@ -40,6 +41,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     override val name get() = if (preset == AiPreset.CUSTOM) model else preset.label
     override val requiresApiKey get() = preset.needsKey
     override val tags = TagHandling.AS_WRITTEN
+    override val takesPrompt = true
     override val maxBatchCount = 40
     override val maxBatchChars = 6_000
 
@@ -77,14 +79,6 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     companion object {
         const val ID = 2L
 
-        /** Translate, from Tsundoku's default prompt; `{SOURCE_LANG}` and `{TARGET_LANG}` are filled in. */
-        const val DEFAULT_PROMPT = """You are a professional translator specializing in novel/fiction translation. Translate the following text from {SOURCE_LANG} to {TARGET_LANG}.
-Rules:
-- Maintain the author's writing style and tone
-- Keep character names consistent
-- Do not summarize, merge, or split the text
-- Do not add explanations or notes"""
-
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
@@ -101,7 +95,7 @@ Also add "names" to the object: the proper names the strings contain (characters
 
         fun instruction(request: TranslationRequest): String = buildString {
             append(
-                (request.prompt ?: DEFAULT_PROMPT)
+                (request.prompt ?: TranslationPrompt.TRANSLATE_TEXT)
                     .replace("{SOURCE_LANG}", languageName(request.from))
                     .replace("{TARGET_LANG}", languageName(request.to))
                     .replace("{TEXT}", ""),

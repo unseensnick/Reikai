@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.library.StoredType
+import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.novel.translate.engine.TagHandling
@@ -55,6 +57,8 @@ data class ChapterJobSpec(
     val epoch: String,
     val terms: List<GlossaryTerm> = emptyList(),
     val prompt: String? = null,
+    /** Whether the engine is asked for the names it meets, which go to [chapter]'s own novel's glossary. */
+    val learnNames: Boolean = false,
     val chunkSize: Int = DEFAULT_CHUNK,
 ) {
     internal val jobKey = listOf(chapter.chapterId, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
@@ -93,6 +97,7 @@ class ChapterTranslator(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val cache: TranslationCacheRepository,
     private val files: TranslationFiles,
+    private val glossary: GlossaryRepository,
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
@@ -233,9 +238,29 @@ class ChapterTranslator(
         private suspend fun request(texts: List<String>): List<String>? {
             if (texts.isEmpty()) return emptyList()
             val swaps = texts.map { GlossarySwap.of(it, spec.terms, spaced) }
+            val prompted = spec.engine.takesPrompt
             val result = spec.engine.translate(
-                TranslationRequest(swaps.map { it.text }, spec.from, spec.to, context, spec.prompt),
+                TranslationRequest(
+                    texts = swaps.map { it.text },
+                    from = spec.from,
+                    to = spec.to,
+                    context = context,
+                    prompt = spec.prompt,
+                    terms = if (prompted) GlossarySwap.listed(texts, spec.terms) else emptyList(),
+                    learnNames = prompted && spec.learnNames,
+                ),
             )
+            // A spelling the glossary swapped in comes back as a name of its own, which would shadow the entry
+            val names = (result as? TranslationResult.Success)?.names.orEmpty()
+                .filter { name -> spec.terms.none { it.target == name.source } }
+            if (spec.learnNames && names.isNotEmpty()) {
+                // Insert-if-absent, so a user's own entry and an earlier learned one are never changed
+                glossary.learn(
+                    StoredType.NOVELS,
+                    spec.chapter.novelId,
+                    names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) },
+                )
+            }
             if (result is TranslationResult.Error) {
                 // The reader shows only that it failed, so the engine's reason goes to the log
                 logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code}): ${result.message}" }

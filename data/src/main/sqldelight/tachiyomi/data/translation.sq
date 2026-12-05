@@ -130,6 +130,12 @@ SELECT prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel
 ensureNovelSettings:
 INSERT OR IGNORE INTO novel_translation_settings(novel_id) VALUES (:novelId);
 
+setNovelPrompt:
+UPDATE novel_translation_settings SET prompt_id = :promptId WHERE novel_id = :novelId;
+
+setNovelLearnNames:
+UPDATE novel_translation_settings SET learn_names = :learnNames WHERE novel_id = :novelId;
+
 setNovelEpoch:
 UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId;
 

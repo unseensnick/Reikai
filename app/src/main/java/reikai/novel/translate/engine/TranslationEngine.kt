@@ -24,6 +24,9 @@ interface TranslationEngine {
     val cacheKey: String get() = id.toString()
 
     fun isConfigured(): Boolean = true
+
+    /** Reads a user's prompt, the glossary listed in it, and can name what it met: the AI engines. */
+    val takesPrompt: Boolean get() = false
 }
 
 enum class Readiness {

@@ -17,6 +17,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.TranslationStatus.Reason
 import reikai.novel.translate.engine.EngineSelection
@@ -39,12 +40,15 @@ class ChapterTranslationServiceTest {
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
+        val prompts = mutableListOf<String?>()
+        override var takesPrompt = true
         var stop: () -> Unit = {}
         var ready = Readiness.READY
         override suspend fun readiness(from: String, to: String) = ready
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            prompts += request.prompt
             stop()
             return TranslationResult.Success(request.texts.map { "EN $it" })
         }
@@ -72,6 +76,7 @@ class ChapterTranslationServiceTest {
     private var selected: TranslationEngine? = engine
     private var identifiedAs: String? = null
     private val settings = FakeNovelTranslationSettings()
+    private val glossary = FakeGlossaryRepository()
 
     private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
@@ -85,12 +90,12 @@ class ChapterTranslationServiceTest {
         object : EngineSelection {
             override fun selected() = selected
         },
-        ChapterTranslator(this, cache, Folder()),
+        ChapterTranslator(this, cache, Folder(), glossary),
         mockk { coEvery { getById(1) } answers { novel } },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         settings,
-        FakeGlossaryRepository(),
+        glossary,
         { identifiedAs },
     )
 
@@ -226,5 +231,49 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         engine.requests.size shouldBe 2
+    }
+
+    @Test
+    fun `an edited prompt sends a stored chapter to the engine again`() = runTest {
+        val _ = translate()
+
+        preferences.prompts().set(
+            preferences.prompts().get().map {
+                if (it.id ==
+                    TranslationPrompt.TRANSLATE
+                ) {
+                    it.copy(text = "Be terse.")
+                } else {
+                    it
+                }
+            },
+        )
+        val _ = translate()
+
+        engine.prompts shouldBe listOf(TranslationPrompt.TRANSLATE_TEXT, "Be terse.")
+    }
+
+    @Test
+    fun `an engine that reads no prompt is sent none`() = runTest {
+        engine.takesPrompt = false
+
+        val _ = translate()
+
+        engine.prompts shouldBe listOf(null)
+    }
+
+    @ParameterizedTest(name = "own switch {0}: polished {1}")
+    @CsvSource("true, true", ", false")
+    fun `a rewrite prompt polishes a novel in the target language only while its own switch is on`(
+        own: Boolean?,
+        polished: Boolean,
+    ) = runTest {
+        sourceLanguage = "en"
+        novel = novel.copy(viewerFlags = NovelTranslation.flagOf(own))
+        settings.setPrompt(novel.id, TranslationPrompt.POLISH)
+
+        val status = translate().status
+
+        (status == TranslationStatus.Polished("Engine")) shouldBe polished
     }
 }

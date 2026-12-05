@@ -298,7 +298,7 @@ fun EntryToolbar(
                     if (onClickGlossary != null) {
                         add(
                             AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_glossary),
+                                title = stringResource(MR.strings.action_translation),
                                 onClick = onClickGlossary,
                             ),
                         )

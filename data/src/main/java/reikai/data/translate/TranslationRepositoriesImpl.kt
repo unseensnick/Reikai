@@ -139,6 +139,16 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
         epoch
     }
 
+    override suspend fun setPrompt(novelId: Long, promptId: String?) = database.transaction {
+        queries.ensureNovelSettings(novelId)
+        queries.setNovelPrompt(promptId, novelId)
+    }
+
+    override suspend fun setLearnNames(novelId: Long, learn: Boolean?) = database.transaction {
+        queries.ensureNovelSettings(novelId)
+        queries.setNovelLearnNames(learn?.let { if (it) 1L else 0L }, novelId)
+    }
+
     override suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings> {
         if (novelIds.isEmpty()) return emptyMap()
         return queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch ->

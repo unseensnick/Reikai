@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
@@ -91,7 +92,9 @@ class TranslationQueueTest {
     private var jobStarts = 0
 
     private fun queue(scope: CoroutineScope) =
-        TranslationQueue(ChapterTranslator(scope, cache, Folder()), specs, saved, paused) { jobStarts++ }
+        TranslationQueue(ChapterTranslator(scope, cache, Folder(), FakeGlossaryRepository()), specs, saved, paused) {
+            jobStarts++
+        }
 
     private fun TestScope.queue() = queue(this)
 

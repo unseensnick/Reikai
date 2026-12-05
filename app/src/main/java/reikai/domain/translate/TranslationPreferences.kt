@@ -59,6 +59,17 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Blank means the preset's own default model. */
     fun aiModel() = preferenceStore.getString("translation_ai_model", "")
 
+    /** The saved prompts for an AI engine, the two built in until the user changes the list. */
+    fun prompts() = preferenceStore.getObjectFromString(
+        "translation_prompts",
+        TranslationPrompt.BUILT_IN,
+        TranslationPrompt::encode,
+        TranslationPrompt::decode,
+    )
+
+    /** The prompt a novel with none of its own uses; never a rewrite prompt. */
+    fun promptId() = preferenceStore.getString("translation_prompt_id", TranslationPrompt.TRANSLATE)
+
     companion object {
         const val NO_ENGINE = -1L
         const val MLKIT_ENGINE = 100L
