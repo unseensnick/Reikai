@@ -28,6 +28,9 @@ enum class AiPreset(val label: String, val baseUrl: String, val model: String, v
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true),
     GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", true),
 
+    // Its router takes a token; it offers too many models for one default, so one is picked from its list
+    HUGGINGFACE("Hugging Face", "https://router.huggingface.co/v1", "", true),
+
     /** Any other server speaking the same API, such as LM Studio: its address and model are the user's. */
     CUSTOM("Other", "", "", false),
 }
