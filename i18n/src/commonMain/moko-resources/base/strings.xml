@@ -2281,4 +2281,19 @@
     <string name="pref_clear_translations_summary">Every saved translation, storage folder copies included</string>
     <string name="clear_translations_confirm">Delete every saved translation? An engine that charges will charge again to redo them.</string>
     <string name="translations_cleared">Translations cleared</string>
+    <string name="action_glossary">Glossary</string>
+    <string name="glossary_none">No terms yet. Add a name to keep it spelled one way in every chapter.</string>
+    <string name="glossary_search">Search either spelling</string>
+    <string name="glossary_kind_none">No kind</string>
+    <string name="glossary_learned_from">%1$s, learned</string>
+    <string name="glossary_lock">Keep this spelling</string>
+    <string name="glossary_unlock">Unlock this spelling</string>
+    <string name="glossary_add">Add term</string>
+    <string name="glossary_edit">Edit term</string>
+    <string name="glossary_source">In the source</string>
+    <string name="glossary_target">Spelled as</string>
+    <string name="glossary_kind">Kind</string>
+    <string name="glossary_kind_hint">Character, place, family</string>
+    <string name="action_retranslate_novel">Retranslate this novel</string>
+    <string name="retranslate_novel_confirm">Each chapter is translated again as you open it, with the glossary as it is now. An engine that charges will charge again.</string>
 </resources>

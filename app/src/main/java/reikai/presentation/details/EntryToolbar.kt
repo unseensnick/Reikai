@@ -49,6 +49,8 @@ fun EntryToolbar(
     onClickEditCategory: (() -> Unit)?,
     onClickEditNotes: () -> Unit,
     onClickCharacters: () -> Unit,
+    // The translation glossary, non-null only where an entry's text translates.
+    onClickGlossary: (() -> Unit)? = null,
     onClickShare: (() -> Unit)?,
     onClickManageSources: (() -> Unit)?,
     onClickMigrate: (() -> Unit)?,
@@ -293,6 +295,14 @@ fun EntryToolbar(
                             onClick = onClickCharacters,
                         ),
                     )
+                    if (onClickGlossary != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_glossary),
+                                onClick = onClickGlossary,
+                            ),
+                        )
+                    }
                     if (onClickShare != null) {
                         add(
                             AppBar.OverflowAction(

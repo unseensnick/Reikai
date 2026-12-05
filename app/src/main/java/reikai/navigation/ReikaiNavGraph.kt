@@ -88,6 +88,8 @@ import reikai.presentation.stats.details.StatsSeriesRoute
 import reikai.presentation.stats.details.StatsSeriesScreen
 import reikai.presentation.track.EntryTrackSheet
 import reikai.presentation.track.EntryTrackSheetRoute
+import reikai.presentation.translate.GlossaryRoute
+import reikai.presentation.translate.GlossaryScreen
 import reikai.presentation.translate.SettingsTranslationScreen
 
 /**
@@ -128,6 +130,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
 
     entry<BatchAddRoute> { BatchAddScreen() }
     entry<CharacterSheetRoute> { CharacterSheetScreen(it.entry) }
+    entry<GlossaryRoute> { GlossaryScreen(it.entry) }
     entry<CustomThemeColorRoute> { CustomThemeColorScreen() }
     entry<EntryGlobalSearchRoute> {
         EntryGlobalSearchScreen(it.searchQuery, it.extensionFilter, it.scopedContentType, it.sourceFilter)

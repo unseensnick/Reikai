@@ -640,6 +640,7 @@ private fun EntryDetailsToolbar(
         onClickEditInfo = { behavior.showEditInfoDialog() }.takeIf { state.details.favorite },
         onClickEditNotes = nav.shared.onEditNotes,
         onClickCharacters = nav.shared.onOpenCharacters,
+        onClickGlossary = nav.shared.onOpenGlossary,
         onClickShare = web.share,
         onClickManageSources = { behavior.showManageSourcesDialog() }.takeIf { state.isMerged },
         onClickMigrate = nav.shared.onMigrate,

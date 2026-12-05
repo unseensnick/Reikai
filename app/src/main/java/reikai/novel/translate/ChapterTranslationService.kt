@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -48,6 +49,8 @@ class ChapterTranslationService(
     private val chapterLanguage: ChapterLanguage,
 ) : NovelChapterTranslation {
 
+    private val retranslated = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     override val changes: Flow<Unit> = merge(
         preferences.translateNovels().changes().drop(1).map {},
         preferences.engineId().changes().drop(1).map {},
@@ -57,7 +60,17 @@ class ChapterTranslationService(
         preferences.aiBaseUrl().changes().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
+        retranslated,
     )
+
+    /**
+     * Gives [novelId] a new epoch, so each of its chapters misses its stored units and is translated again as it is
+     * opened or queued; the open reader redraws through [changes].
+     */
+    suspend fun retranslate(novelId: Long) {
+        settings.renewEpoch(novelId)
+        retranslated.tryEmit(Unit)
+    }
 
     /** The global settings a queued chapter compares against before each chunk. */
     fun settingsNow(): String = listOf(

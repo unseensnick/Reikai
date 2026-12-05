@@ -71,6 +71,7 @@ class ChapterTranslationServiceTest {
     private var sourceLanguage = "ko"
     private var selected: TranslationEngine? = engine
     private var identifiedAs: String? = null
+    private val settings = FakeNovelTranslationSettings()
 
     private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
@@ -88,7 +89,7 @@ class ChapterTranslationServiceTest {
         mockk { coEvery { getById(1) } answers { novel } },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
-        FakeNovelTranslationSettings(),
+        settings,
         FakeGlossaryRepository(),
         { identifiedAs },
     )
@@ -215,5 +216,15 @@ class ChapterTranslationServiceTest {
         novel = novel.copy(viewerFlags = NovelTranslation.flagOf(own))
 
         (translate().status is TranslationStatus.Translated) shouldBe translates
+    }
+
+    @Test
+    fun `Retranslate sends a novel's stored chapter to the engine again`() = runTest {
+        val _ = translate()
+
+        service().retranslate(novel.id)
+        val _ = translate()
+
+        engine.requests.size shouldBe 2
     }
 }
