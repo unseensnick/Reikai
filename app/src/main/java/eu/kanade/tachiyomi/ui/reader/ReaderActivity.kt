@@ -343,6 +343,7 @@ class ReaderActivity : BaseActivity() {
                 appGraph.novelFontManager,
                 appGraph.novelImageRequests,
                 applicationContext.chapterTitleWords(),
+                appGraph.translationPreferences,
             )
         }
     }
@@ -1233,9 +1234,12 @@ class ReaderActivity : BaseActivity() {
                 {
                     val status by text.translation.collectAsState(TranslationStatus.Off)
                     val own by text.ownTranslation.collectAsState(null)
+                    val target by text.targetLanguage.collectAsState("")
                     ReaderTranslationLine(
                         status = status,
                         ownTranslation = own,
+                        targetLanguage = target,
+                        onPickLanguage = text::setTargetLanguage,
                         onShowOriginal = { text.setTranslation(false) },
                         onTranslate = { text.setTranslation(true) },
                         onRetry = text::retryTranslation,

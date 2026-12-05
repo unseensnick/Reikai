@@ -26,6 +26,7 @@ class ReaderFlashTest {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     ).flash
 
     /** Every field of [ReaderFlash], with a value neither reader stores by default. */

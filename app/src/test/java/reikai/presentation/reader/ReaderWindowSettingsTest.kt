@@ -28,6 +28,7 @@ class ReaderWindowSettingsTest {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     )
 
     enum class Setting(val of: (ReaderProvider) -> Preference<Boolean>) {

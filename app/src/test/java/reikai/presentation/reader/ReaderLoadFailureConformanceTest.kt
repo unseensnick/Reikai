@@ -185,6 +185,7 @@ class NovelLoadFailureProbe : ReaderLoadFailureProbe {
             fontManager = mockk(),
             imageRequests = mockk(),
             titleWords = EnglishChapterTitleWords,
+            translationPreferences = mockk(),
         )
 
     override suspend fun failedLoad(scope: TestScope, chapterOnScreen: Boolean): ReaderLoadState =

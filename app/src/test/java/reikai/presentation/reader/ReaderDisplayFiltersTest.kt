@@ -29,6 +29,7 @@ class ReaderDisplayFiltersTest {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     ).displayFilters
 
     /** Every field of [ReaderDisplayFilters], with a value neither reader stores by default. */

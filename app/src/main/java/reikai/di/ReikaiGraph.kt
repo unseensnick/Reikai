@@ -66,6 +66,7 @@ import reikai.presentation.recents.MangaRecentsAdapter
 import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
+import reikai.translate.mlkit.MlKitTranslator
 import reikai.util.LauncherIconState
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -108,6 +109,7 @@ interface ReikaiGraph {
     val translationEngines: TranslationEngines
     val translationCache: TranslationCacheRepository
     val translationFiles: TranslationFiles
+    val mlKitTranslator: MlKitTranslator
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by

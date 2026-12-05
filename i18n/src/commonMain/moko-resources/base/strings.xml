@@ -2282,6 +2282,11 @@
     <string name="clear_translations_confirm">Delete every saved translation? An engine that charges will charge again to redo them.</string>
     <string name="translations_cleared">Translations cleared</string>
     <string name="action_glossary">Glossary</string>
+    <string name="pref_translation_models">Language models</string>
+    <string name="translation_models_none">No language models yet. Each downloads when a chapter first needs it.</string>
+    <string name="translation_models_note">English is built in. A deleted model downloads again when a chapter needs it.</string>
+    <string name="pref_translation_target_all">Translate novels into</string>
+    <string name="translation_change_language">Change language</string>
     <string name="glossary_none">No terms yet. Add a name to keep it spelled one way in every chapter.</string>
     <string name="glossary_search">Search either spelling</string>
     <string name="glossary_kind_none">No kind</string>

@@ -52,7 +52,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val context = mockk<android.content.Context>(relaxed = true)
         val plain = provider.pageBackground(context).first()
 
@@ -67,7 +68,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val viewport = FakeTextViewport()
         model.readAloud.attach(viewport.readAloud)
 
@@ -90,7 +92,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(source)
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.webUrl.first { it != null }
 
@@ -109,7 +112,8 @@ class NovelReaderProviderTest {
         val chapter = harness.chapter(novel, 1.0)
         val model = harness.open(novel, chapter.id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         val _ = provider.chapterWebUrl(chapter.id)
 
@@ -133,7 +137,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val emissions = mutableListOf<NovelTapZones>()
         backgroundScope.launch { provider.tapZoneChanges.collect { emissions += it } }
         runCurrent()
@@ -152,7 +157,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val emissions = mutableListOf<NovelTapZones>()
         backgroundScope.launch { provider.tapZoneChanges.collect { emissions += it } }
         runCurrent()
@@ -171,7 +177,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_LTR) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         model.viewerFlagsLoaded.await()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.tapZoneChanges.first().layout shouldBe NovelTapLayout.RIGHT_AND_LEFT
     }
@@ -182,7 +189,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val emissions = mutableListOf<NovelTapZones>()
         backgroundScope.launch { provider.tapZoneChanges.collect { emissions += it } }
         runCurrent()
@@ -197,7 +205,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_RTL) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.readingModeNotice() shouldBe NovelPageLayout.PAGED_RTL.titleRes
     }
@@ -209,7 +218,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_RTL) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.readingModeNotice(rebuiltFrom = NovelPageLayout.PAGED_RTL) shouldBe null
     }
@@ -220,7 +230,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_RTL) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.readingModeNotice(rebuiltFrom = NovelPageLayout.PAGED_LTR) shouldBe NovelPageLayout.PAGED_RTL.titleRes
     }
@@ -231,7 +242,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
 
         provider.readingModeNotice() shouldBe null
     }
@@ -243,7 +255,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_LTR) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val emissions = mutableListOf<NovelTapZones>()
         backgroundScope.launch { provider.tapZoneChanges.collect { emissions += it } }
         runCurrent()
@@ -260,7 +273,8 @@ class NovelReaderProviderTest {
         harness.updateNovel(novel) { viewerFlags = NovelPageLayout.flagOf(NovelPageLayout.PAGED_LTR) }
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val states = mutableListOf<ReaderNavigatorState>()
         backgroundScope.launch { provider.navigator.collect { states += it } }
         runCurrent()
@@ -274,7 +288,8 @@ class NovelReaderProviderTest {
         val novel = harness.novel(harness.source("src"))
         val model = harness.open(novel, harness.chapter(novel, 1.0).id)
         advanceUntilIdle()
-        val provider = NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords)
+        val provider =
+            NovelReaderProvider(model, harness.novelPreferences, mockk(), mockk(), EnglishChapterTitleWords, mockk())
         val emissions = mutableListOf<NovelTapZones>()
         backgroundScope.launch { provider.tapZoneChanges.collect { emissions += it } }
         runCurrent()

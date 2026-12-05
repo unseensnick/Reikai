@@ -205,6 +205,7 @@ class ReaderProviderConformanceTest {
                     fontManager = mockk(),
                     imageRequests = mockk(),
                     titleWords = EnglishChapterTitleWords,
+                    translationPreferences = mockk(),
                 ),
             ),
         )
@@ -244,6 +245,7 @@ class NovelProgressLookProbe : ReaderProgressLookProbe {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     )
 }
 
@@ -296,6 +298,7 @@ class NovelOrientationProbe : ReaderOrientationProbe {
             fontManager = mockk(),
             imageRequests = mockk(),
             titleWords = EnglishChapterTitleWords,
+            translationPreferences = mockk(),
         )
 }
 
@@ -350,6 +353,7 @@ class NovelChapterTitleProbe : ReaderChapterTitleProbe {
             fontManager = mockk(),
             imageRequests = mockk(),
             titleWords = EnglishChapterTitleWords,
+            translationPreferences = mockk(),
         )
     }
 }
@@ -417,6 +421,7 @@ class NovelChapterLengthProbe : ReaderChapterLengthProbe {
             fontManager = mockk(),
             imageRequests = mockk(),
             titleWords = EnglishChapterTitleWords,
+            translationPreferences = mockk(),
         )
     }
 }
@@ -452,5 +457,6 @@ class NovelBarFillProbe : ReaderBarFillProbe {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     )
 }

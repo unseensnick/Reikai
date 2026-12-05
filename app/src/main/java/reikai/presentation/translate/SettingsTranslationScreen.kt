@@ -1,23 +1,36 @@
 package reikai.presentation.translate
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Delete
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.AiPreset
@@ -31,6 +44,7 @@ import reikai.novel.translate.engine.TranslationResult
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.util.Locale
@@ -67,18 +81,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         engine: TranslationEngine?,
     ): Preference.PreferenceGroup {
         val aiLabel = stringResource(MR.strings.translation_engine_ai)
-        val deviceLanguage = stringResource(
-            MR.strings.translation_device_language,
-            Locale.getDefault().displayLanguage,
-        )
-        val languages = remember(deviceLanguage) {
-            // The two-letter languages, which the engines take; the three-letter rest no engine translates
-            mapOf("" to deviceLanguage) + Locale.getISOLanguages()
-                .filter { it.length == 2 }
-                .map { it to Locale.forLanguageTag(it).displayLanguage }
-                .filter { (code, name) -> name.isNotBlank() && name != code }
-                .sortedBy { it.second.lowercase() }
-        }
+        val deviceLanguage = deviceLanguageLabel()
+        val languages = remember(deviceLanguage) { translationTargetLanguages(deviceLanguage).toMap() }
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_translation),
             preferenceItems = listOfNotNull(
@@ -228,12 +232,43 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     @Composable
     private fun mlKitItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> = listOf(
+        modelsItem(),
         Preference.PreferenceItem.SwitchPreference(
             preference = prefs.mlKitWifiOnly(),
             title = stringResource(MR.strings.pref_translation_mlkit_wifi_only),
         ),
         Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_translation_mlkit_note)),
     )
+
+    /** The language models on the device, each deletable; a deleted one is fetched again when a chapter needs it. */
+    @Composable
+    private fun modelsItem(): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val graph = remember { context.appGraph }
+        var managing by rememberSaveable { mutableStateOf(false) }
+        // Read again after each delete, since ML Kit reports no change
+        var generation by remember { mutableIntStateOf(0) }
+        val models by produceState<List<String>?>(null, generation) {
+            value = graph.mlKitTranslator.downloaded().sortedBy { Locale.forLanguageTag(it).displayLanguage }
+        }
+        if (managing) {
+            LanguageModelsDialog(
+                models = models.orEmpty(),
+                onDelete = { language ->
+                    graph.appCoroutineScope.launch {
+                        graph.mlKitTranslator.delete(language)
+                        withUIContext { generation++ }
+                    }
+                },
+                onDismiss = { managing = false },
+            )
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.pref_translation_models),
+            subtitle = models?.let { pluralStringResource(MR.plurals.translation_models_downloaded, it.size, it.size) },
+            onClick = { managing = true },
+        )
+    }
 
     @Composable
     private fun clearItem(): Preference.PreferenceItem<out Any, out Any> {
@@ -272,3 +307,43 @@ data object SettingsTranslationScreen : SearchableSettings {
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")
 }
+
+/** The language models on the device; English is built in and has no delete. */
+@Composable
+private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.pref_translation_models)) },
+        text = {
+            Column {
+                if (models.isEmpty()) Text(stringResource(MR.strings.translation_models_none))
+                models.forEach { language ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            Locale.forLanguageTag(language).displayLanguage.ifBlank { language },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (language != ENGLISH) {
+                            IconButton(onClick = { onDelete(language) }) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Delete,
+                                    contentDescription = stringResource(MR.strings.action_delete),
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    stringResource(MR.strings.translation_models_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) } },
+    )
+}
+
+// ML Kit's built-in model, which it cannot delete
+private const val ENGLISH = "en"

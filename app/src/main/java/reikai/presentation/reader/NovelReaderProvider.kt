@@ -42,6 +42,7 @@ import reikai.domain.novel.text.NovelWords
 import reikai.domain.reader.ChapterLength
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.ReaderProgressLook
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFontManager
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.translate.TranslationStatus
@@ -64,6 +65,7 @@ class NovelReaderProvider(
     private val fontManager: NovelFontManager,
     private val imageRequests: NovelImageRequests,
     private val titleWords: ChapterTitleWords,
+    private val translationPreferences: TranslationPreferences,
 ) : ReaderProvider {
 
     /** The tap zones as the host's overlay draws them. Distinct, since every reader setting arrives in one
@@ -269,6 +271,10 @@ class NovelReaderProvider(
         override fun setTranslation(on: Boolean?) = viewModel.setTranslation(on)
 
         override fun retryTranslation() = viewModel.retryTranslation()
+
+        override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
+
+        override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
 
         override val pageLayout: Flow<NovelPageLayout?> = viewModel.pageLayout
 

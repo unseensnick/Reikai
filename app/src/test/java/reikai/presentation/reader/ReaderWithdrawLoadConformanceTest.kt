@@ -231,5 +231,6 @@ class NovelWithdrawProbe : ReaderWithdrawProbe {
         fontManager = mockk(),
         imageRequests = mockk(),
         titleWords = EnglishChapterTitleWords,
+        translationPreferences = mockk(),
     )
 }

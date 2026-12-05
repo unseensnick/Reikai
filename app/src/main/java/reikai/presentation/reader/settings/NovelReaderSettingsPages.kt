@@ -63,6 +63,7 @@ import reikai.presentation.reader.NovelTextRanges
 import reikai.presentation.reader.ReaderFlash
 import reikai.presentation.reader.ReaderFont
 import reikai.presentation.reader.ReaderRanges
+import reikai.presentation.reader.ReaderTextSettings
 import reikai.presentation.reader.ReaderThemeSwatches
 import reikai.presentation.reader.TtsOptions
 import reikai.presentation.reader.builtInReaderFonts
@@ -73,6 +74,8 @@ import reikai.presentation.reader.readerTextColorInt
 import reikai.presentation.reader.readerThemeShown
 import reikai.presentation.reader.rememberTtsOptions
 import reikai.presentation.reader.tenthsLabel
+import reikai.presentation.translate.TranslationLanguageDialog
+import reikai.presentation.translate.targetLanguageLabel
 import reikai.util.scaled
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
@@ -156,6 +159,7 @@ internal fun ColumnScope.NovelReadingPage(pages: ReaderSettingsPages.Novel) {
                 )
             }
     }
+    TargetLanguageRow(pages.textSettings)
 
     HeadingItem(MR.strings.pref_category_text)
     val pageLayout by pages.textSettings.effectivePageLayout.collectAsState()
@@ -696,6 +700,17 @@ private fun VoiceRow(preferences: NovelPreferences, options: TtsOptions) {
                 }
             }
         }
+    }
+}
+
+/** The global target language, named so as not to read as this series' own. */
+@Composable
+private fun TargetLanguageRow(settings: ReaderTextSettings) {
+    val target by settings.targetLanguage.collectAsState("")
+    var picking by rememberSaveable { mutableStateOf(false) }
+    PickerRow(MR.strings.pref_translation_target_all, targetLanguageLabel(target)) { picking = true }
+    if (picking) {
+        TranslationLanguageDialog(target, onPick = settings::setTargetLanguage, onDismiss = { picking = false })
     }
 }
 

@@ -8,11 +8,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationStatus.Reason
+import reikai.presentation.translate.TranslationLanguageDialog
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale
@@ -25,11 +30,15 @@ import java.util.Locale
 fun ReaderTranslationLine(
     status: TranslationStatus,
     ownTranslation: Boolean?,
+    targetLanguage: String,
+    onPickLanguage: (String) -> Unit,
     onShowOriginal: () -> Unit,
     onTranslate: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var picking by remember { mutableStateOf(false) }
+    if (picking) TranslationLanguageDialog(targetLanguage, onPick = onPickLanguage, onDismiss = { picking = false })
     val (text, action) = when (status) {
         is TranslationStatus.Translated -> stringResource(
             MR.strings.translation_line_translated,
@@ -48,7 +57,8 @@ fun ReaderTranslationLine(
                 (MR.strings.action_retry to onRetry)
             Reason.NO_ENGINE -> stringResource(MR.strings.translation_no_engine) to null
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null
-            Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to null
+            Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to
+                (MR.strings.translation_change_language to { picking = true })
             Reason.NOT_ASKED, Reason.STOPPED ->
                 stringResource(MR.strings.translation_untranslated) to (MR.strings.translation_translate to onRetry)
         }

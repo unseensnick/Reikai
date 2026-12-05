@@ -54,6 +54,7 @@ class ReaderBottomButtonsViewModelTest {
             fontManager = mockk(),
             imageRequests = mockk(),
             titleWords = EnglishChapterTitleWords,
+            translationPreferences = mockk(),
         )
     }.bottomButtons.first()
 

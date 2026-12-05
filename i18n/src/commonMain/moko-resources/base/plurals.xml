@@ -309,4 +309,8 @@
         <item quantity="one">%d chapter left</item>
         <item quantity="other">%d chapters left</item>
     </plurals>
+    <plurals name="translation_models_downloaded">
+        <item quantity="one">%d language on this device</item>
+        <item quantity="other">%d languages on this device</item>
+    </plurals>
 </resources>

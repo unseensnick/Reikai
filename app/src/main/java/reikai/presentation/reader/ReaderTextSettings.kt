@@ -59,4 +59,9 @@ interface ReaderTextSettings {
 
     /** Asks for the open chapter's translation again, after a failure or a stop. */
     fun retryTranslation() = Unit
+
+    /** The language novels are translated into, blank for the device's; a global setting, not this novel's. */
+    val targetLanguage: Flow<String> get() = emptyFlow()
+
+    fun setTargetLanguage(code: String) = Unit
 }
