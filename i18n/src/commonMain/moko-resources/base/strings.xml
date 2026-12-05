@@ -2248,6 +2248,12 @@
     <string name="migration_notes_characters">Notes and characters</string>
     <string name="translation_queue_running">Translating chapters</string>
     <string name="pref_category_translation">Translation</string>
+    <string name="pref_category_translation_automatic">Automatic</string>
+    <string name="translation_this_series">This series</string>
+    <string name="pref_category_translation_requests">Requests</string>
+    <string name="pref_category_translation_saved">Saved translations</string>
+    <string name="pref_translation_queue">Translation queue</string>
+    <string name="pref_translation_queue_summary">Chapters waiting to be translated</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_polished">Polished by %1$s</string>
     <string name="translation_original">Original</string>

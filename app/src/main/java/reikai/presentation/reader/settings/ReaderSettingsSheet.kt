@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.LocalLibrary
 import mihon.icons.materialsymbols.rounded.Palette
+import mihon.icons.materialsymbols.rounded.Translate
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.reader.ChapterTitleFormat
 import reikai.domain.reader.ReaderProgressSize
@@ -80,8 +81,6 @@ sealed interface ReaderSettingsPages {
         /** The novel's own rotation flag and its setter, as the session answers them. */
         val orientation: Flow<Int>,
         val onChangeOrientation: (Int) -> Unit,
-        /** The novel's translation, its own switch and the target language; null leaves their rows out. */
-        val translation: ReaderTranslation? = null,
         /** The fonts the user added, listed off the main thread when the font picker opens. */
         val installedFonts: suspend () -> List<NovelFont>,
     ) : ReaderSettingsPages
@@ -96,6 +95,7 @@ private enum class ReaderSettingsTab(val titleRes: StringResource, val icon: Ima
     Appearance(MR.strings.pref_category_appearance, MaterialSymbols.Rounded.Palette),
     Controls(MR.strings.reader_settings_controls, ReikaiIcons.TouchApp),
     ReadAloud(MR.strings.pref_category_read_aloud, ReikaiIcons.RecordVoiceOver),
+    Translation(MR.strings.pref_category_translation, MaterialSymbols.Rounded.Translate),
     Filters(MR.strings.reader_settings_filters, ReikaiIcons.Contrast),
 }
 
@@ -113,10 +113,15 @@ fun ReaderSettingsSheet(
     onDismissRequest: () -> Unit,
     onShowMenus: () -> Unit,
     onHideMenus: () -> Unit,
+    /** The open series' translation, its own tab; null for a type that is not translated. */
+    translation: ReaderTranslation? = null,
 ) {
     val tabs = ReaderSettingsTab.entries.filter {
-        it != ReaderSettingsTab.ReadAloud ||
-            pages is ReaderSettingsPages.Novel
+        when (it) {
+            ReaderSettingsTab.ReadAloud -> pages is ReaderSettingsPages.Novel
+            ReaderSettingsTab.Translation -> translation != null
+            else -> true
+        }
     }
     val tabTitles = tabs.map { stringResource(it.titleRes) }
     val pagerState = rememberPagerState { tabs.size }
@@ -131,6 +136,7 @@ fun ReaderSettingsSheet(
             tabTitles = tabTitles,
             pagerState = pagerState,
             tabIcons = tabs.map { it.icon },
+            scrollableTabs = true,
         ) { page ->
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
 
@@ -168,6 +174,7 @@ fun ReaderSettingsSheet(
                     ReaderSettingsTab.ReadAloud -> if (pages is ReaderSettingsPages.Novel) {
                         NovelReadAloudPage(pages.preferences)
                     }
+                    ReaderSettingsTab.Translation -> translation?.let { ReaderTranslationPage(it) }
                     ReaderSettingsTab.Filters -> {
                         ReaderFiltersPage(filters = pages.filters)
                         if (pages is ReaderSettingsPages.Manga) MangaShaderFilters(pages.viewModel, pages.viewer)

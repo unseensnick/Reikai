@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.core.navigation.DownloadQueueRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
@@ -50,9 +51,9 @@ import tachiyomi.presentation.core.util.collectAsState
 import java.util.Locale
 
 /**
- * Settings -> Reader -> Novels -> Translation, ported from Tsundoku's `SettingsTranslationScreen` (tsundoku
- * d73638cd0, Apache-2.0): the global switch, the engine, the language, pacing and Clear translations, then the
- * picked engine's own settings and a test.
+ * Settings -> Translation, ported from Tsundoku's `SettingsTranslationScreen` (tsundoku d73638cd0, Apache-2.0):
+ * grouped by what each setting is for, the switch and language, the engine with its own settings and a test, what
+ * is translated without asking, how requests are paced, and the translations kept.
  */
 @Serializable
 data object SettingsTranslationScreen : SearchableSettings {
@@ -70,64 +71,80 @@ data object SettingsTranslationScreen : SearchableSettings {
         val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.all } }.value
         val engineId by prefs.engineId().collectAsState()
         val engine = all.firstOrNull { it.id == engineId }
-        return listOfNotNull(
-            generalGroup(prefs, all, engine),
-            engine?.let { engineGroup(prefs, it) },
-        )
-    }
-
-    @Composable
-    private fun generalGroup(
-        prefs: TranslationPreferences,
-        engines: List<TranslationEngine>,
-        engine: TranslationEngine?,
-    ): Preference.PreferenceGroup {
-        val aiLabel = stringResource(MR.strings.translation_engine_ai)
+        val navigator = LocalNavigator.current
         val deviceLanguage = deviceLanguageLabel()
         val languages = remember(deviceLanguage) { translationTargetLanguages(deviceLanguage).toMap() }
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.pref_category_translation),
-            preferenceItems = listOfNotNull(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = prefs.translateNovels(),
-                    title = stringResource(MR.strings.pref_translate_novels),
-                    subtitle = stringResource(MR.strings.pref_translate_novels_summary),
+        val aiLabel = stringResource(MR.strings.translation_engine_ai)
+        return listOf(
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_translation),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.translateNovels(),
+                        title = stringResource(MR.strings.pref_translate_novels),
+                        subtitle = stringResource(MR.strings.pref_translate_novels_summary),
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.targetLanguage(),
+                        entries = languages,
+                        title = stringResource(MR.strings.pref_translation_target_language),
+                    ),
                 ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = prefs.engineId(),
-                    entries = engines.associate { it.id to if (it is AiEngine) aiLabel else it.name },
-                    title = stringResource(MR.strings.pref_translation_engine),
-                    subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_translation_engine),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.engineId(),
+                        entries = all.associate { it.id to if (it is AiEngine) aiLabel else it.name },
+                        title = stringResource(MR.strings.pref_translation_engine),
+                        subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
+                    ),
+                ) + engine?.let { engineItems(prefs, it) }.orEmpty(),
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_translation_automatic),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.translateTitles(),
+                        title = stringResource(MR.strings.pref_translate_titles),
+                        subtitle = stringResource(MR.strings.pref_translate_titles_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.translateDownloads(),
+                        title = stringResource(MR.strings.pref_translate_downloads),
+                        subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
+                    ),
                 ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = prefs.translateTitles(),
-                    title = stringResource(MR.strings.pref_translate_titles),
-                    subtitle = stringResource(MR.strings.pref_translate_titles_summary),
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_translation_requests),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = prefs.chunkSize(),
+                        title = stringResource(MR.strings.pref_translation_chunk_size),
+                        valueRange = 5..100 step 5,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = prefs.requestDelayMs(),
+                        title = stringResource(MR.strings.pref_translation_request_delay),
+                        valueText = { "$it ms" },
+                        valueRange = 0..5_000 step 250,
+                        // Only a network engine is paced
+                        visible = engine?.isRateLimited == true,
+                    ),
                 ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = prefs.translateDownloads(),
-                    title = stringResource(MR.strings.pref_translate_downloads),
-                    subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_translation_saved),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_translation_queue),
+                        subtitle = stringResource(MR.strings.pref_translation_queue_summary),
+                        onClick = { navigator.push(DownloadQueueRoute) },
+                    ),
+                    clearItem(),
                 ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = prefs.targetLanguage(),
-                    entries = languages,
-                    title = stringResource(MR.strings.pref_translation_target_language),
-                ),
-                Preference.PreferenceItem.SliderPreference(
-                    preference = prefs.chunkSize(),
-                    title = stringResource(MR.strings.pref_translation_chunk_size),
-                    valueRange = 5..100 step 5,
-                ),
-                Preference.PreferenceItem.SliderPreference(
-                    preference = prefs.requestDelayMs(),
-                    title = stringResource(MR.strings.pref_translation_request_delay),
-                    valueText = { "$it ms" },
-                    valueRange = 0..5_000 step 250,
-                    // Only a network engine is paced
-                    visible = engine?.isRateLimited == true,
-                ),
-                clearItem(),
             ),
         )
     }
@@ -174,14 +191,17 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
+    /** The picked engine's own settings, the prompts where it reads them, then a test. */
     @Composable
-    internal fun engineGroup(prefs: TranslationPreferences, engine: TranslationEngine): Preference.PreferenceGroup {
+    internal fun engineItems(
+        prefs: TranslationPreferences,
+        engine: TranslationEngine,
+    ): List<Preference.PreferenceItem<out Any, out Any>> {
         // An engine's settings can depend on one another, as the AI engine's on its provider
         val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
         val settings = remember(engine, changed) { engine.settings() }.map { it.item() }
         val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
-        val title = if (engine is AiEngine) stringResource(MR.strings.translation_engine_ai) else engine.name
-        return Preference.PreferenceGroup(title = title, preferenceItems = settings + prompts + testItem(prefs, engine))
+        return settings + prompts + testItem(prefs, engine)
     }
 
     @Composable

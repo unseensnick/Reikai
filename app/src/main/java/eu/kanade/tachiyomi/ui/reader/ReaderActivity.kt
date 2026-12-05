@@ -665,7 +665,6 @@ class ReaderActivity : BaseActivity() {
                             filters,
                             engine.orientation,
                             engine::setOrientation,
-                            engine.provider.translation,
                         ) {
                             appGraph.novelFontManager.installed()
                         }
@@ -682,6 +681,7 @@ class ReaderActivity : BaseActivity() {
                         onDismissRequest = onDismissRequest,
                         onShowMenus = { setMenuVisibility(true) },
                         onHideMenus = { setMenuVisibility(false) },
+                        translation = engine.provider.translation, // RK
                     )
                 }
                 is ReaderDialog.ReadingModeSelect -> { // RK

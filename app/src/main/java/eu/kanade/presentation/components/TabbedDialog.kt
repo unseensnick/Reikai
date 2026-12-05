@@ -2,6 +2,7 @@ package eu.kanade.presentation.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
@@ -48,6 +50,8 @@ fun TabbedDialog(
     pagerState: PagerState = rememberPagerState { tabTitles.size },
     // RK: icon tabs, one per title, as tsundoku's reader sheet draws them; the titles become their labels.
     tabIcons: List<ImageVector>? = null,
+    // RK: tabs that would each get less than a tap's width scroll instead of squeezing.
+    scrollableTabs: Boolean = false,
     content: @Composable (Int) -> Unit,
 ) {
     AdaptiveSheet(
@@ -58,27 +62,41 @@ fun TabbedDialog(
 
         Column {
             Row {
-                PrimaryTabRow(
-                    modifier = Modifier.weight(1f),
-                    selectedTabIndex = pagerState.currentPage,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
+                // RK --> one set of tabs for either row, icon tabs among them
+                val tabs: @Composable () -> Unit = {
                     tabTitles.fastForEachIndexed { index, tab ->
                         Tab(
                             selected = pagerState.currentPage == index,
                             onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                            // RK -->
                             text = if (tabIcons == null) ({ TabText(text = tab) }) else null,
                             icon = if (tabIcons != null) {
                                 { Icon(imageVector = tabIcons[index], contentDescription = tab) }
                             } else {
                                 null
                             },
-                            // RK <--
                             unselectedContentColor = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    if (scrollableTabs && maxWidth / tabTitles.size < MinFixedTabWidth) {
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            edgePadding = 0.dp,
+                            // As narrow as a fixed tab may be, so the next one shows at the edge
+                            minTabWidth = MinFixedTabWidth,
+                            tabs = tabs,
+                        )
+                    } else {
+                        PrimaryTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tabs = tabs,
+                        )
+                    }
+                }
+                // RK <--
 
                 tabOverflowMenuContent?.let { MoreMenu(it) }
             }
@@ -122,3 +140,6 @@ private fun MoreMenu(
         }
     }
 }
+
+// RK: below this a tab leaves its icon too little room around the 48dp touch target
+private val MinFixedTabWidth = 56.dp

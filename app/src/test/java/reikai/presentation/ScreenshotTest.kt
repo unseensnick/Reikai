@@ -180,7 +180,10 @@ class ScreenshotTest {
 
     @Test
     fun `novel reader settings reading`() {
-        show { ReaderSettingsSheet(NovelSheetProbe().pages(), false, {}, null, {}, {}, {}) }
+        show {
+            val probe = NovelSheetProbe()
+            ReaderSettingsSheet(probe.pages(), false, {}, null, {}, {}, {}, translation = probe.translation)
+        }
         capture()
     }
 

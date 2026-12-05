@@ -340,7 +340,7 @@ private val settingScreens = listOf(
     SettingsMangaDexScreen,
     // RK: recommendations settings, a top-level screen of its own.
     SettingsRecommendationsScreen,
-    // RK: novel translation, under the novel reader's settings.
+    // RK: translation, a top-level screen of its own.
     SettingsTranslationScreen,
     SettingsAdvancedScreen,
     // RK: About, rebuilt on the preference DSL so "licenses" and "check for updates" are findable.

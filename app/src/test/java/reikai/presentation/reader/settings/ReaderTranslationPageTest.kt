@@ -1,0 +1,45 @@
+package reikai.presentation.reader.settings
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import reikai.novel.translate.TranslationStatus
+import reikai.presentation.ComposeTestHost
+import reikai.presentation.reader.ReaderTranslation
+
+/** The reader sheet's Translation tab sets this series' own switch and shows the language translated into. */
+@RunWith(RobolectricTestRunner::class)
+class ReaderTranslationPageTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `a tap on Show original sets this series to show its original`() {
+        val own = MutableStateFlow<Boolean?>(null)
+        val translation = object : ReaderTranslation {
+            override val status = flowOf(TranslationStatus.Off)
+            override val own = own
+            override fun setOwn(on: Boolean?) {
+                own.value = on
+            }
+            override fun retry() = Unit
+            override val targetLanguage = flowOf("")
+            override fun setTargetLanguage(code: String) = Unit
+        }
+        compose.setContent { ComposeTestHost { ReaderTranslationPage(translation) } }
+
+        compose.onNodeWithText("Show original").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Translate novels into").assertExists()
+        own.value shouldBe false
+    }
+}

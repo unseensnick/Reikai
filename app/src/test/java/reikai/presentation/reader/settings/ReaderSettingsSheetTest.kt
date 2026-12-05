@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
@@ -27,10 +28,12 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ReaderDisplayFilters
 import reikai.presentation.reader.ReaderTextSettings
 import reikai.presentation.reader.ReaderTextState
+import reikai.presentation.reader.ReaderTranslation
 import reikai.presentation.recents.EmittingPreferenceStore
 
 /**
@@ -53,11 +56,12 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
                 onDismissRequest = {},
                 onShowMenus = {},
                 onHideMenus = {},
+                translation = probe.translation,
             )
         }
     }
 
-    private fun openTab(title: String) = compose.onNodeWithContentDescription(title).performClick()
+    private fun openTab(title: String) = compose.onNodeWithContentDescription(title).performScrollTo().performClick()
 
     @Test
     fun `the sheet offers a tab per page`() {
@@ -100,6 +104,14 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
         val _ = openTab("Controls")
 
         compose.onNodeWithText("Auto-scroll").assertExists()
+    }
+
+    @Test
+    fun `a translation tab is offered only where the series is translated`() {
+        showSheet()
+
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation")))
+            .assertCountEquals(probe.translationTabs)
     }
 
     @Test
@@ -154,6 +166,10 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
 /** One reader's page set for the sheet, built from preferences in memory. */
 interface SheetProbe {
     val tabCount: Int
+
+    /** The series' translation, null for a type that is not translated. */
+    val translation: ReaderTranslation? get() = null
+    val translationTabs: Int get() = 0
     val seriesModeRows: List<String>
     fun pages(): ReaderSettingsPages
 
@@ -198,7 +214,16 @@ class MangaSheetProbe : SheetProbe {
 }
 
 class NovelSheetProbe : SheetProbe {
-    override val tabCount = 5
+    override val tabCount = 6
+    override val translationTabs = 1
+    override val translation: ReaderTranslation = object : ReaderTranslation {
+        override val status = flowOf(TranslationStatus.Off)
+        override val own = flowOf<Boolean?>(null)
+        override fun setOwn(on: Boolean?) = Unit
+        override fun retry() = Unit
+        override val targetLanguage = flowOf("")
+        override fun setTargetLanguage(code: String) = Unit
+    }
     override val seriesModeRows = listOf("Reading mode", "Chapter display")
     override fun toString() = "novels"
 

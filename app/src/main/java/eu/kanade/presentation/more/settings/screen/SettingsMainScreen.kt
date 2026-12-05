@@ -45,10 +45,12 @@ import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.rounded.Security
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Sync
+import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.rounded.Verified
 import mihon.presentation.core.util.isTabletUi
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recommendation.SettingsRecommendationsScreen
+import reikai.presentation.translate.SettingsTranslationScreen
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -194,7 +196,7 @@ data object SettingsMainScreen : NavKey {
         ),
         // RK --> one reader entry per content type, replacing the single Reader screen. Each is
         // self-contained: every setting on it applies to that reader only, so neither screen has to
-        // explain a value shared with the other one.
+        // explain a value shared with the other one. Translation follows, a screen of its own.
         Item(
             titleRes = MR.strings.pref_category_manga_reader,
             subtitleRes = MR.strings.pref_category_manga_reader_summary,
@@ -206,6 +208,12 @@ data object SettingsMainScreen : NavKey {
             subtitleRes = MR.strings.pref_category_novel_reader_summary,
             icon = MaterialSymbols.AutoMirroredRounded.ChromeReaderMode,
             screen = SettingsNovelReaderScreen,
+        ),
+        Item(
+            titleRes = MR.strings.pref_category_translation,
+            subtitleRes = MR.strings.pref_translation_summary,
+            icon = MaterialSymbols.Rounded.Translate,
+            screen = SettingsTranslationScreen,
         ),
         // RK <--
         Item(

@@ -64,7 +64,6 @@ import reikai.presentation.reader.ReaderFlash
 import reikai.presentation.reader.ReaderFont
 import reikai.presentation.reader.ReaderRanges
 import reikai.presentation.reader.ReaderThemeSwatches
-import reikai.presentation.reader.ReaderTranslation
 import reikai.presentation.reader.TtsOptions
 import reikai.presentation.reader.builtInReaderFonts
 import reikai.presentation.reader.readerBackgroundColorInt
@@ -74,8 +73,6 @@ import reikai.presentation.reader.readerTextColorInt
 import reikai.presentation.reader.readerThemeShown
 import reikai.presentation.reader.rememberTtsOptions
 import reikai.presentation.reader.tenthsLabel
-import reikai.presentation.translate.TranslationLanguageDialog
-import reikai.presentation.translate.targetLanguageLabel
 import reikai.util.scaled
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
@@ -141,26 +138,6 @@ internal fun ColumnScope.NovelReadingPage(pages: ReaderSettingsPages.Novel) {
                 label = { Text(stringResource(it.titleRes)) },
             )
         }
-    }
-
-    pages.translation?.let { translation ->
-        // This novel translated or not whatever the global switch says
-        val ownTranslation by translation.own.collectAsState(null)
-        SettingsChipRow(MR.strings.pref_category_translation) {
-            listOf(
-                null to MR.strings.label_default,
-                true to MR.strings.translation_translate,
-                false to MR.strings.translation_show_original,
-            )
-                .forEach { (on, label) ->
-                    FilterChip(
-                        selected = ownTranslation == on,
-                        onClick = { translation.setOwn(on) },
-                        label = { Text(stringResource(label)) },
-                    )
-                }
-        }
-        TargetLanguageRow(translation)
     }
 
     HeadingItem(MR.strings.pref_category_text)
@@ -705,20 +682,9 @@ private fun VoiceRow(preferences: NovelPreferences, options: TtsOptions) {
     }
 }
 
-/** The global target language, named so as not to read as this series' own. */
-@Composable
-private fun TargetLanguageRow(settings: ReaderTranslation) {
-    val target by settings.targetLanguage.collectAsState("")
-    var picking by rememberSaveable { mutableStateOf(false) }
-    PickerRow(MR.strings.pref_translation_target_all, targetLanguageLabel(target)) { picking = true }
-    if (picking) {
-        TranslationLanguageDialog(target, onPick = settings::setTargetLanguage, onDismiss = { picking = false })
-    }
-}
-
 /** A setting's name and its current value, opening a picker on a tap. */
 @Composable
-private fun PickerRow(labelRes: StringResource, value: String, onClick: () -> Unit) {
+internal fun PickerRow(labelRes: StringResource, value: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
