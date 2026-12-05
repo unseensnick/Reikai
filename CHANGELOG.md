@@ -377,6 +377,19 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **In landscape with button navigation, the reader's chapter slider no longer sits under the navigation bar or a screen cutout (from Komikku).** Upstream: komikku-app/komikku#1660.
 - **The reader menu no longer hides while auto-scroll or a jump moves the page, and now also hides on a fling in novels.** Every scrolling reader uses Sensitivity for hiding menu on scroll the same way.
 
+### Translation
+
+#### Added
+
+- **Novels can be read in your own language, translated on your device with ML Kit or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn it on in Settings -> Novel reader -> Translation, which can also test an engine.
+- **A line under the reader's top bar says what a chapter was translated from, with Show original, and each novel can be set to Translate or Show original in the reader's settings.**
+- **Long press a translated paragraph in the novel reader to see its original.**
+- **A novel's Translation page (details ⋮ -> Translation) keeps a glossary, so a name is spelled one way in every chapter.** AI engines add the names they meet, and Retranslate this novel redoes its chapters.
+- **AI engines translate with saved prompts, including Polish machine translation for a novel already in your language.**
+- **Downloaded chapters can be translated ahead in the background, and Export as EPUB can write a novel translated or with both languages.**
+- **Titles in a source's browse grid, and a details page's title and description, can be shown in your language, for manga and novels.**
+- **Read aloud speaks a translated chapter in its language.**
+
 ### Statistics
 
 #### Added

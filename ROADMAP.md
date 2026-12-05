@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Novel translation** `[XL]` - read a novel in your own language: chapters, chapter titles, and titles and descriptions in browse and on the details page, translated on the device with ML Kit or through an engine you choose, with saved prompts and a name list an AI engine keeps (unseensnick/Reikai#107, unseensnick/Reikai#86). Plan: [novel-translation.md](docs/dev/plans/novel-translation.md).
+- **Novel translation: the rest** `[M]` - titles in global search and the four multi-source lists, translated chapter names and a translated mark in the details chapter list, Show original in the text-selection menu, the in-place reload of an untranslated chapter a seamless cross reaches, and a one-time ask before a paid engine translates a download of more than 50 chapters or a translated export. Also offer a learned character to the character sheet, and check a ten-chapter Korean novel and read aloud in another language on a device (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later
