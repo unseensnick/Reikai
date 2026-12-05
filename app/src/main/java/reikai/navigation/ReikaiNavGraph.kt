@@ -93,6 +93,8 @@ import reikai.presentation.translate.GlossaryScreen
 import reikai.presentation.translate.PromptListRoute
 import reikai.presentation.translate.PromptListScreen
 import reikai.presentation.translate.SettingsTranslationScreen
+import reikai.presentation.translate.TranslationQueueRoute
+import reikai.presentation.translate.TranslationQueueScreen
 
 /**
  * Every page Reikai adds, registered after upstream's [mihon.core.navigation.appEntries] in the one place a
@@ -134,6 +136,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<CharacterSheetRoute> { CharacterSheetScreen(it.entry) }
     entry<GlossaryRoute> { GlossaryScreen(it.entry) }
     entry<PromptListRoute> { PromptListScreen() }
+    entry<TranslationQueueRoute> { TranslationQueueScreen() }
     entry<CustomThemeColorRoute> { CustomThemeColorScreen() }
     entry<EntryGlobalSearchRoute> {
         EntryGlobalSearchScreen(it.searchQuery, it.extensionFilter, it.scopedContentType, it.sourceFilter)

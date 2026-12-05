@@ -10,7 +10,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +32,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
-import mihon.core.navigation.DownloadQueueRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
@@ -140,13 +141,30 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preferenceItems = listOf(
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.pref_translation_queue),
-                        subtitle = stringResource(MR.strings.pref_translation_queue_summary),
-                        onClick = { navigator.push(DownloadQueueRoute) },
+                        subtitle = queueSummary(),
+                        onClick = { navigator.push(TranslationQueueRoute) },
                     ),
                     clearItem(),
                 ),
             ),
         )
+    }
+
+    /** How many chapters wait to be translated, and whether the queue is paused. */
+    @Composable
+    private fun queueSummary(): String {
+        val context = LocalContext.current
+        val queue = remember { context.appGraph.translationQueue }
+        // The queue reads its file only when first touched, so a queue saved before a restart counts here too
+        LaunchedEffect(queue) { queue.restore() }
+        val waiting by queue.queued.collectAsState()
+        val paused by queue.paused.collectAsState()
+        val count = waiting.size
+        return when {
+            count == 0 -> stringResource(MR.strings.translation_queue_none_waiting)
+            paused -> pluralStringResource(MR.plurals.translation_queue_paused, count, count)
+            else -> pluralStringResource(MR.plurals.translation_queue_waiting, count, count)
+        }
     }
 
     /** Sends one sample sentence through [engine], to check an address, key and model before reading with them. */

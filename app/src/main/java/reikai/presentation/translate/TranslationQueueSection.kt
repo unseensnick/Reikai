@@ -1,5 +1,6 @@
 package reikai.presentation.translate
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import mihon.core.navigation.LocalNavigator
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.novel.translate.TranslationQueue
@@ -73,8 +75,8 @@ class TranslationQueueModel(
 }
 
 /**
- * Chapters waiting to be translated after their download, with Pause or Resume and Clear; novels only, since a manga
- * chapter has no text, and drawn only while the queue holds something.
+ * Chapters waiting to be translated after their download, with Pause or Resume and Clear, opening the queue on a tap;
+ * novels only, since a manga chapter has no text, and drawn only while the queue holds something.
  */
 @Composable
 fun TranslationQueueSection(modifier: Modifier = Modifier) {
@@ -82,8 +84,11 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
     val model = metroViewModel<TranslationQueueModel>()
     val view by model.view.collectAsStateWithLifecycle()
     if (view.left == 0) return
+    val navigator = LocalNavigator.current
     Row(
-        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        modifier.fillMaxWidth()
+            .clickable { navigator.push(TranslationQueueRoute) }
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

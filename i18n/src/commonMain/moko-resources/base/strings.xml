@@ -2253,7 +2253,9 @@
     <string name="pref_category_translation_requests">Requests</string>
     <string name="pref_category_translation_saved">Saved translations</string>
     <string name="pref_translation_queue">Translation queue</string>
-    <string name="pref_translation_queue_summary">Chapters waiting to be translated</string>
+    <string name="translation_queue_nothing">Nothing waiting to be translated</string>
+    <string name="translation_queue_none_waiting">Nothing waiting</string>
+    <string name="translation_queue_now">Translating now</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_polished">Polished by %1$s</string>
     <string name="translation_original">Original</string>

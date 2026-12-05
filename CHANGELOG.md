@@ -386,7 +386,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Long press a translated paragraph in the novel reader to see its original.**
 - **A novel's Translation page (details ⋮ -> Translation) keeps a glossary, so a name is spelled one way in every chapter.** AI engines add the names they meet, and Retranslate this novel redoes its chapters.
 - **AI engines translate with saved prompts, including Polish machine translation for a novel already in your language.**
-- **Downloaded chapters can be translated ahead in the background, and Export as EPUB can write a novel translated or with both languages.**
+- **Downloaded chapters can be translated ahead in the background, and Export as EPUB can write a novel translated or with both languages.** Settings -> Translation -> Translation queue lists the chapters waiting, each removable.
 - **Titles in a source's browse grid, and a details page's title and description, can be shown in your language, for manga and novels.**
 - **Read aloud speaks a translated chapter in its language.**
 

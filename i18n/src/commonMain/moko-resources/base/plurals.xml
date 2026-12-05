@@ -305,6 +305,14 @@
         <item quantity="other">%d chapters could not be read</item>
     </plurals>
     <!-- RK: novel translation -->
+    <plurals name="translation_queue_waiting">
+        <item quantity="one">%d chapter waiting</item>
+        <item quantity="other">%d chapters waiting</item>
+    </plurals>
+    <plurals name="translation_queue_paused">
+        <item quantity="one">Paused, %d chapter waiting</item>
+        <item quantity="other">Paused, %d chapters waiting</item>
+    </plurals>
     <plurals name="translation_queue_left">
         <item quantity="one">%d chapter left</item>
         <item quantity="other">%d chapters left</item>
