@@ -17,6 +17,10 @@ Backlog, grouped by area. Unordered within an area.
 
 - **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; it starts by seeding tokens in `DESIGN.md`. [Doc](docs/dev/subsystems/content-layer.md).
 
+### Translation
+
+- **Translation rework** `[XL]` - a stable foundation first, then translation settings on the main list and in the reader, more engines, per-chapter and library actions, a source language, a bilingual view, and translation of manga pages, including scanlations with the original text left under the English. Whether it gates 0.6.0 is the owner's call. [Plan](docs/dev/plans/translation-rework.md).
+
 ### Anime
 
 - **Anime as a third, lighter content type** `[XL]` - browse anime extensions built for Aniyomi, add series to the library and play episodes in an outside video player, with what was watched kept in backups; the built-in player, episode downloads and anime tracking come after. Not in 0.6.0, no date set. [Plan](docs/dev/plans/anime-mvp.md).
