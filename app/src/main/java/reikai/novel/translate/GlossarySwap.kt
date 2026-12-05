@@ -11,9 +11,13 @@ import reikai.domain.translate.GlossaryTerm
  */
 class GlossarySwap private constructor(val text: String, private val swapped: Map<String, Int>) {
 
-    fun restore(answer: String): String = swapped.entries.fold(answer) { text, (spelling, count) ->
+    /** [spacedTarget] is the answer's script: there a spelling is matched at its word edges, never inside a word. */
+    fun restore(
+        answer: String,
+        spacedTarget: Boolean,
+    ): String = swapped.entries.fold(answer) { text, (spelling, count) ->
         var left = count
-        Regex(Regex.escape(spelling), RegexOption.IGNORE_CASE).replace(text) { m ->
+        Regex(edged(spelling, spacedTarget), RegexOption.IGNORE_CASE).replace(text) { m ->
             if (m.value != spelling && left > 0) {
                 left--
                 spelling
@@ -33,7 +37,7 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
             }.sortedByDescending { it.source.length }
             if (usable.isEmpty()) return GlossarySwap(unit, emptyMap())
             val counts = mutableMapOf<String, Int>()
-            val pattern = Regex(usable.joinToString("|") { pattern(it, spacedSource) })
+            val pattern = Regex(usable.joinToString("|") { edged(it.source, spacedSource) })
             val byTerm = usable.associate { it.source to it.target }
             val out = StringBuilder()
             var from = 0
@@ -67,10 +71,10 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
                 .sortedBy { it.source }
                 .joinToString("\u0001") { it.source + "\u0002" + it.target }
 
-        // At word edges in a spaced script, so a term is never swapped inside a longer word
-        private fun pattern(term: GlossaryTerm, spacedSource: Boolean): String {
-            val escaped = Regex.escape(term.source)
-            return if (spacedSource) "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])" else escaped
+        // At word edges in a spaced script, so a term is never matched inside a longer word
+        private fun edged(literal: String, spaced: Boolean): String {
+            val escaped = Regex.escape(literal)
+            return if (spaced) "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])" else escaped
         }
     }
 }

@@ -42,12 +42,27 @@ class GlossarySwapTest {
 
     @Test
     fun `a spelling the engine changed the case of is put back, no more times than it was swapped`() {
-        swap("레온 왔다", "레온" to "Leon", spaced = false).restore("LEON came, and leon left") shouldBe
+        swap("레온 왔다", "레온" to "Leon", spaced = false).restore("LEON came, and leon left", spacedTarget = true) shouldBe
             "Leon came, and leon left"
     }
 
     @Test
     fun `a spelling not swapped into the unit is never rewritten`() {
-        swap("왔다", "레온" to "Leon").restore("leon came") shouldBe "leon came"
+        swap("왔다", "레온" to "Leon").restore("leon came", spacedTarget = true) shouldBe "leon came"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        // A longer word holding the spelling's letters is left alone, case changed or not
+        "the leopard leo., the leopard Leo.",
+        "Leonard met leo., Leonard met Leo.",
+    )
+    fun `a spelling is put back only at word edges in a spaced target`(answer: String, restored: String) {
+        swap("레오 왔다", "레오" to "Leo", spaced = false).restore(answer, spacedTarget = true) shouldBe restored
+    }
+
+    @Test
+    fun `a spelling is put back against the next character in an unspaced target`() {
+        swap("레온 왔다", "레온" to "Leon", spaced = false).restore("LEON来了", spacedTarget = false) shouldBe "Leon来了"
     }
 }

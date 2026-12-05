@@ -223,6 +223,7 @@ class ChapterTranslator(
     /** One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. */
     private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<String>) {
         private val spaced = TranslationSegments.isSpaced(spec.from)
+        private val spacedTarget = TranslationSegments.isSpaced(spec.to)
 
         /** Each unit's answer by text, its fallback pieces included; null when the engine failed. */
         suspend fun send(): Map<String, String>? {
@@ -283,7 +284,9 @@ class ChapterTranslator(
                 // The code only: a server's own text can echo what it was sent, the key included
                 logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code})" }
             }
-            return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap -> swap.restore(answer) }
+            return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap ->
+                swap.restore(answer, spacedTarget)
+            }
         }
     }
 
