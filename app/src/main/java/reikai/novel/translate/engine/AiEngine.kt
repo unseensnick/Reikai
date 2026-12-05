@@ -129,8 +129,9 @@ Also add "names" to the object: the proper names the strings contain (characters
          * malformed `names` costs the names, never the translations; a name is kept only if its source is in [sent].
          */
         private fun answerOf(body: String, sent: List<String>): Answer {
-            val content = engineJson.parseToJsonElement(body).jsonObject["choices"]!!.jsonArray.first()
-                .jsonObject["message"]!!.jsonObject["content"]!!
+            val content = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray?.firstOrNull()
+                ?.jsonObject?.get("message")?.jsonObject?.get("content")
+            requireNotNull(content) { "No message in the answer" }
             val text = when (content) {
                 is JsonPrimitive -> content.content
                 is JsonArray -> content.joinToString("") {
@@ -142,7 +143,8 @@ Also add "names" to the object: the proper names the strings contain (characters
             val end = text.lastIndexOf('}')
             require(start in 0..<end) { "No JSON object in the answer" }
             val answer = engineJson.parseToJsonElement(text.substring(start, end + 1)).jsonObject
-            val translations = answer["translations"]!!.jsonArray.map { it.jsonPrimitive.content }
+            val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
+                .jsonArray.map { it.jsonPrimitive.content }
             val joined = sent.joinToString("\n")
             val names = runCatching {
                 answer["names"]?.jsonArray.orEmpty().map { it.jsonObject }.map { name ->

@@ -15,6 +15,8 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import kotlin.time.Duration
@@ -142,10 +144,11 @@ class TranslationEnginesTest {
         AiEngine(http(), preferences).translate(request("가")) shouldBe TranslationResult.Success(listOf("A"))
     }
 
-    @Test
-    fun `a batch answered with the wrong count is sent again a unit at a time`() = runTest {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["{\"translations\":[\"A B\"]}", "Sure! Here is the translation: A B", "{\"names\":[]}"])
+    fun `a batch answered with the wrong count or unreadably is sent again a unit at a time`(first: String) = runTest {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
-        answers += 200 to chat("""{"translations":["A B"]}""")
+        answers += 200 to chat(first)
         answers += 200 to chat("""{"translations":["A"]}""")
         answers += 200 to chat("""{"translations":["B"]}""")
 

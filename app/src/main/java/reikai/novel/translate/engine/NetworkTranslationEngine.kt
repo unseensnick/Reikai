@@ -6,8 +6,9 @@ import reikai.novel.translate.engine.TranslationResult.ErrorCode
 
 /**
  * What every network engine shares, so none has a rule of its own: batching by request size, the tags in the
- * engine's own markup ([tags]) and back, a batch answered with the wrong count retried one unit at a time, and
- * every failure as a [TranslationResult.Error]. An engine only builds its request and reads its answer ([send]).
+ * engine's own markup ([tags]) and back, a batch answered with the wrong count or unreadably retried one unit at a
+ * time, and every failure as a [TranslationResult.Error]. An engine only builds its request and reads its answer
+ * ([send]).
  */
 abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : TranslationEngine {
 
@@ -28,7 +29,7 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
         return try {
             val answers = TranslationHttp.batches(request.texts, maxBatchCount, maxBatchChars).map { batch ->
                 val sent = batch.map(::outgoing)
-                val answer = send(sent, request).takeIf { it.texts.size == sent.size }
+                val answer = readable { send(sent, request) }?.takeIf { it.texts.size == sent.size }
                     ?: one(sent, request)
                 Answer(answer.texts.map(::incoming), answer.detected, answer.names)
             }
@@ -46,7 +47,16 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
         }
     }
 
-    /** A batch whose answer had the wrong count, sent again a unit at a time. */
+    /** [send]'s answer, or null when it could not be read; a small model sometimes answers outside the contract. */
+    private inline fun readable(send: () -> Answer): Answer? = try {
+        send()
+    } catch (_: SerializationException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    /** A batch whose answer had the wrong count or could not be read, sent again a unit at a time. */
     private suspend fun one(sent: List<String>, request: TranslationRequest): Answer {
         val answers = sent.map { text ->
             send(listOf(text), request).takeIf { it.texts.size == 1 }

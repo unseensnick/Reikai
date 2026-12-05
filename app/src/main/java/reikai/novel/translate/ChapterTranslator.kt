@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
@@ -17,6 +18,7 @@ import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
+import tachiyomi.core.common.util.system.logcat
 
 /** The chapter a job translates, with what its storage-folder file is found by. */
 data class TranslatedChapter(
@@ -234,6 +236,10 @@ class ChapterTranslator(
             val result = spec.engine.translate(
                 TranslationRequest(swaps.map { it.text }, spec.from, spec.to, context, spec.prompt),
             )
+            if (result is TranslationResult.Error) {
+                // The reader shows only that it failed, so the engine's reason goes to the log
+                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code}): ${result.message}" }
+            }
             return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap -> swap.restore(answer) }
         }
     }
