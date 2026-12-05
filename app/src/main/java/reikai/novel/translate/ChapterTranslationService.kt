@@ -83,6 +83,7 @@ class ChapterTranslationService(
         val prompts: List<TranslationPrompt>,
         val promptId: String,
         val chunkSize: Int,
+        val contextUnits: Int,
     )
 
     // The key is read with the engine, since its model or address may change after
@@ -96,6 +97,7 @@ class ChapterTranslationService(
             prompts = preferences.prompts().get(),
             promptId = preferences.promptId().get(),
             chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
+            contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
         )
     }
 
@@ -265,6 +267,7 @@ class ChapterTranslationService(
             prompt = prompt?.text,
             learnNames = engine.takesPrompt && novelSettings?.learnNames != false,
             chunkSize = global.chunkSize,
+            contextUnits = global.contextUnits,
         )
         return Planned.Job(spec, segments, rewrite)
     }
@@ -308,6 +311,7 @@ class ChapterTranslationService(
 
     companion object {
         const val AUTO = "auto"
+        const val MAX_CONTEXT = 10
 
         // Enough text to tell a language apart; a whole chapter only costs time
         private const val IDENTIFY_CHARS = 2_000

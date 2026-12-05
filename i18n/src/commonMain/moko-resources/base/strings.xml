@@ -2309,6 +2309,7 @@
     <string name="pref_translation_prompt">Prompt</string>
     <string name="pref_translation_prompts">Saved prompts</string>
     <string name="pref_translation_prompts_summary">Instructions an AI engine is sent</string>
+    <string name="pref_translation_context">Earlier paragraphs sent along</string>
     <string name="prompt_add">Add prompt</string>
     <string name="prompt_edit">Edit prompt</string>
     <string name="prompt_text">Instructions</string>

@@ -82,7 +82,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
         val model = preferences.aiModel(preset.name).get().ifBlank { preset.model }
         val messages = buildList {
             add(Message("system", instruction(request)))
-            if (request.context.isNotEmpty()) add(Message("user", CONTEXT_LEAD + request.context.joinToString("\n")))
+            contextOf(request.context)?.let { add(Message("user", it)) }
             add(Message("user", engineJson.encodeToString(texts)))
         }
         val call = Request.Builder()
@@ -109,6 +109,15 @@ A string already in the target language is returned unchanged."""
 Also add "names" to the object: the proper names the strings contain (characters, places, families or households, organisations, events), each as {"source": the spelling in the input, "target": your spelling, "kind": "character", "place", "family", "organisation" or "event"}."""
 
         const val CONTEXT_LEAD = "For context only, do not translate:\n"
+        const val CONTEXT_TRANSLATED = "\nAs translated so far:\n"
+
+        /** The text before a batch, then its translation where every unit of it has one, so the two read as a pair. */
+        fun contextOf(context: List<ContextUnit>): String? {
+            if (context.isEmpty()) return null
+            val translations = context.map { it.translation }.takeIf { all -> all.none { it == null } }
+            return CONTEXT_LEAD + context.joinToString("\n") { it.text } +
+                translations?.let { CONTEXT_TRANSLATED + it.joinToString("\n") }.orEmpty()
+        }
 
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
 

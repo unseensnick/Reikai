@@ -15,6 +15,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.novel.translate.engine.ContextUnit
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -62,12 +63,15 @@ data class ChapterJobSpec(
     /** Whether the engine is asked for the names it meets, which go to [chapter]'s own novel's glossary. */
     val learnNames: Boolean = false,
     val chunkSize: Int = DEFAULT_CHUNK,
+    /** How many units before each chunk an AI engine reads; not in the keys, as the chunk size is not. */
+    val contextUnits: Int = DEFAULT_CONTEXT,
 ) {
     internal val jobKey = listOf(chapter.chapterId, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
         .joinToString("|") + "|" + GlossarySwap.keyPart(units.joinToString("\n"), terms)
 
     companion object {
         const val DEFAULT_CHUNK = 20
+        const val DEFAULT_CONTEXT = 3
     }
 }
 
@@ -161,13 +165,12 @@ class ChapterTranslator(
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
             val missing = spec.units.filter { !stored.has(it) }
-            var context = emptyList<String>()
             for (chunk in missing.chunked(spec.chunkSize)) {
                 if (!wanted(job)) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
                 val session = storage.session()
-                val answered = Chunk(spec, chunk, context).send()
+                val answered = Chunk(spec, chunk, stored.contextBefore(chunk.first())).send()
                     ?: return ChapterTranslationResult.Original(
                         ChapterTranslationResult.Reason.ENGINE_FAILED,
                         stored.byText(),
@@ -187,7 +190,6 @@ class ChapterTranslator(
                 session.put(entries)
                 fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
-                context = chunk.takeLast(CONTEXT_UNITS)
             }
             return ChapterTranslationResult.Translated(stored.byText())
         } finally {
@@ -228,6 +230,17 @@ class ChapterTranslator(
 
         fun add(answers: Map<String, String>) = found.putAll(answers)
 
+        /**
+         * The units just before [unit] in reading order, sent or stored, each with its translation where there is a
+         * whole one, so a chunk after stored units reads what precedes it too.
+         */
+        fun contextBefore(unit: String): List<ContextUnit> {
+            val at = spec.units.indexOf(unit)
+            if (at <= 0 || spec.contextUnits <= 0) return emptyList()
+            return spec.units.subList(maxOf(0, at - spec.contextUnits), at)
+                .map { ContextUnit(it, found[it]?.takeIf { answer -> answer.isNotEmpty() }) }
+        }
+
         fun byText(): Map<String, String> = found.toMap()
     }
 
@@ -235,7 +248,7 @@ class ChapterTranslator(
         TranslationSegments.plainOf(unit) in found
 
     /** One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. */
-    private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<String>) {
+    private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<ContextUnit>) {
         private val spaced = TranslationSegments.isSpaced(spec.from)
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
 
@@ -308,7 +321,6 @@ class ChapterTranslator(
         /** Stored under a tagged unit answered through the kernel's fallback, whose pieces have keys of their own. */
         const val FALLBACK = ""
 
-        private const val CONTEXT_UNITS = 3
         private const val MAX_NAMES = 20
 
         /**

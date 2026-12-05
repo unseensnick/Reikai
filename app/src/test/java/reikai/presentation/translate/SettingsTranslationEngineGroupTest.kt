@@ -57,7 +57,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
 
     companion object {
         private val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
-        private val prompts = listOf("Prompt", "Saved prompts")
+        private val prompts = listOf("Prompt", "Saved prompts", "Earlier paragraphs sent along")
         private const val TEST = "Test engine"
 
         @JvmStatic
@@ -143,6 +143,14 @@ class SettingsTranslationProviderSwitchTest {
             preferences.aiPreset().set("OLLAMA")
         }
 
-        rows shouldBe listOf("Provider", "Server address", "Model", "Prompt", "Saved prompts", "Test engine")
+        rows shouldBe listOf(
+            "Provider",
+            "Server address",
+            "Model",
+            "Prompt",
+            "Saved prompts",
+            "Earlier paragraphs sent along",
+            "Test engine",
+        )
     }
 }

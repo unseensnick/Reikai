@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
@@ -22,6 +23,7 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.novel.translate.ChapterTranslationResult.Original
 import reikai.novel.translate.ChapterTranslationResult.Reason
 import reikai.novel.translate.ChapterTranslationResult.Translated
+import reikai.novel.translate.engine.ContextUnit
 import reikai.novel.translate.engine.LearnedName
 import reikai.novel.translate.engine.TagHandling
 import reikai.novel.translate.engine.TranslationEngine
@@ -47,11 +49,13 @@ class ChapterTranslatorTest {
         val listed = mutableListOf<List<Pair<String, String>>>()
         var names = emptyList<LearnedName>()
         val askedNames = mutableListOf<Boolean>()
+        val contexts = mutableListOf<List<ContextUnit>>()
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             listed += request.terms
             askedNames += request.learnNames
+            contexts += request.context
             onRequest()
             gate?.await()
             if (fail) return TranslationResult.Error("down")
@@ -112,6 +116,18 @@ class ChapterTranslatorTest {
 
         (first.await() to engine.requests.size) shouldBe (second.await() to 2)
     }
+
+    @ParameterizedTest(name = "context of {0}")
+    @CsvSource("1, true", "0, false")
+    fun `a chunk after stored units reads the units before it, with their translations`(units: Int, read: Boolean) =
+        runTest {
+            val translator = translator()
+            val _ = translator.translate(spec(units = listOf("가")), always)
+
+            val _ = translator.translate(spec(units = listOf("가", "나")).copy(contextUnits = units), always)
+
+            engine.contexts.last() shouldBe if (read) listOf(ContextUnit("가", "EN 가")) else emptyList()
+        }
 
     @Test
     fun `a stopped job sends no more chunks and stores nothing it was sent`() = runTest {

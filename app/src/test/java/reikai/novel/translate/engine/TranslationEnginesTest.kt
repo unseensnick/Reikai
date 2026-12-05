@@ -17,6 +17,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -105,13 +106,26 @@ class TranslationEnginesTest {
         preferences.aiModel(AiPreset.CUSTOM.name).set("m")
         answers += 200 to chat("""{"translations":["A","B"]}""")
 
-        AiEngine(http(), preferences).translate(request("가", "나").copy(context = listOf("앞")))
+        AiEngine(http(), preferences).translate(request("가", "나").copy(context = listOf(ContextUnit("앞"))))
 
         val body = sent.single().text()
         sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
         body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
         body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
         body shouldContain """{"role":"user","content":"[\"가\",\"나\"]"}"""
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "every unit translated, true",
+        "one unit untranslated, false",
+    )
+    fun `context reads as its text, then its translation where every unit has one`(case: String, whole: Boolean) {
+        val context = listOf(ContextUnit("앞", "Front"), ContextUnit("뒤", "Back".takeIf { whole }))
+
+        val translated = if (whole) AiEngine.CONTEXT_TRANSLATED + listOf("Front", "Back").joinToString("\n") else ""
+
+        AiEngine.contextOf(context) shouldBe AiEngine.CONTEXT_LEAD + listOf("앞", "뒤").joinToString("\n") + translated
     }
 
     @Test

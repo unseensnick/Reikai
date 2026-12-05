@@ -41,6 +41,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** How many units one request carries. */
     fun chunkSize() = preferenceStore.getInt("translation_chunk_size", 20)
 
+    /** How many paragraphs before each request an AI engine reads, so a name or a tone carries across requests. */
+    fun contextParagraphs() = preferenceStore.getInt("translation_context_paragraphs", 3)
+
     /** Queue each downloaded chapter of a novel set to translate, so it opens translated. */
     fun translateDownloads() = preferenceStore.getBoolean("translation_downloads", false)
 

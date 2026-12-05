@@ -36,6 +36,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.EngineSetting
 import reikai.novel.translate.engine.Readiness
@@ -276,6 +277,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_translation_prompts),
                 subtitle = stringResource(MR.strings.pref_translation_prompts_summary),
                 onClick = { navigator.push(PromptListRoute) },
+            ),
+            Preference.PreferenceItem.SliderPreference(
+                preference = prefs.contextParagraphs(),
+                title = stringResource(MR.strings.pref_translation_context),
+                valueRange = 0..ChapterTranslationService.MAX_CONTEXT,
             ),
         )
     }

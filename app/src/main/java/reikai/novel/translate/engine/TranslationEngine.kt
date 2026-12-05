@@ -57,6 +57,9 @@ enum class TagHandling {
     NONE,
 }
 
+/** A unit read before a batch, with its translation where it has one already, for an AI engine to read only. */
+data class ContextUnit(val text: String, val translation: String? = null)
+
 /**
  * One batch: [texts] in order, [context] the units just before them for an AI engine to read and not translate,
  * [prompt] the user's instruction for an AI engine, [terms] the glossary entries met in [texts], and whether to
@@ -66,7 +69,7 @@ data class TranslationRequest(
     val texts: List<String>,
     val from: String,
     val to: String,
-    val context: List<String> = emptyList(),
+    val context: List<ContextUnit> = emptyList(),
     val prompt: String? = null,
     val terms: List<Pair<String, String>> = emptyList(),
     val learnNames: Boolean = false,
