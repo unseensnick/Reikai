@@ -65,6 +65,8 @@ data class ChapterJobSpec(
     val chunkSize: Int = DEFAULT_CHUNK,
     /** How many units before each chunk an AI engine reads; not in the keys, as the chunk size is not. */
     val contextUnits: Int = DEFAULT_CONTEXT,
+    /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
+    val backup: ChapterJobSpec? = null,
 ) {
     internal val jobKey = listOf(chapter.chapterId, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
         .joinToString("|") + "|" + GlossarySwap.keyPart(units.joinToString("\n"), terms)
@@ -82,7 +84,9 @@ class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean)
 sealed interface ChapterTranslationResult {
     val translations: Map<String, String>
 
-    data class Translated(override val translations: Map<String, String>) : ChapterTranslationResult
+    /** [engine] is the one that answered: the spec's own, or its backup's after it failed. */
+    data class Translated(override val translations: Map<String, String>, val engine: String) :
+        ChapterTranslationResult
 
     /** Shown as its original: what was found is carried, but the chapter is not answered whole. */
     data class Original(val reason: Reason, override val translations: Map<String, String>) : ChapterTranslationResult
@@ -120,14 +124,33 @@ class ChapterTranslator(
         jobs.values.filter { it.spec.chapter.chapterId in chapterIds }.forEach { it.stopped = true }
     }
 
+    /**
+     * [spec]'s chapter, through its job, and through its backup's job when its engine fails; a caller that may not
+     * translate is given what either stored.
+     */
     suspend fun translate(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
+        val result = translateOne(spec, caller)
+        val backup = spec.backup ?: return result
+        val failed = result is ChapterTranslationResult.Original &&
+            result.reason in
+            setOf(ChapterTranslationResult.Reason.ENGINE_FAILED, ChapterTranslationResult.Reason.NOT_ASKED)
+        return if (failed) {
+            translateOne(backup, caller).takeIf {
+                it is ChapterTranslationResult.Translated
+            } ?: result
+        } else {
+            result
+        }
+    }
+
+    private suspend fun translateOne(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
         if (!caller.canTranslate) {
             val stored = Stored(spec).also { it.load() }.byText()
             // The chapter's name is left out: a chapter stored before names were translated is still whole
             val whole = spec.units.filter { it != spec.chapter.chapterName }
                 .all { it in stored || plainCovered(it, stored) }
             return if (whole) {
-                ChapterTranslationResult.Translated(stored)
+                ChapterTranslationResult.Translated(stored, spec.engine.name)
             } else {
                 ChapterTranslationResult.Original(ChapterTranslationResult.Reason.NOT_ASKED, stored)
             }
@@ -191,7 +214,7 @@ class ChapterTranslator(
                 fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
             }
-            return ChapterTranslationResult.Translated(stored.byText())
+            return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
         } finally {
             withContext(NonCancellable) {
                 if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }

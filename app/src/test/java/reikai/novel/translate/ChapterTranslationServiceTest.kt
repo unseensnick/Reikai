@@ -37,14 +37,14 @@ import kotlin.time.Instant
 /** Whether a chapter is translated, from which language, and what the reader is shown. */
 class ChapterTranslationServiceTest {
 
-    private class Engine : TranslationEngine {
+    private class Engine(override val name: String = "Engine", override var cacheKey: String = "9") :
+        TranslationEngine {
         override val id = 9L
-        override val name = "Engine"
         override val requiresApiKey = false
         override val isRateLimited = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
-        override var cacheKey = "9"
+        var fail = false
         val requests = mutableListOf<List<String>>()
         val prompts = mutableListOf<String?>()
         override var takesPrompt = true
@@ -56,6 +56,7 @@ class ChapterTranslationServiceTest {
             requests += request.texts
             prompts += request.prompt
             stop()
+            if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(request.texts.map { "EN $it" })
         }
     }
@@ -87,6 +88,7 @@ class ChapterTranslationServiceTest {
     }
     private var sourceLanguage = "ko"
     private var selected: TranslationEngine? = engine
+    private var backup: TranslationEngine? = null
     private var identifiedAs: String? = null
     private val settings = FakeNovelTranslationSettings()
     private val glossary = FakeGlossaryRepository()
@@ -102,6 +104,8 @@ class ChapterTranslationServiceTest {
         preferences,
         object : EngineSelection {
             override fun selected() = selected
+
+            override fun backup() = backup
         },
         ChapterTranslator(this, storage, glossary),
         storage,
@@ -263,6 +267,14 @@ class ChapterTranslationServiceTest {
 
             (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
         }
+
+    @Test
+    fun `a chapter the engine fails is translated by the backup engine, which the line names`() = runTest {
+        engine.fail = true
+        backup = Engine("Backup", cacheKey = "backup")
+
+        translate().status shouldBe TranslationStatus.Translated("Backup", "ko", "en")
+    }
 
     @Test
     fun `an edited prompt sends a stored chapter to the engine again`() = runTest {

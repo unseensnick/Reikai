@@ -33,9 +33,11 @@ import reikai.novel.translate.engine.TranslationResult
 /** One job per chapter and settings, over a fake engine, cache and storage folder. */
 class ChapterTranslatorTest {
 
-    private class FakeEngine(override val tags: TagHandling = TagHandling.AS_WRITTEN) : TranslationEngine {
+    private class FakeEngine(
+        override val tags: TagHandling = TagHandling.AS_WRITTEN,
+        override val name: String = "Fake",
+    ) : TranslationEngine {
         override val id = 9L
-        override val name = "Fake"
         override val requiresApiKey = false
         override val isRateLimited = false
         override val isOffline = true
@@ -115,6 +117,23 @@ class ChapterTranslatorTest {
         val second = async { translator.translate(spec(), TranslationCaller(true) { true }) }
 
         (first.await() to engine.requests.size) shouldBe (second.await() to 2)
+    }
+
+    @ParameterizedTest(name = "main fails {0}: answered by {1}")
+    @CsvSource("true, Backup, 1", "false, Fake, 0")
+    fun `a chapter the engine fails is translated by the backup engine, which is not asked otherwise`(
+        mainFails: Boolean,
+        answeredBy: String,
+        backupCalls: Int,
+    ) = runTest {
+        engine.fail = mainFails
+        val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
+        val spec = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+        val result = translator().translate(spec, always)
+
+        (result as ChapterTranslationResult.Translated).engine shouldBe answeredBy
+        backupEngine.requests.size.coerceAtMost(1) shouldBe backupCalls
     }
 
     @ParameterizedTest(name = "context of {0}")

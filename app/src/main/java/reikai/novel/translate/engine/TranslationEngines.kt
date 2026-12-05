@@ -19,6 +19,9 @@ interface EngineSelection {
     /** The engine picked, or null when none is, or it is not set up. */
     fun selected(): TranslationEngine?
 
+    /** The engine that takes over a chapter the picked one fails, or null when none is set up. */
+    fun backup(): TranslationEngine? = null
+
     /** Emits when an engine's model lands, so a chapter shown as its original meanwhile is translated. */
     val modelsReady: Flow<Unit> get() = emptyFlow()
 }
@@ -57,8 +60,9 @@ class TranslationEngines(
 
     override val modelsReady: Flow<Unit> = onDevice?.modelsReady ?: emptyFlow()
 
-    override fun selected(): TranslationEngine? {
-        val id = preferences.engineId().get()
-        return all.firstOrNull { it.id == id }?.takeIf { it.isConfigured() }
-    }
+    override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
+
+    override fun backup(): TranslationEngine? = configured(preferences.backupEngineId().get())
+
+    private fun configured(id: Long) = all.firstOrNull { it.id == id }?.takeIf { it.isConfigured() }
 }

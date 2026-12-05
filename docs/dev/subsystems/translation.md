@@ -66,6 +66,7 @@ With Translate downloaded chapters on, a chapter a download saves for a translat
 - **A migration (under its notes option) and a local Combine carry the glossary and a novel's own settings** (`CarryTranslation`), as they carry the character sheet; the epoch stays the other novel's.
 - **API keys follow tracker logins into backups**, carried only with Private settings ticked.
 - **The context an AI engine reads is not in the cache key**, as the chunk size is not: the units before a chunk in reading order, sent or stored, with their translations where whole (`contextBefore`, Earlier paragraphs sent along, 0 to 10). Changing it shapes new answers only, so stored chapters are not paid for again.
+- **A backup engine runs as its own job**, never inside the failed one: the plan builds the chapter's spec again for it (`ChapterJobSpec.backup`, its own cache key, the novel's prompt only if it reads prompts), `ChapterTranslator.translate` runs it when the main job fails, and the line names whichever engine answered. IReader's silent fallback was declined: it hides which engine answered and would store one engine's text under another's key.
 - **Read-ahead pays only for the next chapter with a network engine**; ML Kit, which costs nothing, warms every neighbour (`readAheadIsFree`).
 - **The glossary page is offered for novels only** until a manga glossary has something to act on.
 - **The background queue is filled only by pre-translation on download**; an opened chapter joins its own job directly.

@@ -29,6 +29,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         if (MlKitBuild.INCLUDED) MLKIT_ENGINE else NO_ENGINE,
     )
 
+    /** The engine that takes over a chapter the picked one fails; none by default. */
+    fun backupEngineId() = preferenceStore.getLong("translation_backup_engine_id", NO_ENGINE)
+
     /** Blank means the device's language. */
     fun targetLanguage() = preferenceStore.getString("translation_target_language", "")
 

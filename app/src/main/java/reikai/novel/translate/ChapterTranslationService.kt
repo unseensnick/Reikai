@@ -79,6 +79,7 @@ class ChapterTranslationService(
     private data class GlobalSettings(
         val translateNovels: Boolean,
         val engine: SelectedEngine?,
+        val backup: SelectedEngine?,
         val target: String,
         val prompts: List<TranslationPrompt>,
         val promptId: String,
@@ -93,6 +94,7 @@ class ChapterTranslationService(
         return GlobalSettings(
             translateNovels = preferences.translateNovels().get(),
             engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
+            backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
             target = preferences.targetLanguage().get(),
             prompts = preferences.prompts().get(),
             promptId = preferences.promptId().get(),
@@ -194,9 +196,9 @@ class ChapterTranslationService(
         val result = translator.translate(plan.spec, TranslationCaller(mayTranslate, wanted))
         val status = when (result) {
             is ChapterTranslationResult.Translated -> if (plan.rewrite) {
-                TranslationStatus.Polished(plan.spec.engine.name)
+                TranslationStatus.Polished(result.engine)
             } else {
-                TranslationStatus.Translated(plan.spec.engine.name, plan.spec.from, plan.spec.to)
+                TranslationStatus.Translated(result.engine, plan.spec.from, plan.spec.to)
             }
             is ChapterTranslationResult.Original -> TranslationStatus.Original(
                 when (result.reason) {
@@ -241,7 +243,10 @@ class ChapterTranslationService(
         // A source of several languages is read for its own, where the build can; otherwise the engine finds it
         val from = if (declared != AUTO) declared else identified(html) ?: AUTO
         val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
-        val prompt = if (engine.takesPrompt) prompt(global, novelSettings?.promptId, ownOn = own == true) else null
+        // The novel's prompt whichever engine reads it, so a backup that reads prompts is sent it too
+        val novelPrompt = prompt(global, novelSettings?.promptId, ownOn = own == true)
+        val prompt = novelPrompt.takeIf { engine.takesPrompt }
+        val learnOn = novelSettings?.learnNames != false
         val rewrite = prompt?.rewrite == true
         if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
         when (engine.readiness(from, to)) {
@@ -265,11 +270,35 @@ class ChapterTranslationService(
             epoch = epochOf(novelSettings, chapter.url),
             terms = glossary.terms(StoredType.NOVELS, novel.id),
             prompt = prompt?.text,
-            learnNames = engine.takesPrompt && novelSettings?.learnNames != false,
+            learnNames = engine.takesPrompt && learnOn,
             chunkSize = global.chunkSize,
             contextUnits = global.contextUnits,
         )
-        return Planned.Job(spec, segments, rewrite)
+        val backup = backupOf(spec, global, novelPrompt, rewrite, learnOn)
+        return Planned.Job(spec.copy(backup = backup), segments, rewrite)
+    }
+
+    /**
+     * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine
+     * itself, it cannot translate the pair now, or the chapter is to be polished and it reads no prompt.
+     */
+    private suspend fun backupOf(
+        spec: ChapterJobSpec,
+        global: GlobalSettings,
+        prompt: TranslationPrompt,
+        rewrite: Boolean,
+        learnOn: Boolean,
+    ): ChapterJobSpec? {
+        val backup = global.backup?.takeIf { it.engine !== spec.engine } ?: return null
+        val takesPrompt = backup.engine.takesPrompt
+        if (rewrite && !takesPrompt) return null
+        if (backup.engine.readiness(spec.from, spec.to) != Readiness.READY) return null
+        return spec.copy(
+            engine = backup.engine,
+            engineKey = backup.key,
+            prompt = prompt.text.takeIf { takesPrompt },
+            learnNames = takesPrompt && learnOn,
+        )
     }
 
     private fun translated(novel: Novel, chapter: NovelChapter) =

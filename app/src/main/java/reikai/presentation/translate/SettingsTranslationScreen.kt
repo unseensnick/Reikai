@@ -107,7 +107,18 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_engine),
                         subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
                     ),
-                ) + engine?.let { engineItems(prefs, it) }.orEmpty(),
+                ) + engine?.let { engineItems(prefs, it) }.orEmpty() + listOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.backupEngineId(),
+                        entries = mapOf(TranslationPreferences.NO_ENGINE to stringResource(MR.strings.none)) +
+                            all.filter { it.id != engineId }.associate {
+                                it.id to
+                                    if (it is AiEngine) aiLabel else it.name
+                            },
+                        title = stringResource(MR.strings.pref_translation_backup_engine),
+                        subtitle = stringResource(MR.strings.pref_translation_backup_engine_summary),
+                    ),
+                ),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_automatic),
