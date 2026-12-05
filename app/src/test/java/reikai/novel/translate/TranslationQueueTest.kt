@@ -4,6 +4,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -41,11 +42,18 @@ class TranslationQueueTest {
         val requests = mutableListOf<List<String>>()
         var onRequest: (Int) -> Unit = {}
         var fail = false
+        private var inFlight = 0
+        var mostAtOnce = 0
+        var gate: CompletableDeferred<Unit>? = null
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             onRequest(requests.size)
+            inFlight++
+            mostAtOnce = maxOf(mostAtOnce, inFlight)
+            gate?.await()
             yield()
+            inFlight--
             if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(request.texts.map { "EN $it" })
         }
@@ -77,9 +85,10 @@ class TranslationQueueTest {
         var target = "en"
         var version = 0L
         var waiting = false
+        var heldFor = emptySet<Long>()
         override fun settingsVersion(task: TranslationTask) = version
         override suspend fun planFor(task: TranslationTask) =
-            if (waiting) QueuePlan.Wait else QueuePlan.Translate(specFor(task))
+            if (waiting || task.chapterId in heldFor) QueuePlan.Wait else QueuePlan.Translate(specFor(task))
 
         fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
@@ -107,6 +116,8 @@ class TranslationQueueTest {
     private val paused = MutableStateFlow(false)
     private var jobStarts = 0
 
+    private var parallel = 1
+
     private fun queue(scope: CoroutineScope) =
         TranslationQueue(
             ChapterTranslator(scope, TranslationStorage(cache, Folder()), FakeGlossaryRepository()),
@@ -114,6 +125,7 @@ class TranslationQueueTest {
             saved,
             paused,
             scope,
+            parallel = { parallel },
         ) {
             jobStarts++
         }
@@ -128,6 +140,39 @@ class TranslationQueueTest {
         queue.run()
 
         engine.requests.map { it.first().substringBefore('-') }.distinct() shouldBe listOf("10", "20", "30")
+    }
+
+    @ParameterizedTest(name = "{0} at once")
+    @CsvSource("1", "2")
+    fun `the queue translates as many chapters at once as the setting says, and every one of them`(most: Int) =
+        runTest {
+            parallel = most
+            val queue = queue()
+            queue.enqueue(1, listOf(10L to 1L, 20L to 2L, 30L to 3L))
+
+            queue.run()
+
+            (engine.mostAtOnce to queue.queued.value) shouldBe (most to emptyList())
+        }
+
+    @Test
+    fun `a chapter freed by a wake takes a free slot while another is still running`() = runTest {
+        parallel = 2
+        specs.heldFor = setOf(20L)
+        engine.gate = CompletableDeferred()
+        val queue = queue()
+        queue.enqueue(1, listOf(10L to 1L, 20L to 2L))
+        val run = launch { queue.run() }
+        runCurrent()
+
+        specs.heldFor = emptySet()
+        queue.wake()
+        runCurrent()
+        val startedWhileHeld = engine.requests.map { it.first().substringBefore('-') }.distinct()
+        engine.gate?.complete(Unit)
+        run.join()
+
+        startedWhileHeld shouldBe listOf("10", "20")
     }
 
     @Test

@@ -1,7 +1,7 @@
 package reikai.presentation.translate
 
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.kotest.matchers.shouldBe
@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.novel.translate.TranslationTask
 import reikai.presentation.ComposeTestHost
 
-/** The translation queue lists what waits by novel, each removable but the one translating now. */
+/** The translation queue lists what waits by novel, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)
 class TranslationQueueScreenTest {
 
@@ -30,7 +30,7 @@ class TranslationQueueScreenTest {
 
         val novels = waitingNovels(
             listOf(running) + tasks,
-            now = 12,
+            now = setOf(12L),
             titles = mapOf(1L to "A", 2L to "B"),
             names = mapOf(11L to "One", 12L to "Two", 20L to "Other"),
         )
@@ -50,7 +50,7 @@ class TranslationQueueScreenTest {
     }
 
     @Test
-    fun `a waiting chapter is removed by its own button, the one translating now has none`() {
+    fun `each chapter is removed by its own button, the one translating now included`() {
         var removed: Long? = null
         show(
             TranslationQueueState(
@@ -59,10 +59,10 @@ class TranslationQueueScreenTest {
             onRemove = { removed = it },
         )
 
-        compose.onNodeWithContentDescription("Remove").performClick()
+        compose.onAllNodesWithContentDescription("Remove")[0].performClick()
 
         compose.onNodeWithText("Translating now").assertExists()
-        removed shouldBe 12L
+        removed shouldBe 11L
     }
 
     private fun show(state: TranslationQueueState, onRemove: (Long) -> Unit = {}) = compose.setContent {

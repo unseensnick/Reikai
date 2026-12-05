@@ -136,6 +136,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         visible = engine?.isRateLimited == true,
                     ),
                     Preference.PreferenceItem.SliderPreference(
+                        preference = prefs.parallelChapters(),
+                        title = stringResource(MR.strings.pref_translation_parallel),
+                        valueRange = 1..MAX_PARALLEL,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestTimeoutSeconds(),
                         title = stringResource(MR.strings.pref_translation_request_timeout),
                         valueText = { "$it s" },
@@ -374,6 +379,9 @@ data object SettingsTranslationScreen : SearchableSettings {
             onClick = { confirming = true },
         )
     }
+
+    // More than a few at once only queues requests behind the engine's spacing
+    private const val MAX_PARALLEL = 4
 
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")

@@ -2284,6 +2284,7 @@
     <string name="pref_translation_chunk_size">Paragraphs per request</string>
     <string name="pref_translation_request_delay">Delay between requests</string>
     <string name="pref_translation_request_timeout">Wait for an answer</string>
+    <string name="pref_translation_parallel">Chapters translated at once</string>
     <string name="pref_translation_test">Test engine</string>
     <string name="pref_translation_test_summary">Translates a sample sentence</string>
     <string name="translation_test_sample">The old bookshop at the end of the street opened again today.</string>

@@ -81,7 +81,14 @@ object ReikaiBindings {
     ): TranslationQueue {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
-        val queue = TranslationQueue(translator, specs, store, paused, scope) { TranslationJob.start(context) }
+        val queue = TranslationQueue(
+            translator,
+            specs,
+            store,
+            paused,
+            scope,
+            parallel = { preferences.parallelChapters().get() },
+        ) { TranslationJob.start(context) }
         // A landed language model or a changed setting is when a chapter held for either can go
         scope.launch { translation.changes.collect { queue.wake() } }
         return queue

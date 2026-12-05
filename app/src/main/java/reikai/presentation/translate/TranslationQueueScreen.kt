@@ -79,10 +79,10 @@ class TranslationQueueScreenModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TranslationQueueState> =
-        combine(queue.queued, queue.current, queue.paused) { queued, current, paused ->
-            Triple(queued, current, paused)
-        }.mapLatest { (queued, current, paused) ->
-            TranslationQueueState(rows(listOfNotNull(current) + queued, current?.chapterId), paused)
+        combine(queue.queued, queue.running, queue.paused) { queued, running, paused ->
+            Triple(queued, running, paused)
+        }.mapLatest { (queued, running, paused) ->
+            TranslationQueueState(rows(running.toList() + queued, running.mapTo(HashSet()) { it.chapterId }), paused)
         }
             // A queue can hold a library's worth of chapters, named from one read per novel, grouped off Main
             .flowOn(Dispatchers.Default)
@@ -107,7 +107,7 @@ class TranslationQueueScreenModel(
         appScope.launch { queue.clear() }
     }
 
-    private suspend fun rows(tasks: List<TranslationTask>, now: Long?): List<WaitingNovel> {
+    private suspend fun rows(tasks: List<TranslationTask>, now: Set<Long>): List<WaitingNovel> {
         if (tasks.isEmpty()) return emptyList()
         val novelIds = tasks.map { it.novelId }.distinct()
         val titles = novels.getByIds(novelIds).associate { it.id to it.title }
@@ -121,12 +121,12 @@ class TranslationQueueScreenModel(
 }
 
 /**
- * [tasks] by novel in the order they were first met, each novel's chapters in reading order, the one translating
+ * [tasks] by novel in the order they were first met, each novel's chapters in reading order, those translating
  * [now] marked; a chapter listed twice (queued and running) shows once.
  */
 internal fun waitingNovels(
     tasks: List<TranslationTask>,
-    now: Long?,
+    now: Set<Long>,
     titles: Map<Long, String>,
     names: Map<Long, String>,
 ): List<WaitingNovel> = tasks.distinctBy { it.chapterId }.groupBy { it.novelId }.map { (novelId, own) ->
@@ -134,7 +134,7 @@ internal fun waitingNovels(
         novelId,
         titles[novelId].orEmpty(),
         own.sortedBy { it.sourceOrder }.map {
-            WaitingChapter(it.chapterId, names[it.chapterId].orEmpty(), it.chapterId == now)
+            WaitingChapter(it.chapterId, names[it.chapterId].orEmpty(), it.chapterId in now)
         },
     )
 }
@@ -218,11 +218,9 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (Long) -> Unit)
                 )
             }
         }
-        // The chapter being translated has left the queue already, so there is nothing to remove
-        if (!chapter.translatingNow) {
-            IconButton(onClick = { onRemove(chapter.chapterId) }) {
-                Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(MR.strings.action_remove))
-            }
+        // One translating now stops at its next chunk, as it does when the queue is cleared
+        IconButton(onClick = { onRemove(chapter.chapterId) }) {
+            Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(MR.strings.action_remove))
         }
     }
 }

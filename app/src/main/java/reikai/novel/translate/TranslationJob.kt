@@ -40,7 +40,7 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
 
     override suspend fun doWork(): Result = coroutineScope {
         val updates = launch {
-            combine(queue.queued, queue.current) { queued, _ -> queued.size }
+            combine(queue.queued, queue.running) { queued, _ -> queued.size }
                 .collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it)) }
         }
         var ran = false

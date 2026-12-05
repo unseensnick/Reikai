@@ -56,6 +56,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
 
+    /** How many chapters the background queue translates at once; requests to one engine stay spaced by the delay. */
+    fun parallelChapters() = preferenceStore.getInt("translation_parallel_chapters", 1)
+
     /** How long one request to a network engine may take; a model on a home server can be slow to answer. */
     fun requestTimeoutSeconds() = preferenceStore.getInt("translation_request_timeout_seconds", 120)
 
