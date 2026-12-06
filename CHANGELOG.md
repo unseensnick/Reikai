@@ -385,6 +385,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Novels can be read in your own language, translated on your device with ML Kit or Gemini Nano, or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn it on in Settings -> Translation, which can also test an engine.
 - **A line under the reader's top bar says what a chapter was translated from, with Show original, and each novel can be set to Translate or Show original in the reader settings' Translation tab.**
 - **Long press a translated paragraph in the novel reader to see its original.**
+- **Settings -> Translation -> Show original with translation puts each original paragraph, smaller, above its translation in the novel reader.** The reader's Translation tab has it too, and read aloud speaks only the translation.
 - **A novel's Translation page (details ⋮ -> Translation) keeps a glossary, so a name is spelled one way in every chapter.** AI engines add the names they meet, and Retranslate this novel redoes its chapters.
 - **AI engines translate with saved prompts, including Polish machine translation for a novel already in your language.**
 - **Downloaded chapters can be translated ahead in the background, and Export as EPUB can write a novel translated or with both languages.** Settings -> Translation -> Translation queue lists the chapters waiting, each removable.

@@ -93,11 +93,14 @@ internal fun shownCharOffset(chunk: CharSequence, index: Int): Int? {
     return null
 }
 
-/** Which offsets of [chunk] a ruby reading covers, from the readings reaching into [start] until [end]. One
+/** Which offsets of [chunk] read aloud skips (a ruby reading, a bilingual original), reaching into [start] until [end]. One
  *  pass over the spans, so each character's test is a lookup rather than a scan of every reading. */
 private fun rubyCoverage(chunk: CharSequence, start: Int, end: Int): BitSet {
     val covered = BitSet()
     (chunk as? Spanned)?.getSpans(start, end, RubyReadingSpan::class.java)
+        ?.forEach { covered.set(chunk.getSpanStart(it), chunk.getSpanEnd(it)) }
+    // A bilingual original is the source's text shown for reference; read aloud speaks only the translation
+    (chunk as? Spanned)?.getSpans(start, end, BilingualOriginalSpan::class.java)
         ?.forEach { covered.set(chunk.getSpanStart(it), chunk.getSpanEnd(it)) }
     return covered
 }

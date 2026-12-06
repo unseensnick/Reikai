@@ -33,7 +33,7 @@
 
   // Text in a chapter that is not the chapter's words: ruby readings, code, and a failed picture's box.
   // Read aloud and the top line both skip it, so a line is counted as the native renderer counts it.
-  var UNCOUNTED_SELECTOR = 'rt, rp, script, style, .rk-failure';
+  var UNCOUNTED_SELECTOR = 'rt, rp, script, style, .rk-failure, .rk-original';
   // A character neither the top line nor read aloud counts: a space, or the object replacement a picture
   // leaves. ReadAloudText.isCounted, the native renderer's one rule for both.
   var UNCOUNTED_CHARS = /[\s\uFFFC]/g;
@@ -1330,9 +1330,9 @@
 
   /*
    * The chapter as read-aloud counts it, by the rule the native renderer applies (ReadAloudText.kt): a
-   * paragraph is a non-blank line of what the page shows, ruby readings left out. innerText is what the
-   * page shows, so it is read with the readings hidden for that one synchronous read, which never
-   * paints. Each paragraph also gets a Range over its text nodes, found by matching its non-space
+   * paragraph is a non-blank line of what the page shows, ruby readings and bilingual originals left out.
+   * innerText is what the page shows, so it is read with the readings hidden for that one synchronous
+   * read, which never paints. Each paragraph also gets a Range over its text nodes, found by matching its non-space
    * characters in order, which the mark is drawn over and the follow measures.
    */
   var readAloud = (function () {

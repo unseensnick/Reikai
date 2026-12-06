@@ -99,7 +99,8 @@ html:not(.rk-bionic-on) .rk-bionic b {
  */
 html.rk-readings-hidden rt,
 html.rk-readings-hidden rp,
-html.rk-readings-hidden .rk-failure {
+html.rk-readings-hidden .rk-failure,
+html.rk-readings-hidden .rk-original {
   display: none;
 }
 
@@ -361,4 +362,11 @@ th {
   border: none;
   border-radius: 999px;
   padding: 0.5em 1.5em;
+}
+
+/* The bilingual view's original above its translation, the size and dimming the native renderer gives it
+   (BilingualOriginalSpan); read aloud leaves it out with the readings above. */
+.rk-original {
+  font-size: 0.85em;
+  opacity: 0.6;
 }

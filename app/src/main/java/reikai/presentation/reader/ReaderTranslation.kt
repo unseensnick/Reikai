@@ -23,6 +23,11 @@ interface ReaderTranslation {
     /** Asks for the open chapter's translation again, after a failure or a stop. */
     fun retry()
 
+    /** Whether each translated paragraph shows under its original; a global setting, not this series'. */
+    val bilingual: Flow<Boolean>
+
+    fun setBilingual(on: Boolean)
+
     /** The language translated into, blank for the device's; a global setting, not this series'. */
     val targetLanguage: Flow<String>
 

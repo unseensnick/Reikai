@@ -223,6 +223,10 @@ class NovelSheetProbe : SheetProbe {
         override fun retry() = Unit
 
         override fun progress(chapterId: Long) = flowOf(null)
+
+        override val bilingual = flowOf(false)
+
+        override fun setBilingual(on: Boolean) = Unit
         override val targetLanguage = flowOf("")
         override fun setTargetLanguage(code: String) = Unit
     }

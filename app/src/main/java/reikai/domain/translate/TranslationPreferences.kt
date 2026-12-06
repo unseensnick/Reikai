@@ -41,6 +41,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate titles in browse and a details page's title and description, for display only. */
     fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)
 
+    /** Each translated paragraph shown under its original in the reader; display only, so no answer changes. */
+    fun bilingual() = preferenceStore.getBoolean("translation_bilingual", false)
+
     /** How many units one request carries. */
     fun chunkSize() = preferenceStore.getInt("translation_chunk_size", 20)
 

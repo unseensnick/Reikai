@@ -339,6 +339,10 @@ class ChapterTranslationService(
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 
+    override val bilingual get() = preferences.bilingual().get()
+
+    override val bilingualChanges: Flow<Unit> = preferences.bilingual().changes().drop(1).map {}
+
     override fun progress(chapterId: Long): Flow<TranslationProgress?> =
         translator.progress.map { it[chapterId] }.distinctUntilChanged()
 

@@ -55,6 +55,7 @@ import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.PreparedChapters
+import reikai.novel.translate.TranslationSegments
 import reikai.novel.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -275,7 +276,7 @@ class NovelEpubExportWorker(
         val result = translation.translateInto(target, chapter, prepared, mayTranslate = true) { !isStopped }
         return when (result.status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
-                EpubTextMode.both(result.content.text, result.originals)
+                TranslationSegments.withOriginals(result.content.text, result.originals)
             } else {
                 result.content.text
             }

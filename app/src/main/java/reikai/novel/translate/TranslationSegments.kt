@@ -44,7 +44,27 @@ class TranslationSegments private constructor(
     data class Rebuilt(val html: String, val originals: List<String>)
 
     companion object {
-        /** Long enough for any real paragraph; a wall of text is cut at sentences below it. */
+        /**
+         * [translated] with each translated stretch put after its original, in the same block, the translation marked
+         * by [TRANSLATION_CLASS] and the original by [originalClass] when given: export's Both and the reader's
+         * bilingual view. `data-rk-src="N"` names [originals]`[N]`, as [rebuild] marks them.
+         */
+        fun withOriginals(translated: String, originals: List<String>, originalClass: String? = null): String {
+            val body = Jsoup.parseBodyFragment(translated).apply { outputSettings().prettyPrint(false) }.body()
+            body.select("span[$SOURCE_ATTR]").forEach { span ->
+                val original = originals.getOrNull(span.attr(SOURCE_ATTR).toIntOrNull() ?: -1) ?: return@forEach
+                val shown = originalClass?.let { Element("span").addClass(it).html(original).outerHtml() } ?: original
+                span.addClass(TRANSLATION_CLASS).before(shown).before("<br>")
+            }
+            return body.html()
+        }
+
+        const val TRANSLATION_CLASS = "rk-translation"
+
+        /** Marks an original the reader shows above its translation, which read aloud skips. */
+        const val ORIGINAL_CLASS = "rk-original"
+
+        /** Long enough for any real paragraph); a wall of text is cut at sentences below it. */
         const val MAX_PIECE = 1_000
 
         /** Raised when what a unit's text or its rebuild means changes, so cached answers are not reused. */

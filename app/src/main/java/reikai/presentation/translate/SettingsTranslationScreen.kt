@@ -99,6 +99,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         entries = languages,
                         title = stringResource(MR.strings.pref_translation_target_language),
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.bilingual(),
+                        title = stringResource(MR.strings.pref_translation_bilingual),
+                        subtitle = stringResource(MR.strings.pref_translation_bilingual_summary),
+                    ),
                 ),
             ),
             Preference.PreferenceGroup(

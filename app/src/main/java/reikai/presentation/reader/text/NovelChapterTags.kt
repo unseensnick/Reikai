@@ -6,7 +6,9 @@ import android.text.Editable
 import android.text.Html
 import android.text.Spannable
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.LineBackgroundSpan
+import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -32,6 +34,7 @@ internal object NovelChapterTags : Html.TagHandler {
     private const val RULE_TAG = "rkrule"
     private const val ANCHOR_TAG = "rkanchor"
     private const val SOURCE_TAG = "rksrc"
+    private const val ORIGINAL_TAG = "rkorig"
 
     /** Rules become [RULE_TAG], and each in-chapter link target gets an [ANCHOR_TAG] its link names. */
     fun prepare(doc: Document, baseUrl: String?) {
@@ -40,6 +43,8 @@ internal object NovelChapterTags : Html.TagHandler {
         doc.select("span[${TranslationSegments.SOURCE_ATTR}]").forEach { span ->
             span.attr(TranslationSegments.SOURCE_ATTR).toIntOrNull()?.let { span.tagName("$SOURCE_TAG$it") }
         }
+        // The bilingual view's original above its translation ([BilingualOriginalSpan])
+        doc.select("span.${TranslationSegments.ORIGINAL_CLASS}").forEach { it.tagName(ORIGINAL_TAG) }
         var index = 0
         doc.select("a[href]").forEach { link ->
             val fragment = fragmentWithin(link.attr("href"), baseUrl) ?: return@forEach
@@ -78,6 +83,16 @@ internal object NovelChapterTags : Html.TagHandler {
                 val index = name.removePrefix(SOURCE_TAG).toIntOrNull() ?: return
                 if (start < output.length) {
                     output.setSpan(OriginalSpan(index), start, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            name == ORIGINAL_TAG -> if (opening) {
+                output.setSpan(Open(name), output.length, output.length, Spanned.SPAN_MARK_MARK)
+            } else {
+                val open = output.getSpans(0, output.length, Open::class.java).lastOrNull { it.tag == name } ?: return
+                val start = output.getSpanStart(open)
+                output.removeSpan(open)
+                if (start < output.length) {
+                    output.setSpan(BilingualOriginalSpan(), start, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
             name == "rt" || name == "rp" || name == "ruby" -> if (opening) {
@@ -236,3 +251,20 @@ internal class RubySpan(private val base: String, private val reading: String) :
 
 /** A translated stretch, by its original's index ([TranslationSegments.SOURCE_ATTR]); draws nothing. */
 internal class OriginalSpan(val index: Int)
+
+/** The bilingual view's original above its translation: drawn smaller and dimmer, and skipped by read aloud. */
+internal class BilingualOriginalSpan : MetricAffectingSpan() {
+    override fun updateMeasureState(paint: TextPaint) {
+        paint.textSize *= SIZE
+    }
+
+    override fun updateDrawState(paint: TextPaint) {
+        paint.textSize *= SIZE
+        paint.alpha = (paint.alpha * ALPHA).toInt()
+    }
+
+    private companion object {
+        const val SIZE = 0.85f
+        const val ALPHA = 0.6f
+    }
+}

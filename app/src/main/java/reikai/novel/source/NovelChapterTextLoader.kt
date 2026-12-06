@@ -18,6 +18,7 @@ import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.describing
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.translate.NovelChapterTranslation
+import reikai.novel.translate.TranslationSegments
 import reikai.novel.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -47,7 +48,8 @@ class NovelChapterTextLoader(
      * Emits when a setting that changes what [load] produces changes. A session caches pipeline output
      * per chapter, so without re-running it a flipped switch reaches the page only on the next open.
      */
-    val settingsChanged: Flow<Unit> = merge(NovelContentConfig.changes(preferences), translation.changes)
+    val settingsChanged: Flow<Unit> =
+        merge(NovelContentConfig.changes(preferences), translation.changes, translation.bilingualChanges)
 
     private val sourcesByNovel: MutableMap<Long, NovelSource> =
         Collections.synchronizedMap(HashMap())
@@ -90,7 +92,9 @@ class NovelChapterTextLoader(
         val translated = if (config.showRawHtml) {
             NovelChapterTranslation.Translation(prepared.content, TranslationStatus.Off)
         } else {
-            translation.translate(chapter, prepared.content, mayTranslate) { coroutine.isActive && wanted() }
+            withOriginalsShown(
+                translation.translate(chapter, prepared.content, mayTranslate) { coroutine.isActive && wanted() },
+            )
         }
         val processed = NovelContentPipeline.finish(translated.content, config)
         // A plain-text chapter leaves the pipeline unescaped and unsanitised, because a text renderer
@@ -110,6 +114,23 @@ class NovelChapterTextLoader(
             translated.originals,
             translated.title,
         )
+    }
+
+    /**
+     * [result] with each original above its translation while the bilingual view is on, put in before the pipeline's
+     * sanitiser since the originals are source markup. Marked [TranslationSegments.ORIGINAL_CLASS] so both renderers
+     * draw it small and read aloud skips it; a chapter that is not translated is left as it is.
+     */
+    private fun withOriginalsShown(result: NovelChapterTranslation.Translation): NovelChapterTranslation.Translation {
+        if (!translation.bilingual || result.status !is TranslationStatus.Translated || result.content.isPlainText) {
+            return result
+        }
+        val text = TranslationSegments.withOriginals(
+            result.content.text,
+            result.originals,
+            TranslationSegments.ORIGINAL_CLASS,
+        )
+        return result.copy(content = result.content.copy(text = text))
     }
 
     /** A chapter fetched and run through the stages before translation, for this loader and the background queue. */

@@ -75,6 +75,12 @@ interface NovelChapterTranslation {
     /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
     val readAheadIsFree: Boolean
 
+    /** Whether the reader shows each translated paragraph under its original; display only, so not in [changes]. */
+    val bilingual: Boolean get() = false
+
+    /** Emits when [bilingual] changes, so an open reader redraws without the queue taking it for new answers. */
+    val bilingualChanges: Flow<Unit> get() = emptyFlow()
+
     /** How far [chapterId]'s translation has got while it runs, null when none is running. */
     fun progress(chapterId: Long): Flow<TranslationProgress?>
 

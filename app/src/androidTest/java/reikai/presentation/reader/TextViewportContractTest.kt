@@ -3634,9 +3634,11 @@ class TextViewportContractTest(private val renderer: Renderer) {
         const val MIXED = "<h2>Heading</h2><p>First para.</p><p>Line a<br>Line b</p>" +
             "<ul><li>One</li><li>Two</li></ul><blockquote><p>Quoted</p></blockquote>" +
             "<table><tr><td>c1</td><td>c2</td></tr></table>" +
-            "<p>漢<ruby>字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>です。</p>"
+            "<p>漢<ruby>字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>です。</p>" +
+            // The bilingual view's pair: read aloud speaks the translation and leaves its original out
+            "<p><span class=\"rk-original\">원문입니다.</span><br><span data-rk-src=\"0\">Translated.</span></p>"
         val MIXED_PARAGRAPHS = listOf(
-            "Heading", "First para.", "Line a", "Line b", "One", "Two", "Quoted", "c1 c2", "漢字です。",
+            "Heading", "First para.", "Line a", "Line b", "One", "Two", "Quoted", "c1 c2", "漢字です。", "Translated.",
         )
     }
 }

@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
@@ -33,6 +35,7 @@ class NovelReaderTranslationTest {
     /** Answers each chapter as [answer] says, recording which chapter was asked and whether it may pay. */
     private class Scripted(
         override val readAheadIsFree: Boolean = false,
+        override val bilingual: Boolean = false,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
 
@@ -51,8 +54,15 @@ class NovelReaderTranslationTest {
         ): NovelChapterTranslation.Translation {
             calls += chapter.id to mayTranslate
             val status = answer(chapter.id, mayTranslate, calls.count { it.first == chapter.id })
-            val text = if (status is TranslationStatus.Translated) "<p>EN</p>" else prepared.text
-            return NovelChapterTranslation.Translation(NovelChapterContent(text, prepared.isPlainText), status)
+            if (status !is TranslationStatus.Translated) {
+                return NovelChapterTranslation.Translation(prepared, status)
+            }
+            val text = """<p><span data-rk-src="0">EN</span></p>"""
+            return NovelChapterTranslation.Translation(
+                NovelChapterContent(text, isPlainText = false),
+                status,
+                listOf("KO"),
+            )
         }
 
         fun asked(chapterId: Long) = calls.filter { it.first == chapterId }.map { it.second }
@@ -177,6 +187,19 @@ class NovelReaderTranslationTest {
 
         translation.asked(second.id) shouldBe listOf(false, true)
     }
+
+    @ParameterizedTest(name = "bilingual {0}")
+    @ValueSource(booleans = [true, false])
+    fun `the bilingual view shows each original above its translation, and only then`(bilingual: Boolean) =
+        readerTest { harness ->
+            harness.translation = Scripted(bilingual = bilingual) { _, _, _ -> translated }
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+
+            model.chapter.value?.html?.contains("""<span class="rk-original">KO</span>""") shouldBe bilingual
+        }
 
     @Test
     fun `a chapter shown as raw HTML is never translated`() = readerTest { harness ->

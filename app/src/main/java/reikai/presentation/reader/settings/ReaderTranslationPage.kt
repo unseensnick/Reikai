@@ -12,6 +12,7 @@ import reikai.presentation.reader.ReaderTranslation
 import reikai.presentation.translate.TranslationLanguageDialog
 import reikai.presentation.translate.targetLanguageLabel
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -33,6 +34,12 @@ fun ReaderTranslationPage(translation: ReaderTranslation) {
             )
         }
     }
+    val bilingual by translation.bilingual.collectAsState(false)
+    CheckboxItem(
+        label = stringResource(MR.strings.pref_translation_bilingual),
+        checked = bilingual,
+        onClick = { translation.setBilingual(!bilingual) },
+    )
     TargetLanguageRow(translation)
 }
 
