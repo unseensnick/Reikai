@@ -40,8 +40,8 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
-/** A details page's title and description translated, for display; null fields were not translated. */
-data class DetailsTranslation(val title: String?, val description: String?)
+/** A details page's title, description and tags translated, for display; null fields were not translated. */
+data class DetailsTranslation(val title: String?, val description: String?, val tags: List<String>? = null)
 
 @Inject
 @ViewModelKey
@@ -54,18 +54,26 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
 
     private var asking: Job? = null
 
-    fun translate(source: SourceKey, title: String, description: String?) {
+    fun translate(source: SourceKey, title: String, description: String?, tags: List<String>) {
         translation.value = null
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
         asking = viewModelScope.launch {
             val answers = withIOContext {
-                translator.translate(listOfNotNull(title, description), translator.languageOf(source))
+                translator.translate(listOfNotNull(title, description) + tags, translator.languageOf(source))
             }
-            translation.value = DetailsTranslation(answers[title], description?.let(answers::get))
+            translation.value =
+                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers))
         }
     }
 }
+
+/**
+ * [tags] as [answers] translate them, in the page's order; one left unanswered keeps its own spelling, so the list
+ * stays whole. Null when none was answered, which reads as the tags not translated.
+ */
+internal fun tagsOf(tags: List<String>, answers: Map<String, String>): List<String>? =
+    tags.map { answers[it] ?: it }.takeIf { tags.any(answers::containsKey) }
 
 /**
  * Whether a details page offers Translate title and description, for manga and novels alike: an engine is set up.
@@ -80,9 +88,15 @@ fun translatesDetails(): Boolean {
 
 /** The page's title and description in your language, selectable to copy; the page itself is left as it is. */
 @Composable
-fun DetailsTranslationDialog(source: SourceKey, title: String, description: String?, onDismissRequest: () -> Unit) {
+fun DetailsTranslationDialog(
+    source: SourceKey,
+    title: String,
+    description: String?,
+    tags: List<String>,
+    onDismissRequest: () -> Unit,
+) {
     val model = metroViewModel<DetailsTranslationModel>()
-    LaunchedEffect(source, title, description) { model.translate(source, title, description) }
+    LaunchedEffect(source, title, description, tags) { model.translate(source, title, description, tags) }
     val translation by model.translation.collectAsState()
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -91,12 +105,20 @@ fun DetailsTranslationDialog(source: SourceKey, title: String, description: Stri
             val shown = translation
             if (shown == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else if (shown.title == null && shown.description == null) {
+            } else if (shown.title == null && shown.description == null && shown.tags == null) {
                 Text(stringResource(MR.strings.translation_failed_details))
             } else {
                 SelectionContainer {
                     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                         Text(shown.title ?: title, style = MaterialTheme.typography.titleMedium)
+                        shown.tags?.let {
+                            Text(
+                                it.joinToString(" · "),
+                                modifier = Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         val text = shown.description ?: description
                         if (text != null) Text(text, modifier = Modifier.padding(top = 8.dp))
                     }

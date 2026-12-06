@@ -640,6 +640,7 @@ private fun EntryDetailsToolbar(
             source = nav.perType.viewedSource.key,
             title = state.details.header.title,
             description = state.details.description,
+            tags = state.details.tags.orEmpty().map { it.label },
             onDismissRequest = { translatingDetails = false },
         )
     }
