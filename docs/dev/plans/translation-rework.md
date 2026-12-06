@@ -45,9 +45,12 @@ What reading a page costs, measured on the seven raw test pages, for the user do
 |---|---|---|---|---|
 | Claude Sonnet 5.5 | the user's paid key | 6 to 11 s | none found | natural, uses the page's context |
 | Qwen3-VL 32B (Q4_K_M) in LM Studio | a PC with a 24 GB GPU (19.8 GB model, 1.2 GB vision file) | 3.7 to 7 s, plus 1.2 s a region's close-up (RTX 5090) | 1.5% of characters, 2 real misreads in 37 regions | close to Sonnet's |
+| Qwen3-VL 32B (IQ3_XXS, unsloth) in LM Studio | a 13.2 GB model, 14.2 GB with its vision file; should fit a 16 GB GPU at a 16k context, not yet tried on one | 6 to 18 s with the missed-text read and close-ups (RTX 5090) | about as often as Q4_K_M on a second run | about as good as Q4_K_M |
+| Qwen3-VL 8B (Q8_0 or Q4_K_M) | 9.9 or 6.2 GB | 3 to 14 s | three to five times as often as 32B; loose boxes wipe art, and readings are joined or lettered over each other | breaks on hand-lettered pages; fine on typed captions |
+| Qwen3-VL 4B (Q8_0) | 5.1 GB | 3 to 10 s | twice as often as 32B; leaves some bubbles in Japanese | invents words ("Crying bug!") |
 | Free: manga-ocr and Google's free endpoint | nothing | 1 to 3 s to read on a PC's CPU (a phone's time not measured), 1 s to translate | 9.2% with the vision model's boxes; on its own it also misses small lines and joins bubbles the detector runs together | literal, loses the page's context ("You'd better go home" came back "I guess I'll just go home soon") |
 
-Smaller local models still to measure: Qwen3-VL 32B at IQ3_XXS (13 GB, for a 16 GB GPU), Qwen3-VL 8B at Q4_K_M (5 GB) and Q8_0 (8.7 GB) for 8 to 12 GB, and Qwen3-VL 4B at Q8_0 (4.3 GB) for 6 GB, each with its vision file. Cleaning and lettering then run on the phone, about 5 s for a page of bubbles and 20 s with a caption on art on a Galaxy A22.
+So a local model needs the 32B, and its IQ3_XXS build is the one to suggest for a 16 GB card; under 16 GB the free path reads about as well as a small vision model, at no cost. Each model was loaded at a 16k context: LM Studio's on-demand load takes the model's full 262k context, which on the 32B spilled out of graphics memory and took 80 to 200 s a page, so the docs tell users to load the model at 16k. Cleaning and lettering then run on the phone, about 5 s for a page of bubbles and 20 s with a caption on art on a Galaxy A22.
 
 The build, in slices, each landing with its tests:
 
