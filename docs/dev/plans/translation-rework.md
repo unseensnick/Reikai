@@ -67,7 +67,7 @@ The build, in slices, each landing with its tests:
 
 ## Open questions
 
-1. **Whether a text recognition model checks the vision model's reading.** The vision model sometimes reads the original wrong (Qwen read サーファー as サイファー), and nothing after it can tell. Options: no check; PP-OCRv5's recogniser (Apache-2.0, 17 MB, Chinese and Japanese) or manga-ocr (Apache-2.0, 444 MB, Japanese manga) reading each detected block, with a disagreement sent back to the vision model. Being measured on the raw test pages.
+1. **Whether a text recognition model checks the vision model's reading.** The vision model sometimes reads the original wrong (Qwen read サーファー as サイファー), and nothing after it can tell. Measured on the 38 regions of the seven raw test pages against Sonnet's reading: Qwen got 1.7% of characters wrong (3 regions, one only in column order), PP-OCRv5's recogniser (Apache-2.0, 17 MB) 8.5%, dropping small kana and running two bubbles' columns together, and manga-ocr (Apache-2.0, 444 MB) 14%, right on a single bubble but cutting short a long caption or a box that holds two. Neither reads as well as either vision model, and each disagrees with Qwen on 15 to 21 regions, so neither can replace the reading or check it alone. A character both recognisers read differently caught both real misreads but flagged 8 regions, five of them text the crops cut off. Options: no check, with Sonnet as the default reader; the two-recogniser vote with a close-up re-read of a flagged region, about 460 MB of models for a local vision model's 2%. Recommended: no check for now, since the default reader is Sonnet, which made none of these errors.
 
 ## Decisions & tradeoffs
 
