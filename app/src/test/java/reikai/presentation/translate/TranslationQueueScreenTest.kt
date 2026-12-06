@@ -22,11 +22,11 @@ class TranslationQueueScreenTest {
     @Test
     fun `chapters are grouped by novel in reading order, the running one shown once and marked`() {
         val tasks = listOf(
-            TranslationTask(id = 1, novelId = 1, chapterId = 12, sourceOrder = 2),
-            TranslationTask(id = 2, novelId = 2, chapterId = 20, sourceOrder = 0),
-            TranslationTask(id = 3, novelId = 1, chapterId = 11, sourceOrder = 1),
+            TranslationTask(id = 1, seriesId = 1, chapterId = 12, sourceOrder = 2),
+            TranslationTask(id = 2, seriesId = 2, chapterId = 20, sourceOrder = 0),
+            TranslationTask(id = 3, seriesId = 1, chapterId = 11, sourceOrder = 1),
         )
-        val running = TranslationTask(id = 0, novelId = 1, chapterId = 12, sourceOrder = 2)
+        val running = TranslationTask(id = 0, seriesId = 1, chapterId = 12, sourceOrder = 2)
 
         val novels = waitingNovels(
             listOf(running) + tasks,

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
@@ -25,15 +27,20 @@ import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
 import tachiyomi.core.common.util.system.logcat
 
-/** The chapter a job translates, with what its storage-folder file is found by. */
+/** A chapter of either content type: chapter ids repeat across the two, so an id alone names no chapter. */
+data class ChapterKey(val type: StoredType, val chapterId: Long)
+
+/** The chapter a job translates, the series it belongs to, and what its storage-folder file is found by. */
 data class TranslatedChapter(
-    val novelId: Long,
+    val series: EntryId,
     val chapterId: Long,
     val source: String,
-    val novelTitle: String,
+    val seriesTitle: String,
     val chapterName: String,
     val chapterUrl: String,
-)
+) {
+    val key: ChapterKey get() = ChapterKey(series.storedType, chapterId)
+}
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
@@ -63,7 +70,7 @@ data class ChapterJobSpec(
     val epoch: String,
     val terms: List<GlossaryTerm> = emptyList(),
     val prompt: String? = null,
-    /** Whether the engine is asked for the names it meets, which go to [chapter]'s own novel's glossary. */
+    /** Whether the engine is asked for the names it meets, which go to [chapter]'s own series' glossary. */
     val learnNames: Boolean = false,
     val chunkSize: Int = DEFAULT_CHUNK,
     /** How many units before each chunk an AI engine reads; not in the keys, as the chunk size is not. */
@@ -71,7 +78,7 @@ data class ChapterJobSpec(
     /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
     val backup: ChapterJobSpec? = null,
 ) {
-    internal val jobKey = listOf(chapter.chapterId, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
+    internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
         .joinToString("|") + "|" + GlossarySwap.keyPart(units.joinToString("\n"), terms)
 
     companion object {
@@ -122,8 +129,8 @@ class ChapterTranslator(
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
-    /** How far each chapter being translated has got, by chapter id, for the reader to show while it waits. */
-    val progress: StateFlow<Map<Long, TranslationProgress>>
+    /** How far each chapter being translated has got, for the reader to show while it waits. */
+    val progress: StateFlow<Map<ChapterKey, TranslationProgress>>
         field = MutableStateFlow(emptyMap())
 
     private class Job(val spec: ChapterJobSpec) {
@@ -134,9 +141,9 @@ class ChapterTranslator(
         @Volatile var stopped = false
     }
 
-    /** Stops the jobs for [chapterIds] at their next chunk, storing nothing more, as their translation is deleted. */
-    fun stop(chapterIds: Collection<Long>) = synchronized(jobs) {
-        jobs.values.filter { it.spec.chapter.chapterId in chapterIds }.forEach { it.stopped = true }
+    /** Stops the jobs for [chapters] at their next chunk, storing nothing more, as their translation is deleted. */
+    fun stop(chapters: Collection<ChapterKey>) = synchronized(jobs) {
+        jobs.values.filter { it.spec.chapter.key in chapters }.forEach { it.stopped = true }
     }
 
     /**
@@ -237,7 +244,7 @@ class ChapterTranslator(
             }
             return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
         } finally {
-            progress.update { it - spec.chapter.chapterId }
+            progress.update { it - spec.chapter.key }
             withContext(NonCancellable) {
                 if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
@@ -245,7 +252,7 @@ class ChapterTranslator(
     }
 
     private fun report(spec: ChapterJobSpec, done: Int) =
-        progress.update { it + (spec.chapter.chapterId to TranslationProgress(done, spec.units.size)) }
+        progress.update { it + (spec.chapter.key to TranslationProgress(done, spec.units.size)) }
 
     /** What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece. */
     private inner class Stored(private val spec: ChapterJobSpec) {
@@ -353,8 +360,8 @@ class ChapterTranslator(
             if (spec.learnNames && names.isNotEmpty() && names.size <= maxOf(MAX_NAMES, texts.size)) {
                 // Insert-if-absent, so a user's own entry and an earlier learned one are never changed
                 glossary.learn(
-                    StoredType.NOVELS,
-                    spec.chapter.novelId,
+                    spec.chapter.series.storedType,
+                    spec.chapter.series.rawId,
                     names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) },
                 )
             }
@@ -375,15 +382,19 @@ class ChapterTranslator(
 
         private const val MAX_NAMES = 20
 
+        private const val MANGA_KEY = "manga"
+
         /**
          * A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. The
-         * novel, by what survives a reinstall (its source and title, as the storage folder names it), since its
-         * learned names reach the prompt and stay out of the key, so another novel's answers would carry them.
+         * series, by what survives a reinstall (its source and title, as the storage folder names it), since its
+         * learned names reach the prompt and stay out of the key, so another series' answers would carry them. A
+         * manga's key is marked as one; a novel's has no mark, so every key stored before manga is still found.
          */
         fun unitKey(spec: ChapterJobSpec, text: String): String = Hash.sha256(
-            listOf(
+            listOfNotNull(
+                MANGA_KEY.takeIf { spec.chapter.series is EntryId.Manga },
                 spec.chapter.source,
-                spec.chapter.novelTitle,
+                spec.chapter.seriesTitle,
                 spec.engineKey,
                 Hash.sha256(spec.prompt.orEmpty()),
                 TranslationSegments.VERSION.toString(),

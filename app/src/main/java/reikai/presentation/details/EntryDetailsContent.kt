@@ -641,7 +641,7 @@ private fun EntryDetailsToolbar(
             title = state.details.header.title,
             description = state.details.description,
             tags = state.details.tags.orEmpty().map { it.label },
-            novelId = (state.entryId as? EntryId.Novel)?.rawId,
+            series = state.entryId,
             onDismissRequest = { translatingDetails = false },
         )
     }

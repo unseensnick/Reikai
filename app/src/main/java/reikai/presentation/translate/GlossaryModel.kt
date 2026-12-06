@@ -24,21 +24,21 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.engine.EngineSelection
 
 /** One entry's glossary, grouped and searched. Writes go on [appScope], so leaving the page never cuts one off. */
 @AssistedInject
 class GlossaryModel(
-    @Assisted entry: EntryId,
+    @Assisted private val entry: EntryId,
     private val glossary: GlossaryRepository,
     private val translation: ChapterTranslationService,
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
-    private val settings: NovelTranslationSettingsRepository,
+    private val settings: SeriesTranslationSettings,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -88,7 +88,7 @@ class GlossaryModel(
 
     private suspend fun reloadLanguage() {
         if (!canRetranslate) return
-        val held = settings.settingsOf(listOf(entryId))[entryId]?.sourceLanguage
+        val held = settings.of(entry)?.sourceLanguage
         ownLanguage.value = OwnLanguage(held, preferences.sourceLanguage().get())
     }
 
@@ -102,7 +102,7 @@ class GlossaryModel(
     private suspend fun reloadOwn() {
         if (!canRetranslate || engines.selected()?.takesPrompt != true) return
         val prompts = preferences.prompts().get()
-        val held = settings.settingsOf(listOf(entryId))[entryId]
+        val held = settings.of(entry)
         own.value = OwnTranslation(
             prompts = prompts,
             globalPrompt = prompts.firstOrNull { it.id == preferences.promptId().get() }?.name.orEmpty(),

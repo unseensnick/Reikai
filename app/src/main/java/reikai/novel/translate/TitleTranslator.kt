@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
-import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.ChapterTranslationService.Companion.AUTO
@@ -37,7 +37,7 @@ class TitleTranslator(
     private val storage: TranslationStorage,
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
-    private val settings: NovelTranslationSettingsRepository,
+    private val seriesSettings: SeriesTranslationSettings,
 ) {
     /** Whether an engine is set up, so a details page's title and description can be translated on request. */
     val hasEngine: Boolean get() = engines.selected() != null
@@ -55,12 +55,12 @@ class TitleTranslator(
     val modelsReady: Flow<Unit> get() = engines.modelsReady
 
     /**
-     * The language [source]'s titles are written in, as the engines take it. For one novel ([novelId]) its own
-     * language or the global Translate from comes first, as for its chapters, so its text is read the same way.
+     * The language [source]'s titles are written in, as the engines take it. For one [series] its own language or
+     * the global Translate from comes first, as for its chapters, so its text is read the same way.
      */
-    suspend fun languageOf(source: SourceKey, novelId: Long? = null): String {
-        val chosen = novelId?.let { id ->
-            chosenLanguage(settings.settingsOf(listOf(id))[id]?.sourceLanguage, preferences.sourceLanguage().get())
+    suspend fun languageOf(source: SourceKey, series: EntryId? = null): String {
+        val chosen = series?.let {
+            chosenLanguage(seriesSettings.of(it)?.sourceLanguage, preferences.sourceLanguage().get())
         }
         return engineLanguage(
             chosen ?: when (source) {

@@ -3,6 +3,8 @@ package reikai.novel.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
@@ -68,7 +70,7 @@ class TranslationActions(
             .filter { !service.translates(it.viewerFlags) }
             .forEach { setFlags.awaitSetTranslation(it.id, true) }
         return picked.groupBy { it.novelId }.entries.sumOf { (novelId, own) ->
-            queue.enqueue(novelId, own.map { it.id to it.sourceOrder })
+            queue.enqueue(EntryId.Novel(novelId), own.map { it.id to it.sourceOrder })
         }
     }
 
@@ -80,7 +82,7 @@ class TranslationActions(
 
     /** Deletes [picked]'s translations, taking them off the queue too; false when a file could not be deleted. */
     suspend fun delete(picked: List<NovelChapter>): Boolean {
-        queue.dequeue(picked.map { it.id })
+        queue.dequeue(picked.map { ChapterKey(StoredType.NOVELS, it.id) })
         return service.forget(picked)
     }
 

@@ -1,5 +1,6 @@
 package reikai.novel.translate
 
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
@@ -97,7 +99,7 @@ class ChapterTranslatorTest {
     private val engine = FakeEngine()
     private val cache = FakeCache()
     private val files = FakeFiles()
-    private val chapter = TranslatedChapter(1, 10, "src", "Novel", "Chapter 1", "/c1")
+    private val chapter = TranslatedChapter(EntryId.Novel(1), 10, "src", "Novel", "Chapter 1", "/c1")
 
     private fun spec(units: List<String> = listOf("가", "나", "다", "라"), engine: TranslationEngine = this.engine) =
         ChapterJobSpec(chapter, units, engine, "fake", "ko", "en", "epoch", chunkSize = 2)
@@ -156,7 +158,7 @@ class ChapterTranslatorTest {
         val result = async { translator.translate(spec(), always) }
         runCurrent()
 
-        translator.stop(listOf(chapter.chapterId))
+        translator.stop(listOf(chapter.key))
         engine.gate?.complete(Unit)
 
         result.await().translations shouldBe emptyMap()
@@ -181,7 +183,7 @@ class ChapterTranslatorTest {
     fun `a running chapter reports the paragraphs done before each chunk, and nothing once it ends`() = runTest {
         val translator = translator()
         val seen = mutableListOf<TranslationProgress?>()
-        engine.onRequest = { seen += translator.progress.value[chapter.chapterId] }
+        engine.onRequest = { seen += translator.progress.value[chapter.key] }
 
         val _ = translator.translate(spec(), always)
 
@@ -362,12 +364,28 @@ class ChapterTranslatorTest {
             "to" -> base.copy(to = "de")
             "epoch" -> base.copy(epoch = "renewed")
             "user term" -> base.copy(terms = listOf(GlossaryTerm("가", "Ga")))
-            "novel" -> base.copy(chapter = base.chapter.copy(novelTitle = "Another novel"))
+            "novel" -> base.copy(chapter = base.chapter.copy(seriesTitle = "Another novel"))
             else -> base
         }
         val text = if (part == "text") "가나" else "가"
 
         ChapterTranslator.unitKey(changed, text) shouldNotBe ChapterTranslator.unitKey(base, "가")
+    }
+
+    @Test
+    fun `a novel's unit keeps the cache key it was stored under before manga, which a manga's does not share`() {
+        val novel = spec()
+        val before = Hash.sha256(
+            listOf(
+                "src", "Novel", novel.engineKey, Hash.sha256(novel.prompt.orEmpty()),
+                TranslationSegments.VERSION.toString(), novel.from, novel.to, Hash.sha256("가"),
+                GlossarySwap.keyPart("가", novel.terms), novel.epoch,
+            ).joinToString(" "),
+        )
+        val manga = novel.copy(chapter = novel.chapter.copy(series = EntryId.Manga(1)))
+
+        ChapterTranslator.unitKey(novel, "가") shouldBe before
+        ChapterTranslator.unitKey(manga, "가") shouldNotBe before
     }
 
     @Test
@@ -415,7 +433,7 @@ class ChapterTranslatorTest {
 
         val _ = translator().translate(spec(units = listOf("가", "나")).copy(learnNames = true), always)
 
-        glossary.terms(StoredType.NOVELS, chapter.novelId) shouldBe emptyList()
+        glossary.terms(StoredType.NOVELS, chapter.series.rawId) shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "learning {0}")
@@ -432,14 +450,14 @@ class ChapterTranslatorTest {
                 LearnedName("Gana", "Gana", "character"),
                 LearnedName("다라", "Dara", "place"),
             )
-            glossary.put(StoredType.NOVELS, chapter.novelId, users)
+            glossary.put(StoredType.NOVELS, chapter.series.rawId, users)
 
             val _ = translator().translate(
                 spec(units = listOf("가나", "다라")).copy(learnNames = learn, terms = listOf(users)),
                 always,
             )
 
-            (engine.askedNames to glossary.terms(StoredType.NOVELS, chapter.novelId)) shouldBe (
+            (engine.askedNames to glossary.terms(StoredType.NOVELS, chapter.series.rawId)) shouldBe (
                 listOf(learn) to listOfNotNull(
                     GlossaryTerm("가나", "Gana"),
                     GlossaryTerm("다라", "Dara", "place", learned = true).takeIf { learn },

@@ -16,21 +16,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import logcat.LogPriority
+import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
 import reikai.novel.translate.ChapterTranslationResult.Original
 import reikai.novel.translate.ChapterTranslationResult.Reason
 import tachiyomi.core.common.util.system.logcat
 
-/** A chapter waiting to be translated: the member it belongs to and its place in that member's reading order. */
+/** A chapter waiting to be translated: the series it belongs to and its place in that series' reading order. */
 @Serializable
 data class TranslationTask(
     val id: Long,
-    val novelId: Long,
+    // The file's field has always been named novelId, and a task with no type is a novel's, so every saved queue loads
+    @SerialName("novelId") val seriesId: Long,
     val chapterId: Long,
     val sourceOrder: Long,
     val priority: Int = 0,
-)
+    val type: StoredType = StoredType.NOVELS,
+) {
+    val series: EntryId get() = EntryId.of(type, seriesId)
+    val key: ChapterKey get() = ChapterKey(type, chapterId)
+}
 
 /** Where the queue is kept across restarts. */
 interface TranslationQueueStore {
@@ -81,13 +90,13 @@ class TranslationQueue(
     private val runner = Mutex()
     private var loaded = false
     private var nextId = 0L
-    private val tasks = mutableMapOf<Long, TranslationTask>()
+    private val tasks = mutableMapOf<ChapterKey, TranslationTask>()
 
     // Under [lock]: whether a job has been started and its run has not yet ended, so an enqueue needs no job of its own
     private var runDue = false
 
     // Under [lock]: chapters held for a language model, skipped until the next wake
-    private val waiting = mutableSetOf<Long>()
+    private val waiting = mutableSetOf<ChapterKey>()
     private var unsaved: List<TranslationTask>? = null
     private var saver: Job? = null
 
@@ -117,12 +126,18 @@ class TranslationQueue(
         if (start) startJob()
     }
 
-    /** Queues [chapters] of [novelId] (chapter id to source order), skipping any already queued. Returns how many. */
-    suspend fun enqueue(novelId: Long, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
+    /**
+     * Queues [chapters] of [series] (chapter id to source order), skipping any already queued. Returns how many. Only a
+     * novel's: [ChapterSpecs] plans novel chapters, so a manga's task could not run.
+     */
+    suspend fun enqueue(series: EntryId.Novel, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
         val (added, start) = edit {
             val added = chapters.count { (chapterId, sourceOrder) ->
-                if (chapterId in tasks || running.value.any { it.chapterId == chapterId }) return@count false
-                tasks[chapterId] = TranslationTask(++nextId, novelId, chapterId, sourceOrder, priority)
+                val task =
+                    TranslationTask(nextId + 1, series.rawId, chapterId, sourceOrder, priority, series.storedType)
+                if (task.key in tasks || running.value.any { it.key == task.key }) return@count false
+                nextId++
+                tasks[task.key] = task
                 true
             }
             (added > 0 && !pausedFlag.value && !runDue).also { if (it) runDue = true }.let { added to it }
@@ -131,7 +146,7 @@ class TranslationQueue(
         return added
     }
 
-    suspend fun dequeue(chapterIds: Collection<Long>) = edit { chapterIds.forEach { tasks -= it } }
+    suspend fun dequeue(chapters: Collection<ChapterKey>) = edit { chapters.forEach { tasks -= it } }
 
     suspend fun clear() = edit { tasks.clear() }
 
@@ -187,7 +202,7 @@ class TranslationQueue(
                     if (task == null) {
                         // A slot is free and nothing can take it: look again once a chapter ends or one is queued
                         combine(running, queued, pokes) { now, waiting, poked ->
-                            Seen(now, waiting.mapTo(HashSet()) { it.chapterId }, poked)
+                            Seen(now, waiting.mapTo(HashSet()) { it.key }, poked)
                         }.first { it != step.seen }
                         continue
                     }
@@ -212,7 +227,7 @@ class TranslationQueue(
         }
     }
 
-    private data class Seen(val running: Set<TranslationTask>, val queued: Set<Long>, val pokes: Int)
+    private data class Seen(val running: Set<TranslationTask>, val queued: Set<ChapterKey>, val pokes: Int)
 
     private class Step(val task: TranslationTask?, val over: Boolean, val seen: Seen)
 
@@ -224,12 +239,12 @@ class TranslationQueue(
                     is QueuePlan.Translate -> plan.spec
                     QueuePlan.Done -> break
                     QueuePlan.Wait -> {
-                        lock.withLock { waiting += task.chapterId }
+                        lock.withLock { waiting += task.key }
                         return
                     }
                 }
                 val caller = TranslationCaller(canTranslate = true) {
-                    !pausedFlag.value && queued.value.any { it.chapterId == task.chapterId } &&
+                    !pausedFlag.value && queued.value.any { it.key == task.key } &&
                         specs.settingsVersion(task) == settings
                 }
                 translator.translate(spec, caller)
@@ -248,17 +263,17 @@ class TranslationQueue(
             if (pausedFlag.value) return
             if (specs.settingsVersion(task) == settings) break
         }
-        edit { tasks -= task.chapterId }
+        edit { tasks -= task.key }
     }
 
-    /** The highest priority, then the novel queued first, then reading order. */
+    /** The highest priority, then the series queued first, then reading order. */
     private fun next(): TranslationTask? {
         if (pausedFlag.value) return null
-        val runnable = tasks.filterKeys { id -> id !in waiting && running.value.none { it.chapterId == id } }
-        val firstOfNovel = runnable.values.groupBy { it.novelId }.mapValues { (_, it) -> it.minOf { task -> task.id } }
+        val runnable = tasks.filterKeys { key -> key !in waiting && running.value.none { it.key == key } }
+        val firstOfSeries = runnable.values.groupBy { it.series }.mapValues { (_, it) -> it.minOf { task -> task.id } }
         return runnable.values.minWithOrNull(
             compareByDescending<TranslationTask> { it.priority }
-                .thenBy { firstOfNovel.getValue(it.novelId) }
+                .thenBy { firstOfSeries.getValue(it.series) }
                 .thenBy { it.sourceOrder }
                 .thenBy { it.id },
         )
@@ -292,7 +307,7 @@ class TranslationQueue(
 
     private suspend fun load() {
         if (loaded) return
-        store.load().forEach { tasks[it.chapterId] = it }
+        store.load().forEach { tasks[it.key] = it }
         nextId = tasks.values.maxOfOrNull { it.id } ?: 0L
         loaded = true
     }

@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import org.jsoup.Jsoup
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
@@ -58,18 +58,20 @@ class ChapterTranslationService(
     private val sources: NovelSourceManager,
     private val localLanguages: LocalNovelLanguageRepository,
     private val settings: NovelTranslationSettingsRepository,
+    private val seriesSettings: SeriesTranslationSettings,
     private val glossary: GlossaryRepository,
     private val chapterLanguage: ChapterLanguage,
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
-    // A novel's own translation settings changed, by its id
-    private val novelChanged = MutableSharedFlow<Long>(extraBufferCapacity = CHANGES_BUFFER)
+    // A series' own translation settings changed
+    private val seriesChanged = MutableSharedFlow<EntryId>(extraBufferCapacity = CHANGES_BUFFER)
 
-    private val novelChanges: Flow<Long> = merge(
-        novelChanged,
-        glossary.userTermsChanged.filter { (type, _) -> type == StoredType.NOVELS }.map { (_, id) -> id },
-        NovelTranslation.switched,
+    // A series' own change, of either type; null for one that reaches every series (a switch written for all novels)
+    private val seriesChanges: Flow<EntryId?> = merge(
+        seriesChanged,
+        glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) },
+        NovelTranslation.switched.map { id -> if (id == NovelTranslation.EVERY_NOVEL) null else EntryId.Novel(id) },
     )
 
     /**
@@ -111,23 +113,17 @@ class ChapterTranslationService(
         engines.modelsReady,
     )
 
-    /** Every setting that decides a chapter's answers, a novel's own included, which the open reader redraws for. */
-    override val changes: Flow<Unit> = merge(globalChanges, novelChanges.map {})
+    /** Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for. */
+    override val changes: Flow<Unit> = merge(globalChanges, seriesChanges.map {})
 
     private val globalVersion = AtomicLong()
-    private val novelVersions = ConcurrentHashMap<Long, Long>()
+    private val seriesVersions = ConcurrentHashMap<EntryId, Long>()
 
     init {
         appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
         appScope.launch {
-            novelChanges.collect { id ->
-                if (id ==
-                    NovelTranslation.EVERY_NOVEL
-                ) {
-                    globalVersion.incrementAndGet()
-                } else {
-                    novelVersions.merge(id, 1L, Long::plus)
-                }
+            seriesChanges.collect { series ->
+                if (series == null) globalVersion.incrementAndGet() else seriesVersions.merge(series, 1L, Long::plus)
             }
         }
     }
@@ -138,7 +134,7 @@ class ChapterTranslationService(
      */
     suspend fun retranslate(novelId: Long) {
         settings.renewEpoch(novelId)
-        novelChanged.tryEmit(novelId)
+        seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
     /**
@@ -151,9 +147,9 @@ class ChapterTranslationService(
         val byNovel = chapters.groupBy { it.novelId }
         byNovel.forEach { (novelId, own) -> settings.renewChapterEpochs(novelId, own.map { it.url }) }
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
-        translator.stop(chapters.map { it.id })
+        translator.stop(chapters.map { ChapterKey(StoredType.NOVELS, it.id) })
         // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
-        byNovel.keys.forEach { novelChanged.tryEmit(it) }
+        byNovel.keys.forEach { seriesChanged.tryEmit(EntryId.Novel(it)) }
         val owners = novels.getByIds(byNovel.keys.toList()).associateBy { it.id }
         return storage.delete(
             chapters.mapNotNull { chapter ->
@@ -165,22 +161,22 @@ class ChapterTranslationService(
     /** [novelId]'s own prompt, null for the global one. */
     suspend fun setPrompt(novelId: Long, promptId: String?) {
         settings.setPrompt(novelId, promptId)
-        novelChanged.tryEmit(novelId)
+        seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
     suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
         settings.setLearnNames(novelId, learn)
-        novelChanged.tryEmit(novelId)
+        seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
     /** The language [novelId] is in, null to follow the global Translate from; its chapters are translated again. */
     suspend fun setSourceLanguage(novelId: Long, language: String?) {
         settings.setSourceLanguage(novelId, language)
-        novelChanged.tryEmit(novelId)
+        seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
-    /** Counts [changes] that reach [novelId]'s chapters, for the queue's chunks; another novel's own change does not. */
-    fun settingsVersion(novelId: Long): Long = globalVersion.get() + (novelVersions[novelId] ?: 0L)
+    /** Counts [changes] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
+    fun settingsVersion(series: EntryId): Long = globalVersion.get() + (seriesVersions[series] ?: 0L)
 
     override suspend fun translate(
         chapter: NovelChapter,
@@ -249,7 +245,7 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
+        val novelSettings = seriesSettings.of(EntryId.Novel(novel.id))
         // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
         // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
@@ -313,7 +309,7 @@ class ChapterTranslationService(
     }
 
     private fun translated(novel: Novel, chapter: NovelChapter) =
-        TranslatedChapter(novel.id, chapter.id, novel.source, novel.title, chapter.name, chapter.url)
+        TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)
 
     // A chapter with no epoch of its own keys its units by the novel's alone, as they were written before forget
     private fun epochOf(own: NovelTranslationSettings?, chapterUrl: String): String {
@@ -354,7 +350,7 @@ class ChapterTranslationService(
     override val bilingualChanges: Flow<Unit> = preferences.bilingual().changes().drop(1).map {}
 
     override fun progress(chapterId: Long): Flow<TranslationProgress?> =
-        translator.progress.map { it[chapterId] }.distinctUntilChanged()
+        translator.progress.map { it[ChapterKey(StoredType.NOVELS, chapterId)] }.distinctUntilChanged()
 
     companion object {
         const val AUTO = "auto"

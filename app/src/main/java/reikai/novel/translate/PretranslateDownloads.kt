@@ -7,6 +7,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.download.NovelChapterSaved
@@ -32,7 +33,7 @@ class PretranslateDownloads(
         scope.launch {
             val novel = novels.getById(novelId) ?: return@launch
             if (service.translates(novel.viewerFlags)) {
-                val _ = queue.enqueue(novelId, listOf(chapterId to sourceOrder))
+                val _ = queue.enqueue(EntryId.Novel(novelId), listOf(chapterId to sourceOrder))
             }
         }
     }

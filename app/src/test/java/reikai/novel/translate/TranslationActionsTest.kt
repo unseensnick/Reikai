@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.NovelGroupChapters
@@ -86,7 +88,7 @@ class TranslationActionsTest {
 
         coVerifyOrder {
             service.forget(picked)
-            queue.enqueue(2, listOf(10L to 10L))
+            queue.enqueue(EntryId.Novel(2), listOf(10L to 10L))
         }
     }
 
@@ -107,6 +109,6 @@ class TranslationActionsTest {
 
         val _ = actions().delete(picked)
 
-        coVerify { queue.dequeue(listOf(10L)) }
+        coVerify { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10L))) }
     }
 }

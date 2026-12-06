@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.TranslationCacheRepository
@@ -76,7 +77,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk(),
-        settings,
+        SeriesTranslationSettings(settings),
     )
 
     @BeforeEach
@@ -259,7 +260,7 @@ class TitleTranslatorTest {
         runTest {
             settings.setSourceLanguage(1, "ko")
 
-            translatorFor("all").languageOf(SourceKey.Novel("src"), novelId) shouldBe from
+            translatorFor("all").languageOf(SourceKey.Novel("src"), novelId?.let(EntryId::Novel)) shouldBe from
         }
 
     // A translator whose sources all write in [language], without a source manager to ask
@@ -272,6 +273,6 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } returns language },
-        settings,
+        SeriesTranslationSettings(settings),
     )
 }

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
@@ -116,6 +117,7 @@ class ChapterTranslationServiceTest {
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
         settings,
+        SeriesTranslationSettings(settings),
         glossary,
         { identifiedAs },
         backgroundScope,
@@ -315,12 +317,12 @@ class ChapterTranslationServiceTest {
         runTest {
             val service = service()
             runCurrent()
-            val before = service.settingsVersion(1)
+            val before = service.settingsVersion(EntryId.Novel(1))
 
             change.apply(Changes(service, preferences, glossary, select = { selected = it }) { engine.cacheKey = it })
             runCurrent()
 
-            service.settingsVersion(1) shouldBe before + change.moves
+            service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
         }
 
     @Test
@@ -350,6 +352,18 @@ class ChapterTranslationServiceTest {
     @Test
     fun `the chapter's name is translated with its text`() = runTest {
         translate().title shouldBe "EN Chapter"
+    }
+
+    @Test
+    fun `a manga's own glossary term moves that manga's settings version`() = runTest {
+        val service = service()
+        runCurrent()
+        val before = service.settingsVersion(EntryId.Manga(1))
+
+        glossary.put(StoredType.MANGA, 1, term)
+        runCurrent()
+
+        service.settingsVersion(EntryId.Manga(1)) shouldBe before + 1
     }
 
     class Changes(

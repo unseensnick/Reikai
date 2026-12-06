@@ -3,6 +3,7 @@ package reikai.novel.translate
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -15,8 +16,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.translate.FakeGlossaryRepository
@@ -27,6 +31,7 @@ import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.recents.EmittingPreferenceStore
+import java.io.File
 
 /** The background queue over the real chapter job, with a fake engine, cache, folder and saved queue. */
 class TranslationQueueTest {
@@ -92,7 +97,7 @@ class TranslationQueueTest {
 
         fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
-                task.novelId,
+                task.series,
                 task.chapterId,
                 "src",
                 "Novel",
@@ -135,7 +140,7 @@ class TranslationQueueTest {
     @Test
     fun `a novel's chapters run in reading order whatever order they were queued in`() = runTest {
         val queue = queue()
-        listOf(30L to 3L, 10L to 1L, 20L to 2L).forEach { queue.enqueue(1, listOf(it)) }
+        listOf(30L to 3L, 10L to 1L, 20L to 2L).forEach { queue.enqueue(EntryId.Novel(1), listOf(it)) }
 
         queue.run()
 
@@ -148,7 +153,7 @@ class TranslationQueueTest {
         runTest {
             parallel = most
             val queue = queue()
-            queue.enqueue(1, listOf(10L to 1L, 20L to 2L, 30L to 3L))
+            queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 20L to 2L, 30L to 3L))
 
             queue.run()
 
@@ -161,7 +166,7 @@ class TranslationQueueTest {
         specs.heldFor = setOf(20L)
         engine.gate = CompletableDeferred()
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L, 20L to 2L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 20L to 2L))
         val run = launch { queue.run() }
         runCurrent()
 
@@ -178,7 +183,7 @@ class TranslationQueueTest {
     @Test
     fun `the run ends only once the tasks it was started for are done`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.run()
 
@@ -190,7 +195,7 @@ class TranslationQueueTest {
         val killed =
             CoroutineScope(SupervisorJob() + testScheduler.let { kotlinx.coroutines.test.StandardTestDispatcher(it) })
         val first = queue(killed)
-        first.enqueue(1, listOf(10L to 1L))
+        first.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         engine.onRequest = { if (it == 2) killed.cancel() }
         killed.launch { first.run() }
         runCurrent()
@@ -207,7 +212,7 @@ class TranslationQueueTest {
         val queue = queue()
         queue.pause()
 
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
 
         (engine.requests.isEmpty() to jobStarts to paused.value) shouldBe (true to 0 to true)
@@ -217,7 +222,7 @@ class TranslationQueueTest {
     fun `a resume starts the job again`() = runTest {
         val queue = queue()
         queue.pause()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.resume()
 
@@ -227,7 +232,7 @@ class TranslationQueueTest {
     @Test
     fun `a pause mid-chapter ends the run and keeps the chapter queued`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         engine.onRequest = { queue.pause() }
 
         queue.run()
@@ -247,7 +252,7 @@ class TranslationQueueTest {
     @Test
     fun `a setting changed mid-chapter stops the old job and starts the chapter under the new one`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         engine.onRequest = {
             if (it == 1) {
                 specs.target = "de"
@@ -263,8 +268,8 @@ class TranslationQueueTest {
     @Test
     fun `a chapter taken out of the queue mid-chapter stops at its next chunk`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
-        engine.onRequest = { launch { queue.dequeue(listOf(10L)) } }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        engine.onRequest = { launch { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10L))) } }
 
         queue.run()
 
@@ -275,7 +280,7 @@ class TranslationQueueTest {
     fun `a chapter that failed is not queued again`() = runTest {
         engine.fail = true
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.run()
         runCurrent()
@@ -286,12 +291,12 @@ class TranslationQueueTest {
     @Test
     fun `an enqueue starts a job only when none is started or running`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
-        queue.enqueue(1, listOf(15L to 1L))
-        engine.onRequest = { if (it == 1) launch { queue.enqueue(1, listOf(20L to 2L)) } }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(15L to 1L))
+        engine.onRequest = { if (it == 1) launch { queue.enqueue(EntryId.Novel(1), listOf(20L to 2L)) } }
 
         queue.run()
-        queue.enqueue(1, listOf(30L to 3L))
+        queue.enqueue(EntryId.Novel(1), listOf(30L to 3L))
 
         jobStarts shouldBe 2
     }
@@ -301,12 +306,12 @@ class TranslationQueueTest {
         val killed =
             CoroutineScope(SupervisorJob() + testScheduler.let { kotlinx.coroutines.test.StandardTestDispatcher(it) })
         val queue = queue(killed)
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         engine.onRequest = { if (it == 1) killed.cancel() }
         killed.launch { queue.run() }
         runCurrent()
 
-        queue.enqueue(1, listOf(20L to 2L))
+        queue.enqueue(EntryId.Novel(1), listOf(20L to 2L))
 
         jobStarts shouldBe 2
     }
@@ -315,10 +320,10 @@ class TranslationQueueTest {
     @CsvSource("false, 2", "true, 1")
     fun `a job that never reached its run lets the next enqueue start one`(ran: Boolean, starts: Int) = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.onRunStopped(atTimeLimit = false, ran = ran)
-        queue.enqueue(1, listOf(20L to 2L))
+        queue.enqueue(EntryId.Novel(1), listOf(20L to 2L))
 
         jobStarts shouldBe starts
     }
@@ -326,7 +331,7 @@ class TranslationQueueTest {
     @Test
     fun `a chunk answered under settings changed meanwhile is sent again under the new ones`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         engine.onRequest = { if (it == 1) engine.cacheKey = "another model" }
 
         queue.run()
@@ -337,7 +342,7 @@ class TranslationQueueTest {
     @Test
     fun `a chapter waiting for its language model is kept, and runs at the next wake`() = runTest {
         val queue = queue()
-        queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         specs.waiting = true
         queue.run()
 
@@ -362,7 +367,7 @@ class TranslationQueueTest {
     fun `edits made together write the saved queue once`() = runTest {
         val queue = queue()
 
-        listOf(10L, 20L, 30L).forEach { queue.enqueue(1, listOf(it to it)) }
+        listOf(10L, 20L, 30L).forEach { queue.enqueue(EntryId.Novel(1), listOf(it to it)) }
         runCurrent()
 
         (saved.saves to saved.tasks.size) shouldBe (1 to 3)
@@ -372,8 +377,8 @@ class TranslationQueueTest {
     fun `a chapter already queued is not queued twice`() = runTest {
         val queue = queue()
 
-        queue.enqueue(1, listOf(10L to 1L))
-        val second = queue.enqueue(1, listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val second = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         (second to queue.queued.value.size) shouldBe (0 to 1)
         engine.requests.shouldBeEmpty()
@@ -398,5 +403,20 @@ class TranslationQueueTest {
         runCurrent()
 
         queue.queued.value.map { it.chapterId } shouldBe listOfNotNull(10L.takeIf { queued })
+    }
+
+    @Test
+    fun `a queue saved before manga loads as novel chapters, and a novel's task saves as it was`(
+        @TempDir dir: File,
+    ) = runTest {
+        val saved = """[{"id":1,"novelId":5,"chapterId":10,"sourceOrder":2}]"""
+        File(dir, "translation_queue.json").writeText(saved)
+        val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+
+        val loaded = file.load().single()
+        file.save(listOf(loaded))
+
+        (loaded.series to loaded.key) shouldBe (EntryId.Novel(5) to ChapterKey(StoredType.NOVELS, 10))
+        File(dir, "translation_queue.json").readText() shouldBe saved
     }
 }

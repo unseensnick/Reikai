@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import reikai.domain.entry.EntryId
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.download.sourceFoldersById
 import reikai.storage.IN_FLIGHT_SUFFIX
@@ -38,7 +39,7 @@ class TranslationFolder(
     private val provider: NovelDownloadProvider,
 ) : TranslationFiles {
 
-    private val locks = mutableMapOf<Long, Mutex>()
+    private val locks = mutableMapOf<EntryId, Mutex>()
     private val names = mutableMapOf<String, MutableSet<String>>()
 
     @Serializable
@@ -90,7 +91,7 @@ class TranslationFolder(
     }
 
     private suspend fun <T> locked(chapter: TranslatedChapter, block: suspend () -> T): T {
-        val lock = synchronized(locks) { locks.getOrPut(chapter.novelId, ::Mutex) }
+        val lock = synchronized(locks) { locks.getOrPut(chapter.series, ::Mutex) }
         return lock.withLock { withIOContext { block() } }
     }
 
@@ -105,8 +106,10 @@ class TranslationFolder(
     private val dirs = mutableMapOf<String, UniFile>()
 
     private fun novelDir(chapter: TranslatedChapter, make: Boolean): UniFile? {
+        // The folder is laid out for novels only, so a manga's job must not reach it
+        check(chapter.series is EntryId.Novel) { "A manga's translations have no storage folder" }
         val root = storageManager.getTranslationsDirectory() ?: return null
-        val title = provider.novelDirName(chapter.novelTitle)
+        val title = provider.novelDirName(chapter.seriesTitle)
         val key = "${root.uri}\u0000${provider.sourceFolderKey(chapter.source)}\u0000$title"
         synchronized(dirs) { dirs[key] }?.takeIf { it.exists() }?.let { return it }
         val listed = root.listOrNull(context) ?: return null

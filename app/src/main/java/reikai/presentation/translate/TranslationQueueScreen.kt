@@ -46,8 +46,10 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
+import reikai.novel.translate.ChapterKey
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationTask
 import tachiyomi.i18n.MR
@@ -94,7 +96,7 @@ class TranslationQueueScreenModel(
     }
 
     fun remove(chapterId: Long) {
-        appScope.launch { queue.dequeue(listOf(chapterId)) }
+        appScope.launch { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, chapterId))) }
     }
 
     fun pause() = queue.pause()
@@ -109,7 +111,7 @@ class TranslationQueueScreenModel(
 
     private suspend fun rows(tasks: List<TranslationTask>, now: Set<Long>): List<WaitingNovel> {
         if (tasks.isEmpty()) return emptyList()
-        val novelIds = tasks.map { it.novelId }.distinct()
+        val novelIds = tasks.map { it.seriesId }.distinct()
         val titles = novels.getByIds(novelIds).associate { it.id to it.title }
         val names = chapters.getByNovelIds(novelIds).values.flatten().associate { it.id to it.name }
         return waitingNovels(tasks, now, titles, names)
@@ -129,7 +131,7 @@ internal fun waitingNovels(
     now: Set<Long>,
     titles: Map<Long, String>,
     names: Map<Long, String>,
-): List<WaitingNovel> = tasks.distinctBy { it.chapterId }.groupBy { it.novelId }.map { (novelId, own) ->
+): List<WaitingNovel> = tasks.distinctBy { it.chapterId }.groupBy { it.seriesId }.map { (novelId, own) ->
     WaitingNovel(
         novelId,
         titles[novelId].orEmpty(),

@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.novel.translate.TitleTranslator
 import tachiyomi.core.common.util.lang.withIOContext
@@ -54,14 +55,14 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
 
     private var asking: Job? = null
 
-    /** [novelId] names the novel whose own source language applies, null for manga. */
-    fun translate(source: SourceKey, title: String, description: String?, tags: List<String>, novelId: Long?) {
+    /** [series] names the series whose own source language applies. */
+    fun translate(source: SourceKey, title: String, description: String?, tags: List<String>, series: EntryId?) {
         translation.value = null
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
         asking = viewModelScope.launch {
             val answers = withIOContext {
-                translator.translate(listOfNotNull(title, description) + tags, translator.languageOf(source, novelId))
+                translator.translate(listOfNotNull(title, description) + tags, translator.languageOf(source, series))
             }
             translation.value =
                 DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers))
@@ -94,11 +95,11 @@ fun DetailsTranslationDialog(
     title: String,
     description: String?,
     tags: List<String>,
-    novelId: Long?,
+    series: EntryId?,
     onDismissRequest: () -> Unit,
 ) {
     val model = metroViewModel<DetailsTranslationModel>()
-    LaunchedEffect(source, title, description, tags) { model.translate(source, title, description, tags, novelId) }
+    LaunchedEffect(source, title, description, tags) { model.translate(source, title, description, tags, series) }
     val translation by model.translation.collectAsState()
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -135,7 +136,9 @@ fun DetailsTranslationDialog(
 @Composable
 fun PassageTranslationDialog(source: SourceKey, novelId: Long, text: String, onDismissRequest: () -> Unit) {
     val model = metroViewModel<DetailsTranslationModel>()
-    LaunchedEffect(source, text) { model.translate(source, text, description = null, tags = emptyList(), novelId) }
+    LaunchedEffect(source, text) {
+        model.translate(source, text, description = null, tags = emptyList(), EntryId.Novel(novelId))
+    }
     val translation by model.translation.collectAsState()
     AlertDialog(
         onDismissRequest = onDismissRequest,
