@@ -26,7 +26,7 @@ Six phases, in order. Each phase lands with tests checked by mutation, its CHANG
 
 **Phase 3, actions (landed).** On the details page, Translate downloaded, and Translate, Translate again and Delete translation for selected chapters, in the selection overflow. In the library, Translate for selected novels (downloaded chapters, plus an opt-in for the rest with a cost warning) and a Translated chapters box in the delete dialog. All go through `TranslationActions`, with the ask before a billing engine queues more than 50 chapters.
 
-**Phase 4, reader and text.** A source language, global with a per-novel override; cleanup preset rules in the existing rules screen; a bilingual view; translating one paragraph on demand; translated tags for manga and novels.
+**Phase 4, reader and text (landed).** A source language, global with a per-novel override on the novel's Translation page; cleanup preset rules in Find and replace; a bilingual view stacked on every screen, which read aloud skips; Translate on selected text in both reading modes; translated tags in Translate details for manga and novels.
 
 **Phase 5, manga pages.** A spike compares a self-hosted translation server that repaints under the text, a vision AI model and on-device text recognition, on real problem chapters. The translated or cleaned page replaces the page image before the high quality renderer decodes it, so wide pages, crop and colour filters keep working, and Show original swaps one page back. Each series' switch, prompt and source language live in a manga translation settings table. The build plan for this phase is written from the spike's results.
 
