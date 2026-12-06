@@ -3,6 +3,7 @@ package reikai.presentation.translate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
+import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.engine.AiEngine
@@ -71,6 +73,32 @@ data object SettingsTranslationScreen : SearchableSettings {
     @Composable
     @ReadOnlyComposable
     override fun getTitleRes() = MR.strings.pref_category_translation
+
+    @Composable
+    override fun RowScope.AppBarAction() {
+        val context = LocalContext.current
+        val prefs = remember { context.appGraph.translationPreferences }
+        var asking by remember { mutableStateOf(false) }
+        IconButton(onClick = { asking = true }) {
+            Icon(MaterialSymbols.Rounded.RestartAlt, contentDescription = stringResource(MR.strings.translation_reset))
+        }
+        if (asking) {
+            AlertDialog(
+                onDismissRequest = { asking = false },
+                title = { Text(stringResource(MR.strings.translation_reset)) },
+                text = { Text(stringResource(MR.strings.translation_reset_summary)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        prefs.resetToDefaults()
+                        asking = false
+                    }) { Text(stringResource(MR.strings.action_reset)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { asking = false }) { Text(stringResource(MR.strings.action_cancel)) }
+                },
+            )
+        }
+    }
 
     @Composable
     override fun getPreferences(): List<Preference> {

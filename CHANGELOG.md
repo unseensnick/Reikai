@@ -394,6 +394,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Translate, translate again or delete the translation of chosen chapters from a novel's details page, and translate selected novels from the library.** The library takes downloaded chapters unless you include the rest, and a paid engine asks before queuing more than 50.
 - **Titles in a source's browse grid, and a details page's title, description and tags, can be shown in your language, for manga and novels.**
 - **Read aloud speaks a translated chapter in its language.**
+- **Settings -> Translation has Reset to defaults in its top bar, which keeps engine keys, addresses, models and your prompts.**
 
 ### Statistics
 

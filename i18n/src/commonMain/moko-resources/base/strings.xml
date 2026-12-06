@@ -2260,6 +2260,8 @@
     <string name="pref_category_translation_requests">Requests</string>
     <string name="pref_category_translation_saved">Saved translations</string>
     <string name="pref_translation_queue">Translation queue</string>
+    <string name="translation_reset">Reset to defaults</string>
+    <string name="translation_reset_summary">Engine keys, addresses, models and your prompts are kept</string>
     <string name="translation_queue_nothing">Nothing waiting to be translated</string>
     <string name="translation_queue_none_waiting">Nothing waiting</string>
     <string name="translation_queue_now">Translating now</string>

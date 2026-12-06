@@ -136,6 +136,18 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         .filter { key -> key == null || KEY_PREFIXES.any { key.startsWith(it) } }
         .map { }
 
+    /**
+     * Every setting back to its default. An engine's setup stays: keys and addresses (private keys), models, the
+     * Custom HTTP request and the user's prompts, so Reset never undoes work the user typed in.
+     */
+    fun resetToDefaults() {
+        listOf(
+            translateNovels(), engineId(), backupEngineId(), targetLanguage(), translateTitles(), sourceLanguage(),
+            bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), mlKitWifiOnly(), requestDelayMs(),
+            parallelChapters(), requestTimeoutSeconds(), promptId(),
+        ).forEach { it.delete() }
+    }
+
     companion object {
         const val NO_ENGINE = -1L
         const val MLKIT_ENGINE = 100L
