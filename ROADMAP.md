@@ -20,6 +20,7 @@ Backlog, grouped by area. Unordered within an area.
 ### Translation
 
 - **Translation rework** `[XL]` - a stable foundation first, then translation settings on the main list and in the reader, more engines, per-chapter and library actions, a source language, a bilingual view, and translation of manga pages, including scanlations with the original text left under the English. Whether it gates 0.6.0 is the owner's call. [Plan](docs/dev/plans/translation-rework.md).
+- **Translation UX review** `[M]` - once the rework's manga pages are built, walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
 
 ### Anime
 
