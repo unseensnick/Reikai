@@ -125,11 +125,14 @@ class MangaRestorer(
             val mode = it.looseFiles
             if (mode != null && it.url !in deviceLoose) localVolumes.setLooseFiles(it.url, LooseFiles.of(mode))
         }
-        // The character sheet and translation glossary, by the restored id, since restoreManga returns none
-        backupMangas.filter { it.characters.isNotEmpty() || it.glossary.isNotEmpty() }.forEach {
+        // The character sheet and translation glossary and settings, by the restored id (restoreManga returns none)
+        backupMangas.filter {
+            it.characters.isNotEmpty() || it.glossary.isNotEmpty() || it.translationSettings != null
+        }.forEach {
             restoredId(it.source, it.url)?.let { id ->
                 it.restoreCharacters(StoredType.MANGA, characters, id)
                 translationBackup.restoreGlossary(it, StoredType.MANGA, id)
+                translationBackup.restoreSettings(it, StoredType.MANGA, id)
             }
         }
         // RK <--

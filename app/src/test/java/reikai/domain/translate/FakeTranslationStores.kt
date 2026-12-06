@@ -33,46 +33,50 @@ class FakeGlossaryRepository : GlossaryRepository {
         carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
 }
 
-class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
-    val stored = mutableMapOf<Long, NovelTranslationSettings>()
+class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
+    private val byType = mutableMapOf<StoredType, MutableMap<Long, EntryTranslationSettings>>()
 
-    override suspend fun renewEpoch(novelId: Long): String {
-        val epoch = "epoch-${stored.size}"
-        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(epoch = epoch)
-        return epoch
-    }
+    fun stored(type: StoredType): MutableMap<Long, EntryTranslationSettings> = byType.getOrPut(type, ::mutableMapOf)
+
+    /** A novel's, as most tests seed them. */
+    val stored: MutableMap<Long, EntryTranslationSettings> get() = stored(StoredType.NOVELS)
 
     private var renewals = 0
 
-    override suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>) {
-        val held = stored[novelId] ?: NovelTranslationSettings()
-        stored[novelId] = held.copy(chapterEpochs = held.chapterEpochs + urls.associateWith { "chapter-${renewals++}" })
+    private fun update(type: StoredType, id: Long, change: EntryTranslationSettings.() -> EntryTranslationSettings) {
+        stored(type)[id] = (stored(type)[id] ?: EntryTranslationSettings()).change()
     }
 
-    override suspend fun setPrompt(novelId: Long, promptId: String?) {
-        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(promptId = promptId)
+    override suspend fun renewEpoch(type: StoredType, id: Long): String {
+        val epoch = "epoch-${renewals++}"
+        update(type, id) { copy(epoch = epoch) }
+        return epoch
     }
 
-    override suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
-        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(learnNames = learn)
-    }
+    override suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>) =
+        update(type, id) { copy(chapterEpochs = chapterEpochs + urls.associateWith { "chapter-${renewals++}" }) }
 
-    override suspend fun setSourceLanguage(novelId: Long, language: String?) {
-        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(sourceLanguage = language)
-    }
+    override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) =
+        update(type, id) { copy(promptId = promptId) }
 
-    override suspend fun settingsOf(novelIds: Collection<Long>) = stored.filterKeys { it in novelIds }
+    override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) =
+        update(type, id) { copy(learnNames = learn) }
 
-    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {
-        val held = stored[novelId] ?: NovelTranslationSettings()
-        stored[novelId] = NovelTranslationSettings(
-            held.promptId ?: settings.promptId,
-            held.learnNames ?: settings.learnNames,
-            held.epoch ?: settings.epoch,
-            settings.chapterEpochs + held.chapterEpochs,
+    override suspend fun setSourceLanguage(type: StoredType, id: Long, language: String?) =
+        update(type, id) { copy(sourceLanguage = language) }
+
+    override suspend fun settingsOf(type: StoredType, ids: Collection<Long>) = stored(type).filterKeys { it in ids }
+
+    override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) = update(type, id) {
+        EntryTranslationSettings(
+            promptId ?: settings.promptId,
+            learnNames ?: settings.learnNames,
+            epoch ?: settings.epoch,
+            settings.chapterEpochs + chapterEpochs,
+            sourceLanguage ?: settings.sourceLanguage,
         )
     }
 }
 
 /** A backup step writing and restoring nothing a test does not seed. */
-fun noTranslationBackup() = TranslationBackup(FakeGlossaryRepository(), FakeNovelTranslationSettings())
+fun noTranslationBackup() = TranslationBackup(FakeGlossaryRepository(), FakeEntryTranslationSettings())

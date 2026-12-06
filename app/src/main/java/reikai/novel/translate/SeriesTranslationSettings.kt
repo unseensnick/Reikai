@@ -4,19 +4,15 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
-import reikai.domain.translate.NovelTranslationSettings
-import reikai.domain.translate.NovelTranslationSettingsRepository
+import reikai.domain.entry.storedType
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository
 
-/**
- * A series' own translation settings, for either content type, so every rule that reads them asks one place. A
- * manga keeps none yet: it follows the global settings until manga gets its own settings row.
- */
+/** A series' own translation settings, for either content type, so every rule that reads them asks one place. */
 @Inject
 @SingleIn(AppScope::class)
-class SeriesTranslationSettings(private val novels: NovelTranslationSettingsRepository) {
+class SeriesTranslationSettings(private val settings: EntryTranslationSettingsRepository) {
 
-    suspend fun of(series: EntryId): NovelTranslationSettings? = when (series) {
-        is EntryId.Novel -> novels.settingsOf(listOf(series.rawId))[series.rawId]
-        is EntryId.Manga -> null
-    }
+    suspend fun of(series: EntryId): EntryTranslationSettings? =
+        settings.settingsOf(series.storedType, listOf(series.rawId))[series.rawId]
 }

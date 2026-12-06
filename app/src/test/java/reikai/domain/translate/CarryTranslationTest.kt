@@ -3,6 +3,8 @@ package reikai.domain.translate
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 
@@ -10,19 +12,20 @@ import reikai.domain.library.StoredType
 class CarryTranslationTest {
 
     private val glossary = FakeGlossaryRepository()
-    private val settings = FakeNovelTranslationSettings()
+    private val settings = FakeEntryTranslationSettings()
     private val carry = GlossaryAndSettingsCarry(glossary, settings)
 
-    @Test
-    fun `a novel takes the other's glossary and settings, keeping its own and its epoch`() = runTest {
-        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("레온", "Leon"))
-        glossary.put(StoredType.NOVELS, 2, GlossaryTerm("미라", "Mira"))
-        settings.stored[1] = NovelTranslationSettings(promptId = "polish", learnNames = false, epoch = "old")
-        settings.stored[2] = NovelTranslationSettings(learnNames = true)
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a series takes the other's glossary and settings, keeping its own and its epoch`(type: StoredType) = runTest {
+        glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
+        glossary.put(type, 2, GlossaryTerm("미라", "Mira"))
+        settings.stored(type)[1] = EntryTranslationSettings(promptId = "polish", learnNames = false, epoch = "old")
+        settings.stored(type)[2] = EntryTranslationSettings(learnNames = true)
 
-        carry.await(EntryId.Novel(1), EntryId.Novel(2))
+        carry.await(EntryId.of(type, 1), EntryId.of(type, 2))
 
-        glossary.terms(StoredType.NOVELS, 2).map { it.source }.sorted() shouldBe listOf("레온", "미라")
-        settings.stored[2] shouldBe NovelTranslationSettings(promptId = "polish", learnNames = true, epoch = null)
+        glossary.terms(type, 2).map { it.source }.sorted() shouldBe listOf("레온", "미라")
+        settings.stored(type)[2] shouldBe EntryTranslationSettings(promptId = "polish", learnNames = true, epoch = null)
     }
 }

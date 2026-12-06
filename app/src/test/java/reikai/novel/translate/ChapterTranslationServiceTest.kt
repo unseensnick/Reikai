@@ -18,8 +18,8 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
@@ -91,7 +91,7 @@ class ChapterTranslationServiceTest {
     private var selected: TranslationEngine? = engine
     private var backup: TranslationEngine? = null
     private var identifiedAs: String? = null
-    private val settings = FakeNovelTranslationSettings()
+    private val settings = FakeEntryTranslationSettings()
     private val glossary = FakeGlossaryRepository()
 
     private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
@@ -213,7 +213,7 @@ class ChapterTranslationServiceTest {
         from: String,
     ) = runTest {
         preferences.sourceLanguage().set(global)
-        own?.let { settings.setSourceLanguage(1, it) }
+        own?.let { settings.setSourceLanguage(StoredType.NOVELS, 1, it) }
 
         translate().status shouldBe TranslationStatus.Translated("Engine", from, "en")
     }
@@ -342,7 +342,7 @@ class ChapterTranslationServiceTest {
     ) = runTest {
         sourceLanguage = "en"
         novel = novel.copy(viewerFlags = NovelTranslation.flagOf(own))
-        settings.setPrompt(novel.id, TranslationPrompt.POLISH)
+        settings.setPrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
 
         val status = translate().status
 

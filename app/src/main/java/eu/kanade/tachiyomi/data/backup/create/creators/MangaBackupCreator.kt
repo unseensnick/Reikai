@@ -138,6 +138,7 @@ class MangaBackupCreator(
         batch.writeLocalVolumes(StoredType.MANGA, localVolumes, volumePicks, { it.isLocal() }, Manga::id, Manga::url)
         batch.writeCharacters(StoredType.MANGA, characters, Manga::id)
         translationBackup.writeGlossary(batch, StoredType.MANGA, Manga::id)
+        translationBackup.writeSettings(batch, StoredType.MANGA, Manga::id)
         val looseBySeries = localVolumes.loadedLooseFiles()
         batch.forEach { (entry, backup) -> if (entry.isLocal()) backup.looseFiles = looseBySeries[entry.url]?.stored }
         return backups

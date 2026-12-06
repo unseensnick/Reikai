@@ -8,10 +8,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettings
-import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
 import tachiyomi.data.Database
@@ -131,61 +131,94 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class NovelTranslationSettingsRepositoryImpl(private val database: Database) : NovelTranslationSettingsRepository {
+class EntryTranslationSettingsRepositoryImpl(private val database: Database) : EntryTranslationSettingsRepository {
 
     private val queries = database.translationQueries
 
-    override suspend fun renewEpoch(novelId: Long): String = database.transactionWithResult {
+    override suspend fun renewEpoch(type: StoredType, id: Long): String = database.transactionWithResult {
         val epoch = UUID.randomUUID().toString()
-        queries.ensureNovelSettings(novelId)
-        queries.setNovelEpoch(epoch, novelId)
+        ensure(type, id)
+        when (type) {
+            StoredType.MANGA -> queries.setMangaEpoch(epoch, id)
+            StoredType.NOVELS -> queries.setNovelEpoch(epoch, id)
+        }
         epoch
     }
 
-    override suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>) = database.transaction {
-        urls.forEach { queries.setChapterEpoch(novelId, it, UUID.randomUUID().toString()) }
-    }
+    override suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>) =
+        database.transaction {
+            urls.forEach {
+                val epoch = UUID.randomUUID().toString()
+                when (type) {
+                    StoredType.MANGA -> queries.setMangaChapterEpoch(id, it, epoch)
+                    StoredType.NOVELS -> queries.setChapterEpoch(id, it, epoch)
+                }
+            }
+        }
 
-    override suspend fun setPrompt(novelId: Long, promptId: String?) = database.transaction {
-        queries.ensureNovelSettings(novelId)
-        queries.setNovelPrompt(promptId, novelId)
-    }
-
-    override suspend fun setLearnNames(novelId: Long, learn: Boolean?) = database.transaction {
-        queries.ensureNovelSettings(novelId)
-        queries.setNovelLearnNames(learn?.let { if (it) 1L else 0L }, novelId)
-    }
-
-    override suspend fun setSourceLanguage(novelId: Long, language: String?) = database.transaction {
-        queries.ensureNovelSettings(novelId)
-        queries.setNovelSourceLanguage(language, novelId)
-    }
-
-    override suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings> {
-        if (novelIds.isEmpty()) return emptyMap()
-        val chapterEpochs = queries.chapterEpochsOf(novelIds).awaitAsList()
-            .groupBy({ it.novel_id }, { it.chapter_url to it.epoch })
-            .mapValues { (_, epochs) -> epochs.toMap() }
-        val settings = queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch, language ->
-            novelId to
-                NovelTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch, sourceLanguage = language)
-        }.awaitAsList().toMap()
-        // A novel with chapter epochs alone has no settings row
-        return (settings.keys + chapterEpochs.keys).associateWith { id ->
-            (settings[id] ?: NovelTranslationSettings()).copy(chapterEpochs = chapterEpochs[id].orEmpty())
+    override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) = database.transaction {
+        ensure(type, id)
+        when (type) {
+            StoredType.MANGA -> queries.setMangaPrompt(promptId, id)
+            StoredType.NOVELS -> queries.setNovelPrompt(promptId, id)
         }
     }
 
-    override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) = database.transaction {
-        settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(novelId, url, epoch) }
-        queries.restoreNovelSettings(
-            novelId,
-            settings.promptId,
-            settings.learnNames?.let {
-                if (it) 1L else 0L
-            },
-            settings.epoch,
-            settings.sourceLanguage,
-        )
+    override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) = database.transaction {
+        ensure(type, id)
+        val stored = learn?.let { if (it) 1L else 0L }
+        when (type) {
+            StoredType.MANGA -> queries.setMangaLearnNames(stored, id)
+            StoredType.NOVELS -> queries.setNovelLearnNames(stored, id)
+        }
+    }
+
+    override suspend fun setSourceLanguage(type: StoredType, id: Long, language: String?) = database.transaction {
+        ensure(type, id)
+        when (type) {
+            StoredType.MANGA -> queries.setMangaSourceLanguage(language, id)
+            StoredType.NOVELS -> queries.setNovelSourceLanguage(language, id)
+        }
+    }
+
+    override suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings> {
+        if (ids.isEmpty()) return emptyMap()
+        val row = { seriesId: Long, promptId: String?, learnNames: Long?, epoch: String?, language: String? ->
+            seriesId to
+                EntryTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch, sourceLanguage = language)
+        }
+        val (settings, chapterEpochs) = when (type) {
+            StoredType.MANGA -> queries.mangaSettingsOf(ids, row).awaitAsList().toMap() to
+                queries.mangaChapterEpochsOf(ids).awaitAsList().map { Triple(it.manga_id, it.chapter_url, it.epoch) }
+            StoredType.NOVELS -> queries.novelSettingsOf(ids, row).awaitAsList().toMap() to
+                queries.chapterEpochsOf(ids).awaitAsList().map { Triple(it.novel_id, it.chapter_url, it.epoch) }
+        }
+        val epochsBySeries = chapterEpochs.groupBy({
+            it.first
+        }, { it.second to it.third }).mapValues { it.value.toMap() }
+        // A series with chapter epochs alone has no settings row
+        return (settings.keys + epochsBySeries.keys).associateWith { id ->
+            (settings[id] ?: EntryTranslationSettings()).copy(chapterEpochs = epochsBySeries[id].orEmpty())
+        }
+    }
+
+    override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) =
+        database.transaction {
+            val learn = settings.learnNames?.let { if (it) 1L else 0L }
+            when (type) {
+                StoredType.MANGA -> {
+                    settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreMangaChapterEpoch(id, url, epoch) }
+                    queries.restoreMangaSettings(id, settings.promptId, learn, settings.epoch, settings.sourceLanguage)
+                }
+                StoredType.NOVELS -> {
+                    settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(id, url, epoch) }
+                    queries.restoreNovelSettings(id, settings.promptId, learn, settings.epoch, settings.sourceLanguage)
+                }
+            }
+        }
+
+    private suspend fun ensure(type: StoredType, id: Long) = when (type) {
+        StoredType.MANGA -> queries.ensureMangaSettings(id)
+        StoredType.NOVELS -> queries.ensureNovelSettings(id)
     }
 }

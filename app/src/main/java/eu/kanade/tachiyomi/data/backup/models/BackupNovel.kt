@@ -62,7 +62,7 @@ class BackupNovel(
     @ProtoNumber(709) override var characters: List<BackupCharacter> = emptyList(),
     // The series' translation glossary and its own translation settings (BackupTranslation).
     @ProtoNumber(710) override var glossary: List<BackupGlossaryTerm> = emptyList(),
-    @ProtoNumber(711) var translationSettings: BackupNovelTranslationSettings? = null,
+    @ProtoNumber(711) override var translationSettings: BackupTranslationSettings? = null,
     // The user's custom info, on the same numbers BackupManga uses (see BackupCustomInfoFields).
     @ProtoNumber(602) override var customStatus: Int = 0,
     @ProtoNumber(603) override var customThumbnailUrl: String? = null,
@@ -76,7 +76,8 @@ class BackupNovel(
     BackupManualOrderFields,
     BackupLocalVolumeFields,
     BackupCharacterFields,
-    BackupGlossaryFields {
+    BackupGlossaryFields,
+    BackupTranslationSettingsFields {
     fun toNovelImpl(): Novel {
         return Novel.create().copy(
             source = this@BackupNovel.source,

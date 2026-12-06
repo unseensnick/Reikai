@@ -2,17 +2,17 @@ package reikai.data.backup
 
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
-import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
 import eu.kanade.tachiyomi.data.backup.models.toBackup
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
-import reikai.domain.translate.NovelTranslationSettingsRepository
 
-/** A series' translation glossary and a novel's own translation settings in a backup, both content types. */
+/** A series' translation glossary and its own translation settings in a backup, both content types. */
 @Inject
 class TranslationBackup(
     private val glossary: GlossaryRepository,
-    private val settings: NovelTranslationSettingsRepository,
+    private val settings: EntryTranslationSettingsRepository,
 ) {
     /** Writes each entry's glossary, read in one query for the chunk. */
     suspend fun <E, B : BackupGlossaryFields> writeGlossary(
@@ -29,9 +29,13 @@ class TranslationBackup(
         }
     }
 
-    /** Writes each novel's own translation settings, read in one query for the chunk. */
-    suspend fun <E> writeNovelSettings(batch: List<Pair<E, BackupNovel>>, idOf: (E) -> Long) {
-        val stored = settings.settingsOf(batch.map { idOf(it.first) })
+    /** Writes each entry's own translation settings, read in one query for the chunk. */
+    suspend fun <E, B : BackupTranslationSettingsFields> writeSettings(
+        batch: List<Pair<E, B>>,
+        type: StoredType,
+        idOf: (E) -> Long,
+    ) {
+        val stored = settings.settingsOf(type, batch.map { idOf(it.first) })
         batch.forEach { (entry, backup) -> backup.translationSettings = stored[idOf(entry)]?.toBackup() }
     }
 
@@ -40,8 +44,8 @@ class TranslationBackup(
         if (backup.glossary.isNotEmpty()) glossary.carry(type, entryId, backup.glossary.map { it.toTerm() })
     }
 
-    /** Fills what the device has not set for the restored novel from the backup's settings. */
-    suspend fun restoreNovelSettings(backup: BackupNovel, novelId: Long) {
-        backup.translationSettings?.let { settings.restore(novelId, it.toSettings()) }
+    /** Fills what the device has not set for the restored entry from the backup's settings. */
+    suspend fun restoreSettings(backup: BackupTranslationSettingsFields, type: StoredType, entryId: Long) {
+        backup.translationSettings?.let { settings.restore(type, entryId, it.toSettings()) }
     }
 }

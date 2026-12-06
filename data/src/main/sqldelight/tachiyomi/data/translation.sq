@@ -39,6 +39,8 @@ CREATE TABLE manga_translation_glossary(
     kind TEXT NOT NULL,
     origin INTEGER NOT NULL,
     locked INTEGER NOT NULL,
+    -- Which uses the name applies to, as bits; null applies it to all
+    uses INTEGER,
     PRIMARY KEY(manga_id, source),
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
@@ -51,20 +53,34 @@ CREATE TABLE novel_translation_glossary(
     kind TEXT NOT NULL,
     origin INTEGER NOT NULL,
     locked INTEGER NOT NULL,
+    uses INTEGER,
     PRIMARY KEY(novel_id, source),
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
 
--- A novel's own translation settings: its prompt (null follows the global one), whether an AI engine learns names
--- from it (null follows the default), its epoch, a random value in every unit's key, and the language it is in
--- (null follows the global Translate from).
+-- A series' own translation settings, one table per type with the same columns: its prompt (null follows the global
+-- one), whether an AI engine learns names from it (null follows the default), its epoch, a random value in every
+-- unit's key, the language it is in (null follows the global Translate from), and whether its broken English is
+-- fixed (null follows the global setting).
+CREATE TABLE manga_translation_settings(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    prompt_id TEXT,
+    learn_names INTEGER,
+    epoch TEXT,
+    source_language TEXT,
+    fix_english INTEGER,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
 CREATE TABLE novel_translation_settings(
     novel_id INTEGER NOT NULL PRIMARY KEY,
     prompt_id TEXT,
     learn_names INTEGER,
     epoch TEXT,
     source_language TEXT,
+    fix_english INTEGER,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
@@ -72,11 +88,42 @@ CREATE TABLE novel_translation_settings(
 -- A chapter's own epoch, made when its translation is deleted, so its units miss even where the cache or another
 -- chapter holds the same text; a chapter with none keys its units by the novel's epoch alone. By the chapter's url,
 -- as the storage folder and a backup know it, so a chapter row made again keeps it.
+CREATE TABLE manga_chapter_translation(
+    manga_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    PRIMARY KEY(manga_id, chapter_url),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
 CREATE TABLE novel_chapter_translation(
     novel_id INTEGER NOT NULL,
     chapter_url TEXT NOT NULL,
     epoch TEXT NOT NULL,
     PRIMARY KEY(novel_id, chapter_url),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+-- Fix broken English for one scanlation group (scope 0, key the group's name) or one chapter (scope 1, key its url)
+-- of a series, over the series' own setting.
+CREATE TABLE manga_translation_fix(
+    manga_id INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    fix INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, scope, key),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_translation_fix(
+    novel_id INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    fix INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, scope, key),
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
@@ -115,13 +162,18 @@ SELECT source, target, kind, origin, locked FROM manga_translation_glossary WHER
 novelGlossary:
 SELECT source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id = :entryId;
 
+-- An edit updates the row in place, so a column it does not name (uses) keeps its value.
 putMangaTerm:
-INSERT OR REPLACE INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked)
-VALUES (:entryId, :source, :target, :kind, :origin, :locked);
+INSERT INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked)
+ON CONFLICT(manga_id, source) DO UPDATE SET
+    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked;
 
 putNovelTerm:
-INSERT OR REPLACE INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked)
-VALUES (:entryId, :source, :target, :kind, :origin, :locked);
+INSERT INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked)
+ON CONFLICT(novel_id, source) DO UPDATE SET
+    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked;
 
 -- A learned name never replaces an entry already there.
 learnMangaTerm:
@@ -137,6 +189,44 @@ DELETE FROM manga_translation_glossary WHERE manga_id = :entryId AND source = :s
 
 deleteNovelTerm:
 DELETE FROM novel_translation_glossary WHERE novel_id = :entryId AND source = :source;
+
+ensureMangaSettings:
+INSERT OR IGNORE INTO manga_translation_settings(manga_id) VALUES (:mangaId);
+
+setMangaPrompt:
+UPDATE manga_translation_settings SET prompt_id = :promptId WHERE manga_id = :mangaId;
+
+setMangaLearnNames:
+UPDATE manga_translation_settings SET learn_names = :learnNames WHERE manga_id = :mangaId;
+
+setMangaEpoch:
+UPDATE manga_translation_settings SET epoch = :epoch WHERE manga_id = :mangaId;
+
+setMangaSourceLanguage:
+UPDATE manga_translation_settings SET source_language = :language WHERE manga_id = :mangaId;
+
+mangaSettingsOf:
+SELECT manga_id, prompt_id, learn_names, epoch, source_language FROM manga_translation_settings WHERE manga_id IN :mangaIds;
+
+-- A restore fills only what the device has not set.
+restoreMangaSettings:
+INSERT INTO manga_translation_settings(manga_id, prompt_id, learn_names, epoch, source_language)
+VALUES (:mangaId, :promptId, :learnNames, :epoch, :sourceLanguage)
+ON CONFLICT(manga_id) DO UPDATE SET
+    prompt_id = coalesce(prompt_id, excluded.prompt_id),
+    learn_names = coalesce(learn_names, excluded.learn_names),
+    epoch = coalesce(epoch, excluded.epoch),
+    source_language = coalesce(source_language, excluded.source_language);
+
+mangaChapterEpochsOf:
+SELECT manga_id, chapter_url, epoch FROM manga_chapter_translation WHERE manga_id IN :mangaIds;
+
+setMangaChapterEpoch:
+INSERT OR REPLACE INTO manga_chapter_translation(manga_id, chapter_url, epoch) VALUES (:mangaId, :url, :epoch);
+
+-- A restore fills only what the device has not set.
+restoreMangaChapterEpoch:
+INSERT OR IGNORE INTO manga_chapter_translation(manga_id, chapter_url, epoch) VALUES (:mangaId, :url, :epoch);
 
 ensureNovelSettings:
 INSERT OR IGNORE INTO novel_translation_settings(novel_id) VALUES (:novelId);

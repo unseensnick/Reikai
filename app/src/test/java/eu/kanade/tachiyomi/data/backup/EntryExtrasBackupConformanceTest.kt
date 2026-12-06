@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupCharacterFields
 import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -27,19 +28,21 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettings
 import tachiyomi.domain.manga.model.Manga
 
-/** Each creator writes a series' character sheet and translation glossary with its entry, and a novel its settings. */
+/** Each creator writes a series' character sheet, translation glossary and translation settings with its entry. */
 class EntryExtrasBackupConformanceTest {
 
     private val characters =
         FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()))
     private val glossary = FakeGlossaryRepository()
-    private val settings = FakeNovelTranslationSettings().apply { stored[1] = NovelTranslationSettings(epoch = "e") }
+    private val settings = FakeEntryTranslationSettings().apply {
+        StoredType.entries.forEach { stored(it)[1] = EntryTranslationSettings(epoch = "e") }
+    }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
@@ -57,10 +60,10 @@ class EntryExtrasBackupConformanceTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `only a novel's backup carries its translation settings`(type: StoredType) = runTest {
+    fun `an entry's backup carries its own translation settings`(type: StoredType) = runTest {
         val backup = backUp(type)
 
-        (backup as? BackupNovel)?.translationSettings?.epoch shouldBe "e".takeIf { type == StoredType.NOVELS }
+        (backup as BackupTranslationSettingsFields).translationSettings?.epoch shouldBe "e"
     }
 
     private suspend fun backUp(type: StoredType): Any = when (type) {

@@ -70,6 +70,8 @@ class BackupManga(
     @ProtoNumber(709) override var characters: List<BackupCharacter> = emptyList(),
     // RK: the series' translation glossary (BackupGlossaryTerm), beside 709.
     @ProtoNumber(710) override var glossary: List<BackupGlossaryTerm> = emptyList(),
+    // RK: the series' own translation settings (BackupTranslationSettings), beside 710, as BackupNovel's 711
+    @ProtoNumber(711) override var translationSettings: BackupTranslationSettings? = null,
     // RK: gallery metadata as TachiyomiSY and Komikku write it, read only when 700 is absent
     @ProtoNumber(601) var flatMetadata: BackupFlatMetadata? = null,
     // RK --> the user's custom info, on Komikku's and Yōkai's numbers (see BackupCustomInfoFields)
@@ -86,7 +88,8 @@ class BackupManga(
     BackupManualOrderFields, // RK
     BackupLocalVolumeFields, // RK
     BackupCharacterFields, // RK
-    BackupGlossaryFields /* RK */ {
+    BackupGlossaryFields, // RK
+    BackupTranslationSettingsFields /* RK */ {
     fun getMangaImpl(): Manga {
         return Manga.create().copy(
             url = this@BackupManga.url,

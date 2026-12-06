@@ -1,0 +1,49 @@
+-- A manga's own translation settings, the same columns as a novel's, and whether a series' broken English is fixed
+-- (null follows the global setting).
+CREATE TABLE manga_translation_settings(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    prompt_id TEXT,
+    learn_names INTEGER,
+    epoch TEXT,
+    source_language TEXT,
+    fix_english INTEGER,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+ALTER TABLE novel_translation_settings ADD COLUMN fix_english INTEGER;
+
+-- A manga chapter's own epoch, as a novel chapter's.
+CREATE TABLE manga_chapter_translation(
+    manga_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    PRIMARY KEY(manga_id, chapter_url),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+-- Fix broken English for one scanlation group (scope 0, key the group's name) or one chapter (scope 1, key its
+-- url) of a series, over the series' own setting.
+CREATE TABLE manga_translation_fix(
+    manga_id INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    fix INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, scope, key),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+CREATE TABLE novel_translation_fix(
+    novel_id INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    fix INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, scope, key),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+-- Which uses a glossary name applies to (swapped in before a translation, kept by the English fix, applied to text
+-- shown untranslated), as bits; null applies it to all.
+ALTER TABLE manga_translation_glossary ADD COLUMN uses INTEGER;
+ALTER TABLE novel_translation_glossary ADD COLUMN uses INTEGER;

@@ -14,8 +14,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
-import reikai.domain.translate.FakeNovelTranslationSettings
+import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.EngineSelection
@@ -67,7 +68,7 @@ class TitleTranslatorTest {
         targetLanguage().set("en")
     }
     private val cache = Cache()
-    private val settings = FakeNovelTranslationSettings()
+    private val settings = FakeEntryTranslationSettings()
     private val modelsReady = MutableSharedFlow<Unit>()
     private val translator get() = TitleTranslator(
         preferences,
@@ -258,7 +259,7 @@ class TitleTranslatorTest {
     @CsvSource("1, ko", ", auto")
     fun `one novel's text is read in its own language, a source's lists in the source's`(novelId: Long?, from: String) =
         runTest {
-            settings.setSourceLanguage(1, "ko")
+            settings.setSourceLanguage(StoredType.NOVELS, 1, "ko")
 
             translatorFor("all").languageOf(SourceKey.Novel("src"), novelId?.let(EntryId::Novel)) shouldBe from
         }

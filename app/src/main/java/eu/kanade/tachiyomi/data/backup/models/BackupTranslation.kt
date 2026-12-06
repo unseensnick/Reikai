@@ -1,11 +1,11 @@
-// A series' translation glossary, on BackupManga and BackupNovel alike at 710, and a novel's own translation
-// settings at BackupNovel 711. API keys are not here: they are private settings, carried with Private settings.
+// A series' translation glossary at 710 and its own translation settings at 711, on BackupManga and BackupNovel
+// alike. API keys are not here: they are private settings, carried with Private settings.
 package eu.kanade.tachiyomi.data.backup.models
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettings
 
 @Serializable
 class BackupGlossaryTerm(
@@ -25,8 +25,13 @@ interface BackupGlossaryFields {
     var glossary: List<BackupGlossaryTerm>
 }
 
+/** A series' own translation settings, on BackupManga and BackupNovel alike at 711. */
+interface BackupTranslationSettingsFields {
+    var translationSettings: BackupTranslationSettings?
+}
+
 @Serializable
-class BackupNovelTranslationSettings(
+class BackupTranslationSettings(
     @ProtoNumber(1) var promptId: String? = null,
     @ProtoNumber(2) var learnNames: Boolean? = null,
     @ProtoNumber(3) var epoch: String? = null,
@@ -34,8 +39,8 @@ class BackupNovelTranslationSettings(
     @ProtoNumber(4) var chapterEpochs: Map<String, String> = emptyMap(),
     @ProtoNumber(5) var sourceLanguage: String? = null,
 ) {
-    fun toSettings() = NovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
+    fun toSettings() = EntryTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
 }
 
-fun NovelTranslationSettings.toBackup() =
-    BackupNovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
+fun EntryTranslationSettings.toBackup() =
+    BackupTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)

@@ -3,6 +3,7 @@ package reikai.data.backup
 import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -10,12 +11,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettings
 
-/** A series' glossary and a novel's own translation settings through a backup, both types. */
+/** A series' glossary and its own translation settings through a backup, both types. */
 class TranslationBackupTest {
 
     @ParameterizedTest
@@ -29,7 +30,7 @@ class TranslationBackupTest {
             val backup = type.backup()
             TranslationBackup(
                 written,
-                FakeNovelTranslationSettings(),
+                FakeEntryTranslationSettings(),
             ).writeGlossary(listOf(1L to backup), type.stored) {
                 it
             }
@@ -37,7 +38,7 @@ class TranslationBackupTest {
 
             TranslationBackup(
                 device,
-                FakeNovelTranslationSettings(),
+                FakeEntryTranslationSettings(),
             ).restoreGlossary(type.afterTheWire(backup), type.stored, 9)
 
             device.terms(type.stored, 9).sortedBy { it.source } shouldBe listOf(
@@ -46,23 +47,25 @@ class TranslationBackupTest {
             )
         }
 
-    @Test
-    fun `a novel's translation settings fill only what the device has not set`() = runTest {
-        val written = FakeNovelTranslationSettings().apply {
-            stored[1] = NovelTranslationSettings("p", true, "old", mapOf("/a" to "theirs", "/b" to "theirs"))
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `a series' translation settings fill only what the device has not set`(type: WireType) = runTest {
+        val written = FakeEntryTranslationSettings().apply {
+            stored(type.stored)[1] =
+                EntryTranslationSettings("p", true, "old", mapOf("/a" to "theirs", "/b" to "theirs"), "ja")
         }
-        val backup = BackupNovel(source = "src", url = "/n")
-        TranslationBackup(FakeGlossaryRepository(), written).writeNovelSettings(listOf(1L to backup)) { it }
-        val device = FakeNovelTranslationSettings().apply {
-            stored[9] = NovelTranslationSettings(epoch = "mine", chapterEpochs = mapOf("/a" to "mine"))
+        val backup = type.backup()
+        TranslationBackup(FakeGlossaryRepository(), written)
+            .writeSettings(listOf(1L to backup as BackupTranslationSettingsFields), type.stored) { it }
+        val device = FakeEntryTranslationSettings().apply {
+            stored(type.stored)[9] = EntryTranslationSettings(epoch = "mine", chapterEpochs = mapOf("/a" to "mine"))
         }
 
-        TranslationBackup(
-            FakeGlossaryRepository(),
-            device,
-        ).restoreNovelSettings(WireType.NOVEL.afterTheWire(backup) as BackupNovel, 9)
+        TranslationBackup(FakeGlossaryRepository(), device)
+            .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, type.stored, 9)
 
-        device.stored[9] shouldBe NovelTranslationSettings("p", true, "mine", mapOf("/a" to "mine", "/b" to "theirs"))
+        device.stored(type.stored)[9] shouldBe
+            EntryTranslationSettings("p", true, "mine", mapOf("/a" to "mine", "/b" to "theirs"), "ja")
     }
 
     enum class WireType(val stored: StoredType) {

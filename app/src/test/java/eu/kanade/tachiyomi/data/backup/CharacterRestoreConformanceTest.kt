@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCharacterRelation
 import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryTerm
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettings
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
@@ -19,8 +20,8 @@ import reikai.data.backup.TranslationBackup
 import reikai.data.character.CharacterRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.GlossaryRepositoryImpl
-import reikai.data.translate.NovelTranslationSettingsRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
@@ -33,6 +34,7 @@ import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryTerm
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -47,7 +49,7 @@ class CharacterRestoreConformanceTest {
     private val characters by lazy { CharacterRepositoryImpl(database) }
     private val glossary by lazy { GlossaryRepositoryImpl(database) }
     private val translationBackup by lazy {
-        TranslationBackup(glossary, NovelTranslationSettingsRepositoryImpl(database))
+        TranslationBackup(glossary, EntryTranslationSettingsRepositoryImpl(database))
     }
 
     private val terms = listOf(BackupGlossaryTerm("레온", "Leon"))
@@ -95,6 +97,31 @@ class CharacterRestoreConformanceTest {
         restored.relations.map { Triple(byId[it.fromId], it.label, byId[it.toId]) } shouldBe
             listOf(Triple("Leon", "brother", "Mira"))
         glossary.terms(type, id) shouldBe listOf(GlossaryTerm("레온", "Leon"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a series whose backup carries only translation settings has them restored`(type: StoredType) = runTest {
+        val own = BackupTranslationSettings(promptId = "p", sourceLanguage = "ja")
+        val id = when (type) {
+            StoredType.MANGA -> {
+                mangaRestorer(database, characters = characters, translationBackup = translationBackup).restore(
+                    listOf(BackupManga(source = 1L, url = "/m", title = "T", translationSettings = own)),
+                    emptyList(),
+                )
+                checkNotNull(MangaRepositoryImpl(database).getMangaByUrlAndSourceId("/m", 1L)).id
+            }
+            StoredType.NOVELS -> {
+                novelRestorer().restore(
+                    BackupNovel(source = "src", url = "/n", title = "T", translationSettings = own),
+                    emptyList(),
+                )
+                checkNotNull(NovelRepositoryImpl(database).getByUrlAndSource("/n", "src")).id
+            }
+        }
+
+        EntryTranslationSettingsRepositoryImpl(database).settingsOf(type, listOf(id))[id] shouldBe
+            EntryTranslationSettings(promptId = "p", sourceLanguage = "ja")
     }
 
     private fun novelRestorer() = NovelRestorer(

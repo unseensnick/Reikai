@@ -1,6 +1,7 @@
 package reikai.data.translate
 
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -14,8 +15,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NovelTranslationSettings
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -81,26 +82,28 @@ class TranslationRepositoriesTest {
         announced shouldBe listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L)
     }
 
-    @Test
-    fun `a novel has no epoch of its own on a fresh install until Retranslate makes one`() = runTest {
-        val settings = NovelTranslationSettingsRepositoryImpl(database)
-        val first = settings.settingsOf(listOf(1L))[1L]?.epoch
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a series has no epoch of its own on a fresh install until Retranslate makes one`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        val first = settings.settingsOf(type, listOf(1L))[1L]?.epoch
 
-        val renewed = settings.renewEpoch(1)
+        val renewed = settings.renewEpoch(type, 1)
 
         first shouldBe null
-        settings.settingsOf(listOf(1L)).getValue(1L).epoch shouldBe renewed
+        settings.settingsOf(type, listOf(1L)).getValue(1L).epoch shouldBe renewed
     }
 
-    @Test
-    fun `a chapter has no epoch of its own until forgotten, then a new one each time`() = runTest {
-        val settings = NovelTranslationSettingsRepositoryImpl(database)
-        suspend fun epochs() = settings.settingsOf(listOf(1L))[1L]?.chapterEpochs.orEmpty()
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a chapter has no epoch of its own until forgotten, then a new one each time`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        suspend fun epochs() = settings.settingsOf(type, listOf(1L))[1L]?.chapterEpochs.orEmpty()
         val before = epochs()
 
-        settings.renewChapterEpochs(1, listOf("/c"))
+        settings.renewChapterEpochs(type, 1, listOf("/c"))
         val first = epochs()["/c"]
-        settings.renewChapterEpochs(1, listOf("/c"))
+        settings.renewChapterEpochs(type, 1, listOf("/c"))
         val second = epochs()["/c"]
 
         before shouldBe emptyMap()
@@ -108,27 +111,62 @@ class TranslationRepositoriesTest {
         second shouldNotBe first
     }
 
-    @Test
-    fun `a restore fills the chapter epochs the device has not set`() = runTest {
-        val settings = NovelTranslationSettingsRepositoryImpl(database)
-        settings.renewChapterEpochs(1, listOf("/a"))
-        val mine = settings.settingsOf(listOf(1L)).getValue(1L).chapterEpochs.getValue("/a")
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a restore fills the chapter epochs the device has not set`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.renewChapterEpochs(type, 1, listOf("/a"))
+        val mine = settings.settingsOf(type, listOf(1L)).getValue(1L).chapterEpochs.getValue("/a")
 
-        settings.restore(1, NovelTranslationSettings(chapterEpochs = mapOf("/a" to "theirs", "/b" to "theirs")))
+        settings.restore(type, 1, EntryTranslationSettings(chapterEpochs = mapOf("/a" to "theirs", "/b" to "theirs")))
 
-        settings.settingsOf(listOf(1L)).getValue(1L).chapterEpochs shouldBe mapOf("/a" to mine, "/b" to "theirs")
+        settings.settingsOf(type, listOf(1L)).getValue(1L).chapterEpochs shouldBe
+            mapOf("/a" to mine, "/b" to "theirs")
     }
 
-    @ParameterizedTest(name = "on the device {0}: {1}")
-    @CsvSource("ko, ko", ", ja")
-    fun `a restore fills the source language the device has not set`(mine: String?, kept: String) = runTest {
-        val settings = NovelTranslationSettingsRepositoryImpl(database)
-        mine?.let { settings.setSourceLanguage(1, it) }
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a restore fills each setting the device has not set and keeps each it has`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.setPrompt(type, 1, "mine")
+        settings.setLearnNames(type, 1, true)
+        val epoch = settings.renewEpoch(type, 1)
 
-        settings.restore(1, NovelTranslationSettings(sourceLanguage = "ja"))
+        settings.restore(type, 1, EntryTranslationSettings("theirs", false, "their epoch", sourceLanguage = "ja"))
 
-        settings.settingsOf(listOf(1L)).getValue(1L).sourceLanguage shouldBe kept
+        settings.settingsOf(type, listOf(1L)).getValue(1L) shouldBe
+            EntryTranslationSettings("mine", true, epoch, sourceLanguage = "ja")
     }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `editing a glossary term keeps which uses it applies to`(type: StoredType) = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        val table = if (type == StoredType.MANGA) "manga_translation_glossary" else "novel_translation_glossary"
+        glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
+        driver.execute(null, "UPDATE $table SET uses = 3", 0).await()
+
+        glossary.put(type, 1, GlossaryTerm("레온", "Reon"))
+
+        driver.executeQuery(
+            null,
+            "SELECT uses FROM $table",
+            { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null) },
+            0,
+        ).await() shouldBe 3L
+    }
+
+    @ParameterizedTest(name = "{0}, on the device {1}: {2}")
+    @CsvSource("MANGA, ko, ko", "MANGA, , ja", "NOVELS, ko, ko", "NOVELS, , ja")
+    fun `a restore fills the source language the device has not set`(type: StoredType, mine: String?, kept: String) =
+        runTest {
+            val settings = EntryTranslationSettingsRepositoryImpl(database)
+            mine?.let { settings.setSourceLanguage(type, 1, it) }
+
+            settings.restore(type, 1, EntryTranslationSettings(sourceLanguage = "ja"))
+
+            settings.settingsOf(type, listOf(1L)).getValue(1L).sourceLanguage shouldBe kept
+        }
 
     @Test
     fun `stored units are found by key and kept counted`() = runTest {

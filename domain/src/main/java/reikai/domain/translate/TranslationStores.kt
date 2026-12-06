@@ -47,44 +47,45 @@ interface GlossaryRepository {
     suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>)
 }
 
-interface NovelTranslationSettingsRepository {
+/** A series' own translation settings, one table per type with the same columns, by type and the series' row id. */
+interface EntryTranslationSettingsRepository {
     companion object {
         /**
-         * A novel's translation epoch until Retranslate makes one, so a reinstall pointed at the same storage folder
+         * A series' translation epoch until Retranslate makes one, so a reinstall pointed at the same storage folder
          * keys its units as they were written.
          */
         const val FIRST_EPOCH = ""
     }
 
-    /** A new epoch, so every unit of the novel misses and is translated again. */
-    suspend fun renewEpoch(novelId: Long): String
+    /** A new epoch, so every unit of the series misses and is translated again. */
+    suspend fun renewEpoch(type: StoredType, id: Long): String
 
-    /** A new epoch for each of [novelId]'s chapters at [urls], so every unit of theirs misses and is sent again. */
-    suspend fun renewChapterEpochs(novelId: Long, urls: Collection<String>)
+    /** A new epoch for each of the series' chapters at [urls], so every unit of theirs misses and is sent again. */
+    suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>)
 
-    suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings>
+    suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings>
 
-    /** The novel's own prompt, null to use the global one. */
-    suspend fun setPrompt(novelId: Long, promptId: String?)
+    /** The series' own prompt, null to use the global one. */
+    suspend fun setPrompt(type: StoredType, id: Long, promptId: String?)
 
-    /** Whether an AI engine learns names from the novel, null to follow the default (on). */
-    suspend fun setLearnNames(novelId: Long, learn: Boolean?)
+    /** Whether an AI engine learns names from the series, null to follow the default (on). */
+    suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?)
 
-    /** The language [novelId] is in, null to follow the global Translate from. */
-    suspend fun setSourceLanguage(novelId: Long, language: String?)
+    /** The language the series is in, null to follow the global Translate from. */
+    suspend fun setSourceLanguage(type: StoredType, id: Long, language: String?)
 
-    /** Fills what [novelId] has not set from [settings], as a restore does. */
-    suspend fun restore(novelId: Long, settings: NovelTranslationSettings)
+    /** Fills what the series has not set from [settings], as a restore does. */
+    suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings)
 }
 
-/** A novel's own translation settings; null follows the global one. */
-data class NovelTranslationSettings(
+/** A series' own translation settings; null follows the global one. */
+data class EntryTranslationSettings(
     val promptId: String? = null,
     val learnNames: Boolean? = null,
     val epoch: String? = null,
     /** Chapters' own epochs, by chapter url, made as their translations were deleted. */
     val chapterEpochs: Map<String, String> = emptyMap(),
-    /** The language the novel is in, null to follow the global Translate from. */
+    /** The language the series is in, null to follow the global Translate from. */
     val sourceLanguage: String? = null,
 )
 

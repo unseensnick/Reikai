@@ -23,9 +23,9 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
-import reikai.domain.translate.NovelTranslationSettings
-import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
@@ -57,7 +57,7 @@ class ChapterTranslationService(
     private val novels: NovelRepository,
     private val sources: NovelSourceManager,
     private val localLanguages: LocalNovelLanguageRepository,
-    private val settings: NovelTranslationSettingsRepository,
+    private val settings: EntryTranslationSettingsRepository,
     private val seriesSettings: SeriesTranslationSettings,
     private val glossary: GlossaryRepository,
     private val chapterLanguage: ChapterLanguage,
@@ -133,7 +133,7 @@ class ChapterTranslationService(
      * opened or queued; the open reader redraws through [changes].
      */
     suspend fun retranslate(novelId: Long) {
-        settings.renewEpoch(novelId)
+        settings.renewEpoch(StoredType.NOVELS, novelId)
         seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
@@ -145,7 +145,9 @@ class ChapterTranslationService(
     suspend fun forget(chapters: List<NovelChapter>): Boolean {
         if (chapters.isEmpty()) return true
         val byNovel = chapters.groupBy { it.novelId }
-        byNovel.forEach { (novelId, own) -> settings.renewChapterEpochs(novelId, own.map { it.url }) }
+        byNovel.forEach { (novelId, own) ->
+            settings.renewChapterEpochs(StoredType.NOVELS, novelId, own.map { it.url })
+        }
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { ChapterKey(StoredType.NOVELS, it.id) })
         // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
@@ -160,18 +162,18 @@ class ChapterTranslationService(
 
     /** [novelId]'s own prompt, null for the global one. */
     suspend fun setPrompt(novelId: Long, promptId: String?) {
-        settings.setPrompt(novelId, promptId)
+        settings.setPrompt(StoredType.NOVELS, novelId, promptId)
         seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
     suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
-        settings.setLearnNames(novelId, learn)
+        settings.setLearnNames(StoredType.NOVELS, novelId, learn)
         seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
     /** The language [novelId] is in, null to follow the global Translate from; its chapters are translated again. */
     suspend fun setSourceLanguage(novelId: Long, language: String?) {
-        settings.setSourceLanguage(novelId, language)
+        settings.setSourceLanguage(StoredType.NOVELS, novelId, language)
         seriesChanged.tryEmit(EntryId.Novel(novelId))
     }
 
@@ -312,8 +314,8 @@ class ChapterTranslationService(
         TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)
 
     // A chapter with no epoch of its own keys its units by the novel's alone, as they were written before forget
-    private fun epochOf(own: NovelTranslationSettings?, chapterUrl: String): String {
-        val novelEpoch = own?.epoch ?: NovelTranslationSettingsRepository.FIRST_EPOCH
+    private fun epochOf(own: EntryTranslationSettings?, chapterUrl: String): String {
+        val novelEpoch = own?.epoch ?: EntryTranslationSettingsRepository.FIRST_EPOCH
         val chapterEpoch = own?.chapterEpochs?.get(chapterUrl) ?: return novelEpoch
         return "$novelEpoch/$chapterEpoch"
     }

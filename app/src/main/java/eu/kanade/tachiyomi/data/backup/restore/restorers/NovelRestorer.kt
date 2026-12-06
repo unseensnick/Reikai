@@ -161,7 +161,7 @@ class NovelRestorer(
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
         backupNovel.restoreCharacters(StoredType.NOVELS, characters, novelId)
         translationBackup.restoreGlossary(backupNovel, StoredType.NOVELS, novelId)
-        translationBackup.restoreNovelSettings(backupNovel, novelId)
+        translationBackup.restoreSettings(backupNovel, StoredType.NOVELS, novelId)
         copyMarks.restore(
             StoredType.NOVELS,
             backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })
