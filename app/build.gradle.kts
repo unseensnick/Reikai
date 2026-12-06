@@ -258,6 +258,7 @@ dependencies {
     implementation(projects.presentationWidget)
     implementation(projects.telemetry)
     implementation(projects.translateMlkit) // RK: on-device translation, a no-op in FOSS builds
+    implementation(libs.onnxruntime.android) // RK: the manga page models, run on the device
 
     // RK: Glance for the unified manga + novel updates home-screen widget (hosted in the app module
     // because it needs the novel query/cover types that live here; presentation-widget can't see them)

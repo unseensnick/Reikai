@@ -1,0 +1,81 @@
+package reikai.translate.page.model
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * The page models on this device: each fetched from its [ModelFile.url] into a part file, checked against its hash as
+ * it streams, and moved into place only whole and matching, so a file in [dir] under a model's name is always that
+ * model.
+ */
+class ModelDownloader(
+    private val client: OkHttpClient,
+    private val dir: File,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+
+    fun fileOf(model: ModelFile) = File(dir, model.fileName)
+
+    fun has(model: ModelFile) = fileOf(model).length() == model.bytes
+
+    /** The bytes still to fetch for [models]. */
+    fun missingBytes(models: Collection<ModelFile>): Long = models.filterNot(::has).sumOf { it.bytes }
+
+    /**
+     * Fetches each of [models] not on the device, reporting bytes done of the total as they arrive. False when any
+     * could not be fetched whole and matching; the ones that were stay.
+     */
+    suspend fun fetch(models: Collection<ModelFile>, progress: (done: Long, total: Long) -> Unit = { _, _ -> }) =
+        withContext(io) {
+            dir.mkdirs()
+            val missing = models.filterNot(::has).distinct()
+            val total = missing.sumOf { it.bytes }
+            var done = 0L
+            missing.map { model ->
+                val part = File(dir, model.fileName + PART)
+                val matches = try {
+                    download(model, part) {
+                        done += it
+                        progress(done, total)
+                    }
+                } catch (e: IOException) {
+                    false
+                }
+                (matches && part.renameTo(fileOf(model))).also { if (!it) part.delete() }
+            }.all { it }
+        }
+
+    private suspend fun download(model: ModelFile, part: File, read: (Int) -> Unit): Boolean {
+        client.newCall(Request.Builder().url(model.url).build()).execute().use { response ->
+            if (!response.isSuccessful) return false
+            val digest = MessageDigest.getInstance("SHA-256")
+            part.outputStream().use { out ->
+                response.body.byteStream().use { input ->
+                    val buffer = ByteArray(BUFFER)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                        read(n)
+                    }
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) } == model.sha256
+        }
+    }
+
+    private companion object {
+        const val PART = ".part"
+        const val BUFFER = 64 * 1024
+    }
+}

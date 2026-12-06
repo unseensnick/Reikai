@@ -69,6 +69,7 @@ metro = "1.6.0"
 mockk = "1.14.13"
 moko-resources = "0.26.4"
 okhttp = "5.5.1"
+onnxruntime = "1.32.0" # RK: runs the manga page models on the device
 okio = "3.18.2"
 photoView = "2.3.0"
 reorderable = "3.1.0"
@@ -203,6 +204,7 @@ moko-resources = { module = "dev.icerock.moko:resources", version.ref = "moko-re
 natural-comparator = { module = "com.github.gpanther:java-nat-sort", version = "natural-comparator-1.1" }
 okhttp-brotli = { module = "com.squareup.okhttp3:okhttp-brotli", version.ref = "okhttp" }
 okhttp-core = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" } # RK
 okhttp-dnsOverHttps = { module = "com.squareup.okhttp3:okhttp-dnsoverhttps", version.ref = "okhttp" }
 okhttp-logging = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttp" }
 okhttp-zstd = { module = "com.squareup.okhttp3:okhttp-zstd", version.ref = "okhttp" }
