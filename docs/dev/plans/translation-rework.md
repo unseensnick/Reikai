@@ -39,6 +39,16 @@ Seven phases, in order. Each phase lands with tests checked by mutation, its CHA
 
 The processed page replaces the page image before the high quality renderer decodes it, so wide pages, crop and colour filters keep working, and Show original swaps one page back. Each series' switch, prompt and source language live in a manga translation settings table.
 
+What reading a page costs, measured on the seven raw test pages, for the user docs' translation page once manga pages ship (the site has no translation page yet):
+
+| Reader | Needs | Time a page | Original read wrong | Translation |
+|---|---|---|---|---|
+| Claude Sonnet 5.5 | the user's paid key | 6 to 11 s | none found | natural, uses the page's context |
+| Qwen3-VL 32B (Q4_K_M) in LM Studio | a PC with a 24 GB GPU (19.8 GB model, 1.2 GB vision file) | 3.7 to 7 s, plus 1.2 s a region's close-up (RTX 5090) | 1.5% of characters, 2 real misreads in 37 regions | close to Sonnet's |
+| Free: manga-ocr and Google's free endpoint | nothing | 1 to 3 s to read on a PC's CPU (a phone's time not measured), 1 s to translate | 9.2% with the vision model's boxes; on its own it also misses small lines and joins bubbles the detector runs together | literal, loses the page's context ("You'd better go home" came back "I guess I'll just go home soon") |
+
+Smaller local models still to measure: Qwen3-VL 32B at IQ3_XXS (13 GB, for a 16 GB GPU), Qwen3-VL 8B at Q4_K_M (5 GB) and Q8_0 (8.7 GB) for 8 to 12 GB, and Qwen3-VL 4B at Q8_0 (4.3 GB) for 6 GB, each with its vision file. Cleaning and lettering then run on the phone, about 5 s for a page of bubbles and 20 s with a caption on art on a Galaxy A22.
+
 The build, in slices, each landing with its tests:
 
 - 5a, reading a page: an engine that reads images (Claude, and the OpenAI-compatible presets whose model does) answers one image and a prompt, and a page reader runs the whole-page read and each region's close-up read over it, turning every engine's box convention into one page-relative box. No UI; the spike's saved answers are its test fixtures.
