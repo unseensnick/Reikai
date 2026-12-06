@@ -255,16 +255,16 @@ internal class OriginalSpan(val index: Int)
 /** The bilingual view's original above its translation: drawn smaller and dimmer, and skipped by read aloud. */
 internal class BilingualOriginalSpan : MetricAffectingSpan() {
     override fun updateMeasureState(paint: TextPaint) {
-        paint.textSize *= SIZE
+        paint.textSize *= NovelTextScale.BILINGUAL_ORIGINAL
     }
 
     override fun updateDrawState(paint: TextPaint) {
-        paint.textSize *= SIZE
+        paint.textSize *= NovelTextScale.BILINGUAL_ORIGINAL
         paint.alpha = (paint.alpha * ALPHA).toInt()
     }
 
     private companion object {
-        const val SIZE = 0.85f
+        // reader.css dims the WebView page's original by the same amount
         const val ALPHA = 0.6f
     }
 }

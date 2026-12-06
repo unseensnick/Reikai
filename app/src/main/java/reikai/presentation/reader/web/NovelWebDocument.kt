@@ -7,6 +7,7 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.appColorScheme
 import org.json.JSONObject
+import reikai.novel.translate.TranslationSegments
 import reikai.presentation.components.toHexRgb
 import reikai.presentation.reader.FrameScroller
 import reikai.presentation.reader.NovelReaderSettings
@@ -216,7 +217,8 @@ $sizedElements
         NovelTextScale.headings.forEachIndexed { i, size -> appendLine("h${i + 1}" em size) }
         appendLine("sup, .rk-chapter sub" em NovelTextScale.SCRIPT)
         appendLine("small" em NovelTextScale.SMALL)
-        append("rt" em NovelTextScale.RUBY_READING)
+        appendLine("rt" em NovelTextScale.RUBY_READING)
+        append(".${TranslationSegments.ORIGINAL_CLASS}" em NovelTextScale.BILINGUAL_ORIGINAL)
     }.prependIndent("            ")
 
     private infix fun String.em(size: Float) = ".rk-chapter $this { font-size: ${size.toString().removeSuffix(

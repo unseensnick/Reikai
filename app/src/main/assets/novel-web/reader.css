@@ -364,8 +364,9 @@ th {
   padding: 0.5em 1.5em;
 }
 
-/* The bilingual view's original above its translation, the size and dimming the native renderer gives it
-   (BilingualOriginalSpan); read aloud leaves it out with the readings above. */
+/* The bilingual view's original above its translation, dimmed as the native renderer dims it (BilingualOriginalSpan).
+   The size is NovelTextScale.BILINGUAL_ORIGINAL, restated with weight in NovelWebDocument's overrides; this one holds
+   only while source CSS has priority. Read aloud leaves it out with the readings above. */
 .rk-original {
   font-size: 0.85em;
   opacity: 0.6;

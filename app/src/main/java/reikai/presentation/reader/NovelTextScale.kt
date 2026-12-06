@@ -16,6 +16,9 @@ internal object NovelTextScale {
     const val SCRIPT = 0.7f
     const val RUBY_READING = 0.5f
 
+    /** The bilingual view's original above its translation. */
+    const val BILINGUAL_ORIGINAL = 0.85f
+
     /**
      * The table's size for a relative size `Html.fromHtml` gave an element, or null for one it did not
      * give. Its values are fixed in the framework (`HEADING_SIZES`, and `big` and `small`) and each
