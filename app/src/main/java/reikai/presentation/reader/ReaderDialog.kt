@@ -67,8 +67,8 @@ sealed interface ReaderDialog {
     /** The original of a translated stretch, as its markup, which a long press on the stretch asked for. */
     data class TranslationOriginal(val markup: String) : ReaderDialog
 
-    /** A passage the reader selected, translated from [source]'s language on request. */
-    data class TranslatePassage(val text: String, val source: SourceKey) : ReaderDialog
+    /** A passage the reader selected, translated from the language of [novelId] and its [source] on request. */
+    data class TranslatePassage(val text: String, val source: SourceKey, val novelId: Long) : ReaderDialog
 
     /** Carries the read-aloud capability, so a session without one cannot raise it. */
     data class SleepTimerSelect(val readAloud: ReaderReadAloud) : ReaderDialog

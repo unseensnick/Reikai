@@ -57,6 +57,10 @@ class FakeNovelTranslationSettings : NovelTranslationSettingsRepository {
         stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(learnNames = learn)
     }
 
+    override suspend fun setSourceLanguage(novelId: Long, language: String?) {
+        stored[novelId] = (stored[novelId] ?: NovelTranslationSettings()).copy(sourceLanguage = language)
+    }
+
     override suspend fun settingsOf(novelIds: Collection<Long>) = stored.filterKeys { it in novelIds }
 
     override suspend fun restore(novelId: Long, settings: NovelTranslationSettings) {

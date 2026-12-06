@@ -63,16 +63,34 @@ class GlossaryModel(
     val own: StateFlow<OwnTranslation?>
         field = MutableStateFlow<OwnTranslation?>(null)
 
+    /** A novel's own source language, whatever the engine; null until read, and for a manga. */
+    val ownLanguage: StateFlow<OwnLanguage?>
+        field = MutableStateFlow<OwnLanguage?>(null)
+
     init {
         viewModelScope.launch {
             reload()
             reloadOwn()
+            reloadLanguage()
         }
     }
 
     fun setPrompt(promptId: String?) = writeOwn { translation.setPrompt(entryId, promptId) }
 
     fun setLearnNames(learn: Boolean?) = writeOwn { translation.setLearnNames(entryId, learn) }
+
+    fun setSourceLanguage(code: String?) {
+        appScope.launch {
+            translation.setSourceLanguage(entryId, code)
+            reloadLanguage()
+        }
+    }
+
+    private suspend fun reloadLanguage() {
+        if (!canRetranslate) return
+        val held = settings.settingsOf(listOf(entryId))[entryId]?.sourceLanguage
+        ownLanguage.value = OwnLanguage(held, preferences.sourceLanguage().get())
+    }
 
     private fun writeOwn(block: suspend () -> Unit) {
         appScope.launch {
@@ -149,6 +167,9 @@ data class OwnTranslation(
     val promptId: String?,
     val learnNames: Boolean,
 )
+
+/** A novel's own source language, null to follow the global [global] one. */
+data class OwnLanguage(val code: String?, val global: String)
 
 /** Entries of one kind; a blank [kind] holds those with none. */
 data class GlossaryGroup(val kind: String, val terms: List<GlossaryTerm>)

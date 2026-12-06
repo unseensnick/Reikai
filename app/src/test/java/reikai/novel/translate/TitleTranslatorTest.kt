@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.FakeNovelTranslationSettings
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.EngineSelection
@@ -65,6 +66,7 @@ class TitleTranslatorTest {
         targetLanguage().set("en")
     }
     private val cache = Cache()
+    private val settings = FakeNovelTranslationSettings()
     private val modelsReady = MutableSharedFlow<Unit>()
     private val translator get() = TitleTranslator(
         preferences,
@@ -74,6 +76,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk(),
+        settings,
     )
 
     @BeforeEach
@@ -250,6 +253,15 @@ class TitleTranslatorTest {
             (listOf(listOf("가", "나", "다"), listOf("라")) to "EN 라")
     }
 
+    @ParameterizedTest(name = "novel {0}: {1}")
+    @CsvSource("1, ko", ", auto")
+    fun `one novel's text is read in its own language, a source's lists in the source's`(novelId: Long?, from: String) =
+        runTest {
+            settings.setSourceLanguage(1, "ko")
+
+            translatorFor("all").languageOf(SourceKey.Novel("src"), novelId) shouldBe from
+        }
+
     // A translator whose sources all write in [language], without a source manager to ask
     private fun translatorFor(language: String) = TitleTranslator(
         preferences,
@@ -260,5 +272,6 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } returns language },
+        settings,
     )
 }

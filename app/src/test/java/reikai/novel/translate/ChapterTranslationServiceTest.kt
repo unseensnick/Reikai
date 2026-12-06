@@ -203,6 +203,19 @@ class ChapterTranslationServiceTest {
         translate().status shouldBe TranslationStatus.Translated("Engine", "ja", "en")
     }
 
+    @ParameterizedTest(name = "global {0}, novel {1}: from {2}")
+    @CsvSource("auto, , ko", "ja, , ja", "ja, zh, zh", "ja, auto, ko")
+    fun `the novel's own language wins, then the global one, and Detect at either reads the source`(
+        global: String,
+        own: String?,
+        from: String,
+    ) = runTest {
+        preferences.sourceLanguage().set(global)
+        own?.let { settings.setSourceLanguage(1, it) }
+
+        translate().status shouldBe TranslationStatus.Translated("Engine", from, "en")
+    }
+
     @Test
     fun `a source of several languages the build cannot read is sent as auto`() = runTest {
         sourceLanguage = "all"

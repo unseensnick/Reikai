@@ -1,0 +1,2 @@
+-- A novel's own source language, null to follow the global Translate from.
+ALTER TABLE novel_translation_settings ADD COLUMN source_language TEXT;

@@ -70,6 +70,9 @@ interface NovelTranslationSettingsRepository {
     /** Whether an AI engine learns names from the novel, null to follow the default (on). */
     suspend fun setLearnNames(novelId: Long, learn: Boolean?)
 
+    /** The language [novelId] is in, null to follow the global Translate from. */
+    suspend fun setSourceLanguage(novelId: Long, language: String?)
+
     /** Fills what [novelId] has not set from [settings], as a restore does. */
     suspend fun restore(novelId: Long, settings: NovelTranslationSettings)
 }
@@ -81,6 +84,8 @@ data class NovelTranslationSettings(
     val epoch: String? = null,
     /** Chapters' own epochs, by chapter url, made as their translations were deleted. */
     val chapterEpochs: Map<String, String> = emptyMap(),
+    /** The language the novel is in, null to follow the global Translate from. */
+    val sourceLanguage: String? = null,
 )
 
 /**

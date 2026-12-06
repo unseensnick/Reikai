@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.NovelTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.ChapterTranslationService.Companion.AUTO
+import reikai.novel.translate.ChapterTranslationService.Companion.chosenLanguage
 import reikai.novel.translate.ChapterTranslationService.Companion.engineLanguage
 import reikai.novel.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.novel.translate.engine.EngineSelection
@@ -35,6 +37,7 @@ class TitleTranslator(
     private val storage: TranslationStorage,
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
+    private val settings: NovelTranslationSettingsRepository,
 ) {
     /** Whether an engine is set up, so a details page's title and description can be translated on request. */
     val hasEngine: Boolean get() = engines.selected() != null
@@ -51,13 +54,21 @@ class TitleTranslator(
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */
     val modelsReady: Flow<Unit> get() = engines.modelsReady
 
-    /** The language [source]'s titles are written in, as the engines take it. */
-    suspend fun languageOf(source: SourceKey): String = engineLanguage(
-        when (source) {
-            is SourceKey.Manga -> mangaSources.get(source.id)?.lang.orEmpty()
-            is SourceKey.Novel -> novelSources.langOf(source.id)
-        },
-    )
+    /**
+     * The language [source]'s titles are written in, as the engines take it. For one novel ([novelId]) its own
+     * language or the global Translate from comes first, as for its chapters, so its text is read the same way.
+     */
+    suspend fun languageOf(source: SourceKey, novelId: Long? = null): String {
+        val chosen = novelId?.let { id ->
+            chosenLanguage(settings.settingsOf(listOf(id))[id]?.sourceLanguage, preferences.sourceLanguage().get())
+        }
+        return engineLanguage(
+            chosen ?: when (source) {
+                is SourceKey.Manga -> mangaSources.get(source.id)?.lang.orEmpty()
+                is SourceKey.Novel -> novelSources.langOf(source.id)
+            },
+        )
+    }
 
     /** [texts] of a source in [from], by text; a text left out was not translated. */
     suspend fun translate(texts: Collection<String>, from: String): Map<String, String> {

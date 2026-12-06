@@ -85,6 +85,7 @@ class ChapterTranslationService(
         val promptId: String,
         val chunkSize: Int,
         val contextUnits: Int,
+        val sourceLanguage: String,
     )
 
     // The key is read with the engine, since its model or address may change after
@@ -100,6 +101,7 @@ class ChapterTranslationService(
             promptId = preferences.promptId().get(),
             chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
             contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
+            sourceLanguage = preferences.sourceLanguage().get(),
         )
     }
 
@@ -168,6 +170,12 @@ class ChapterTranslationService(
 
     suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
         settings.setLearnNames(novelId, learn)
+        novelChanged.tryEmit(novelId)
+    }
+
+    /** The language [novelId] is in, null to follow the global Translate from; its chapters are translated again. */
+    suspend fun setSourceLanguage(novelId: Long, language: String?) {
+        settings.setSourceLanguage(novelId, language)
         novelChanged.tryEmit(novelId)
     }
 
@@ -241,9 +249,11 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        // A source of several languages is read for its own, where the build can; otherwise the engine finds it
-        val from = if (declared != AUTO) declared else identified(html) ?: AUTO
         val novelSettings = settings.settingsOf(listOf(novel.id))[novel.id]
+        // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
+        // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
+        val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
+        val from = chosen?.let(::engineLanguage) ?: if (declared != AUTO) declared else identified(html) ?: AUTO
         // The novel's prompt whichever engine reads it, so a backup that reads prompts is sent it too
         val novelPrompt = prompt(global, novelSettings?.promptId, ownOn = own == true)
         val prompt = novelPrompt.takeIf { engine.takesPrompt }
@@ -348,6 +358,10 @@ class ChapterTranslationService(
 
     companion object {
         const val AUTO = "auto"
+
+        /** The language a novel's text is in when one is set: its [own] over the [global] Translate from, Detect at
+         *  either ([AUTO]) giving null, for the source and the text to say. */
+        fun chosenLanguage(own: String?, global: String): String? = (own ?: global).takeIf { it != AUTO }
         const val MAX_CONTEXT = 10
 
         // Enough text to tell a language apart; a whole chapter only costs time

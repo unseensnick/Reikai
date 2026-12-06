@@ -2274,6 +2274,9 @@
     <string name="action_translate_again">Translate again</string>
     <string name="action_delete_translation">Delete translation</string>
     <string name="translated_chapters">Translated chapters</string>
+    <string name="pref_translation_source_language">Translate from</string>
+    <string name="translation_detect">Detect</string>
+    <string name="translation_source_default">Default (%1$s)</string>
     <string name="translation_failed_passage">Couldn't translate this text</string>
     <string name="pref_translation_bilingual">Show original with translation</string>
     <string name="pref_translation_bilingual_summary">Each original paragraph above its translation, smaller</string>

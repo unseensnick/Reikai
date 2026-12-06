@@ -156,13 +156,19 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
         queries.setNovelLearnNames(learn?.let { if (it) 1L else 0L }, novelId)
     }
 
+    override suspend fun setSourceLanguage(novelId: Long, language: String?) = database.transaction {
+        queries.ensureNovelSettings(novelId)
+        queries.setNovelSourceLanguage(language, novelId)
+    }
+
     override suspend fun settingsOf(novelIds: Collection<Long>): Map<Long, NovelTranslationSettings> {
         if (novelIds.isEmpty()) return emptyMap()
         val chapterEpochs = queries.chapterEpochsOf(novelIds).awaitAsList()
             .groupBy({ it.novel_id }, { it.chapter_url to it.epoch })
             .mapValues { (_, epochs) -> epochs.toMap() }
-        val settings = queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch ->
-            novelId to NovelTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch)
+        val settings = queries.novelSettingsOf(novelIds) { novelId, promptId, learnNames, epoch, language ->
+            novelId to
+                NovelTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch, sourceLanguage = language)
         }.awaitAsList().toMap()
         // A novel with chapter epochs alone has no settings row
         return (settings.keys + chapterEpochs.keys).associateWith { id ->
@@ -179,6 +185,7 @@ class NovelTranslationSettingsRepositoryImpl(private val database: Database) : N
                 if (it) 1L else 0L
             },
             settings.epoch,
+            settings.sourceLanguage,
         )
     }
 }

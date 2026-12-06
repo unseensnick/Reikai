@@ -57,12 +57,14 @@ CREATE TABLE novel_translation_glossary(
 );
 
 -- A novel's own translation settings: its prompt (null follows the global one), whether an AI engine learns names
--- from it (null follows the default), and its epoch, a random value in every unit's key.
+-- from it (null follows the default), its epoch, a random value in every unit's key, and the language it is in
+-- (null follows the global Translate from).
 CREATE TABLE novel_translation_settings(
     novel_id INTEGER NOT NULL PRIMARY KEY,
     prompt_id TEXT,
     learn_names INTEGER,
     epoch TEXT,
+    source_language TEXT,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
@@ -148,6 +150,9 @@ UPDATE novel_translation_settings SET learn_names = :learnNames WHERE novel_id =
 setNovelEpoch:
 UPDATE novel_translation_settings SET epoch = :epoch WHERE novel_id = :novelId;
 
+setNovelSourceLanguage:
+UPDATE novel_translation_settings SET source_language = :language WHERE novel_id = :novelId;
+
 mangaGlossaryOf:
 SELECT manga_id, source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id IN :entryIds;
 
@@ -165,13 +170,14 @@ restoreChapterEpoch:
 INSERT OR IGNORE INTO novel_chapter_translation(novel_id, chapter_url, epoch) VALUES (:novelId, :url, :epoch);
 
 novelSettingsOf:
-SELECT novel_id, prompt_id, learn_names, epoch FROM novel_translation_settings WHERE novel_id IN :novelIds;
+SELECT novel_id, prompt_id, learn_names, epoch, source_language FROM novel_translation_settings WHERE novel_id IN :novelIds;
 
 -- A restore fills only what the device has not set.
 restoreNovelSettings:
-INSERT INTO novel_translation_settings(novel_id, prompt_id, learn_names, epoch)
-VALUES (:novelId, :promptId, :learnNames, :epoch)
+INSERT INTO novel_translation_settings(novel_id, prompt_id, learn_names, epoch, source_language)
+VALUES (:novelId, :promptId, :learnNames, :epoch, :sourceLanguage)
 ON CONFLICT(novel_id) DO UPDATE SET
     prompt_id = coalesce(prompt_id, excluded.prompt_id),
     learn_names = coalesce(learn_names, excluded.learn_names),
-    epoch = coalesce(epoch, excluded.epoch);
+    epoch = coalesce(epoch, excluded.epoch),
+    source_language = coalesce(source_language, excluded.source_language);

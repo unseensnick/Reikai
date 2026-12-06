@@ -59,9 +59,11 @@ fun GlossaryScreen(entry: EntryId) {
     val groups by model.groups.collectAsState()
     val query by model.query.collectAsState()
     val own by model.own.collectAsState()
+    val ownLanguage by model.ownLanguage.collectAsState()
     Surface(Modifier.fillMaxSize()) {
         GlossaryContent(
             header = {
+                ownLanguage?.let { OwnLanguageRow(it, onPick = model::setSourceLanguage) }
                 own?.let { OwnTranslationSection(it, onPrompt = model::setPrompt, onLearnNames = model::setLearnNames) }
             },
             loaded = terms != null,
@@ -304,12 +306,6 @@ private fun OwnTranslationSection(
 ) {
     var picking by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(MR.strings.translation_prompt_default, own.globalPrompt)
-    Text(
-        stringResource(MR.strings.translation_for_novel),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
     Row(
         Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -357,6 +353,39 @@ private fun OwnTranslationSection(
             confirmButton = {
                 TextButton(onClick = { picking = false }) { Text(stringResource(MR.strings.action_close)) }
             },
+        )
+    }
+}
+
+/** The novel's own source language, under the section's heading, which it always shows for a novel. */
+@Composable
+private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val defaultLabel = stringResource(MR.strings.translation_source_default, translationSourceLabel(own.global))
+    Text(
+        stringResource(MR.strings.translation_for_novel),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+    Row(
+        Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(MR.strings.pref_translation_source_language), modifier = Modifier.weight(1f))
+        Text(own.code?.let { translationSourceLabel(it) } ?: defaultLabel, color = MaterialTheme.colorScheme.primary)
+    }
+    if (picking) {
+        val detect = stringResource(MR.strings.translation_detect)
+        val languages =
+            remember(detect, defaultLabel) { listOf("" to defaultLabel) + translationSourceLanguages(detect) }
+        // Blank stands for following the global one, which the store keeps as null
+        LanguagePickerDialog(
+            MR.strings.pref_translation_source_language,
+            languages,
+            current = own.code.orEmpty(),
+            onPick = { onPick(it.ifEmpty { null }) },
+            onDismiss = { picking = false },
         )
     }
 }

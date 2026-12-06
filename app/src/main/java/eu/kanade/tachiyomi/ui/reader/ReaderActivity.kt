@@ -758,6 +758,7 @@ class ReaderActivity : BaseActivity() {
                 is ReaderDialog.TranslationOriginal -> ReaderOriginalDialog(dialog.markup, onDismissRequest)
                 is ReaderDialog.TranslatePassage -> PassageTranslationDialog(
                     dialog.source,
+                    dialog.novelId,
                     dialog.text,
                     onDismissRequest,
                 )

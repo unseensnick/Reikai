@@ -32,8 +32,10 @@ class BackupNovelTranslationSettings(
     @ProtoNumber(3) var epoch: String? = null,
     // By chapter url, so a deleted chapter translation stays deleted on the device restored to
     @ProtoNumber(4) var chapterEpochs: Map<String, String> = emptyMap(),
+    @ProtoNumber(5) var sourceLanguage: String? = null,
 ) {
-    fun toSettings() = NovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs)
+    fun toSettings() = NovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
 }
 
-fun NovelTranslationSettings.toBackup() = BackupNovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs)
+fun NovelTranslationSettings.toBackup() =
+    BackupNovelTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)

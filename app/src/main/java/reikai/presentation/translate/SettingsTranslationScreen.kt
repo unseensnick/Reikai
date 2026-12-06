@@ -84,6 +84,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         val navigator = LocalNavigator.current
         val deviceLanguage = deviceLanguageLabel()
         val languages = remember(deviceLanguage) { translationTargetLanguages(deviceLanguage).toMap() }
+        val detect = stringResource(MR.strings.translation_detect)
+        val sources = remember(detect) { translationSourceLanguages(detect).toMap() }
         val aiLabel = stringResource(MR.strings.translation_engine_ai)
         return listOf(
             Preference.PreferenceGroup(
@@ -98,6 +100,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.targetLanguage(),
                         entries = languages,
                         title = stringResource(MR.strings.pref_translation_target_language),
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.sourceLanguage(),
+                        entries = sources,
+                        title = stringResource(MR.strings.pref_translation_source_language),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.bilingual(),

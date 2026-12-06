@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryTerm
@@ -116,6 +117,17 @@ class TranslationRepositoriesTest {
         settings.restore(1, NovelTranslationSettings(chapterEpochs = mapOf("/a" to "theirs", "/b" to "theirs")))
 
         settings.settingsOf(listOf(1L)).getValue(1L).chapterEpochs shouldBe mapOf("/a" to mine, "/b" to "theirs")
+    }
+
+    @ParameterizedTest(name = "on the device {0}: {1}")
+    @CsvSource("ko, ko", ", ja")
+    fun `a restore fills the source language the device has not set`(mine: String?, kept: String) = runTest {
+        val settings = NovelTranslationSettingsRepositoryImpl(database)
+        mine?.let { settings.setSourceLanguage(1, it) }
+
+        settings.restore(1, NovelTranslationSettings(sourceLanguage = "ja"))
+
+        settings.settingsOf(listOf(1L)).getValue(1L).sourceLanguage shouldBe kept
     }
 
     @Test

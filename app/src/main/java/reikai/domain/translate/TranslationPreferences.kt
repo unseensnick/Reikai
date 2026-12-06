@@ -41,6 +41,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate titles in browse and a details page's title and description, for display only. */
     fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)
 
+    /** The language novels are translated from, [ChapterTranslationService.AUTO] to read it from the source. */
+    fun sourceLanguage() = preferenceStore.getString("translation_source_language", "auto")
+
     /** Each translated paragraph shown under its original in the reader; display only, so no answer changes. */
     fun bilingual() = preferenceStore.getBoolean("translation_bilingual", false)
 
