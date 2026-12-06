@@ -174,6 +174,7 @@ import reikai.presentation.reader.settings.ReaderSettingsPages
 import reikai.presentation.reader.settings.ReaderSettingsSheet
 import reikai.presentation.reader.text.hasTravelled
 import reikai.presentation.reader.translationProgressText
+import reikai.presentation.translate.PassageTranslationDialog
 import reikai.util.MainActivityTarget
 import reikai.util.runCatchingCancellable // RK
 import tachiyomi.core.common.i18n.stringResource
@@ -755,6 +756,11 @@ class ReaderActivity : BaseActivity() {
                 // RK -->
                 is ReaderDialog.Picture -> ReaderPictureDialog(dialog, onDismissRequest)
                 is ReaderDialog.TranslationOriginal -> ReaderOriginalDialog(dialog.markup, onDismissRequest)
+                is ReaderDialog.TranslatePassage -> PassageTranslationDialog(
+                    dialog.source,
+                    dialog.text,
+                    onDismissRequest,
+                )
                 is ReaderDialog.TextSize -> {
                     val text by dialog.settings.state.collectAsState(null)
                     text?.let {

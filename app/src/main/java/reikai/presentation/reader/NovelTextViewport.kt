@@ -51,6 +51,7 @@ import reikai.presentation.reader.text.CHAPTER_SWIPE_MIN_DP
 import reikai.presentation.reader.text.ChapterImageSpan
 import reikai.presentation.reader.text.ChapterScrollProgress
 import reikai.presentation.reader.text.ChapterTextBlock
+import reikai.presentation.reader.text.ChapterTextSelection
 import reikai.presentation.reader.text.ChunkParagraph
 import reikai.presentation.reader.text.DrawableWrapper
 import reikai.presentation.reader.text.FailedPictureAccessibility
@@ -73,7 +74,6 @@ import reikai.presentation.reader.text.ReadAloudBoxDecoration
 import reikai.presentation.reader.text.ReadAloudMark
 import reikai.presentation.reader.text.ReaderControlSpan
 import reikai.presentation.reader.text.ResumeVeil
-import reikai.presentation.reader.text.WebSearchSelection
 import reikai.presentation.reader.text.chapterSwipeStep
 import reikai.presentation.reader.text.chunkRange
 import reikai.presentation.reader.text.hasTravelled
@@ -2137,7 +2137,7 @@ class NovelTextViewport(
             )
             NovelTextStyle.apply(this, settings, context, fontManager)
             setTextIsSelectable(textSelectable)
-            customSelectionActionModeCallback = WebSearchSelection(this)
+            customSelectionActionModeCallback = ChapterTextSelection(this, callbacks.onTranslateAsked)
             // Selectable text has one tap owner, the watcher, so a click listener here would double
             // every tap: the Editor swallows a click on the text but not one past its last line.
             // Without selection the click is the owner instead, because LinkOnlyMovementMethod

@@ -21,9 +21,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
-/** A selected word can be searched on the web, from the menu, when an app answers web searches. */
+/** What the selection menu does with a selected word: translate it, or search the web when an app answers. */
 @RunWith(RobolectricTestRunner::class)
-class WebSearchSelectionTest {
+class ChapterTextSelectionTest {
 
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val view = TextView(activity).apply {
@@ -40,7 +40,7 @@ class WebSearchSelectionTest {
     @Test
     fun `with a search app the menu's Web search searches the selected word`() {
         searchApp()
-        val callback = WebSearchSelection(view)
+        val callback = ChapterTextSelection(view, onTranslate = null)
         callback.onCreateActionMode(mode, menu)
 
         callback.onActionItemClicked(mode, mockk<MenuItem> { every { itemId } returns added.captured })
@@ -50,8 +50,19 @@ class WebSearchSelectionTest {
     }
 
     @Test
+    fun `the menu's Translate hands the selected word to the reader`() {
+        val asked = mutableListOf<String>()
+        val callback = ChapterTextSelection(view, onTranslate = { asked += it })
+        callback.onCreateActionMode(mode, menu)
+
+        callback.onActionItemClicked(mode, mockk<MenuItem> { every { itemId } returns added.captured })
+
+        asked shouldBe listOf("wonderful")
+    }
+
+    @Test
     fun `with no search app the menu offers no Web search`() {
-        WebSearchSelection(view).onCreateActionMode(mode, menu)
+        ChapterTextSelection(view, onTranslate = null).onCreateActionMode(mode, menu)
 
         added.isCaptured shouldBe false
     }

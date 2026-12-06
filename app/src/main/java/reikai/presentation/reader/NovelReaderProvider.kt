@@ -410,6 +410,9 @@ class NovelReaderProvider(
                     ?.originals?.getOrNull(index)
                 if (original != null) host.engine.openDialog(ReaderDialog.TranslationOriginal(original))
             },
+            onTranslateAsked = { text ->
+                viewModel.passageSource()?.let { host.engine.openDialog(ReaderDialog.TranslatePassage(text, it)) }
+            },
         )
         // A new viewport reports its own page, and one scrolling reports none.
         shownPage.value = null

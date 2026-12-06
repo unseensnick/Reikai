@@ -128,3 +128,36 @@ fun DetailsTranslationDialog(
         confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
     )
 }
+
+/** A passage the reader selected, with its translation under it, both selectable to copy. */
+@Composable
+fun PassageTranslationDialog(source: SourceKey, text: String, onDismissRequest: () -> Unit) {
+    val model = metroViewModel<DetailsTranslationModel>()
+    LaunchedEffect(source, text) { model.translate(source, text, description = null, tags = emptyList()) }
+    val translation by model.translation.collectAsState()
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(MR.strings.translation_translate)) },
+        text = {
+            SelectionContainer {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val shown = translation
+                    when {
+                        shown == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                        shown.title == null -> Text(
+                            stringResource(MR.strings.translation_failed_passage),
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        else -> Text(shown.title, modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
+    )
+}

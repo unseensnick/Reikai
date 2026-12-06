@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import reikai.domain.entry.EntryId
+import reikai.domain.source.SourceKey
 
 /**
  * The dialogs the reader engine dispatches over one slot. One slot rather than one flag each, so a
@@ -65,6 +66,9 @@ sealed interface ReaderDialog {
 
     /** The original of a translated stretch, as its markup, which a long press on the stretch asked for. */
     data class TranslationOriginal(val markup: String) : ReaderDialog
+
+    /** A passage the reader selected, translated from [source]'s language on request. */
+    data class TranslatePassage(val text: String, val source: SourceKey) : ReaderDialog
 
     /** Carries the read-aloud capability, so a session without one cannot raise it. */
     data class SleepTimerSelect(val readAloud: ReaderReadAloud) : ReaderDialog

@@ -12,15 +12,22 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
 /**
- * Adds Web search to a chapter text's selection menu, for a word no dictionary app knows, as the WebView mode's
- * own menu has it. Offered only when an app answers a web search, as there, so it never does nothing.
+ * Adds Translate and Web search to a chapter text's selection menu, as the WebView mode's menu has them. Web
+ * search is offered only when an app answers one, so it never does nothing; Translate only with [onTranslate].
  */
-internal class WebSearchSelection(private val view: TextView) : ActionMode.Callback {
+internal class ChapterTextSelection(
+    private val view: TextView,
+    private val onTranslate: ((String) -> Unit)?,
+) : ActionMode.Callback {
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+        if (onTranslate != null) {
+            val title = view.context.stringResource(MR.strings.translation_translate)
+            menu.add(Menu.NONE, TRANSLATE, Menu.CATEGORY_SECONDARY, title)
+        }
         if (webSearch("").resolveActivity(view.context.packageManager) != null) {
             val title = view.context.stringResource(MR.strings.action_web_search)
-            menu.add(Menu.NONE, ITEM, Menu.CATEGORY_SECONDARY, title)
+            menu.add(Menu.NONE, WEB_SEARCH, Menu.CATEGORY_SECONDARY, title)
         }
         return true
     }
@@ -28,13 +35,15 @@ internal class WebSearchSelection(private val view: TextView) : ActionMode.Callb
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
 
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-        if (item.itemId != ITEM) return false
-        val start = minOf(view.selectionStart, view.selectionEnd).coerceAtLeast(0)
-        val end = maxOf(view.selectionStart, view.selectionEnd).coerceAtLeast(0)
-        try {
-            view.context.startActivity(webSearch(view.text.substring(start, end)))
-        } catch (_: ActivityNotFoundException) {
-            // The app that answered the menu's check went away since
+        val selected = selectedText()
+        when (item.itemId) {
+            TRANSLATE -> onTranslate?.invoke(selected)
+            WEB_SEARCH -> try {
+                view.context.startActivity(webSearch(selected))
+            } catch (_: ActivityNotFoundException) {
+                // The app that answered the menu's check went away since
+            }
+            else -> return false
         }
         mode.finish()
         return true
@@ -42,10 +51,17 @@ internal class WebSearchSelection(private val view: TextView) : ActionMode.Callb
 
     override fun onDestroyActionMode(mode: ActionMode) = Unit
 
+    private fun selectedText(): String {
+        val start = minOf(view.selectionStart, view.selectionEnd).coerceAtLeast(0)
+        val end = maxOf(view.selectionStart, view.selectionEnd).coerceAtLeast(0)
+        return view.text.substring(start, end)
+    }
+
     private fun webSearch(query: String) =
         Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private companion object {
-        val ITEM = View.generateViewId()
+        val TRANSLATE = View.generateViewId()
+        val WEB_SEARCH = View.generateViewId()
     }
 }

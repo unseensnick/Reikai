@@ -356,6 +356,9 @@ class NovelReaderViewModel(
      *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
     fun retryTranslation() = reloadChapter(fromSource = false)
 
+    /** The source of the chapter on screen, whose language a selected passage is translated from. */
+    fun passageSource(): SourceKey? = textLoader.cachedSource(currentNovelId)?.id?.let(SourceKey::Novel)
+
     fun translationProgress(chapterId: Long) = chapterTranslation.progress(chapterId)
 
     /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand

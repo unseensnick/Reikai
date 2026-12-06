@@ -52,6 +52,7 @@ import reikai.novel.source.NovelChapterStylesheet
 import reikai.presentation.reader.text.CHAPTER_IMAGE_WAIT_MS
 import reikai.presentation.reader.text.NovelSeam
 import reikai.presentation.reader.text.ResumeVeil
+import reikai.presentation.reader.web.ChapterWebView
 import reikai.presentation.reader.web.NovelDocumentGate
 import reikai.presentation.reader.web.NovelWebBridge
 import reikai.presentation.reader.web.NovelWebDocument
@@ -222,7 +223,7 @@ class NovelWebViewport(
     /** Set when the renderer dies, after which the WebView takes nothing but destroy(). */
     private var rendererGone = false
 
-    internal val webView = WebView(context).apply {
+    internal val webView = ChapterWebView(context, callbacks.onTranslateAsked).apply {
         setDefaultSettings()
         context.applyWebContentsDebugging(devTools)
         if (devTools) {
