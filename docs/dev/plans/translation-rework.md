@@ -31,7 +31,7 @@ Six phases, in order. Each phase lands with tests checked by mutation, its CHANG
 **Phase 5, manga pages (spiked, build not started).** One pipeline does two jobs: translate a raw page, and clean a scanlated page whose English was lettered over the original text without erasing it, optionally fixing broken English. It touches only the lettering: it erases text pixels and letters the English back, and never redraws an outline, reshapes a bubble or repaints art beyond the erased pixels (owner ruling). Steps:
 
 1. A vision model lists the page's text regions: a box, whether the region holds the original language, and its English (a translation on a raw page, the English already lettered on an overlaid one). Each region's English is then read again from a full-resolution crop, since the whole page shrunk to the model's size blurs tangled lettering into wrong words.
-2. A text mask model marks which pixels are lettering, and only those inside a region are erased.
+2. A text detector (PaddleOCR's PP-OCRv5 mobile, Apache-2.0) marks where the lettering is, and SAM 2.1 tiny (Apache-2.0), given a point on the bubble's blank paper, cuts out the bubble's exact shape. Inside a bubble everything but paper is erased, kept inside the outline, while ink that joins the outline and is not text (a joined bubble's dividing line) stays; a caption on art loses its box and the text running past it.
 3. An inpainting model (LaMa) fills the erased pixels from what surrounds them.
 4. The English is lettered back. In a bubble each line takes the bubble's width at its own height; sizes are capped near the page's typical bubble size; lines side by side (two name plates) share one size; a caption on art gets a white outline.
 
@@ -49,13 +49,11 @@ The processed page replaces the page image before the high quality renderer deco
 
 ## Open questions
 
-Phases 0 to 4 have none. Phase 5 has five, all blocking its build:
+Phases 0 to 4 have none. Phase 5 has three, all blocking its build:
 
-1. **The text mask model's licence.** comic-text-detector, the one manga-image-translator and Koharu use, is GPL-3.0 and Reikai is Apache-2.0. Options: an optional download, a permissively licensed detector, or training one. Recommended: look for a permissive detector first.
-2. **Degraded scans.** On a blurred, double-printed copy the mask catches about a third of the lettering, and rules that guess a bubble's outline from pixels broke as many pages as they fixed. Options: a speech-bubble segmentation model, so a bubble's whole inside can be erased safely, or leave degraded pages partly cleaned. Recommended: look for a permissive bubble model; otherwise accept the limit.
-3. **Where the vision model runs by default.** The model that worked needs a 32 GB GPU through LM Studio, and no phone-sized model read the pages well. Options: a cloud vision model on the user's own key (Gemini, Claude), LM Studio, or both. Recommended: test the cloud models on the spike pages next, and keep LM Studio as an option, so most users need no server.
-4. **LaMa and the mask model on a phone.** Both ran only on a PC CPU (about 1.5 s and 0.25 s a page). Recommended: measure their size and speed in a phone spike before committing to on-device erasing.
-5. **Fixing broken English.** Options: always keep the scanlator's wording, or rewrite it when the model judges it poor. Recommended: keep it by default, with a per-series switch to rewrite.
+1. **Where the vision model runs by default.** The model that worked needs a 32 GB GPU through LM Studio, and no phone-sized model read the pages well. Options: a cloud vision model on the user's own key (Gemini, Claude), LM Studio, or both. Recommended: test the cloud models on the spike pages next, and keep LM Studio as an option, so most users need no server.
+2. **The models on a phone.** LaMa, SAM 2.1 tiny and the text detector ran only on a PC CPU (about 1.5 s, 0.5 s and 0.07 s a page). Recommended: measure their size and speed in a phone spike before committing to on-device erasing.
+3. **Fixing broken English.** Options: always keep the scanlator's wording, or rewrite it when the model judges it poor. Recommended: keep it by default, with a per-series switch to rewrite.
 
 Settled for Phases 0 to 4: the old link is removed; parallel means several chapters, each still in reading order; manga's per-series settings get their own table; Gemini Nano is spiked in a separate app.
 
@@ -69,4 +67,6 @@ Settled for Phases 0 to 4: the old link is removed; parallel means several chapt
 - Not taken: manga-image-translator. It is a 23 GB Python server (CPU only on a 5090, since its torch lacks that GPU), its text fit is poor, and on an overlaid page it takes the English for an existing translation and fails, so it needs self-hosting and still misses the main case.
 - Not taken as a reader: ML Kit text recognition. It boxes text tightly in 0.3 to 1 s on a device but misreads kanji, splits bubbles into columns and missed a stylised sound effect; at most a fallback box finder.
 - Dropped after the spike: pixel rules that find a bubble by flood fill, wipe its whole inside and redraw its outline. Each round fixed one page and broke another, and redrawing outlines alters the artist's page.
+- Not taken: comic-text-detector (GPL-3.0, idle since 2023), replaced by PP-OCRv5; MobileSAM, whose shapes leaked into a white page gutter where SAM 2.1 tiny's did not; SAM 3, under Meta's own licence rather than Apache-2.0. A point on the bubble's paper beats a box as SAM's prompt, since a box over dense lettering returns the text block. MI-GAN (MIT, built for phones) is still to be compared with LaMa.
+- Known faults left at the end of the spike: fragments where a scanlator's caption on art runs past the vision model's box, and two regions sharing one name plate placed off centre.
 - From Koharu (Apache-2.0 / MIT code), the ideas taken are the tiered erase and the page-wide text size; its models' licences are unstated, so none are used.
