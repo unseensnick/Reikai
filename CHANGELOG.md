@@ -230,6 +230,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Show time left in chapter, in either reader's settings, estimates how long the rest of a chapter takes at your own reading speed.** It shows after a few pages of your first chapter, and counts down at the voice's speed while a novel is read aloud.
 - **Both readers' Filters settings now have Contrast, from 50% to 200%, for crisper pages on e-ink and other black-and-white screens.**
 - **Links inside novel chapters can open related novels in Reikai.** Going back from the novel you opened returns you to the chapter where you tapped the link.
+- **Settings -> Novel reader -> Find and replace can add ready-made rules that strip navigation hints, site promotions, translator notes and watermarks (from IReader).**
 - **Long-press a chapter in the reader's chapter list to select chapters and mark, bookmark, download or delete them, or mark everything before one as read.** The same bar as on the series screen.
 - **A novel can keep its own reading mode and chapter display, set from the reader settings sheet's For this series.** Settings -> Novel reader sets them for every other novel.
 - **Long-press a picture in a novel chapter to open it full screen, where you can zoom, rotate, share or save it.** In Long strip a tap opens it.

@@ -933,6 +933,13 @@
     <string name="novel_regex_removes">nothing</string>
     <string name="novel_regex_delete_confirmation">Do you wish to delete the rule \"%1$s\"?</string>
     <string name="information_empty_novel_regex_rules">No rules yet. Add one to rewrite chapter text as it loads.</string>
+    <string name="cleanup_add_preset">Add a preset</string>
+    <string name="cleanup_presets_title">Add presets</string>
+    <string name="cleanup_presets_summary">Each removes the text it matches; edit or turn one off once added</string>
+    <string name="cleanup_preset_navigation">Navigation hints</string>
+    <string name="cleanup_preset_promotions">Site promotions</string>
+    <string name="cleanup_preset_translator_notes">Translator notes in brackets</string>
+    <string name="cleanup_preset_watermarks">Chapter watermarks</string>
     <!-- RK: the WebView reader's CSS and JavaScript snippets -->
     <string name="pref_novel_css_snippets">CSS snippets</string>
     <string name="pref_novel_css_snippets_summary">Add your own styles to every chapter page</string>

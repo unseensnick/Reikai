@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.novel.NovelToggleListDialog
 import eu.kanade.presentation.more.settings.screen.novel.NovelToggleListViewModel
 import mihon.core.navigation.LocalNavigator
@@ -62,6 +63,8 @@ fun <T : NovelStoredItem<T>> NovelToggleList(
     summary: @Composable (T) -> String,
     editDialog: @Composable (T?) -> Unit,
     summaryFontFamily: FontFamily? = null,
+    // Extra app bar actions, such as the cleanup rules' Add a preset
+    actions: List<AppBar.AppBarAction> = emptyList(),
 ) {
     val navigator = LocalNavigator.current
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -69,7 +72,12 @@ fun <T : NovelStoredItem<T>> NovelToggleList(
 
     Scaffold(
         topBar = { scrollBehavior ->
-            AppBar(title = title, navigateUp = navigator::pop, scrollBehavior = scrollBehavior)
+            AppBar(
+                title = title,
+                navigateUp = navigator::pop,
+                actions = { AppBarActions(actions) },
+                scrollBehavior = scrollBehavior,
+            )
         },
         floatingActionButton = {
             SmallExtendedFloatingActionButton(
