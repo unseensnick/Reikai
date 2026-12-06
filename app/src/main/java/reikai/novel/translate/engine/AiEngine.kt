@@ -8,15 +8,21 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import tachiyomi.i18n.MR
+import java.util.Base64
 import java.util.Locale
 
 /**
@@ -52,9 +58,9 @@ enum class AiPreset(
     CUSTOM("Other", "", "", false),
 }
 
-class AiEngine(http: TranslationHttp, private val preferences: TranslationPreferences) : NetworkTranslationEngine(
-    http,
-) {
+class AiEngine(http: TranslationHttp, private val preferences: TranslationPreferences) :
+    NetworkTranslationEngine(http),
+    ReadsImages {
 
     override val id = ID
 
@@ -68,25 +74,62 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
 
     private val preset get() = AiPreset.entries.firstOrNull { it.name == preferences.aiPreset().get() }
         ?: AiPreset.OPENAI
-    private val baseUrl get() = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
-    val model get() = preferences.aiModel(preset.name).get().ifBlank { preset.model }
-    private val apiKey get() = preferences.aiApiKey(preset.name).get()
-    override val cacheKey get() = "$id:$baseUrl:$model"
+    val model get() = endpoint().model
+    override val cacheKey get() = endpoint().let { "$id:${it.baseUrl}:${it.model}" }
 
-    override fun isConfigured() =
-        baseUrl.isNotBlank() && model.isNotBlank() && (!preset.needsKey || apiKey.isNotBlank())
+    override fun isConfigured() = endpoint().let {
+        it.baseUrl.isNotBlank() && it.model.isNotBlank() && (!preset.needsKey || it.apiKey.isNotBlank())
+    }
 
     override val listsModels = true
 
-    // An OpenAI-compatible server lists its models at /models, as LM Studio, OpenRouter and NVIDIA NIM do
-    override suspend fun models(): List<ListedModel> {
-        val preset = preset
-        val baseUrl = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
-        val apiKey = preferences.aiApiKey(preset.name).get()
-        val call = Request.Builder().url("$baseUrl/models").get().apply {
+    /** A preset's address, key and model, read together so a key always goes to its own preset's address. */
+    private class Endpoint(val baseUrl: String, val apiKey: String, val model: String) {
+        fun request(path: String) = Request.Builder().url("$baseUrl/$path").apply {
             apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
-        }.build()
-        return listedModels(http.call(this, call))
+        }
+    }
+
+    private fun endpoint() = preset.let { preset ->
+        Endpoint(
+            preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/'),
+            preferences.aiApiKey(preset.name).get(),
+            preferences.aiModel(preset.name).get().ifBlank { preset.model },
+        )
+    }
+
+    // An OpenAI-compatible server lists its models at /models, as LM Studio, OpenRouter and NVIDIA NIM do
+    override suspend fun models(): List<ListedModel> =
+        listedModels(http.call(this, endpoint().request("models").get().build()))
+
+    override val boxes get() = boxStyleOf(model)
+
+    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+        val endpoint = endpoint()
+        val body = buildJsonObject {
+            put("model", endpoint.model)
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        addJsonObject {
+                            put("type", "image_url")
+                            putJsonObject("image_url") {
+                                put("url", "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg))
+                            }
+                        }
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", prompt)
+                        }
+                    }
+                }
+            }
+        }
+        val call = endpoint.request("chat/completions")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        return textOf(http.call(this, call))
     }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
@@ -108,24 +151,19 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     private class Body(val model: String, val messages: List<Message>)
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
-        // Read together, so the key always goes to its own preset's address
-        val preset = preset
-        val baseUrl = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
-        val apiKey = preferences.aiApiKey(preset.name).get()
-        val model = preferences.aiModel(preset.name).get().ifBlank { preset.model }
+        val endpoint = endpoint()
         val messages = buildList {
             add(Message("system", instruction(request)))
             contextOf(request.context)?.let { add(Message("user", it)) }
             add(Message("user", engineJson.encodeToString(texts)))
         }
-        val call = Request.Builder()
-            .url("$baseUrl/chat/completions")
-            .post(engineJson.encodeToString(Body(model, messages)).toRequestBody("application/json".toMediaType()))
-            .apply {
-                apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
-            }
+        val call = endpoint.request("chat/completions")
+            .post(
+                engineJson.encodeToString(Body(endpoint.model, messages))
+                    .toRequestBody("application/json".toMediaType()),
+            )
             .build()
-        return answerOf(http.call(this, call), texts)
+        return contractAnswer(textOf(http.call(this, call)), texts)
     }
 
     companion object {
@@ -152,7 +190,15 @@ Also add "names" to the object: the proper names the strings contain (characters
                 translations?.let { CONTEXT_TRANSLATED + it.joinToString("\n") }.orEmpty()
         }
 
-        /** The `id` of each entry under `data`, the shape OpenAI's and Anthropic's model lists share, sorted. */
+        /** The JSON object a model answered with: a reasoning block and anything around the outermost braces dropped. */
+        fun answerObject(answerText: String): JsonObject {
+            val text = answerText.replace(thinking, "")
+            val start = text.indexOf('{')
+            val end = text.lastIndexOf('}')
+            require(start in 0..<end) { "No JSON object in the answer" }
+            return engineJson.parseToJsonElement(text.substring(start, end + 1)).jsonObject
+        }
+
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
 
         fun instruction(request: TranslationRequest): String = buildString {
@@ -179,19 +225,18 @@ Also add "names" to the object: the proper names the strings contain (characters
                 Locale.forLanguageTag(code).getDisplayName(Locale.ENGLISH)
             }
 
-        /** A chat answer's content, given as a string or as text parts (Gemini sends either), read by the contract. */
-        private fun answerOf(body: String, sent: List<String>): Answer {
+        /** A chat answer's content, given as a string or as text parts (Gemini sends either). */
+        private fun textOf(body: String): String {
             val content = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray?.firstOrNull()
                 ?.jsonObject?.get("message")?.jsonObject?.get("content")
             requireNotNull(content) { "No message in the answer" }
-            val text = when (content) {
+            return when (content) {
                 is JsonPrimitive -> content.content
                 is JsonArray -> content.joinToString("") {
                     (it as? JsonObject)?.get("text")?.jsonPrimitive?.content.orEmpty()
                 }
                 else -> ""
             }
-            return contractAnswer(text, sent)
         }
 
         /**
@@ -200,11 +245,7 @@ Also add "names" to the object: the proper names the strings contain (characters
          * the translations; a name is kept only if its source is in [sent].
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
-            val text = answerText.replace(thinking, "")
-            val start = text.indexOf('{')
-            val end = text.lastIndexOf('}')
-            require(start in 0..<end) { "No JSON object in the answer" }
-            val answer = engineJson.parseToJsonElement(text.substring(start, end + 1)).jsonObject
+            val answer = answerObject(answerText)
             val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
                 .jsonArray.map { it.answerText() }
             val joined = sent.joinToString("\n")

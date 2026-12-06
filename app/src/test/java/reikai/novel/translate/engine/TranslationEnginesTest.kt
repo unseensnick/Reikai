@@ -9,6 +9,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.FormBody
@@ -129,6 +132,38 @@ class TranslationEnginesTest {
 
         result shouldBe TranslationResult.Success(listOf("Hello world"))
         sent.single().url.queryParameter("q") shouldBe "안녕 세상"
+    }
+
+    @Test
+    fun `an AI server is asked about an image as a data URL beside the prompt, and its text answered back`() = runTest {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("qwen3-vl")
+        answers += 200 to """{"choices":[{"message":{"content":"seen"}}]}"""
+
+        val answer = AiEngine(http(), preferences).askAboutImage(byteArrayOf(1, 2, 3), "What is here?")
+
+        val body = engineJson.parseToJsonElement(sent.single().text()).jsonObject
+        val content = body["messages"]!!.jsonArray.single().jsonObject["content"]!!.jsonArray
+        answer shouldBe "seen"
+        body["model"]!!.jsonPrimitive.content shouldBe "qwen3-vl"
+        content.map { it.jsonObject["type"]!!.jsonPrimitive.content } shouldBe listOf("image_url", "text")
+        content[0].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content shouldBe
+            "data:image/jpeg;base64,AQID"
+    }
+
+    @Test
+    fun `Claude is asked about an image as a base64 block beside the prompt, and its text answered back`() = runTest {
+        preferences.claudeApiKey().set("ck")
+        answers += 200 to claude("seen")
+
+        val answer = ClaudeEngine(http(), preferences).askAboutImage(byteArrayOf(1, 2, 3), "What is here?")
+
+        val content = engineJson.parseToJsonElement(sent.single().text()).jsonObject["messages"]!!.jsonArray
+            .single().jsonObject["content"]!!.jsonArray
+        answer shouldBe "seen"
+        content.map { it.jsonObject["type"]!!.jsonPrimitive.content } shouldBe listOf("image", "text")
+        content[0].jsonObject["source"]!!.jsonObject["data"]!!.jsonPrimitive.content shouldBe "AQID"
     }
 
     @Test

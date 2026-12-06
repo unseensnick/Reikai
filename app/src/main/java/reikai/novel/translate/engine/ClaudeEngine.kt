@@ -2,14 +2,20 @@ package reikai.novel.translate.engine
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import java.util.Base64
 
 /**
  * Anthropic's Messages API, which no OpenAI-compatible preset reaches: the same prompt, contract, glossary and
@@ -17,7 +23,8 @@ import reikai.novel.translate.engine.TranslationResult.ErrorCode
  * requests are paced, retried and mapped with every other engine's.
  */
 class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPreferences) :
-    NetworkTranslationEngine(http) {
+    NetworkTranslationEngine(http),
+    ReadsImages {
 
     override val id = ID
     override val name = "Claude"
@@ -80,15 +87,47 @@ class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPr
             messages = listOf(Message("user", content)),
             outputConfig = Effort(EFFORT),
         )
-        val call = Request.Builder()
-            .url(URL)
-            .header("x-api-key", preferences.claudeApiKey().get())
-            .header("anthropic-version", API_VERSION)
-            .header("anthropic-beta", FALLBACK_BETA)
-            .post(engineJson.encodeToString(body).toRequestBody("application/json".toMediaType()))
-            .build()
-        return answerOf(http.call(this, call), texts)
+        return AiEngine.contractAnswer(textOf(http.call(this, post(engineJson.encodeToString(body)))), texts)
     }
+
+    override val boxes = BoxStyle.PIXELS
+
+    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+        val body = buildJsonObject {
+            put("model", model)
+            put("max_tokens", MAX_TOKENS)
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        addJsonObject {
+                            put("type", "image")
+                            putJsonObject("source") {
+                                put("type", "base64")
+                                put("media_type", "image/jpeg")
+                                put("data", Base64.getEncoder().encodeToString(jpeg))
+                            }
+                        }
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", prompt)
+                        }
+                    }
+                }
+            }
+            putJsonObject("output_config") { put("effort", EFFORT) }
+            put("fallbacks", "default")
+        }
+        return textOf(http.call(this, post(body.toString())))
+    }
+
+    private fun post(json: String) = Request.Builder()
+        .url(URL)
+        .header("x-api-key", preferences.claudeApiKey().get())
+        .header("anthropic-version", API_VERSION)
+        .header("anthropic-beta", FALLBACK_BETA)
+        .post(json.toRequestBody("application/json".toMediaType()))
+        .build()
 
     companion object {
         const val ID = 8L
@@ -107,16 +146,15 @@ class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPr
         // Translating a batch needs little reasoning, so it is asked for no more than the model's default
         private const val EFFORT = "medium"
 
-        /** The text blocks of a Messages answer, read by the contract; a refusal fails the chapter rather than retrying. */
-        private fun answerOf(body: String, sent: List<String>): Answer {
+        /** The text blocks of a Messages answer; a refusal fails the chapter rather than retrying. */
+        private fun textOf(body: String): String {
             val answer = engineJson.parseToJsonElement(body).jsonObject
             if (answer["stop_reason"]?.jsonPrimitive?.content == "refusal") {
-                throw TranslationFailure("Claude declined to translate this text", ErrorCode.BAD_ANSWER)
+                throw TranslationFailure("Claude declined to answer", ErrorCode.BAD_ANSWER)
             }
-            val text = answer["content"]?.jsonArray.orEmpty()
+            return answer["content"]?.jsonArray.orEmpty()
                 .filter { it.jsonObject["type"]?.jsonPrimitive?.content == "text" }
                 .joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
-            return AiEngine.contractAnswer(text, sent)
         }
     }
 }
