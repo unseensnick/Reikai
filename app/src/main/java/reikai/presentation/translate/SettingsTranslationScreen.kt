@@ -1,14 +1,10 @@
 package reikai.presentation.translate
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -21,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -47,6 +44,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.EngineSetting
+import reikai.novel.translate.engine.ListedModel
 import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
@@ -222,43 +220,46 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
-    /** Lists the models [engine]'s server offers and sets [preference] to the one picked. */
+    /** The model row: one tap opens the server's list, where a model is picked, searched for or typed. */
     @Composable
     private fun modelPicker(
         engine: TranslationEngine,
-        preference: tachiyomi.core.common.preference.Preference<String>,
+        setting: EngineSetting.Model,
     ): Preference.PreferenceItem<out Any, out Any> {
-        val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        var listed by remember(engine.id) { mutableStateOf<List<String>?>(null) }
-        var loading by remember(engine.id) { mutableStateOf(false) }
-        listed?.let { models ->
-            ModelListDialog(
-                models = models,
+        val model by setting.preference.collectAsState()
+        var open by remember(engine.id) { mutableStateOf(false) }
+        var listed by remember(engine.id) { mutableStateOf<List<ListedModel>?>(null) }
+        var error by remember(engine.id) { mutableStateOf<String?>(null) }
+        if (open) {
+            ModelPickerDialog(
+                models = listed,
+                error = error?.let { stringResource(MR.strings.translation_models_failed, it) },
+                current = model.ifBlank { setting.default },
+                recommended = setting.recommended,
                 onPick = {
-                    preference.set(it)
-                    listed = null
+                    setting.preference.set(it)
+                    open = false
                 },
-                onDismiss = { listed = null },
+                onDismiss = { open = false },
             )
         }
         return Preference.PreferenceItem.TextPreference(
-            title = stringResource(MR.strings.pref_translation_pick_model),
-            subtitle = if (loading) stringResource(MR.strings.translation_models_loading) else null,
+            title = stringResource(MR.strings.pref_translation_model),
+            subtitle = model.ifBlank { defaultOf(setting.default) }.escaped(),
             onClick = {
-                if (loading) return@TextPreference
-                loading = true
+                open = true
+                // Asked again on each open, since a key or address may have changed since
+                listed = null
+                error = null
                 scope.launch {
-                    listed = try {
-                        withIOContext { engine.models() }
+                    try {
+                        listed = withIOContext { engine.models() }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        val reason = e.message ?: e.javaClass.simpleName
-                        context.toast(context.stringResource(MR.strings.translation_models_failed, reason))
-                        null
+                        error = e.message ?: e.javaClass.simpleName
                     }
-                    loading = false
                 }
             },
         )
@@ -286,6 +287,7 @@ data object SettingsTranslationScreen : SearchableSettings {
     private fun testItem(
         prefs: TranslationPreferences,
         engine: TranslationEngine,
+        watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
         val scope = rememberCoroutineScope()
         var result by remember(engine.id) { mutableStateOf<String?>(null) }
@@ -300,6 +302,45 @@ data object SettingsTranslationScreen : SearchableSettings {
 
         // What went wrong in plain words first, then the engine's own reason, so a refusal is never just a code
         fun failed(reason: String, detail: String) = "$reason\n$detail"
+
+        fun test() {
+            if (running) return
+            running = true
+            result = testing
+            scope.launchIO {
+                val to = prefs.targetOrDevice()
+                val answer = try {
+                    when (engine.readiness("en", to)) {
+                        Readiness.DOWNLOADING -> downloading
+                        Readiness.UNSUPPORTED -> unsupported
+                        Readiness.READY -> when (
+                            val r = engine.translate(TranslationRequest(listOf(sample), "en", to))
+                        ) {
+                            is TranslationResult.Success -> r.texts.joinToString(" ")
+                            is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed(reasons.getValue(ErrorCode.UNKNOWN), e.message ?: e.javaClass.simpleName)
+                }
+                withUIContext {
+                    result = answer
+                    running = false
+                }
+            }
+        }
+
+        // A new key or model is tried at once, so a wrong one shows here rather than on the first chapter
+        val values = watched.map { key(it.key()) { it.collectAsState().value } }
+        var seen by remember(engine.id) { mutableStateOf(values) }
+        LaunchedEffect(values) {
+            if (values != seen) {
+                seen = values
+                if (engine.isConfigured()) test()
+            }
+        }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_translation_test),
             subtitle = result ?: stringResource(MR.strings.pref_translation_test_summary),
@@ -309,34 +350,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             } else {
                 null
             },
-            onClick = {
-                if (running) return@TextPreference
-                running = true
-                result = testing
-                scope.launchIO {
-                    val to = prefs.targetOrDevice()
-                    val answer = try {
-                        when (engine.readiness("en", to)) {
-                            Readiness.DOWNLOADING -> downloading
-                            Readiness.UNSUPPORTED -> unsupported
-                            Readiness.READY -> when (
-                                val r = engine.translate(TranslationRequest(listOf(sample), "en", to))
-                            ) {
-                                is TranslationResult.Success -> r.texts.joinToString(" ")
-                                is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failed(reasons.getValue(ErrorCode.UNKNOWN), e.message ?: e.javaClass.simpleName)
-                    }
-                    withUIContext {
-                        result = answer
-                        running = false
-                    }
-                }
-            },
+            onClick = { test() },
         )
     }
 
@@ -348,15 +362,20 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): List<Preference.PreferenceItem<out Any, out Any>> {
         // An engine's settings can depend on one another, as the AI engine's on its provider
         val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
-        val settings = remember(engine, changed) { engine.settings() }.flatMap { setting ->
-            // Picked from the server's own list where the engine can ask for it, under the field it fills
-            val picker = (setting as? EngineSetting.Model)?.takeIf { engine.listsModels }?.let {
-                modelPicker(engine, it.preference)
-            }
-            listOfNotNull(setting.item(), picker)
+        val all = remember(engine, changed) { engine.settings() }
+        val settings = all.map { setting ->
+            // Picked from the server's own list where the engine can ask for it, else typed
+            if (setting is EngineSetting.Model && engine.listsModels) modelPicker(engine, setting) else setting.item()
         }
         val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
-        return settings + prompts + testItem(prefs, engine)
+        val watched = all.mapNotNull {
+            when (it) {
+                is EngineSetting.Key -> it.preference
+                is EngineSetting.Model -> it.preference
+                else -> null
+            }
+        }
+        return settings + prompts + testItem(prefs, engine, watched)
     }
 
     @Composable
@@ -521,30 +540,6 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")
-}
-
-/** The models a server lists, one tap picking one. */
-@Composable
-private fun ModelListDialog(models: List<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(MR.strings.pref_translation_model)) },
-        text = {
-            if (models.isEmpty()) {
-                Text(stringResource(MR.strings.translation_models_none_listed))
-            } else {
-                LazyColumn {
-                    items(models) { model ->
-                        Text(
-                            model,
-                            modifier = Modifier.fillMaxWidth().clickable { onPick(model) }.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
-    )
 }
 
 /** The language models on the device; English is built in and has no delete. */

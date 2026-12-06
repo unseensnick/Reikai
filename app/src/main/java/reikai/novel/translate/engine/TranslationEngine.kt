@@ -40,8 +40,8 @@ interface TranslationEngine {
     /** Whether [models] can list the models the server offers, for picking one rather than typing it. */
     val listsModels: Boolean get() = false
 
-    /** The model ids the server offers; throws [TranslationFailure] when it cannot be asked. */
-    suspend fun models(): List<String> = emptyList()
+    /** The models the server offers that can translate; throws [TranslationFailure] when it cannot be asked. */
+    suspend fun models(): List<ListedModel> = emptyList()
 }
 
 enum class Readiness {

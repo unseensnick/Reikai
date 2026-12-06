@@ -22,8 +22,12 @@ sealed interface EngineSetting {
     /** Shown by its last characters only, as the screen may be on show. */
     data class Key(val preference: Preference<String>) : EngineSetting
 
-    /** The model asked for; blank means [default]. */
-    data class Model(val preference: Preference<String>, val default: String) : EngineSetting
+    /** The model asked for; blank means [default]. [recommended] heads the picker where the server lists them. */
+    data class Model(
+        val preference: Preference<String>,
+        val default: String,
+        val recommended: List<String> = emptyList(),
+    ) : EngineSetting
 
     /** Free text, shown as written unless [hidden], when only whether it is set shows. */
     data class Text(

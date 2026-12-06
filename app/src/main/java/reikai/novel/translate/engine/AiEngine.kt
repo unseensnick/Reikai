@@ -19,14 +19,31 @@ import reikai.domain.translate.TranslationPrompt
 import tachiyomi.i18n.MR
 import java.util.Locale
 
-/** A provider of the OpenAI chat API: where it answers, the model it defaults to, and whether it wants a key. */
-enum class AiPreset(val label: String, val baseUrl: String, val model: String, val needsKey: Boolean) {
-    OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", true),
+/**
+ * A provider of the OpenAI chat API: where it answers, the model it defaults to, whether it wants a key, and the
+ * models the picker puts first (a fast one, then a stronger one), each shown only while the server still lists it.
+ */
+enum class AiPreset(
+    val label: String,
+    val baseUrl: String,
+    val model: String,
+    val needsKey: Boolean,
+    val recommended: List<String> = listOfNotNull(model.ifBlank { null }),
+) {
+    OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini", true, listOf("gpt-5.4-mini", "gpt-5.5")),
     DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", true),
     NVIDIA_NIM("NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.1-70b-instruct", true),
     OLLAMA("Ollama", "http://localhost:11434/v1", "llama3.1", false),
-    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true),
-    GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", true),
+    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-5.4-mini", true),
+
+    // Google's -latest names follow its newest model, so this default does not go stale as versions retire
+    GEMINI(
+        "Gemini",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-flash-latest",
+        true,
+        listOf("gemini-flash-latest", "gemini-pro-latest"),
+    ),
 
     // Its router takes a token; it offers too many models for one default, so one is picked from its list
     HUGGINGFACE("Hugging Face", "https://router.huggingface.co/v1", "", true),
@@ -62,14 +79,14 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     override val listsModels = true
 
     // An OpenAI-compatible server lists its models at /models, as LM Studio, OpenRouter and NVIDIA NIM do
-    override suspend fun models(): List<String> {
+    override suspend fun models(): List<ListedModel> {
         val preset = preset
         val baseUrl = preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/')
         val apiKey = preferences.aiApiKey(preset.name).get()
         val call = Request.Builder().url("$baseUrl/models").get().apply {
             apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.build()
-        return modelIds(http.call(this, call))
+        return listedModels(http.call(this, call))
     }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
@@ -81,7 +98,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
         ),
         EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
         EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
-        EngineSetting.Model(preferences.aiModel(preset.name), default = preset.model),
+        EngineSetting.Model(preferences.aiModel(preset.name), default = preset.model, preset.recommended),
     )
 
     @Serializable
@@ -136,11 +153,6 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
 
         /** The `id` of each entry under `data`, the shape OpenAI's and Anthropic's model lists share, sorted. */
-        internal fun modelIds(body: String): List<String> =
-            requireNotNull(engineJson.parseToJsonElement(body).jsonObject["data"] as? JsonArray) { "No models listed" }
-                .mapNotNull { (it as? JsonObject)?.get("id")?.stringOrNull() }
-                .sorted()
-
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
 
         fun instruction(request: TranslationRequest): String = buildString {

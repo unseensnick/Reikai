@@ -34,17 +34,17 @@ class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPr
 
     override fun settings() = listOf(
         EngineSetting.Key(preferences.claudeApiKey()),
-        EngineSetting.Model(preferences.claudeModel(), default = DEFAULT_MODEL),
+        EngineSetting.Model(preferences.claudeModel(), default = DEFAULT_MODEL, RECOMMENDED),
     )
 
     override val listsModels = true
 
-    override suspend fun models(): List<String> {
+    override suspend fun models(): List<ListedModel> {
         val call = Request.Builder().url("$MODELS_URL?limit=$MODELS_LIMIT").get()
             .header("x-api-key", preferences.claudeApiKey().get())
             .header("anthropic-version", API_VERSION)
             .build()
-        return AiEngine.modelIds(http.call(this, call))
+        return listedModels(http.call(this, call))
     }
 
     @Serializable
@@ -93,6 +93,7 @@ class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPr
     companion object {
         const val ID = 8L
         const val DEFAULT_MODEL = "claude-opus-5-5"
+        private val RECOMMENDED = listOf("claude-haiku-5-5", "claude-sonnet-5-5", DEFAULT_MODEL)
 
         private const val URL = "https://api.anthropic.com/v1/messages"
         private const val MODELS_URL = "https://api.anthropic.com/v1/models"

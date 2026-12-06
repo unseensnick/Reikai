@@ -395,6 +395,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Titles in a source's browse grid, and a details page's title, description and tags, can be shown in your language, for manga and novels.**
 - **Read aloud speaks a translated chapter in its language.**
 - **Settings -> Translation has Reset to defaults in its top bar, which keeps engine keys, addresses, models and your prompts.**
+- **Settings -> Translation -> Model picks an AI engine's model from the provider's own list, searchable, with recommended models first.** A new key or model is tested right away.
 
 ### Statistics
 

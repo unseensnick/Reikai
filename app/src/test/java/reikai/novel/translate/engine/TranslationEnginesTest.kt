@@ -132,7 +132,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `an AI server's models are asked of its own address with its own key, listed sorted`() = runTest {
+    fun `an AI server's models are asked of its own address with its own key`() = runTest {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)
         preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
         preferences.aiApiKey(AiPreset.CUSTOM.name).set("lk")
@@ -141,7 +141,7 @@ class TranslationEnginesTest {
         val models = AiEngine(http(), preferences).models()
 
         val call = sent.single()
-        models shouldBe listOf("gemma", "qwen")
+        models.map { it.id } shouldBe listOf("gemma", "qwen")
         (call.url.toString() to call.header("Authorization")) shouldBe ("http://host:1234/v1/models" to "Bearer lk")
     }
 
