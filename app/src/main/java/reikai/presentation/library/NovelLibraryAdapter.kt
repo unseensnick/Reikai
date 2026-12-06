@@ -72,13 +72,14 @@ class NovelLibraryAdapter(
         // A merged series' members share its chapters and its translation switch
         private fun members(entries: Set<EntryId>) = model.state.value.memberIdsFor(entries.ownIds())
 
-        override suspend fun counts(entries: Set<EntryId>) = translationActions.chaptersOf(members(entries))
+        // Counted over each series' own list, so a merged series counts a chapter its sources share once
+        override suspend fun counts(entries: Set<EntryId>) = translationActions.chaptersOf(entries.ownIds())
             .let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
 
         override fun translate(entries: Set<EntryId>, all: Boolean, onQueued: (Int) -> Unit) {
             val ids = members(entries)
             appScope.launch {
-                val split = translationActions.chaptersOf(ids)
+                val split = translationActions.chaptersOf(entries.ownIds())
                 val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
                 onQueued(translationActions.translate(picked, ids))
             }

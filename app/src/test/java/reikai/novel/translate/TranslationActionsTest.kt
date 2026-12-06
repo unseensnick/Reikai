@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.novel.NovelTranslation
+import reikai.domain.novel.interactor.GetNextNovelChapter
+import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -29,6 +31,7 @@ class TranslationActionsTest {
     }
     private val setFlags = mockk<SetNovelViewerFlags>(relaxed = true)
     private var engine: TranslationEngine? = null
+    private val groupChapters = mockk<GetNextNovelChapter>()
 
     private fun actions() = TranslationActions(
         queue = queue,
@@ -39,10 +42,15 @@ class TranslationActionsTest {
         },
         chapters = mockk(),
         setFlags = setFlags,
-        downloads = mockk(),
+        downloads = mockk {
+            // Only chapter 10 is on the device
+            every { downloadedChapterIds(any<Novel>(), any()) } answers
+                { secondArg<List<NovelChapter>>().map { it.id }.filter { it == 10L }.toSet() }
+        },
         engines = object : EngineSelection {
             override fun selected() = engine
         },
+        groupChapters = groupChapters,
     )
 
     private fun chapter(id: Long, novelId: Long) = NovelChapter(
@@ -80,6 +88,17 @@ class TranslationActionsTest {
             service.forget(picked)
             queue.enqueue(2, listOf(10L to 10L))
         }
+    }
+
+    @Test
+    fun `a merged series counts its one unified list, not every source's copy`() = runTest {
+        val shown = listOf(chapter(10, 1), chapter(11, 1))
+        coEvery { groupChapters.groupChapters(1) } returns
+            NovelGroupChapters(chapters = shown, pooledChapters = shown + listOf(chapter(20, 2), chapter(21, 2)))
+
+        val split = actions().chaptersOf(listOf(1L))
+
+        (split.downloaded.map { it.id } to split.notDownloaded.map { it.id }) shouldBe (listOf(10L) to listOf(11L))
     }
 
     @Test

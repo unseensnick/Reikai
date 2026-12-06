@@ -6,8 +6,10 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
+import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.ownersOf
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.translate.engine.EngineSelection
 
@@ -26,6 +28,7 @@ class TranslationActions(
     private val setFlags: SetNovelViewerFlags,
     private val downloads: NovelDownloadCache,
     private val engines: EngineSelection,
+    private val groupChapters: GetNextNovelChapter,
 ) {
     /** The engine picked now when it bills for what it translates, which the actions warn about; null otherwise. */
     val billingEngine: String? get() = engines.selected()?.takeIf { it.chargesPerUse }?.name
@@ -36,12 +39,21 @@ class TranslationActions(
     /** Whether an engine is set up, without which only deleting a translation is offered. */
     val hasEngine: Boolean get() = engines.selected() != null
 
-    /** [novelIds]' chapters split by whether they are on the device, for the library's Translate. */
-    suspend fun chaptersOf(novelIds: Collection<Long>): Split {
-        val found = chapters.getByNovelIds(novelIds.toList()).values.flatten()
-        val owners = novels.getByIds(novelIds.toList()).associateBy { it.id }
-        val onDisk = downloads.downloadedChapterIds(found, owners)
-        return found.partition { it.id in onDisk }.let { (on, off) -> Split(on, off) }
+    /**
+     * The chapters of the series [seriesIds] name, split by whether they are on the device, for the library's
+     * Translate. A merged series gives its one unified list, as its details page and its Download do, so a chapter
+     * two sources carry is counted and translated once; a row reads as downloaded when any copy of it is.
+     */
+    suspend fun chaptersOf(seriesIds: Collection<Long>): Split {
+        val shown = mutableListOf<NovelChapter>()
+        val onDisk = mutableSetOf<Long>()
+        seriesIds.forEach { id ->
+            val group = groupChapters.groupChapters(id)
+            val owners = novels.ownersOf(group.pooledChapters)
+            shown += group.chapters
+            onDisk += group.groupFlags { downloads.downloadedChapterIds(it, owners) }.downloadedIds
+        }
+        return shown.partition { it.id in onDisk }.let { (on, off) -> Split(on, off) }
     }
 
     class Split(val downloaded: List<NovelChapter>, val notDownloaded: List<NovelChapter>)
