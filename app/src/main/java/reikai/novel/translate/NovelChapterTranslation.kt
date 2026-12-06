@@ -69,6 +69,9 @@ private val REPLACEABLE = setOf(
  * for the reader, read aloud and the background queue alike.
  */
 interface NovelChapterTranslation {
+    /** Whether translation is switched on at all; while off a reader offers none of it. */
+    val isOn: Boolean
+
     /** Emits when a setting that changes what [translate] gives changes. */
     val changes: Flow<Unit>
 
@@ -111,6 +114,7 @@ interface NovelChapterTranslation {
 
     /** Translation that never translates, for a reader built without it. */
     object Off : NovelChapterTranslation {
+        override val isOn = false
         override val changes: Flow<Unit> = emptyFlow()
         override val readAheadIsFree = true
 

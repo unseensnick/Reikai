@@ -40,7 +40,7 @@ class TitleTranslator(
     private val seriesSettings: SeriesTranslationSettings,
 ) {
     /** Whether an engine is set up, so a details page's title and description can be translated on request. */
-    val hasEngine: Boolean get() = engines.selected() != null
+    val hasEngine: Boolean get() = engines.inUse() != null
 
     /** Whether browse titles are translated: the setting on and an engine set up. */
     val enabled: Boolean get() = preferences.translateTitles().get() && hasEngine
@@ -48,7 +48,7 @@ class TitleTranslator(
     /** Emits as the engine or the target language changes, when every title shown is stale. */
     val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
         // Off Main: the first read builds the engines
-        .map { withIOContext { engines.selected()?.cacheKey to preferences.targetOrDevice() } }
+        .map { withIOContext { engines.inUse()?.cacheKey to preferences.targetOrDevice() } }
         .distinctUntilChanged().drop(1).map { }
 
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */
@@ -72,7 +72,7 @@ class TitleTranslator(
 
     /** [texts] of a source in [from], by text; a text left out was not translated. */
     suspend fun translate(texts: Collection<String>, from: String): Map<String, String> {
-        val engine = engines.selected() ?: return emptyMap()
+        val engine = engines.inUse() ?: return emptyMap()
         val to = preferences.targetOrDevice()
         // An engine on the device needs a language, and cannot find one from a title
         if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return emptyMap()

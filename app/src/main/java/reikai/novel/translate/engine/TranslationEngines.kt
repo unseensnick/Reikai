@@ -21,6 +21,9 @@ interface EngineSelection {
     /** The engine picked, or null when none is, or it is not set up. */
     fun selected(): TranslationEngine?
 
+    /** [selected] while translation is switched on, the engine every surface that offers translating asks for. */
+    fun inUse(): TranslationEngine? = selected()
+
     /** The engine that takes over a chapter the picked one fails, or null when none is set up. */
     fun backup(): TranslationEngine? = null
 
@@ -72,6 +75,9 @@ class TranslationEngines(
     )
 
     override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
+
+    // The switch first, so an engine is never built while translation is off
+    override fun inUse(): TranslationEngine? = if (preferences.enabled().get()) selected() else null
 
     override fun backup(): TranslationEngine? = configured(preferences.backupEngineId().get())
 

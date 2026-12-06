@@ -2257,7 +2257,7 @@
     <string name="pref_category_translation">Translation</string>
     <string name="pref_category_translation_automatic">Automatic</string>
     <string name="translation_this_series">This series</string>
-    <string name="pref_category_translation_requests">Requests</string>
+    <string name="pref_category_translation_basics">Basics</string>
     <string name="pref_category_translation_saved">Saved translations</string>
     <string name="pref_translation_queue">Translation queue</string>
     <string name="translation_reset">Reset to defaults</string>
@@ -2305,9 +2305,11 @@
     <string name="translation_downloading">Downloading the language model</string>
     <string name="translation_unsupported">This engine can't translate this language</string>
     <string name="translation_untranslated">Shown untranslated</string>
+    <string name="pref_translation_enabled">Use translation</string>
+    <string name="pref_translation_enabled_summary">Translate titles, details and novel chapters</string>
     <string name="pref_translate_novels">Translate novels</string>
     <string name="pref_translate_novels_summary">Novels not in your language</string>
-    <string name="pref_translation_summary">Read novels in your own language</string>
+    <string name="pref_translation_summary">Titles, details and novels in your language</string>
     <string name="pref_translation_engine">Engine</string>
     <string name="translation_engine_ai">AI model (OpenAI-compatible)</string>
     <string name="pref_translation_target_language">Translate into</string>
@@ -2361,7 +2363,6 @@
     <string name="action_translate_details">Translate details</string>
     <string name="translation_failed_details">Couldn\'t translate this page</string>
     <string name="pref_translate_downloads_summary">Downloads of a translated novel open translated</string>
-    <string name="translation_for_novel">For this novel</string>
     <string name="pref_translation_prompt">Prompt</string>
     <string name="pref_translation_prompts">Saved prompts</string>
     <string name="pref_translation_prompts_summary">Instructions an AI engine is sent</string>

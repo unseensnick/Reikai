@@ -74,7 +74,8 @@ fun GlossaryScreen(entry: EntryId) {
             onSave = model::save,
             onSetLocked = model::setLocked,
             onDelete = model::delete,
-            onRetranslate = model::retranslate.takeIf { model.canRetranslate },
+            onRetranslate = model::retranslate.takeIf { model.translatesText },
+            showsTerms = model.translatesText,
             onClose = navigator::pop,
         )
     }
@@ -93,8 +94,10 @@ fun GlossaryContent(
     /** Null where the entry has no epoch to renew. */
     onRetranslate: (() -> Unit)?,
     onClose: () -> Unit,
-    /** The novel's own translation settings, above its glossary. */
+    /** The series' own translation settings, above its glossary. */
     header: @Composable () -> Unit = {},
+    /** Whether the glossary is offered: a series whose text is translated beyond its titles. */
+    showsTerms: Boolean = true,
 ) {
     // The term being edited; a new one is an empty term, null with no dialog open
     var editing by remember { mutableStateOf<Pair<GlossaryTerm?, GlossaryTerm>?>(null) }
@@ -104,8 +107,10 @@ fun GlossaryContent(
             title = stringResource(MR.strings.action_translation),
             navigateUp = onClose,
             actions = {
-                IconButton(onClick = { editing = null to GlossaryTerm("", "") }) {
-                    Icon(MaterialSymbols.Rounded.Add, contentDescription = stringResource(MR.strings.glossary_add))
+                if (showsTerms) {
+                    IconButton(onClick = { editing = null to GlossaryTerm("", "") }) {
+                        Icon(MaterialSymbols.Rounded.Add, contentDescription = stringResource(MR.strings.glossary_add))
+                    }
                 }
                 if (onRetranslate != null) {
                     AppBarActions(
@@ -121,7 +126,7 @@ fun GlossaryContent(
         )
         header()
         when {
-            !loaded -> Unit
+            !showsTerms || !loaded -> Unit
             isEmpty -> EmptyScreen(MR.strings.glossary_none)
             else -> {
                 OutlinedTextField(
@@ -363,7 +368,7 @@ private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(MR.strings.translation_source_default, translationSourceLabel(own.global))
     Text(
-        stringResource(MR.strings.translation_for_novel),
+        stringResource(MR.strings.translation_this_series),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),

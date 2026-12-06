@@ -656,7 +656,8 @@ private fun EntryDetailsToolbar(
         onClickEditInfo = { behavior.showEditInfoDialog() }.takeIf { state.details.favorite },
         onClickEditNotes = nav.shared.onEditNotes,
         onClickCharacters = nav.shared.onOpenCharacters,
-        onClickGlossary = nav.shared.onOpenGlossary,
+        // The series' Translation page, offered as translating details is: while translation is on with an engine
+        onClickGlossary = nav.shared.onOpenGlossary.takeIf { nav.perType.translatesDetails },
         onClickTranslateDetails = { translatingDetails = true }.takeIf { nav.perType.translatesDetails },
         chapterTranslation = nav.perType.chapterTranslation?.let {
             it.copy(translateDownloaded = it.translateDownloaded?.takeIf { state.hasViewedDownloads })

@@ -38,8 +38,11 @@ class TranslationActions(
     /** Whether queuing [count] chapters is asked about first: a billing engine and more than [ASK_ABOVE]. */
     fun asksFirst(count: Int): Boolean = billingEngine != null && count > ASK_ABOVE
 
+    /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
+    val isOn: Boolean get() = service.isOn
+
     /** Whether an engine is set up, without which only deleting a translation is offered. */
-    val hasEngine: Boolean get() = engines.selected() != null
+    val hasEngine: Boolean get() = engines.inUse() != null
 
     /**
      * The chapters of the series [seriesIds] name, split by whether they are on the device, for the library's

@@ -38,6 +38,7 @@ class NovelReaderTranslationTest {
         override val bilingual: Boolean = false,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
+        override val isOn = true
 
         override fun translates(viewerFlags: Long) = true
 

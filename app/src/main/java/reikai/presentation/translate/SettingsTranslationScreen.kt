@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -40,6 +41,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.RestartAlt
+import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.engine.AiEngine
@@ -61,9 +63,10 @@ import tachiyomi.presentation.core.util.collectAsState
 import java.util.Locale
 
 /**
- * Settings -> Translation, ported from Tsundoku's `SettingsTranslationScreen` (tsundoku d73638cd0, Apache-2.0):
- * grouped by what each setting is for, the switch and language, the engine with its own settings and a test, what
- * is translated without asking, how requests are paced, and the translations kept.
+ * Settings -> Translation, ported from Tsundoku's `SettingsTranslationScreen` (tsundoku d73638cd0, Apache-2.0): the
+ * switch for translation as a whole, then, while it is on, grouped by what each setting is for: the basics, the
+ * engine with its own settings and a test, what is translated without asking, the translations kept, and how
+ * requests are paced last, for those who tune them.
  */
 @Serializable
 data object SettingsTranslationScreen : SearchableSettings {
@@ -102,6 +105,19 @@ data object SettingsTranslationScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
         val prefs = remember { context.appGraph.translationPreferences }
+        val isOn by prefs.enabled().collectAsState()
+        val master = Preference.PreferenceItem.SwitchPreference(
+            preference = prefs.enabled(),
+            title = stringResource(MR.strings.pref_translation_enabled),
+            subtitle = stringResource(MR.strings.pref_translation_enabled_summary),
+        )
+        // Off: the switch alone, and no engine is built
+        return if (isOn) listOf(master) + translationGroups(prefs) else listOf(master)
+    }
+
+    @Composable
+    private fun translationGroups(prefs: TranslationPreferences): List<Preference> {
+        val context = LocalContext.current
         val engines = remember { context.appGraph.translationEngines }
         // Built off the main thread, since the first build loads the network stack
         val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.offered() } }.value
@@ -113,14 +129,17 @@ data object SettingsTranslationScreen : SearchableSettings {
         val detect = stringResource(MR.strings.translation_detect)
         val sources = remember(detect) { translationSourceLanguages(detect).toMap() }
         val aiLabel = stringResource(MR.strings.translation_engine_ai)
+        // Settings for novel chapters, gone while Show leaves novels out
+        val novels = showsContent(ContentType.NOVELS)
         return listOf(
             Preference.PreferenceGroup(
-                title = stringResource(MR.strings.pref_category_translation),
+                title = stringResource(MR.strings.pref_category_translation_basics),
                 preferenceItems = listOf(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.translateNovels(),
                         title = stringResource(MR.strings.pref_translate_novels),
                         subtitle = stringResource(MR.strings.pref_translate_novels_summary),
+                        visible = novels,
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = prefs.targetLanguage(),
@@ -136,6 +155,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.bilingual(),
                         title = stringResource(MR.strings.pref_translation_bilingual),
                         subtitle = stringResource(MR.strings.pref_translation_bilingual_summary),
+                        visible = novels,
                     ),
                 ),
             ),
@@ -173,16 +193,30 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.translateDownloads(),
                         title = stringResource(MR.strings.pref_translate_downloads),
                         subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
+                        visible = novels,
                     ),
                 ),
             ),
             Preference.PreferenceGroup(
-                title = stringResource(MR.strings.pref_category_translation_requests),
+                title = stringResource(MR.strings.pref_category_translation_saved),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_translation_queue),
+                        subtitle = queueSummary(),
+                        onClick = { navigator.push(TranslationQueueRoute) },
+                        visible = novels,
+                    ),
+                    clearItem(),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_advanced),
                 preferenceItems = listOf(
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.chunkSize(),
                         title = stringResource(MR.strings.pref_translation_chunk_size),
                         valueRange = 5..100 step 5,
+                        visible = novels,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestDelayMs(),
@@ -196,6 +230,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.parallelChapters(),
                         title = stringResource(MR.strings.pref_translation_parallel),
                         valueRange = 1..MAX_PARALLEL,
+                        visible = novels,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestTimeoutSeconds(),
@@ -204,17 +239,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         valueRange = 30..300 step 30,
                         visible = engine?.isRateLimited == true,
                     ),
-                ),
-            ),
-            Preference.PreferenceGroup(
-                title = stringResource(MR.strings.pref_category_translation_saved),
-                preferenceItems = listOf(
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(MR.strings.pref_translation_queue),
-                        subtitle = queueSummary(),
-                        onClick = { navigator.push(TranslationQueueRoute) },
-                    ),
-                    clearItem(),
                 ),
             ),
         )

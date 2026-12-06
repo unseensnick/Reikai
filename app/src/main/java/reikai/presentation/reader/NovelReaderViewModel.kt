@@ -362,6 +362,9 @@ class NovelReaderViewModel(
 
     fun translationProgress(chapterId: Long) = chapterTranslation.progress(chapterId)
 
+    /** Whether translation is switched on, read as the reader opens; while off it offers none of it. */
+    val translationOn: Boolean = chapterTranslation.isOn
+
     /** What landing an open stamps on the chapter it leaves: nothing, a step's history, or the time read by hand
      *  before read aloud moved on. Stamped only when the open lands, so a withdrawn one leaves history alone. */
     private enum class Departure { None, Step, ReadAloud }

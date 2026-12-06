@@ -22,6 +22,8 @@ class QueueChapterSpecs(
     override suspend fun planFor(task: TranslationTask): QueuePlan {
         // The queue takes novel chapters only ([TranslationQueue.enqueue]), so a task is always a novel's
         check(task.series is EntryId.Novel) { "The translation queue holds a manga task" }
+        // Held rather than dropped while translation is off, so switching it on again resumes the queue
+        if (!service.isOn) return QueuePlan.Wait
         val chapter = chapters.getById(task.chapterId) ?: return QueuePlan.Done
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Translate(planned.spec)

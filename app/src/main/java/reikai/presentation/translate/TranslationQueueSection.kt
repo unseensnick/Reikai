@@ -33,26 +33,36 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.TranslationQueue
 import reikai.presentation.components.LocalShownContent
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
-/** The background translation queue as the downloads screen shows it: how many chapters wait, and whether it runs. */
-data class TranslationQueueView(val left: Int, val paused: Boolean)
+/**
+ * The background translation queue as the downloads screen shows it: how many chapters wait, whether it runs, and
+ * whether translation is switched on, the queue hidden while it is off.
+ */
+data class TranslationQueueView(val left: Int, val paused: Boolean, val isOn: Boolean)
 
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class TranslationQueueModel(
     private val queue: TranslationQueue,
+    preferences: TranslationPreferences,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
-    val view: StateFlow<TranslationQueueView> = combine(queue.queued, queue.paused) { queued, paused ->
-        TranslationQueueView(queued.size, paused)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), TranslationQueueView(0, false))
+    val view: StateFlow<TranslationQueueView> =
+        combine(queue.queued, queue.paused, preferences.enabled().changes()) { queued, paused, isOn ->
+            TranslationQueueView(queued.size, paused, isOn)
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_MILLIS),
+            TranslationQueueView(0, paused = false, isOn = false),
+        )
 
     init {
         // The queue reads its file only when first touched, so one saved paused before a restart shows here too
@@ -83,7 +93,7 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
     if (!LocalShownContent.current.includes(ContentType.NOVELS)) return
     val model = metroViewModel<TranslationQueueModel>()
     val view by model.view.collectAsStateWithLifecycle()
-    if (view.left == 0) return
+    if (view.left == 0 || !view.isOn) return
     val navigator = LocalNavigator.current
     Row(
         modifier.fillMaxWidth()

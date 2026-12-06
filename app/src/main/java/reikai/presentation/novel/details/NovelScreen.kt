@@ -75,6 +75,7 @@ import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.DeleteTranslationsDialog
 import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.translatesDetails
+import reikai.presentation.translate.translationIsOn
 
 /**
  * Light-novel details screen, the novel twin of `MangaScreen`, pinned by [EntryDetailsContent]. Builds a
@@ -99,6 +100,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     val scope = rememberCoroutineScope()
     // One read for the page: the toolbar's Translate entry and the export dialog's translated modes
     val hasEngine = translatesDetails()
+    val translationOn = translationIsOn()
     val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)
@@ -199,7 +201,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
-                ),
+                ).takeIf { translationOn },
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },

@@ -1,5 +1,6 @@
 package reikai.novel.translate
 
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.coEvery
@@ -84,6 +85,7 @@ class ChapterTranslationServiceTest {
     private val folder = Folder()
     private val storage = TranslationStorage(cache, folder)
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        enabled().set(true)
         translateNovels().set(true)
         targetLanguage().set("en")
     }
@@ -138,6 +140,15 @@ class ChapterTranslationServiceTest {
         preferences.translateNovels().set(false)
 
         (translate().status to engine.requests) shouldBe (TranslationStatus.Off to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `with translation switched off a chapter is not translated, whatever its own switch says`() = runTest {
+        preferences.enabled().set(false)
+        novel = novel.copy(viewerFlags = NovelTranslation.flagOf(true))
+
+        (translate().status to service().translates(novel.viewerFlags)) shouldBe (TranslationStatus.Off to false)
+        engine.requests.shouldBeEmpty()
     }
 
     @Test

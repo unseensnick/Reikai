@@ -67,6 +67,7 @@ class NovelLibraryAdapter(
 
     override val translation = object : LibraryTranslation {
         override val billingEngine get() = translationActions.billingEngine
+        override val isOn get() = translationActions.isOn
         override val translates get() = translationActions.hasEngine
 
         // A merged series' members share its chapters and its translation switch

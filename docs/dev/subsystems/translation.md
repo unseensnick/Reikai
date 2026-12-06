@@ -50,6 +50,7 @@ With Translate downloaded chapters on, a chapter a download saves for a translat
 
 ## Invariants and traps
 
+- **Translation is off until Use translation is switched on** (`TranslationPreferences.enabled`), and Reset leaves that switch alone. Every surface that offers translating asks `EngineSelection.inUse`, the picked engine only while it is on; the chapter plan and `translates` check it too, so a chapter reads Off rather than No engine; the novel reader drops its translation tab, line and text-menu Translate; the queue holds its chapters (`QueuePlan.Wait`) rather than dropping them, and resumes as the switch comes back on. Deleting saved translations follows the switch alone (no engine needed); with Show set to manga only, the settings page hides the novel-only rows.
 - **Nothing translated is ever stored as the entry's own.** Titles and descriptions are display only; a download keeps its original file; the cache and the folder hold units.
 - **Every key part is in both keys.** A setting that changes an answer (engine, model, prompt, languages, epoch, a user's glossary term) must be in `jobKey` and `unitKey`, or a changed setting serves stale units.
 - **A learned name never changes an entry or a source text.** It is the model's guess and stays out of the cache key, so it is only listed to the AI engine; a spelling the glossary swapped in is not learned back as a name (`ChapterTranslator`'s filter), or the next chapter's prompt lists the user's spelling as the source.

@@ -88,6 +88,17 @@ fun translatesDetails(): Boolean {
     return produceState(false) { value = withIOContext { translator.hasEngine } }.value
 }
 
+/**
+ * Whether translation is switched on at all: while off a details page offers no translation action, not even
+ * deleting saved translations. Read off the main thread; false until known.
+ */
+@Composable
+fun translationIsOn(): Boolean {
+    val context = LocalContext.current
+    val preferences = remember { context.appGraph.translationPreferences }
+    return produceState(false) { value = withIOContext { preferences.enabled().get() } }.value
+}
+
 /** The page's title and description in your language, selectable to copy; the page itself is left as it is. */
 @Composable
 fun DetailsTranslationDialog(

@@ -45,8 +45,14 @@ class GlossaryModel(
     private val type = entry.storedType
     private val entryId = entry.rawId
 
-    /** Only a novel has an epoch, which Retranslate renews. */
-    val canRetranslate = entry is EntryId.Novel
+    /**
+     * Whether the series' text is translated beyond its titles, which its glossary, prompt, learned names and
+     * Retranslate act on: a novel's chapters. A manga's pages are not yet, so its page offers only its language.
+     */
+    val translatesText: Boolean = when (entry) {
+        is EntryId.Novel -> true
+        is EntryId.Manga -> false
+    }
 
     /** Null until the glossary is first read. */
     val terms: StateFlow<List<GlossaryTerm>?>
@@ -63,7 +69,7 @@ class GlossaryModel(
     val own: StateFlow<OwnTranslation?>
         field = MutableStateFlow<OwnTranslation?>(null)
 
-    /** A novel's own source language, whatever the engine; null until read, and for a manga. */
+    /** The series' own source language, whatever the engine; null until read. */
     val ownLanguage: StateFlow<OwnLanguage?>
         field = MutableStateFlow<OwnLanguage?>(null)
 
@@ -75,19 +81,19 @@ class GlossaryModel(
         }
     }
 
-    fun setPrompt(promptId: String?) = writeOwn { translation.setPrompt(entryId, promptId) }
+    fun setPrompt(promptId: String?) = writeOwn { translation.setPrompt(entry, promptId) }
 
-    fun setLearnNames(learn: Boolean?) = writeOwn { translation.setLearnNames(entryId, learn) }
+    fun setLearnNames(learn: Boolean?) = writeOwn { translation.setLearnNames(entry, learn) }
 
     fun setSourceLanguage(code: String?) {
         appScope.launch {
-            translation.setSourceLanguage(entryId, code)
+            translation.setSourceLanguage(entry, code)
             reloadLanguage()
         }
     }
 
     private suspend fun reloadLanguage() {
-        if (!canRetranslate) return
+        // Either type's own language: it decides how its titles are read, and a novel's chapters
         val held = settings.of(entry)?.sourceLanguage
         ownLanguage.value = OwnLanguage(held, preferences.sourceLanguage().get())
     }
@@ -100,7 +106,7 @@ class GlossaryModel(
     }
 
     private suspend fun reloadOwn() {
-        if (!canRetranslate || engines.selected()?.takesPrompt != true) return
+        if (!translatesText || engines.selected()?.takesPrompt != true) return
         val prompts = preferences.prompts().get()
         val held = settings.of(entry)
         own.value = OwnTranslation(
@@ -130,7 +136,7 @@ class GlossaryModel(
     fun delete(term: GlossaryTerm) = write { glossary.delete(type, entryId, term.source) }
 
     fun retranslate() {
-        if (canRetranslate) appScope.launch { translation.retranslate(entryId) }
+        if (translatesText) appScope.launch { translation.retranslate(entryId) }
     }
 
     private fun write(block: suspend () -> Unit) {
@@ -168,7 +174,7 @@ data class OwnTranslation(
     val learnNames: Boolean,
 )
 
-/** A novel's own source language, null to follow the global [global] one. */
+/** A series' own source language, null to follow the global [global] one. */
 data class OwnLanguage(val code: String?, val global: String)
 
 /** Entries of one kind; a blank [kind] holds those with none. */

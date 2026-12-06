@@ -20,6 +20,12 @@ import java.util.Locale
 @SingleIn(AppScope::class)
 class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
+    /**
+     * Translation as a whole, off by default: while off every translation surface is hidden and nothing is translated,
+     * and Reset leaves it alone, so resetting never turns the feature away.
+     */
+    fun enabled() = preferenceStore.getBoolean("translation_enabled", false)
+
     /** Translate novels not in your language; off by default, so nothing is translated until asked. */
     fun translateNovels() = preferenceStore.getBoolean("translation_novels_enabled", false)
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import org.jsoup.Jsoup
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
@@ -79,6 +80,7 @@ class ChapterTranslationService(
      * [changes]: any translation setting written makes a new one, and only one that differs is a change.
      */
     private data class GlobalSettings(
+        val isOn: Boolean,
         val translateNovels: Boolean,
         val engine: SelectedEngine?,
         val backup: SelectedEngine?,
@@ -95,6 +97,7 @@ class ChapterTranslationService(
 
     private fun globalSettings(): GlobalSettings {
         return GlobalSettings(
+            isOn = preferences.enabled().get(),
             translateNovels = preferences.translateNovels().get(),
             engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
             backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
@@ -160,21 +163,21 @@ class ChapterTranslationService(
         )
     }
 
-    /** [novelId]'s own prompt, null for the global one. */
-    suspend fun setPrompt(novelId: Long, promptId: String?) {
-        settings.setPrompt(StoredType.NOVELS, novelId, promptId)
-        seriesChanged.tryEmit(EntryId.Novel(novelId))
+    /** [series]' own prompt, null for the global one. */
+    suspend fun setPrompt(series: EntryId, promptId: String?) {
+        settings.setPrompt(series.storedType, series.rawId, promptId)
+        seriesChanged.tryEmit(series)
     }
 
-    suspend fun setLearnNames(novelId: Long, learn: Boolean?) {
-        settings.setLearnNames(StoredType.NOVELS, novelId, learn)
-        seriesChanged.tryEmit(EntryId.Novel(novelId))
+    suspend fun setLearnNames(series: EntryId, learn: Boolean?) {
+        settings.setLearnNames(series.storedType, series.rawId, learn)
+        seriesChanged.tryEmit(series)
     }
 
-    /** The language [novelId] is in, null to follow the global Translate from; its chapters are translated again. */
-    suspend fun setSourceLanguage(novelId: Long, language: String?) {
-        settings.setSourceLanguage(StoredType.NOVELS, novelId, language)
-        seriesChanged.tryEmit(EntryId.Novel(novelId))
+    /** The language [series] is in, null to follow the global Translate from; its text is translated again. */
+    suspend fun setSourceLanguage(series: EntryId, language: String?) {
+        settings.setSourceLanguage(series.storedType, series.rawId, language)
+        seriesChanged.tryEmit(series)
     }
 
     /** Counts [changes] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
@@ -237,7 +240,9 @@ class ChapterTranslationService(
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val global = globalSettings()
         val own = NovelTranslation.ofFlags(novel.viewerFlags)
-        if (!translates(novel.viewerFlags, global.translateNovels)) return Planned.Skip(TranslationStatus.Off)
+        if (!global.isOn || !translates(novel.viewerFlags, global.translateNovels)) {
+            return Planned.Skip(TranslationStatus.Off)
+        }
         val selected =
             global.engine ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         val engine = selected.engine
@@ -338,8 +343,10 @@ class ChapterTranslationService(
                 AUTO
         }
 
+    override val isOn get() = preferences.enabled().get()
+
     override fun translates(viewerFlags: Long): Boolean =
-        translates(viewerFlags, preferences.translateNovels().get())
+        isOn && translates(viewerFlags, preferences.translateNovels().get())
 
     private fun translates(viewerFlags: Long, globalOn: Boolean) = NovelTranslation.ofFlags(viewerFlags) ?: globalOn
 

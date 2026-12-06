@@ -4,6 +4,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -74,6 +76,22 @@ class TranslationEnginesTest {
             }
         }
     }.toString()
+
+    @ParameterizedTest(name = "translation on {0}: an engine in use {1}")
+    @CsvSource("true, true", "false, false")
+    fun `the picked engine is in use only while translation is switched on`(on: Boolean, inUse: Boolean) = runTest {
+        preferences.engineId().set(GoogleFreeEngine.ID)
+        preferences.enabled().set(on)
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk { every { included } returns false },
+            mockk { every { included } returns false },
+            backgroundScope,
+        )
+
+        (engines.inUse() != null) shouldBe inUse
+    }
 
     @Test
     fun `Claude is sent the contract as its system prompt, the context and units in one turn, and no sampling`() =

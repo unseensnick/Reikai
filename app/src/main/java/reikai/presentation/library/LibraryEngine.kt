@@ -840,7 +840,7 @@ class LibraryEngine(
             entries = entries,
             groupedSourceCount = targets.sumOf { it.groupedSourceCount(entries) },
             containsLocal = targets.any { it.containsLocal(entries) },
-            offersTranslations = targets.any { it.translation != null },
+            offersTranslations = targets.any { it.translation?.isOn == true },
         )
     }
 

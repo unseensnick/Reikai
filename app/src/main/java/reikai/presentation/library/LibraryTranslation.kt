@@ -13,6 +13,9 @@ interface LibraryTranslation {
     /** The engine picked now when it bills for what it translates, null for a free one or none. */
     val billingEngine: String?
 
+    /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
+    val isOn: Boolean
+
     /** Whether an engine is set up, without which only deleting translations is offered. */
     val translates: Boolean
 

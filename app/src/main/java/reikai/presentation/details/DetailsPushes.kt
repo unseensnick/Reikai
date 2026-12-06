@@ -7,7 +7,6 @@ import eu.kanade.presentation.more.settings.screen.openSettings
 import mihon.core.navigation.MangaNotesRoute
 import mihon.core.navigation.Navigator
 import reikai.domain.entry.EntryId
-import reikai.domain.library.ContentType
 import reikai.domain.source.SourceKey
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
@@ -46,7 +45,7 @@ internal data class SharedDetailsPushes(
     val onEditNotes: () -> Unit,
     /** The viewed member's character sheet, as notes are its own. */
     val onOpenCharacters: () -> Unit,
-    /** The viewed member's translation glossary; novels only until manga titles translate. */
+    /** The viewed member's Translation page. */
     val onOpenGlossary: (() -> Unit)? = null,
     /** Library entries only ([forState]). */
     val onMigrate: (() -> Unit)?,
@@ -92,8 +91,7 @@ internal fun EntryDetailsNavigation.withSharedPushes(
             )
         },
         onOpenCharacters = { stack.push(CharacterSheetRoute(EntryId.of(type, state.viewedEntryId))) },
-        onOpenGlossary = { stack.push(GlossaryRoute(EntryId.of(type, state.viewedEntryId))) }
-            .takeIf { type == ContentType.NOVELS },
+        onOpenGlossary = { stack.push(GlossaryRoute(EntryId.of(type, state.viewedEntryId))) },
         onMigrate = { stack.push(EntryMigrationSourcePickRoute(type, listOf(state.entryId.rawId))) },
     )
 }

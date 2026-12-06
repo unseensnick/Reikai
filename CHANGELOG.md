@@ -382,11 +382,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
-- **Novels can be read in your own language, translated on your device with ML Kit or Gemini Nano, or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn it on in Settings -> Translation, which can also test an engine.
+- **Novels can be read in your own language, translated on your device with ML Kit or Gemini Nano, or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn on Use translation in Settings -> Translation, which can also test an engine; while it is off, no translation option shows anywhere.
 - **A line under the reader's top bar says what a chapter was translated from, with Show original, and each novel can be set to Translate or Show original in the reader settings' Translation tab.**
 - **Long press a translated paragraph in the novel reader to see its original.**
 - **With Select text by long press on, the novel reader's text menu has Translate, which shows the selected text in your language, even in a chapter that is not translated.**
-- **Settings -> Translation -> Translate from sets the language novels, and manga and novel titles and descriptions, are translated from, and a novel's Translation page (details ⋮ -> Translation) can set its own.** Detect, the default, reads it from the source as before.
+- **Settings -> Translation -> Translate from sets the language novels, and manga and novel titles and descriptions, are translated from, and a manga's or novel's Translation page (details ⋮ -> Translation) can set its own.** Detect, the default, reads it from the source as before.
 - **Settings -> Translation -> Show original with translation puts each original paragraph, smaller, above its translation in the novel reader.** The reader's Translation tab has it too, and read aloud speaks only the translation.
 - **A novel's Translation page (details ⋮ -> Translation) keeps a glossary, so a name is spelled one way in every chapter.** AI engines add the names they meet, and Retranslate this novel redoes its chapters.
 - **AI engines translate with saved prompts, including Polish machine translation for a novel already in your language.**

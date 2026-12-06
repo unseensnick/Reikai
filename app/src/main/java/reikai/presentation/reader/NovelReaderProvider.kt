@@ -270,25 +270,29 @@ class NovelReaderProvider(
         override fun setPageLayout(layout: NovelPageLayout?) = viewModel.setPageLayout(layout)
     }
 
-    override val translation: ReaderTranslation = object : ReaderTranslation {
-        override val status: Flow<TranslationStatus> =
-            viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
+    override val translation: ReaderTranslation? = if (!viewModel.translationOn) {
+        null
+    } else {
+        object : ReaderTranslation {
+            override val status: Flow<TranslationStatus> =
+                viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
 
-        override val own: Flow<Boolean?> = viewModel.ownTranslation
+            override val own: Flow<Boolean?> = viewModel.ownTranslation
 
-        override fun setOwn(on: Boolean?) = viewModel.setTranslation(on)
+            override fun setOwn(on: Boolean?) = viewModel.setTranslation(on)
 
-        override fun retry() = viewModel.retryTranslation()
+            override fun retry() = viewModel.retryTranslation()
 
-        override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
+            override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
 
-        override val bilingual: Flow<Boolean> by lazy { translationPreferences.bilingual().changes() }
+            override val bilingual: Flow<Boolean> by lazy { translationPreferences.bilingual().changes() }
 
-        override fun setBilingual(on: Boolean) = translationPreferences.bilingual().set(on)
+            override fun setBilingual(on: Boolean) = translationPreferences.bilingual().set(on)
 
-        override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
+            override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
 
-        override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
+            override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
+        }
     }
 
     override val autoScrollOnOpen = novelPreferences.readerAutoScrollOnOpen()
@@ -410,11 +414,12 @@ class NovelReaderProvider(
                     ?.originals?.getOrNull(index)
                 if (original != null) host.engine.openDialog(ReaderDialog.TranslationOriginal(original))
             },
-            onTranslateAsked = { text ->
+            onTranslateAsked = { text: String ->
                 viewModel.passageOrigin()?.let { (source, novelId) ->
                     host.engine.openDialog(ReaderDialog.TranslatePassage(text, source, novelId))
                 }
-            },
+                Unit
+            }.takeIf { viewModel.translationOn },
         )
         // A new viewport reports its own page, and one scrolling reports none.
         shownPage.value = null
