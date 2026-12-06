@@ -45,17 +45,19 @@ What reading a page costs, measured on the seven raw test pages, for the user do
 |---|---|---|---|---|
 | Claude Sonnet 5.5, own boxes | the user's paid key | 6 to 11 s | the reference: no misread found | natural, with the page's context |
 | Qwen3-VL 32B, own boxes (Q4_K_M 21 GB, or IQ3_XXS 14.2 GB) | a PC with a 24 or 16 GB GPU (the 16 GB fit not yet tried) | 5 to 21 s | 6 to 7% of characters wrong, a region missed now and then | close to Sonnet's |
-| Qwen3-VL 8B, led by the detector (Q4_K_M 6.2 GB, or Q8_0 9.9 GB, no better) | a PC with an 8 GB GPU | 2 to 4 s | 12% wrong, the detector's misses included | close to Sonnet's ("Just go home already", "Before we beat you up") |
-| Qwen3-VL 4B, led by the detector (Q8_0, 5.1 GB) | a PC with a 6 GB GPU | 2 to 3 s | 14% wrong, and it lost both name plates on one page | a little behind the 8B's |
-| Free: the detector, manga-ocr, Google's free endpoint (the default) | nothing | 1 to 3 s to read on a PC's CPU (a phone's time not measured), under 1 s to translate | 11 to 14% wrong | literal ("You'd better go home" came back "I'm going home quickly...") |
+| Qwen3-VL 8B, led by the detector (Q4_K_M 6.2 GB, or Q8_0 9.9 GB, no better) | a PC with an 8 GB GPU | 1 to 2.5 s | 12% wrong, the detector's misses included | close to Sonnet's ("Just go home already", "Before we beat you up") |
+| Qwen3-VL 4B, led by the detector (Q8_0, 5.1 GB) | a PC with a 6 GB GPU | 1 to 2 s | 14% wrong, and it lost both name plates on one page | a little behind the 8B's |
+| Free: the detector, manga-ocr, Google's free endpoint (the default) | nothing on a PC; 117 MB of models on the phone | about 5 to 8 s to read on a Galaxy A22, about 1 s to translate | 11 to 14% wrong | literal ("You'd better go home" came back "I'm going home quickly...") |
 
 An 8B or 4B reading the whole page itself is worse than the free path: loose boxes wipe art and readings come back joined (21 to 35% wrong), so a small model is only offered led by the detector. Each local model is loaded at a 16k context: LM Studio's on-demand load takes the model's full 262k context, which on the 32B spilled out of graphics memory and took 80 to 200 s a page, so the docs tell users to load at 16k. Cleaning and lettering then run on the phone, about 5 s for a page of bubbles and 20 s with a caption on art on a Galaxy A22.
+
+The free path's readers on the A22: manga-ocr, exported to ONNX and compressed to int8 (87 MB encoder, 30 MB decoder, from 460 MB), reads the 38 test regions as well as the PyTorch model (8.8% of characters wrong against 9.2%) and takes 0.9 s to load, 0.44 s for a bubble and 0.8 s for a long caption, adding about 120 MB to the app's memory; its BERT decoder keeps no cache, so it reruns the whole sequence a token at a time. PP-OCRv5's recogniser (17 MB, needed only for the recogniser vote) takes 29 to 176 ms a line. With the text detector's 0.6 s, a page of 6 to 10 blocks reads in about 5 to 8 s; these are per-model times on synthetic input, so the grouping's own cost on a phone is still unmeasured.
 
 The build, in slices, each landing with its tests:
 
 - 5a, reading a page: an engine that reads images (Claude, and the OpenAI-compatible presets whose model does) answers one image and a prompt, and a page reader runs the whole-page read and each region's close-up read over it, turning every engine's box convention into one page-relative box. No UI; the spike's saved answers are its test fixtures.
 - 5b, settings: the manga translation settings table and its backup field, and the Translation page opening for manga.
-- 5c, models on the phone: ONNX Runtime with its telemetry off, the text detector, SAM and LaMa downloaded on first use rather than shipped, one loaded at a time. The missed-text read of step 1 joins the page reader here, since it needs the text detector.
+- 5c, models on the phone: ONNX Runtime with its telemetry off, the text detector, SAM, LaMa and manga-ocr (int8) downloaded on first use rather than shipped, one loaded at a time, with PP-OCRv5's recogniser added only if the recogniser vote is built. The missed-text read of step 1 joins the page reader here, since it needs the text detector.
 - 5d, the erase: the spike's rules (bubble paper, joined-bubble parts, captions on art) over pixel arrays.
 - 5e, the fill: bubble paper from itself, the outline strip by classic inpainting, LaMa on the fewest patches.
 - 5f, lettering: lines fitted to each bubble's width, sizes capped near the page's typical bubble, a caption's white outline.
