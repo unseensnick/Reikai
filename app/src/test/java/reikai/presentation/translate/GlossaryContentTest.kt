@@ -52,7 +52,7 @@ class GlossaryContentTest {
                     query = query,
                     onSearch = { query = it },
                     onSave = { old, draft ->
-                        val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
+                        val edit = editName(old, draft.target, draft.kind, draft.sources, draft.locked)
                         terms =
                             terms.filter { it.source !in edit.delete && edit.put.none { p -> p.source == it.source } } +
                             edit.put
@@ -103,5 +103,16 @@ class GlossaryContentTest {
         compose.onAllNodesWithText("Kim Minsu").assertCountEquals(0)
         compose.onNodeWithText("Matches: Soul, 김민수 (learned), 서울").assertDoesNotExist()
         compose.onNodeWithText("Matches: Soul, 김민수, 서울").assertExists()
+    }
+
+    @Test
+    fun `a search drops the picks, so a merge never takes a name it hides`() {
+        show()
+        compose.onNodeWithText("Kim Minsu").performTouchInput { longClick() }
+        compose.onNodeWithText("Seoul").performTouchInput { longClick() }
+
+        compose.onNodeWithText("Search any spelling").performTextInput("Soul")
+
+        compose.onNodeWithText("Translation").assertExists()
     }
 }

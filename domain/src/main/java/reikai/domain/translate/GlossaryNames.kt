@@ -1,19 +1,5 @@
 package reikai.domain.translate
 
-/** The uses a glossary name applies to, as the bits of [GlossaryTerm.uses]; null there applies it to all. */
-object GlossaryUses {
-    /** Swapped in before a translation. */
-    const val SWAP = 1
-
-    /** Kept exactly by the English fix. */
-    const val KEEP = 2
-
-    /** Applied at word edges to text shown untranslated. */
-    const val SHOWN = 4
-
-    const val ALL = SWAP or KEEP or SHOWN
-}
-
 /**
  * A name: every glossary entry spelled [target], each a spelling it matches (an original-language term, a
  * scanlation's variant). Kind and uses are the name's, though each entry stores its own.
@@ -36,29 +22,31 @@ data class NameEdit(val put: List<GlossaryTerm>, val delete: List<String>)
 
 /**
  * [old] (null for a new name) saved as [target] with [sources] as its spellings, those in [locked] locked. A spelling
- * another name holds moves here, since an entry is keyed by its source term; one too short for the swap is dropped.
+ * keeps its own kind unless [kind] changed and always its own uses, so a save that changes nothing leaves a learned
+ * name learned; a new one takes the name's. A spelling another name holds moves here, since an entry is keyed by its
+ * source term; one too short for the swap is dropped.
  */
-fun editName(
-    old: GlossaryName?,
-    target: String,
-    kind: String,
-    uses: Int?,
-    sources: List<String>,
-    locked: Set<String>,
-): NameEdit {
+fun editName(old: GlossaryName?, target: String, kind: String, sources: List<String>, locked: Set<String>): NameEdit {
     val held = old?.spellings.orEmpty().associateBy { it.source }
+    val kindChanged = kind.trim() != old?.kind
     val kept = sources.map { it.trim() }.filter { it.length >= GlossaryTerm.MIN_SOURCE }.distinct()
     val put = kept.map { source ->
         val before = held[source]
-        GlossaryTerm(source, target.trim(), kind.trim(), locked = source in locked, uses = uses).savedOver(before)
+        GlossaryTerm(
+            source,
+            target.trim(),
+            if (before == null || kindChanged) kind.trim() else before.kind,
+            locked = source in locked,
+            uses = if (before == null) old?.uses else before.uses,
+        ).savedOver(before)
     }
     return NameEdit(put, held.keys.filter { it !in kept })
 }
 
-/** The entries of [from] spelled as [into], each taking its kind and uses. */
+/** The entries of [from] spelled as [into] and taking its kind; each keeps its own uses. */
 fun mergeNames(into: GlossaryName, from: List<GlossaryName>): List<GlossaryTerm> =
     from.filter { it.target != into.target }.flatMap { name ->
-        name.spellings.map { it.copy(target = into.target, kind = into.kind, uses = into.uses).savedOver(it) }
+        name.spellings.map { it.copy(target = into.target, kind = into.kind).savedOver(it) }
     }
 
 /** A line a name per name, `Leon = Reon, Lion, レオン`, the target spelling first. */

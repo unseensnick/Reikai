@@ -2433,5 +2433,5 @@
     <string name="glossary_import_hint">One name a line: Leon = Reon, 레온</string>
     <string name="glossary_export">Copy names</string>
     <string name="action_retranslate_series">Retranslate this series</string>
-    <string name="retranslate_novel_confirm">Each chapter is translated again as you open it, with the glossary as it is now. An engine that charges will charge again.</string>
+    <string name="retranslate_series_confirm">Each chapter is translated again as you open it. An engine that charges will charge again.</string>
 </resources>

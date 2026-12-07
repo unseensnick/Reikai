@@ -28,22 +28,32 @@ class GlossaryNamesTest {
         val old = glossaryNames(leon + GlossaryTerm("リオン", "Leon", learned = true)).single()
         val sources = listOf("레온", "リオン", "Rion", "R", "Rion")
 
-        val edit = editName(old, " Lion ", "character", 1, sources, locked = setOf("リオン"))
+        val edit = editName(old, " Lion ", "character", sources, locked = setOf("リオン"))
 
         edit.put shouldBe listOf(
-            GlossaryTerm("레온", "Lion", "character", uses = 1),
-            GlossaryTerm("リオン", "Lion", "character", locked = true, uses = 1),
-            GlossaryTerm("Rion", "Lion", "character", uses = 1),
+            GlossaryTerm("레온", "Lion", "character", uses = 3),
+            GlossaryTerm("リオン", "Lion", locked = true),
+            GlossaryTerm("Rion", "Lion", "character"),
         )
         edit.delete shouldBe listOf("Reon")
     }
 
     @Test
-    fun `a merge spells the other names as the kept one, with its kind and uses`() {
-        val names = glossaryNames(leon + GlossaryTerm("リオン", "Lion", learned = true))
+    fun `a save that changes nothing leaves a learned spelling of another kind learned`() {
+        // Sorted after 레온, so the name's kind is the user's "character", not this spelling's
+        val old = glossaryNames(leon + GlossaryTerm("리온", "Leon", "person", learned = true, uses = 1)).single()
+
+        val edit = editName(old, old.target, old.kind, old.spellings.map { it.source }, locked = emptySet())
+
+        edit.put.single { it.source == "리온" } shouldBe GlossaryTerm("리온", "Leon", "person", learned = true, uses = 1)
+    }
+
+    @Test
+    fun `a merge spells the other names as the kept one, with its kind, each keeping its uses`() {
+        val names = glossaryNames(leon + GlossaryTerm("リオン", "Lion", learned = true, uses = 1))
 
         mergeNames(names.single { it.target == "Leon" }, names) shouldBe
-            listOf(GlossaryTerm("リオン", "Leon", "character", uses = 3))
+            listOf(GlossaryTerm("リオン", "Leon", "character", uses = 1))
     }
 
     @Test

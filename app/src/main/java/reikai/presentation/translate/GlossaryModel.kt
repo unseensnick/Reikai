@@ -120,7 +120,7 @@ class GlossaryModel(
 
     /** Saves [draft] over [old], or as a new name. */
     fun save(old: GlossaryName?, draft: NameDraft) = write {
-        val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
+        val edit = editName(old, draft.target, draft.kind, draft.sources, draft.locked)
         edit.delete.forEach { glossary.delete(type, entryId, it) }
         edit.put.forEach { glossary.put(type, entryId, it) }
     }
@@ -177,14 +177,8 @@ data class OwnTranslation(
 /** A series' own source language, null to follow the global [global] one. */
 data class OwnLanguage(val code: String?, val global: String)
 
-/** A name as the edit sheet holds it: its spellings, those of them locked, and its uses (null for all). */
-data class NameDraft(
-    val target: String,
-    val kind: String,
-    val uses: Int?,
-    val sources: List<String>,
-    val locked: Set<String>,
-)
+/** A name as the edit sheet holds it: its spellings and those of them locked. */
+data class NameDraft(val target: String, val kind: String, val sources: List<String>, val locked: Set<String>)
 
 /** Names of one kind; a blank [kind] holds those with none. */
 data class NameGroup(val kind: String, val names: List<GlossaryName>)

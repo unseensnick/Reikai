@@ -157,7 +157,11 @@ fun GlossaryContent(
             else -> {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = onSearch,
+                    // A pick the new search hides would drop out of a merge unseen
+                    onValueChange = {
+                        picked = emptyList()
+                        onSearch(it)
+                    },
                     placeholder = { Text(stringResource(MR.strings.glossary_search)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -217,7 +221,7 @@ fun GlossaryContent(
         AlertDialog(
             onDismissRequest = { confirmingRetranslate = false },
             title = { Text(stringResource(MR.strings.action_retranslate_series)) },
-            text = { Text(stringResource(MR.strings.retranslate_novel_confirm)) },
+            text = { Text(stringResource(MR.strings.retranslate_series_confirm)) },
             dismissButton = {
                 TextButton(onClick = { confirmingRetranslate = false }) {
                     Text(stringResource(MR.strings.action_cancel))
@@ -385,7 +389,7 @@ private fun NameDialog(
         confirmButton = {
             TextButton(
                 enabled = target.isNotBlank() && all.isNotEmpty(),
-                onClick = { onSave(NameDraft(target, kind, initial.uses, all, locked)) },
+                onClick = { onSave(NameDraft(target, kind, all, locked)) },
             ) { Text(stringResource(MR.strings.action_save)) }
         },
     )
