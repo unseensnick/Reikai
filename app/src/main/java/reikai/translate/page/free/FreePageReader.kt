@@ -12,6 +12,9 @@ import reikai.translate.page.onPage
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 
+/** A page as the free reader read it: its [regions], untranslated, and where the detector found lettering. */
+class FreeRead(val regions: List<PageRegion>, val core: BooleanArray)
+
 /**
  * Reads a page's original lettering with the phone's own models, no key and no network: the detector finds the
  * lines, [TextBlocks] groups them into what is read as one, and manga-ocr reads each block's crops in order. A block
@@ -32,15 +35,22 @@ internal class FreePageReader(
         sessions.forEach(OrtSession::close)
     }
 
-    /** The page's regions, read one page at a time; a cancelled caller stops at the next crop. */
-    suspend fun read(page: Raster): List<PageRegion> {
+    /**
+     * The page's regions and the detector's [Detection.core], which the erase reads to find lettering; read one page
+     * at a time, and a cancelled caller stops at the next crop.
+     */
+    suspend fun read(page: Raster): FreeRead {
         val context = currentCoroutineContext()
         val w = page.width
         val h = page.height
         val gray = page.gray()
         return synchronized(lock) {
             check(!closed) { "The page models were closed" }
-            TextBlocks.of(gray, detector.lines(page), w, h).mapNotNull { block -> region(block, gray, w, h, context) }
+            val found = detector.detect(page)
+            val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block ->
+                region(block, gray, w, h, context)
+            }
+            FreeRead(regions, found.core)
         }
     }
 

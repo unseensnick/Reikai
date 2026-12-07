@@ -41,7 +41,24 @@ class PageModelInputTest {
             if (line || it == 14 * 16 + 14) 0.9f else 0f
         }
 
-        TextDetector.lines(prob, 16, 16, 32, 32) shouldBe listOf(Box(4, 4, 20, 12))
+        TextDetector.lines(TextDetector.core(prob, 16, 16, 32, 32), 32, 32) shouldBe listOf(Box(4, 4, 20, 12))
+    }
+
+    @ParameterizedTest(name = "{0} x {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "100 | 150 | 0-149",
+            "100 | 200 | 0-199",
+            "100 | 500 | 0-149, 125-274, 250-399, 350-499",
+        ],
+    )
+    fun `a page goes to the detector whole, a strip over two widths tall in overlapping page-sized tiles`(
+        width: Int,
+        height: Int,
+        expected: String,
+    ) {
+        TextDetector.tiles(width, height).joinToString { "${it.first}-${it.last}" } shouldBe expected
     }
 
     @Test

@@ -6,23 +6,43 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
-import reikai.translate.page.image.resample
 
-/** PaddleOCR's PP-OCRv5 text detector: a box around the core of each line of lettering on a page. */
+/** What the detector found on a page: the [core] of its lettering, pixel by pixel, and a box round each line of it. */
+class Detection(val core: BooleanArray, val lines: List<Box>)
+
+/** PaddleOCR's PP-OCRv5 text detector: where the lettering on a page is. */
 internal class TextDetector(private val session: OrtSession) {
 
-    fun lines(page: Raster): List<Box> {
+    /** The page's lettering; a tall strip is read in page-sized tiles, as the model shrinks a whole one too far. */
+    fun detect(page: Raster): Detection {
+        val core = BooleanArray(page.width * page.height)
+        for (rows in tiles(page.width, page.height)) {
+            val pixels = page.argb.copyOfRange(rows.first * page.width, (rows.last + 1) * page.width)
+            val tile = Raster(page.width, rows.last + 1 - rows.first, pixels)
+            val tileCore = coreOf(tile)
+            for (i in tileCore.indices) if (tileCore[i]) core[rows.first * page.width + i] = true
+        }
+        return Detection(core, lines(core, page.width, page.height))
+    }
+
+    private fun coreOf(page: Raster): BooleanArray {
         val (w, h) = inputSize(page.width, page.height)
         val (prob, shape) = Onnx.floats(input(page, w, h), 1, 3, h.toLong(), w.toLong()).use {
             session.firstOutput(mapOf("x" to it))
         }
-        return lines(prob, shape[3].toInt(), shape[2].toInt(), page.width, page.height)
+        return core(prob, shape[3].toInt(), shape[2].toInt(), page.width, page.height)
     }
 
     companion object {
         private const val MAX_SIDE = 1536
         private const val STEP = 32
         private const val THRESHOLD = 0.3f
+
+        // A strip this many widths tall goes in tiles of a page's shape, overlapping by a quarter width so a line a
+        // seam cuts is whole in one of them
+        private const val TALL = 2.0
+        private const val TILE = 1.5
+        private const val OVERLAP = 0.25
 
         // OpenCV's blue, green, red order, as PaddleOCR normalises it
         private val ORDER = intArrayOf(BLUE, GREEN, RED)
@@ -37,13 +57,24 @@ internal class TextDetector(private val session: OrtSession) {
         /** The page at [w] by [h] as three normalised planes, blue first. */
         fun input(page: Raster, w: Int, h: Int): FloatArray = normalisedPlanes(page, w, h, ORDER)
 
-        /** The lines in the model's [prob] map of [w] by [h], as boxes on a page of [width] by [height]. */
-        fun lines(prob: FloatArray, w: Int, h: Int, width: Int, height: Int): List<Box> {
-            val text = BooleanArray(prob.size) { prob[it] > THRESHOLD }
-            val core = MaskOps.resizeNearest(text, w, h, width, height)
-            return MaskOps.components(core, width, height, eight = true).parts
+        /** The model's [prob] map of [w] by [h] cut at its threshold and brought to a page of [width] by [height]. */
+        fun core(prob: FloatArray, w: Int, h: Int, width: Int, height: Int): BooleanArray =
+            MaskOps.resizeNearest(BooleanArray(prob.size) { prob[it] > THRESHOLD }, w, h, width, height)
+
+        /** A box round each line of [core], specks dropped. */
+        fun lines(core: BooleanArray, width: Int, height: Int): List<Box> =
+            MaskOps.components(core, width, height, eight = true).parts
                 .filter { it.pixels > TextBlocks.MIN_LINE_PIXELS }
                 .map { it.box }
+
+        /** The rows read at once: the whole page, or a tall strip's overlapping tiles, the last flush with its end. */
+        fun tiles(width: Int, height: Int): List<IntRange> {
+            if (height <= TALL * width) return listOf(0 until height)
+            val tile = (TILE * width).toInt()
+            val step = tile - (OVERLAP * width).toInt()
+            val starts = (0 until height - tile step step).toMutableList()
+            starts += height - tile
+            return starts.distinct().map { it until it + tile }
         }
     }
 }
