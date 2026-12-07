@@ -87,4 +87,11 @@ lines = {"width": PW, "height": PH, "dark": (dark * 255).ravel().tolist(), "edge
          "panel": panel.ravel().tolist(), "panelEdges": (cv2.Canny(panel, 50, 150) > 0).astype(int).ravel().tolist(),
          "segments": segs, "thick": thick.ravel().tolist()}
 json.dump(lines, open(os.path.join(OUT, "lines.json"), "w"), separators=(",", ":"))
+
+# A mask model's logits scaled to the page as the erase scales them: float bilinear, no rounding
+logits = np.random.default_rng(3).normal(0, 4, (12, 16)).astype(np.float32)
+resized = {"width": 16, "height": 12, "logits": np.round(logits, 5).ravel().tolist(),
+           "up": np.round(cv2.resize(np.round(logits, 5), (37, 29)), 4).ravel().tolist(),
+           "down": np.round(cv2.resize(np.round(logits, 5), (7, 5)), 4).ravel().tolist()}
+json.dump(resized, open(os.path.join(OUT, "resize.json"), "w"), separators=(",", ":"))
 print("segments", segs)

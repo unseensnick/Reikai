@@ -24,9 +24,8 @@ internal class TextDetector(private val session: OrtSession) {
         private const val STEP = 32
         private const val THRESHOLD = 0.3f
 
-        // ImageNet's mean and spread, applied to the channels in OpenCV's blue, green, red order as PaddleOCR does
-        private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
-        private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+        // OpenCV's blue, green, red order, as PaddleOCR normalises it
+        private val ORDER = intArrayOf(BLUE, GREEN, RED)
 
         /** The page's size shrunk to fit [MAX_SIDE], each side cut down to a multiple of [STEP], as the model needs. */
         fun inputSize(width: Int, height: Int): Pair<Int, Int> {
@@ -36,16 +35,7 @@ internal class TextDetector(private val session: OrtSession) {
         }
 
         /** The page at [w] by [h] as three normalised planes, blue first. */
-        fun input(page: Raster, w: Int, h: Int): FloatArray {
-            val out = FloatArray(3 * w * h)
-            for (c in 0..2) {
-                val shift = c * 8 // blue is the low byte of ARGB
-                val plane = IntArray(page.argb.size) { page.argb[it] shr shift and 0xFF }
-                val scaled = resample(plane, page.width, page.height, w, h, antialias = false)
-                for (i in scaled.indices) out[c * w * h + i] = (scaled[i] / 255f - MEAN[c]) / STD[c]
-            }
-            return out
-        }
+        fun input(page: Raster, w: Int, h: Int): FloatArray = normalisedPlanes(page, w, h, ORDER)
 
         /** The lines in the model's [prob] map of [w] by [h], as boxes on a page of [width] by [height]. */
         fun lines(prob: FloatArray, w: Int, h: Int, width: Int, height: Int): List<Box> {

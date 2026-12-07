@@ -21,9 +21,15 @@ internal object Onnx {
         OnnxTensor.createTensor(env, LongBuffer.wrap(values), shape)
 
     /** The run's first output, copied out with its shape, since the result's own buffer closes with it. */
-    fun OrtSession.firstOutput(inputs: Map<String, OnnxTensor>): Pair<FloatArray, LongArray> = run(inputs).use {
-        val tensor = it[0] as OnnxTensor
-        val buffer = tensor.floatBuffer
-        FloatArray(buffer.remaining()).also(buffer::get) to tensor.info.shape
-    }
+    fun OrtSession.firstOutput(inputs: Map<String, OnnxTensor>): Pair<FloatArray, LongArray> = outputs(inputs, 1)[0]
+
+    /** The run's first [count] outputs, each copied out with its shape. */
+    fun OrtSession.outputs(inputs: Map<String, OnnxTensor>, count: Int): List<Pair<FloatArray, LongArray>> =
+        run(inputs).use { result ->
+            List(count) {
+                val tensor = result[it] as OnnxTensor
+                val buffer = tensor.floatBuffer
+                FloatArray(buffer.remaining()).also(buffer::get) to tensor.info.shape
+            }
+        }
 }

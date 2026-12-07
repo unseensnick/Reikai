@@ -1,5 +1,8 @@
 package reikai.translate.page.model
 
+private const val MODELS_1 = "models-1"
+private const val MODELS_2 = "models-2"
+
 /** A file fetched and checked by [ModelDownloader]. */
 interface ModelFile {
     val fileName: String
@@ -17,6 +20,8 @@ enum class PageModel(
     override val fileName: String,
     override val bytes: Long,
     override val sha256: String,
+    /** The release the file belongs to; a changed file is a new release, never a file replaced in place. */
+    private val release: String = MODELS_1,
 ) : ModelFile {
     /** PaddleOCR's PP-OCRv5 mobile text detector (Apache-2.0): where the lettering is. */
     TEXT_DETECTOR(
@@ -45,14 +50,42 @@ enum class PageModel(
         24_072,
         "344fbb6b8bf18c57839e924e2c9365434697e0227fac00b88bb4899b78aa594d",
     ),
+
+    // SAM 2.1 tiny (Apache-2.0) as onnx-community compressed it, each model beside the weights file it names, so both
+    // keep the names they were published under
+
+    /** SAM's image encoder: a page embedded once for every bubble cut from it. */
+    SAM_ENCODER(
+        "vision_encoder_int8.onnx",
+        440_423,
+        "d848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f",
+        MODELS_2,
+    ),
+    SAM_ENCODER_WEIGHTS(
+        "vision_encoder_int8.onnx_data",
+        52_573_088,
+        "4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc",
+        MODELS_2,
+    ),
+
+    /** SAM's mask decoder: a bubble's shape from a box or a point on its paper. */
+    SAM_DECODER(
+        "prompt_encoder_mask_decoder_int8.onnx",
+        289_885,
+        "e53727dc441a3c8716dd4a606d5bbf920e33e7545d1a6ff843c9fb804c7d19b6",
+        MODELS_2,
+    ),
+    SAM_DECODER_WEIGHTS(
+        "prompt_encoder_mask_decoder_int8.onnx_data",
+        8_662_016,
+        "fdb3179a32388267a944a416c0f992c77a138b69a4bfd94f0bbf7089430d7489",
+        MODELS_2,
+    ),
     ;
 
-    override val url: String get() = "$REPOSITORY/releases/download/$RELEASE/$fileName"
+    override val url: String get() = "$REPOSITORY/releases/download/$release/$fileName"
 
     companion object {
         private const val REPOSITORY = "https://github.com/unseensnick/reikai-models"
-
-        /** The release these files belong to; a changed file is a new release, never a file replaced in place. */
-        const val RELEASE = "models-1"
     }
 }
