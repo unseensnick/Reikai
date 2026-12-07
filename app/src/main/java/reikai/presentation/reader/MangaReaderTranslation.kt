@@ -76,8 +76,11 @@ class MangaReaderTranslation(
         val read: suspend () -> ByteArray,
     )
 
-    /** The chapters [manga] has on hand now: one not yet followed is planned, and its pages watched once loaded. */
-    fun follow(manga: Manga, chapters: List<ReaderChapter>) {
+    /**
+     * The chapters on hand now: one not yet followed is planned under [mangaOf] it, its own member of a merged series,
+     * as the background queue plans it, and its pages watched once loaded.
+     */
+    fun follow(chapters: List<ReaderChapter>, mangaOf: (ReaderChapter) -> Manga) {
         val ids = chapters.map { it.chapter.id }.toSet()
         // A chapter out of reach is forgotten, so the worker skips its pages and its translations are let go
         val gone = watching.keys.filter { it !in ids }.toSet()
@@ -90,7 +93,7 @@ class MangaReaderTranslation(
         for (chapter in chapters) {
             val id = chapter.chapter.id
             if (id in watching) continue
-            watching[id] = scope.launch { watch(manga, chapter) }
+            watching[id] = scope.launch { watch(mangaOf(chapter), chapter) }
         }
     }
 

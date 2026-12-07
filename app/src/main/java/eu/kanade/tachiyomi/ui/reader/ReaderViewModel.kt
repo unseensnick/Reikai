@@ -267,7 +267,9 @@ class ReaderViewModel(
         if (!translationPreferences.enabled().get()) return
         val manga = now.manga ?: return
         val chapters = now.viewerChapters ?: return
-        pageTranslation.follow(manga, listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter))
+        val on = listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter)
+        // Each chapter under its own member, whose settings and stored pages are its own; the switch is the group's
+        pageTranslation.follow(on) { mangaForChapterId(it.chapter.mangaId).copy(viewerFlags = manga.viewerFlags) }
     }
 
     init {

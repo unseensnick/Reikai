@@ -69,7 +69,7 @@ class MangaReaderTranslationTest {
         val arrived = mutableListOf<PageId>()
         scope.launch { translation.arrived.collect { arrived += it } }
 
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
         val shown = translation.image(chapter.pages!!.single())?.toList()
         translation.reset()
@@ -86,7 +86,7 @@ class MangaReaderTranslationTest {
         val translation = MangaReaderTranslation(scope, translator(emptyMap()), StandardTestDispatcher(testScheduler))
         val chapter = chapter(pages = 3)
 
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
         val shown = chapter.pages!!.map { page -> translation.image(page)?.toList() }
@@ -101,7 +101,7 @@ class MangaReaderTranslationTest {
         val translator = translator(emptyMap(), modelsReady = false)
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
 
-        translation.follow(Manga.create(), listOf(chapter(pages = 1)))
+        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
         advanceUntilIdle()
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
@@ -125,11 +125,11 @@ class MangaReaderTranslationTest {
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
         val chapter = chapter(pages = 2)
 
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
         val before = translation.statusOf(7).first() to chapter.pages!!.map { translation.image(it) != null }
         translation.ask(7)
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
         before shouldBe (TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED) to listOf(true, false))
@@ -146,12 +146,35 @@ class MangaReaderTranslationTest {
         // Online pages load only as the reader nears them, so this one is still queued
         val chapter = chapter(pages = 1).apply { pages!!.single().status = Page.State.Queue }
 
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
         scope.cancel()
     }
+
+    @Test
+    fun `each chapter of a merged series is planned under its own member, as the queue plans it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val planned = mutableListOf<Long>()
+        val translator = translator(emptyMap()).apply {
+            coEvery { plan(any(), any()) } answers {
+                planned += firstArg<Manga>().id
+                MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+            }
+        }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+        val chapters = listOf(memberChapter(id = 7, mangaId = 1), memberChapter(id = 8, mangaId = 2))
+
+        translation.follow(chapters) { Manga.create().copy(id = it.chapter.mangaId) }
+        advanceUntilIdle()
+
+        planned.sorted() shouldBe listOf(1L, 2L)
+        scope.cancel()
+    }
+
+    private fun memberChapter(id: Long, mangaId: Long) =
+        ReaderChapter(Chapter.create().copy(id = id, mangaId = mangaId))
 
     @Test
     fun `a batch the engine fails shows the chapter failed, with its reason, and no longer counted`() = runTest {
@@ -162,7 +185,7 @@ class MangaReaderTranslationTest {
         }
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
 
-        translation.follow(Manga.create(), listOf(chapter(pages = 2)))
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
         advanceUntilIdle()
 
         translation.statusOf(7).first() shouldBe
@@ -187,7 +210,7 @@ class MangaReaderTranslationTest {
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
         val chapter = chapter(pages = 1)
 
-        translation.follow(Manga.create(), listOf(chapter))
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
         translation.reset()
         gate.complete(Unit)
