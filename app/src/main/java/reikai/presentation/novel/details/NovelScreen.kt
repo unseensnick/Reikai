@@ -72,8 +72,7 @@ import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
-import reikai.presentation.translate.DeleteTranslationsDialog
-import reikai.presentation.translate.TranslateAskDialog
+import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.translatesDetails
 import reikai.presentation.translate.translationIsOn
 
@@ -223,6 +222,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             if (from >= 1 && run == null) return@NovelDetailsDialogs
             exportEpub(pictures, run, mode, epubFileName(s.novel.title))
         }
+        ChapterTranslationDialogs(viewModel.translationVerbs)
     }
 }
 
@@ -268,17 +268,6 @@ private fun NovelDetailsDialogs(
 ) {
     val navigator = LocalNavigator.current
     when (val dialog = state.dialog) {
-        is NovelDetailsDialog.TranslateChapters -> TranslateAskDialog(
-            count = dialog.chapters.size,
-            engine = dialog.engine,
-            onConfirm = { viewModel.translateChapters(dialog.chapters, dialog.again) },
-            onDismissRequest = viewModel::dismissDialog,
-        )
-        is NovelDetailsDialog.DeleteTranslations -> DeleteTranslationsDialog(
-            count = dialog.chapters.size,
-            onConfirm = { viewModel.deleteTranslations(dialog.chapters) },
-            onDismissRequest = viewModel::dismissDialog,
-        )
         is NovelDetailsDialog.ChangeCategory -> ChangeCategoryDialog(
             initialSelection = dialog.initialSelection,
             onDismissRequest = viewModel::dismissDialog,

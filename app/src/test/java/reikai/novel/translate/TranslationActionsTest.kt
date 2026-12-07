@@ -1,5 +1,6 @@
 package reikai.novel.translate
 
+import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -18,8 +19,14 @@ import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationSwitch
 import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.TranslationEngine
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.page.translatedChapter
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
 
 /** What the details page's and the library's translation actions do with the chapters a user picked. */
@@ -53,7 +60,20 @@ class TranslationActionsTest {
             override fun selected() = engine
         },
         groupChapters = groupChapters,
+        mangas = mockk {
+            coEvery { getMangaByIds(any()) } answers
+                { listOf(mangaOff, mangaOn).filter { it.id in firstArg<List<Long>>() } }
+        },
+        setMangaFlags = setMangaFlags,
+        preferences = TranslationPreferences(EmittingPreferenceStore()),
     )
+
+    private val mangaOff = Manga.create().copy(id = 1, viewerFlags = TranslationSwitch.flagOf(false), title = "Off")
+    private val mangaOn = Manga.create().copy(id = 2, viewerFlags = TranslationSwitch.flagOf(true), title = "On")
+    private val setMangaFlags = mockk<SetMangaViewerFlags>(relaxed = true)
+
+    private fun mangaChapter(id: Long, mangaId: Long) =
+        Chapter.create().copy(id = id, mangaId = mangaId, url = "/m$id", name = "Chapter $id", sourceOrder = id)
 
     private fun chapter(id: Long, novelId: Long) = NovelChapter(
         id = id, novelId = novelId, url = "/c$id", name = "Chapter $id", read = false, bookmark = false,
@@ -110,5 +130,28 @@ class TranslationActionsTest {
         val _ = actions().delete(picked)
 
         coVerify { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10L))) }
+    }
+
+    @Test
+    fun `translating manga shown as its original turns its own switch on, and queues each series' chapters`() =
+        runTest {
+            val _ = actions().translateManga(listOf(mangaChapter(10, 1), mangaChapter(20, 2)))
+
+            coVerify(exactly = 1) { setMangaFlags.awaitSetTranslation(any(), true) }
+            coVerify { setMangaFlags.awaitSetTranslation(1, true) }
+            coVerify { queue.enqueue(EntryId.Manga(1), listOf(10L to 10L)) }
+            coVerify { queue.enqueue(EntryId.Manga(2), listOf(20L to 20L)) }
+        }
+
+    @Test
+    fun `translating manga again deletes its pages where they are kept before the chapter is queued`() = runTest {
+        val picked = mangaChapter(10, 2)
+
+        val _ = actions().retranslateManga(listOf(picked))
+
+        coVerifyOrder {
+            service.forgetTranslated(listOf(translatedChapter(mangaOn, picked)))
+            queue.enqueue(EntryId.Manga(2), listOf(10L to 10L))
+        }
     }
 }

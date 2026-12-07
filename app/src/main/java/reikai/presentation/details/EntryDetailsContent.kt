@@ -121,7 +121,7 @@ data class EntryDetailsNavigation(
     val onOpenFolder: (() -> Unit)? = null,
     /** Whether an engine is set up, which offers the title and description translated. */
     val translatesDetails: Boolean = false,
-    /** Translating the chapters; novel-only, since a manga chapter is images. */
+    /** Translating the chapters, null while translation is off. */
     val chapterTranslation: DetailsChapterTranslation? = null,
 )
 

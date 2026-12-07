@@ -90,13 +90,17 @@ fun translatesDetails(): Boolean {
 
 /**
  * Whether translation is switched on at all: while off a details page offers no translation action, not even
- * deleting saved translations. Read off the main thread; false until known.
+ * deleting saved translations. [mangaPages] asks for Translate manga pages too, which fetches the page models a
+ * manga chapter's translation needs. Read off the main thread; false until known.
  */
 @Composable
-fun translationIsOn(): Boolean {
+fun translationIsOn(mangaPages: Boolean = false): Boolean {
     val context = LocalContext.current
     val preferences = remember { context.appGraph.translationPreferences }
-    return produceState(false) { value = withIOContext { preferences.enabled().get() } }.value
+    return produceState(false) {
+        value =
+            withIOContext { preferences.enabled().get() && (!mangaPages || preferences.translateMangaPages().get()) }
+    }.value
 }
 
 /** The page's title and description in your language, selectable to copy; the page itself is left as it is. */

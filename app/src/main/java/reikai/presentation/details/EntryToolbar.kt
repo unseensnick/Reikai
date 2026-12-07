@@ -53,7 +53,7 @@ fun EntryToolbar(
     onClickGlossary: (() -> Unit)? = null,
     // The title and description translated, non-null only while an engine is set up.
     onClickTranslateDetails: (() -> Unit)? = null,
-    // Translate downloaded, and in action mode the selected chapters' translation; novel-only.
+    // Translate downloaded, and in action mode the selected chapters' translation.
     chapterTranslation: DetailsChapterTranslation? = null,
     onClickShare: (() -> Unit)?,
     onClickManageSources: (() -> Unit)?,

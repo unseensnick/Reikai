@@ -166,6 +166,7 @@ internal fun mangaDetailsModel(
         chapterSettings = MangaChapterSettings(mangas),
         sourceContacts = sourceContacts,
         localSeriesRelink = localSeriesRelink,
+        translationActions = mockk(relaxed = true),
     )
 }
 

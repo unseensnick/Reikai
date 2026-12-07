@@ -3,6 +3,7 @@ package reikai.novel.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
@@ -12,8 +13,13 @@ import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
+import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.translate.engine.EngineSelection
+import reikai.translate.page.translatedChapter
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.repository.MangaRepository
 
 /**
  * What the details page and the library do with chapters a user picked: queue them, translate them again, or delete
@@ -31,6 +37,9 @@ class TranslationActions(
     private val downloads: NovelDownloadCache,
     private val engines: EngineSelection,
     private val groupChapters: GetNextNovelChapter,
+    private val mangas: MangaRepository,
+    private val setMangaFlags: SetMangaViewerFlags,
+    private val preferences: TranslationPreferences,
 ) {
     /** The engine picked now when it bills for what it translates, which the actions warn about; null otherwise. */
     val billingEngine: String? get() = engines.selected()?.takeIf { it.chargesPerUse }?.name
@@ -87,6 +96,41 @@ class TranslationActions(
     suspend fun delete(picked: List<NovelChapter>): Boolean {
         queue.dequeue(picked.map { ChapterKey(StoredType.NOVELS, it.id) })
         return service.forget(picked)
+    }
+
+    /**
+     * Queues [picked] manga chapters, first turning on page translation for every series in [mangaIds] that would not
+     * translate. The queue translates a downloaded chapter only, since it reads the pages from the download.
+     */
+    suspend fun translateManga(picked: List<Chapter>, mangaIds: Collection<Long> = picked.map { it.mangaId }): Int {
+        if (picked.isEmpty()) return 0
+        val default = preferences.translateMangaPages().get()
+        mangas.getMangaByIds(mangaIds.distinct())
+            .filter { !TranslationSwitch.translates(it.viewerFlags, default) }
+            .forEach { setMangaFlags.awaitSetTranslation(it.id, true) }
+        return picked.groupBy { it.mangaId }.entries.sumOf { (mangaId, own) ->
+            queue.enqueue(EntryId.Manga(mangaId), own.map { it.id to it.sourceOrder })
+        }
+    }
+
+    /** Deletes [picked]'s translated pages and queues them again. */
+    suspend fun retranslateManga(picked: List<Chapter>, mangaIds: Collection<Long> = picked.map { it.mangaId }): Int {
+        val _ = forgetManga(picked)
+        return translateManga(picked, mangaIds)
+    }
+
+    /** Deletes [picked]'s translated pages, taking them off the queue too; false when a file could not be deleted. */
+    suspend fun deleteManga(picked: List<Chapter>): Boolean {
+        queue.dequeue(picked.map { ChapterKey(StoredType.MANGA, it.id) })
+        return forgetManga(picked)
+    }
+
+    private suspend fun forgetManga(picked: List<Chapter>): Boolean {
+        if (picked.isEmpty()) return true
+        val owners = mangas.getMangaByIds(picked.map { it.mangaId }.distinct()).associateBy { it.id }
+        return service.forgetTranslated(
+            picked.mapNotNull { chapter -> owners[chapter.mangaId]?.let { translatedChapter(it, chapter) } },
+        )
     }
 
     /** Deletes every translation [novelIds]' chapters have. */

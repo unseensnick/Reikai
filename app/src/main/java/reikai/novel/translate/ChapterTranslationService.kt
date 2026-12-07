@@ -111,20 +111,26 @@ class ChapterTranslationService(
      */
     suspend fun forget(chapters: List<NovelChapter>): Boolean {
         if (chapters.isEmpty()) return true
-        val byNovel = chapters.groupBy { it.novelId }
-        byNovel.forEach { (novelId, own) ->
-            settings.renewChapterEpochs(StoredType.NOVELS, novelId, own.map { it.url })
-        }
-        // Only now: a job begun before the new epoch would pay on and write the old one's answers back
-        translator.stop(chapters.map { ChapterKey(StoredType.NOVELS, it.id) })
-        // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
-        byNovel.keys.forEach { seriesChanged.tryEmit(EntryId.Novel(it)) }
-        val owners = novels.getByIds(byNovel.keys.toList()).associateBy { it.id }
-        return storage.delete(
+        val owners = novels.getByIds(chapters.map { it.novelId }.distinct()).associateBy { it.id }
+        return forgetTranslated(
             chapters.mapNotNull { chapter ->
                 owners[chapter.novelId]?.let { translated(it, chapter) }
             },
         )
+    }
+
+    /** [forget] for chapters of either type, by where their translations are kept. */
+    suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
+        if (chapters.isEmpty()) return true
+        val bySeries = chapters.groupBy { it.series }
+        bySeries.forEach { (series, own) ->
+            settings.renewChapterEpochs(series.storedType, series.rawId, own.map { it.chapterUrl })
+        }
+        // Only now: a job begun before the new epoch would pay on and write the old one's answers back
+        translator.stop(chapters.map { it.key })
+        // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
+        bySeries.keys.forEach { seriesChanged.tryEmit(it) }
+        return storage.delete(chapters)
     }
 
     /** [series]' own prompt, null for the global one. */

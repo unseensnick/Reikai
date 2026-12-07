@@ -86,8 +86,7 @@ class MangaPageTranslator(
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
-        val translated =
-            TranslatedChapter(series, chapter.id, manga.source.toString(), manga.title, chapter.name, chapter.url)
+        val translated = translatedChapter(manga, chapter)
         val own = seriesSettings.of(series)
         val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
         val spec =
@@ -199,3 +198,14 @@ class MangaPageTranslator(
         private val NOTHING = ByteArray(0)
     }
 }
+
+/** Where [chapter]'s translated pages are kept and which job is theirs. */
+fun translatedChapter(manga: Manga, chapter: Chapter) =
+    TranslatedChapter(
+        EntryId.Manga(manga.id),
+        chapter.id,
+        manga.source.toString(),
+        manga.title,
+        chapter.name,
+        chapter.url,
+    )

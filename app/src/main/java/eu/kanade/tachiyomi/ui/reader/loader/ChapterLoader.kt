@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
-import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
@@ -9,12 +8,9 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CoroutineScope
-import mihon.core.archive.archiveReader
-import mihon.core.archive.epubReader
 import mihon.data.cache.ChapterCache
+import reikai.data.local.pageLoader
 import reikai.presentation.reader.ReaderResume
-import reikai.source.local.isLocalVolumeExtras
-import reikai.source.local.volumeExtras
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -22,7 +18,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.source.local.LocalSource
-import tachiyomi.source.local.io.Format
 
 /**
  * Loader used to retrieve the [PageLoader] for a given chapter.
@@ -108,18 +103,8 @@ class ChapterLoader(
                 downloadManager,
                 downloadProvider,
             )
-            source is LocalSource -> source.getFormat(chapter.chapter.toSChapter()).let { format ->
-                when (format) {
-                    // RK: an Extras chapter, addressed by its volume folder, opens that folder without its cover
-                    is Format.Directory -> if (isLocalVolumeExtras(chapter.chapter.url)) {
-                        DirectoryPageLoader(format.file, pages = ::volumeExtras)
-                    } else {
-                        DirectoryPageLoader(format.file)
-                    }
-                    is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
-                    is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
-                }
-            }
+            // RK: shared with the background translation queue (LocalPageLoader)
+            source is LocalSource -> source.pageLoader(context, chapter.chapter)
             // RK: readerPreferences for the user-set count of pages that load ahead off Wi-Fi
             source is HttpSource -> HttpPageLoader(
                 chapter,

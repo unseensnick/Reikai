@@ -44,6 +44,7 @@ import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
 import reikai.presentation.details.DETAILS_ADAPTER_KEY // RK
+import reikai.presentation.details.DetailsChapterTranslation
 import reikai.presentation.details.DetailsViewedSource
 import reikai.presentation.details.EntryDetailsContent
 import reikai.presentation.details.EntryDetailsDialog
@@ -66,7 +67,9 @@ import reikai.presentation.manga.EhRemoveFavoriteDialog
 import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.recommendation.browse.RelatedMangasBrowseRoute
 import reikai.presentation.recommendation.relatedDestination
+import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.translatesDetails // RK
+import reikai.presentation.translate.translationIsOn
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -139,6 +142,8 @@ fun MangaScreen(
     }
 
     // RK --> the shared details body, over the adapter built above
+    val hasEngine = translatesDetails()
+    val translatesPages = translationIsOn(mangaPages = true)
     // RK: tint the details screen from the cover color
     TachiyomiTheme(seedColor = successState.seedColor.takeIf { viewModel.themeCoverBased }) {
         EntryDetailsContent(
@@ -191,7 +196,14 @@ fun MangaScreen(
                 },
                 onMorePreviews = { navigator.push(PagePreviewRoute(successState.manga.id)) },
                 onOpenFolder = { scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) } },
-                translatesDetails = translatesDetails(), // RK
+                translatesDetails = hasEngine, // RK
+                // Translate downloaded and the selected chapters' translation, as novels have
+                chapterTranslation = DetailsChapterTranslation(
+                    translates = hasEngine,
+                    translateDownloaded = viewModel::translateDownloaded,
+                    translateSelected = viewModel::translateSelected,
+                    deleteSelected = viewModel::deleteSelectedTranslations,
+                ).takeIf { translatesPages },
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
                 onOpenSourceSettings = successState.shownSource
@@ -226,6 +238,7 @@ fun MangaScreen(
             adapter,
             onDismissRequest,
         )
+        ChapterTranslationDialogs(viewModel.translationVerbs) // RK
         when (val dialog = successState.dialog) {
             // RK --> shared duplicate and migrate dialogs; a category pick can also join a merge group
             is MangaViewModel.Dialog.ChangeCategory -> {

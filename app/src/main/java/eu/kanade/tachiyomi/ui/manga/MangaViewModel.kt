@@ -155,6 +155,7 @@ import reikai.domain.track.autobind.AutoBindTrackers
 import reikai.domain.track.autobind.TrackingButtonState
 import reikai.domain.track.autobind.offerTrackers
 import reikai.domain.track.autobind.trackingButtonState
+import reikai.novel.translate.TranslationActions
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.DuplicatePrompt
 import reikai.presentation.browse.MangaLibraryAdder
@@ -188,6 +189,7 @@ import reikai.presentation.details.webPageIn
 import reikai.presentation.library.sourceKeyQuery
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
+import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -293,6 +295,7 @@ class MangaViewModel(
     private val chapterSettings: MangaChapterSettings,
     private val sourceContacts: SourceContacts,
     private val localSeriesRelink: LocalSeriesRelink,
+    private val translationActions: TranslationActions,
     // RK <--
 ) : ViewModel() {
 
@@ -1808,6 +1811,41 @@ class MangaViewModel(
 
     /** The selected rows, for the shared details adapter's verbs. */
     fun selectedChapterRows(): List<ChapterList.Item> = successState?.selectedRows().orEmpty()
+
+    /** Translate, Translate again and Delete translation for picked chapters; a merged series shares the switch. */
+    val translationVerbs = ChapterTranslationVerbs<Chapter>(
+        translationActions,
+        viewModelScope,
+        appScope,
+        snackbarHostState,
+        context,
+        { toggleAllSelection(false) },
+        queue = { chapters, again ->
+            val members = mergeGroup.relatedIds.asList()
+            if (again) {
+                translationActions.retranslateManga(chapters, members)
+            } else {
+                translationActions.translateManga(chapters, members)
+            }
+        },
+        forget = translationActions::deleteManga,
+    )
+
+    // Only a downloaded chapter is queued: the queue reads a manga chapter's pages from its download
+    fun translateDownloaded() {
+        translationVerbs.translate(
+            successState?.chapters.orEmpty().filter {
+                it.isDownloaded
+            }.map { it.chapter },
+            false,
+        )
+    }
+
+    fun translateSelected(again: Boolean) {
+        translationVerbs.translate(selectedChapterRows().filter { it.isDownloaded }.map { it.chapter }, again)
+    }
+
+    fun deleteSelectedTranslations() = translationVerbs.delete(selectedChapterRows().map { it.chapter })
     // RK <--
 
     // Chapters list - end

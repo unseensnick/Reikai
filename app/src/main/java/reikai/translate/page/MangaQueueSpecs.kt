@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import reikai.data.local.pageLoader
 import reikai.novel.translate.QueuePlan
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationStatus
@@ -15,6 +16,7 @@ import reikai.novel.translate.TranslationTask
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.LocalSource
 
 /** A manga chapter in the background queue: its downloaded pages, translated by [MangaPageTranslator]. */
 @Inject
@@ -52,19 +54,21 @@ class MangaQueueSpecs(
         val chapter = chapters.getChapterById(chapterId) ?: return true
         val manga = mangas.getMangaById(chapter.mangaId)
         val source = sources.getOrStub(manga.source)
-        // Only a downloaded chapter is translated in the background; one that is not is read in the reader
-        if (!downloadManager.isChapterDownloaded(
-                chapter.name,
-                chapter.scanlator,
-                chapter.url,
-                manga.title,
-                manga.source,
-            )
-        ) {
-            return true
+        // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
+        // the reader
+        val downloaded = downloadManager.isChapterDownloaded(
+            chapter.name,
+            chapter.scanlator,
+            chapter.url,
+            manga.title,
+            manga.source,
+        )
+        val loader = when {
+            downloaded ->
+                DownloadPageLoader(context, ReaderChapter(chapter), manga, source, downloadManager, downloadProvider)
+            source is LocalSource -> source.pageLoader(context, chapter)
+            else -> return true
         }
-        val loader =
-            DownloadPageLoader(context, ReaderChapter(chapter), manga, source, downloadManager, downloadProvider)
         try {
             val pages = loader.getPages().map { page ->
                 page.index to suspend {
