@@ -1,5 +1,7 @@
 package reikai.translate.page.image
 
+import kotlin.math.floor
+
 /** A page's pixels as 0xAARRGGBB, row by row, kept apart from Android's bitmap so the page rules run on the JVM. */
 class Raster(val width: Int, val height: Int, val argb: IntArray) {
     init {
@@ -142,10 +144,14 @@ object MaskOps {
     }
 
     /** [mask] scaled to [toWidth] by [toHeight] by nearest pixel, as OpenCV's INTER_NEAREST picks it. */
-    fun resizeNearest(mask: BooleanArray, width: Int, height: Int, toWidth: Int, toHeight: Int): BooleanArray =
-        BooleanArray(toWidth * toHeight) {
-            val x = (it % toWidth) * width / toWidth
-            val y = (it / toWidth) * height / toHeight
+    fun resizeNearest(mask: BooleanArray, width: Int, height: Int, toWidth: Int, toHeight: Int): BooleanArray {
+        // Through the inverse of the scale in doubles, as OpenCV steps: an exact integer ratio picks another pixel
+        val stepX = 1.0 / (toWidth.toDouble() / width)
+        val stepY = 1.0 / (toHeight.toDouble() / height)
+        return BooleanArray(toWidth * toHeight) {
+            val x = minOf(floor((it % toWidth) * stepX).toInt(), width - 1)
+            val y = minOf(floor((it / toWidth) * stepY).toInt(), height - 1)
             mask[y * width + x]
         }
+    }
 }

@@ -95,3 +95,41 @@ resized = {"width": 16, "height": 12, "logits": np.round(logits, 5).ravel().toli
            "down": np.round(cv2.resize(np.round(logits, 5), (7, 5)), 4).ravel().tolist()}
 json.dump(resized, open(os.path.join(OUT, "resize.json"), "w"), separators=(",", ":"))
 print("segments", segs)
+
+# The fill's operations: a float Gaussian blur, classic (Telea) inpainting of a colour page, and the colour resizes
+# LaMa's patches go through. Cubic is taken with Intel's IPP off, as OpenCV's own code computes it.
+rng = np.random.default_rng(4)
+FW, FH = 120, 100
+yy, xx = np.mgrid[0:FH, 0:FW]
+colour = np.stack([(xx * 2 + yy) % 256, (yy * 2 + 40) % 256, 200 - xx], -1).astype(np.uint8)
+colour = cv2.add(colour, rng.integers(0, 30, (FH, FW, 3)).astype(np.uint8))
+cv2.line(colour, (0, 30), (119, 60), (20, 20, 20), 2)
+cv2.circle(colour, (60, 55), 25, (10, 10, 10), 3)
+hole = np.zeros((FH, FW), np.uint8)
+cv2.circle(hole, (60, 55), 22, 1, 2)                          # a thin strip inside an outline
+cv2.rectangle(hole, (10, 70), (30, 90), 1, -1)                # a block
+hole[1:4, 100:119] = 1                                        # a strip on the page's edge
+hole[50:52, 0:3] = 1
+planes = rng.random((FH, FW)).astype(np.float32) * 255
+small = lambda a: a[:72, :88]
+cv2.ipp.setUseIPP(False)
+fill = {
+    "width": FW, "height": FH, "colour": colour.ravel().tolist(), "hole": hole.ravel().tolist(),
+    "telea": cv2.inpaint(colour, hole * 255, 3, cv2.INPAINT_TELEA).ravel().tolist(),
+    "plane": np.round(planes, 3).ravel().tolist(),
+    "blur25": np.round(cv2.GaussianBlur(np.round(planes, 3), (0, 0), 25), 3).ravel().tolist(),
+    "blur4": np.round(cv2.GaussianBlur(np.round(planes, 3), (0, 0), 4), 3).ravel().tolist(),
+    "resizes": [
+        {"from": [w, h], "to": [tw, th], "how": how,
+         "out": cv2.resize(np.ascontiguousarray(colour[:h, :w]), (tw, th), interpolation=it).ravel().tolist()}
+        for (w, h, tw, th, how, it) in [
+            (88, 72, 48, 40, "area", cv2.INTER_AREA), (80, 80, 40, 40, "area", cv2.INTER_AREA),
+            (75, 63, 40, 32, "area", cv2.INTER_AREA), (66, 54, 22, 18, "area", cv2.INTER_AREA),
+            (40, 32, 75, 63, "cubic", cv2.INTER_CUBIC), (48, 40, 88, 72, "cubic", cv2.INTER_CUBIC),
+            (75, 63, 40, 32, "nearest", cv2.INTER_NEAREST), (88, 72, 48, 40, "nearest", cv2.INTER_NEAREST),
+            (37, 29, 101, 77, "nearest", cv2.INTER_NEAREST), (22, 21, 18, 27, "nearest", cv2.INTER_NEAREST),
+        ]
+    ],
+}
+cv2.ipp.setUseIPP(True)
+json.dump(fill, open(os.path.join(OUT, "fill.json"), "w"), separators=(",", ":"))
