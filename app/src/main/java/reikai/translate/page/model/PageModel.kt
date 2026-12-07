@@ -2,6 +2,7 @@ package reikai.translate.page.model
 
 private const val MODELS_1 = "models-1"
 private const val MODELS_2 = "models-2"
+private const val MODELS_3 = "models-3"
 
 /** A file fetched and checked by [ModelDownloader]. */
 interface ModelFile {
@@ -80,6 +81,14 @@ enum class PageModel(
         8_662_016,
         "fdb3179a32388267a944a416c0f992c77a138b69a4bfd94f0bbf7089430d7489",
         MODELS_2,
+    ),
+
+    /** LaMa as dreMaz tuned it on manga and anime (MIT, from Big LaMa, Apache-2.0): the art behind erased lettering. */
+    LAMA(
+        "lama_manga.onnx",
+        208_244_411,
+        "d88053fe8a1b412f67af091dd84bfd02dd7a0750d153f5d9aad55a84662472d5",
+        MODELS_3,
     ),
     ;
 

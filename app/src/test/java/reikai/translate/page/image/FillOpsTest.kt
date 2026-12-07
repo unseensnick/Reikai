@@ -50,6 +50,21 @@ class FillOpsTest {
         differ shouldBe 0
     }
 
+    @Test
+    fun `a page's grey levels are OpenCV's`() {
+        val raster = Raster(
+            width,
+            height,
+            IntArray(width * height) {
+                0xFF shl 24 or (plane(2)[it] shl 16) or
+                    (plane(1)[it] shl 8) or
+                    plane(0)[it]
+            },
+        )
+
+        raster.gray().toList() shouldBe ints("gray")
+    }
+
     @ParameterizedTest(name = "sigma {0}")
     @CsvSource("25, blur25", "4, blur4")
     fun `the Gaussian blur matches OpenCV's to float rounding`(sigma: Double, key: String) {

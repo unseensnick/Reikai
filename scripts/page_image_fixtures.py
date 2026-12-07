@@ -116,6 +116,7 @@ cv2.ipp.setUseIPP(False)
 fill = {
     "width": FW, "height": FH, "colour": colour.ravel().tolist(), "hole": hole.ravel().tolist(),
     "telea": cv2.inpaint(colour, hole * 255, 3, cv2.INPAINT_TELEA).ravel().tolist(),
+    "gray": cv2.cvtColor(colour, cv2.COLOR_BGR2GRAY).ravel().tolist(),
     "plane": np.round(planes, 3).ravel().tolist(),
     "blur25": np.round(cv2.GaussianBlur(np.round(planes, 3), (0, 0), 25), 3).ravel().tolist(),
     "blur4": np.round(cv2.GaussianBlur(np.round(planes, 3), (0, 0), 4), 3).ravel().tolist(),
