@@ -42,8 +42,8 @@ enum class PageModel(
     /** manga-ocr's tokens, by id, which turn the decoder's ids back into text. */
     MANGA_OCR_VOCAB(
         "mangaocr_vocab.txt",
-        30_216,
-        "5cb5c5586d98a2f331d9f8828e4586479b0611bfba5d8c3b6dadffc84d6a36a3",
+        24_072,
+        "344fbb6b8bf18c57839e924e2c9365434697e0227fac00b88bb4899b78aa594d",
     ),
     ;
 
