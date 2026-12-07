@@ -423,6 +423,7 @@ private fun NameDialog(
                 )
                 listOf(
                     GlossaryUses.SWAP to MR.strings.glossary_use_swap,
+                    GlossaryUses.KEEP to MR.strings.glossary_use_keep,
                     GlossaryUses.SHOWN to MR.strings.glossary_use_shown,
                 ).forEach { (use, label) ->
                     LabeledCheckbox(

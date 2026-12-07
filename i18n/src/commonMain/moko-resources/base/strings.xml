@@ -2441,6 +2441,7 @@
     <string name="glossary_add_spelling">Add a spelling</string>
     <string name="glossary_uses">Use this name</string>
     <string name="glossary_use_swap">Before translating</string>
+    <string name="glossary_use_keep">When improving the text</string>
     <string name="glossary_use_shown">In text already in your language</string>
     <string name="glossary_import">Import names</string>
     <string name="glossary_import_hint">One name a line: Leon = Reon, 레온</string>

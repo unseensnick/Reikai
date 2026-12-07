@@ -392,7 +392,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Settings -> Translation -> Translate from sets the language novels, and manga and novel titles and descriptions, are translated from, and a manga's or novel's Translation page (details ⋮ -> Translation) can set its own.** Detect, the default, reads it from the source as before.
 - **Settings -> Translation -> Show original with translation puts each original paragraph, smaller, above its translation in the novel reader.** The reader's Translation tab has it too, and read aloud speaks only the translation.
 - **A manga's or novel's Translation page (details ⋮ -> Translation) keeps a names list, so each name is spelled one way in every chapter.** A name lists every spelling it matches, two long-pressed names merge, the list imports and copies as text, and AI engines add the names they meet.
-- **A novel already in your language, and a newly cleaned scanlation page, show the series' names spelled your way.** Each name's edit sheet sets whether it applies there, before translating, or both.
+- **A novel already in your language, and a newly cleaned scanlation page, show the series' names spelled your way.** Each name's edit sheet sets where it applies: before translating, when improving the text, and in text already in your language.
 - **AI engines translate with saved prompts.**
 - **Spell as in the novel reader's text menu adds the selected words to one of the series' names.**
 - **Names an AI engine learned that look like one of yours are offered as merges on the Translation page, for manga and novels.** Keep apart stops the offer.
