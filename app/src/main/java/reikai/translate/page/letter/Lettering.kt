@@ -2,6 +2,7 @@ package reikai.translate.page.letter
 
 import reikai.translate.page.erase.Letter
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.ShapeOps
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -25,11 +26,15 @@ data class LetterLine(val text: String, val mid: Double, val top: Double, val si
  */
 class Lettering(private val measure: Measure) {
 
-    /** The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks. */
-    fun lay(letters: List<Letter>, labels: IntArray, width: Int, height: Int): Laid {
+    /**
+     * The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks, [gray] the filled page's
+     * grey levels, which show where open paper runs on past a bubble's shape.
+     */
+    fun lay(letters: List<Letter>, labels: IntArray, gray: IntArray, width: Int, height: Int): Laid {
+        val page = Page(labels, gray, width, height)
         // A blank answer has nothing to letter, and as a plan it would pull a matching plate's size down to the floor
         val plans = letters.indices.mapNotNull { i ->
-            if (runs(letters[i].lettering).isEmpty()) null else plan(i, letters, labels, width, height)
+            if (runs(letters[i].lettering).isEmpty()) null else plan(i, letters, page)
         }
         val shared = plans.map { p -> plans.filter { it === p || alike(p.letter, it.letter) }.minOf { it.fit } }
         val bubbleFits = plans.indices.filter { plans[it].letter.bubble != 0 }.map { shared[it].toDouble() }
@@ -41,49 +46,71 @@ class Lettering(private val measure: Measure) {
                 75.0,
             )
         }
-        val placed = plans.indices.map { i -> plans[i].letter to place(plans[i], shared[i], typical, letters) }
+        val placed = plans.indices.map { i -> plans[i].letter to place(plans[i], shared[i], typical, letters, page) }
         val lettered = placed.filter { it.second.isNotEmpty() }.map { it.first }
         return Laid(placed.flatMap { it.second }, letters.filter { l -> lettered.none { it === l } })
     }
 
     /**
-     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, a bubble with no shape left
-     * to letter in, or English that fits at no size. Their originals are erased, so the caller decides what they show.
+     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, or a bubble with no shape
+     * left to letter in. Their originals are erased, so the caller decides what they show.
      */
     class Laid(val lines: List<LetterLine>, val unlettered: List<Letter>)
 
     /** Where one letter may go, and the largest size that fits there. */
     private class Plan(val letter: Letter, val area: Area, val centreY: Double, val oneLine: Boolean, val fit: Int)
 
-    private fun plan(i: Int, letters: List<Letter>, labels: IntArray, width: Int, height: Int): Plan? {
+    /** The page the lettering goes on. */
+    private class Page(val labels: IntArray, val gray: IntArray, val width: Int, val height: Int)
+
+    private fun plan(i: Int, letters: List<Letter>, page: Page): Plan? {
         val l = letters[i]
-        val box = l.textBox
-        val (area, centreY) = if (l.bubble != 0) {
-            bubbleArea(i, letters, labels, width, height) ?: return null
+        val shape = if (l.bubble != 0) splitShape(i, letters, page) ?: return null else null
+        var (area, centreY) = if (shape != null) {
+            shapeArea(shape, margin(shape) ?: return null, page) ?: return null
         } else {
-            captionArea(box)
+            captionArea(l.textBox)
         }
+        var (one, fit) = fits(l, area, centreY)
+        if (shape != null && fit < WIDEN_BELOW * l.glyph) {
+            // The bubble's shape is only the text's own column (text on open paper): take the plain paper around it too
+            // Keeping the bubble's own margin: open paper has no outline to keep clear of
+            shapeArea(withOpenPaper(shape, l.textBox, page), margin(shape)!!, page)?.let { (wider, wideY) ->
+                val (wideOne, wideFit) = fits(l, wider, wideY)
+                if (wideFit > fit) {
+                    area = wider
+                    centreY = wideY
+                    one = wideOne
+                    fit = wideFit
+                }
+            }
+        }
+        return Plan(l, area, centreY, one != null, fit)
+    }
+
+    /** The one-line size, where a short line written across keeps to one, and the largest size that fits at all. */
+    private fun fits(l: Letter, area: Area, centreY: Double): Pair<Int?, Int> {
+        val box = l.textBox
         val top = maxOf(MAX_START, l.glyph.toInt())
-        val words = runs(l.lettering).size
         // A short line written across (a name, an age) stays on one line unless that makes it tiny
-        val one = if (words <= SHORT_WORDS && box.width > box.height) {
+        val one = if (runs(l.lettering).size <= SHORT_WORDS && box.width > box.height) {
             (top downTo ONE_LINE_MIN).firstOrNull { layout(l.lettering, it, area, centreY, 1) != null }
         } else {
             null
         }
         val fit =
             one ?: (top downTo FIT_MIN).firstOrNull { layout(l.lettering, it, area, centreY, null) != null } ?: FIT_MIN
-        return Plan(l, area, centreY, one != null, fit)
+        return one to fit
     }
 
-    private fun place(plan: Plan, fit: Int, typical: Double, letters: List<Letter>): List<LetterLine> {
+    private fun place(plan: Plan, fit: Int, typical: Double, letters: List<Letter>, page: Page): List<LetterLine> {
         val l = plan.letter
         val cap = if (plan.oneLine) 1 else null
         // Near the page's typical bubble, never under most of the original's own glyph size
         var limit = maxOf(if (l.bubble != 0) 1.15 * typical else 0.75 * typical, 0.8 * l.glyph)
         if (l.ownSize) limit = 0.8 * l.glyph
         var size = (minOf(fit.toDouble(), limit).toInt() downTo SIZE_MIN)
-            .firstOrNull { layout(l.lettering, it, plan.area, plan.centreY, cap) != null } ?: return emptyList()
+            .firstOrNull { layout(l.lettering, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
         var lines = layout(l.lettering, size, plan.area, plan.centreY, cap)!!
         // Smaller while the lines would land on another region's text (a caption across this bubble's edge)
         while (l.bubble != 0 && hits(lines, l, letters) && size > HIT_MIN) {
@@ -91,6 +118,27 @@ class Lettering(private val measure: Measure) {
             size--
         }
         return lines
+    }
+
+    /**
+     * English that fits at no size, at the smallest size anyway: the area let out only as far as the words need and
+     * the lines centred on it, so most of the lettering stays inside. Rows past the area's ends take its nearest row.
+     */
+    private fun floor(plan: Plan, page: Page): List<LetterLine> {
+        for (k in 0 until page.width step 2) {
+            val loose = object : Area {
+                override val onArt = plan.area.onArt
+                override fun across(y: Double): Pair<Double, Double>? {
+                    for (dy in 0 until page.height) {
+                        val span = plan.area.across(y - dy) ?: plan.area.across(y + dy) ?: continue
+                        return (span.first - k) to (span.second + k)
+                    }
+                    return null
+                }
+            }
+            layout(plan.letter.lettering, SIZE_MIN, loose, plan.centreY, null)?.let { return it }
+        }
+        return emptyList()
     }
 
     /** The lines [text] takes at [size] centred on [centreY], or null where it does not fit in [maxLines] or fewer. */
@@ -135,42 +183,95 @@ class Lettering(private val measure: Measure) {
         fun across(y: Double): Pair<Double, Double>?
     }
 
-    /**
-     * The bubble's shape, split with any other region in it (stacked lines straight across, a joined bubble's lobes by
-     * nearest text), then shrunk from its outline by 8% of its smaller side, at least 3 px; and the shape's middle height.
-     */
-    private fun bubbleArea(
-        i: Int,
-        letters: List<Letter>,
-        labels: IntArray,
-        width: Int,
-        height: Int,
-    ): Pair<Area, Double>? {
+    /** A mask over the page pixels of [win], one pixel past what it holds so erosion never takes [win]'s edge for the page's. */
+    private class Shape(val win: Box, val mask: BooleanArray) {
+        fun has(x: Int, y: Int) =
+            x >= win.left && x < win.right && y >= win.top && y < win.bottom &&
+                mask[(y - win.top) * win.width + x - win.left]
+    }
+
+    /** The bubble's shape, split with any other region in it: stacked lines straight across, a joined bubble's lobes by nearest text. */
+    private fun splitShape(i: Int, letters: List<Letter>, page: Page): Shape? {
         val l = letters[i]
-        val own = boxOf(labels, width, height) { it == l.bubble } ?: return null
-        // One pixel past the bubble, so a cut window's edge is not taken for the page's, which erosion counts as set
-        val win = Box(
-            maxOf(0, own.left - 1),
-            maxOf(0, own.top - 1),
-            minOf(width, own.right + 1),
-            minOf(
-                height,
-                own.bottom + 1,
-            ),
+        val own = boxOf(page.labels, page.width, page.height) { it == l.bubble } ?: return null
+        val win = grow(own, 1, page)
+        return Shape(
+            win,
+            BooleanArray(win.area) { k ->
+                val x = win.left + k % win.width
+                val y = win.top + k / win.width
+                page.labels[y * page.width + x] == l.bubble &&
+                    letters.withIndex().all { (j, o) -> j == i || o.bubble != l.bubble || keeps(l, o, x, y) }
+            },
         )
-        val mask = BooleanArray(win.area) { k ->
-            val x = win.left + k % win.width
-            val y = win.top + k / win.width
-            labels[y * width + x] == l.bubble &&
-                letters.withIndex().all { (j, o) -> j == i || o.bubble != l.bubble || keeps(l, o, x, y) }
-        }
-        val xs = mask.indices.filter { mask[it] }.map { it % win.width }
-        val ys = mask.indices.filter { mask[it] }.map { it / win.width }
-        if (xs.isEmpty()) return null
-        val steps = maxOf(3, (0.08 * minOf(xs.max() - xs.min(), ys.max() - ys.min())).toInt())
-        val shape = ShapeOps.erode(mask, win.width, win.height, 2 * steps + 1)
+    }
+
+    /**
+     * [shape] with the paper of its own shade joined to it (4-connected, within 25 grey levels of its median), out to
+     * [box]'s longer side around [box]: where a bubble's shape was cut to its text, the paper the text sits on.
+     */
+    private fun withOpenPaper(shape: Shape, box: Box, page: Page): Shape {
+        val r = maxOf(box.width, box.height)
+        val near = Box(
+            maxOf(0, box.left - r),
+            maxOf(0, box.top - r),
+            minOf(page.width, box.right + r),
+            minOf(page.height, box.bottom + r),
+        )
+        val shade = ShapeOps.percentile(
+            shape.mask.indices.filter { shape.mask[it] }.map { k ->
+                page.gray[(shape.win.top + k / shape.win.width) * page.width + shape.win.left + k % shape.win.width]
+            }.toIntArray(),
+            50.0,
+        )
+        fun inNear(k: Int) = page.gray[(near.top + k / near.width) * page.width + near.left + k % near.width]
+        val paper = MaskOps.components(
+            BooleanArray(near.area) { abs(inNear(it) - shade) < SHADE },
+            near.width,
+            near.height,
+            eight = false,
+        )
+        val joined = (0 until near.area).filter { k ->
+            paper.labels[k] != 0 && shape.has(near.left + k % near.width, near.top + k / near.width)
+        }.map { paper.labels[it] }.toSet()
+        val win = grow(
+            Box(
+                minOf(shape.win.left, near.left),
+                minOf(shape.win.top, near.top),
+                maxOf(shape.win.right, near.right),
+                maxOf(shape.win.bottom, near.bottom),
+            ),
+            1,
+            page,
+        )
+        return Shape(
+            win,
+            BooleanArray(win.area) { k ->
+                val x = win.left + k % win.width
+                val y = win.top + k / win.width
+                val inPaper = x >= near.left && x < near.right && y >= near.top && y < near.bottom &&
+                    paper.labels[(y - near.top) * near.width + x - near.left] in joined
+                shape.has(x, y) || inPaper
+            },
+        )
+    }
+
+    /** The margin a bubble keeps from its edge: 8% of its shape's smaller side, at least 3 px; null for no shape. */
+    private fun margin(shape: Shape): Int? {
+        val set = shape.mask.indices.filter { shape.mask[it] }
+        if (set.isEmpty()) return null
+        val xs = set.map { it % shape.win.width }
+        val ys = set.map { it / shape.win.width }
+        return maxOf(3, (0.08 * minOf(xs.max() - xs.min(), ys.max() - ys.min())).toInt())
+    }
+
+    /** [shape] shrunk from its edge by [steps] px: each row's span, and its middle height. */
+    private fun shapeArea(shape: Shape, steps: Int, page: Page): Pair<Area, Double>? {
+        val win = shape.win
+        val mask = shape.mask
+        val eroded = ShapeOps.erode(mask, win.width, win.height, 2 * steps + 1)
         val rows = Array(win.height) { y ->
-            val set = (0 until win.width).filter { shape[y * win.width + it] }
+            val set = (0 until win.width).filter { eroded[y * win.width + it] }
             if (set.isEmpty()) null else (win.left + set.first()).toDouble() to (win.left + set.last()).toDouble()
         }
         val filled = rows.indices.filter { rows[it] != null }
@@ -179,12 +280,19 @@ class Lettering(private val measure: Measure) {
             override val onArt = false
             override fun across(y: Double): Pair<Double, Double>? {
                 val row = y.toInt()
-                if (row < 0 || row >= height) return null
+                if (row < 0 || row >= page.height) return null
                 return rows.getOrNull(row - win.top)
             }
         }
         return area to (win.top + filled.first() + win.top + filled.last()) / 2.0
     }
+
+    private fun grow(box: Box, by: Int, page: Page) = Box(
+        maxOf(0, box.left - by),
+        maxOf(0, box.top - by),
+        minOf(page.width, box.right + by),
+        minOf(page.height, box.bottom + by),
+    )
 
     /** Whether [l] keeps the pixel at [x], [y] of a bubble it shares with [o]. */
     private fun keeps(l: Letter, o: Letter, x: Int, y: Int): Boolean {
@@ -235,6 +343,12 @@ class Lettering(private val measure: Measure) {
         const val SIZE_MIN = 8
         const val HIT_MIN = 10
         const val HIT_MARGIN = 6
+
+        /** A bubble's lettering below this share of the original's glyph size looks for more paper. */
+        const val WIDEN_BELOW = 0.6
+
+        /** Grey levels from the shape's median that still count as its paper. */
+        const val SHADE = 25.0
 
         /** Whitespace to Python, not to Kotlin's [Char.isWhitespace]. */
         const val NEXT_LINE = ''

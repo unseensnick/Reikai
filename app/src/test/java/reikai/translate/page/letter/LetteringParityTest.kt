@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import reikai.translate.page.erase.spikeLetter
+import reikai.translate.page.image.Raster
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -50,7 +51,7 @@ class LetteringParityTest {
         val width = labelImage.width
         val labels = IntArray(width * labelImage.height) { labelImage.getSample(it % width, it / width, 0) }
         val lines = try {
-            Lettering(measure).lay(letters, labels, width, labelImage.height).lines
+            Lettering(measure).lay(letters, labels, gray(File(page, "p.lama.png")), width, labelImage.height).lines
         } catch (e: IllegalStateException) {
             return "${page.name}: ${e.message}"
         }
@@ -75,5 +76,12 @@ class LetteringParityTest {
                     firstApart ?: theirs.size,
                 )} against ${theirs.getOrNull(firstApart ?: ours.size)}"
             }
+    }
+
+    /** The filled page's grey levels, as the lettering sees them. */
+    private fun gray(file: File): IntArray {
+        val image = ImageIO.read(file)
+        val argb = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+        return Raster(image.width, image.height, argb).gray()
     }
 }

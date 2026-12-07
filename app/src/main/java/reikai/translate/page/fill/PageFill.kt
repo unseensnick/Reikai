@@ -88,7 +88,7 @@ class PageFill(private val inpainter: Inpainter) {
                     for (k in ring.indices) if (ring[k] == 1) v[n++] = gray[at(near, k)]
                 }
                 if (values.size < RING_MIN) continue
-                val median = median(values)
+                val median = ShapeOps.percentile(values, 50.0)
                 val alike = values.count { abs(it - median) < ALIKE }
                 if (median <= PLAIN || alike.toDouble() / values.size <= PLAIN_SHARE ||
                     values.count { it < median - INK } >= INK_MAX
@@ -291,12 +291,5 @@ class PageFill(private val inpainter: Inpainter) {
         const val READ_SCALE = 0.5
 
         fun ceil32(v: Int) = (v + 31) / 32 * 32
-
-        /** NumPy's median: the middle value, or the mean of the two middle ones. */
-        fun median(values: IntArray): Double {
-            val sorted = values.sorted()
-            val mid = sorted.size / 2
-            return if (sorted.size % 2 == 1) sorted[mid].toDouble() else (sorted[mid - 1] + sorted[mid]) / 2.0
-        }
     }
 }

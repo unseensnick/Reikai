@@ -23,7 +23,15 @@ class LetteringTest {
             Letter("Where did everyone go so suddenly tonight", Box(170, 150, 230, 250), 200.0, 200.0, 1, 0, 30.0)
         val caption = Letter("Later", Box(120, 236, 280, 260), 200.0, 248.0, 0, 0, 20.0)
 
-        val lines = lettering.lay(listOf(bubble, caption), labels, size, size).lines.filter { !it.outlined }
+        val lines = lettering.lay(
+            listOf(bubble, caption),
+            labels,
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        ).lines.filter { !it.outlined }
 
         lines.shouldNotBeEmpty()
         lines.count { it.top + it.size * 1.12 > caption.textBox.top - 6 } shouldBe 0
@@ -33,7 +41,15 @@ class LetteringTest {
     fun `a caption's lines stay within a tenth of its box above and below`() {
         val caption = Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 40.0)
 
-        val lines = lettering.lay(listOf(caption), IntArray(size * size), size, size).lines
+        val lines = lettering.lay(
+            listOf(caption),
+            IntArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        ).lines
 
         lines.shouldNotBeEmpty()
         lines.count { it.top < 96.0 || it.top + it.size * 1.12 > 144.0 } shouldBe 0
@@ -44,20 +60,36 @@ class LetteringTest {
         val left = Letter("", Box(60, 100, 180, 130), 120.0, 115.0, 0, 0, 30.0)
         val right = Letter("Kazu", Box(220, 100, 340, 130), 280.0, 115.0, 0, 0, 30.0)
 
-        val laid = lettering.lay(listOf(left, right), IntArray(size * size), size, size)
+        val laid = lettering.lay(listOf(left, right), IntArray(size * size), IntArray(size * size) { 255 }, size, size)
 
         laid.unlettered shouldBe listOf(left)
         laid.lines.single().size shouldBe 24
     }
 
     @Test
-    fun `english too long for its bubble at any size comes back unlettered`() {
-        val labels = IntArray(size * size) { if (hypot(it % size - 200.0, it / size - 200.0) < 30) 1 else 0 }
-        val tiny = Letter("Supercalifragilisticexpialidocious", Box(190, 190, 210, 210), 200.0, 200.0, 1, 0, 10.0)
+    fun `english too long for its bubble at any size is set at the smallest size, centred on the bubble`() {
+        val labels = IntArray(size * size) { if (hypot(it % size - 200.0, it / size - 200.0) < 20) 1 else 0 }
+        // Either word alone is wider than the bubble, so the two stack, each let out only as far as it needs
+        val tiny = Letter("Hippopotamus Rhinoceros", Box(190, 190, 210, 210), 200.0, 200.0, 1, 0, 10.0)
 
-        val laid = lettering.lay(listOf(tiny), labels, size, size)
+        val laid = lettering.lay(listOf(tiny), labels, IntArray(size * size) { 255 }, size, size)
 
-        laid.lines shouldBe emptyList()
-        laid.unlettered shouldBe listOf(tiny)
+        laid.unlettered shouldBe emptyList()
+        laid.lines.map { Triple(it.text, it.size, it.mid) } shouldBe
+            listOf(Triple("Hippopotamus", 8, 200.0), Triple("Rhinoceros", 8, 200.0))
+    }
+
+    @Test
+    fun `a bubble cut to its text's own column letters on the open paper around it`() {
+        // A white panel between two walls of ink, the bubble's shape only the original's narrow column
+        val labels = IntArray(size * size) { if (it % size in 190 until 215 && it / size in 150 until 260) 1 else 0 }
+        val gray = IntArray(size * size) { if (it % size < 120 || it % size >= 290) 20 else 245 }
+        val column = Letter("Crybaby!", Box(192, 155, 213, 255), 202.0, 205.0, 1, 0, 27.0)
+
+        val line = lettering.lay(listOf(column), labels, gray, size, size).lines.single()
+
+        val half = line.text.length * line.size * 0.25
+        (line.size >= 30) shouldBe true
+        (line.mid - half >= 120 && line.mid + half <= 290) shouldBe true
     }
 }
