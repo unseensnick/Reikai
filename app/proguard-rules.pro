@@ -95,6 +95,9 @@
 # Firebase
 -keep class com.google.firebase.installations.** { *; }
 -keep interface com.google.firebase.installations.** { *; }
+# RK: ML Kit builds its component registrars by reflection from names in the manifest, so R8's full mode drops their
+#     constructors and the registry comes up empty: ML Kit translation and language identification then fail
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 
 # KotlinX Datetime
 -keep,allowoptimization class kotlinx.datetime.** { public protected *; }
