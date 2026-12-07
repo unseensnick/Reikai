@@ -152,7 +152,13 @@ object ShapeOps {
     }
 
     /** The [p]th percentile of [values], interpolated between the two nearest as NumPy's default does. */
-    fun percentile(values: IntArray, p: Double): Double {
+    fun percentile(
+        values: IntArray,
+        p: Double,
+    ): Double = percentile(DoubleArray(values.size) { values[it].toDouble() }, p)
+
+    /** As the whole-number [percentile], over real values. */
+    fun percentile(values: DoubleArray, p: Double): Double {
         require(values.isNotEmpty()) { "no values" }
         val sorted = values.sorted()
         val at = p / 100 * (sorted.size - 1)

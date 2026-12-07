@@ -1,0 +1,90 @@
+package reikai.translate.page.erase
+
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.Components
+
+/**
+ * Where a region's lettering goes: [textBox] around its original text in page pixels, [centre] of the text erased,
+ * the [bubble] it is in (0 for a caption on art) and, in a joined bubble, its [lobe]. [glyph] is the original's glyph
+ * size, which the lettering is sized toward; [ownSize] for a line that keeps its own size (a name plate's line).
+ */
+data class Letter(
+    val lettering: String,
+    val textBox: Box,
+    val centreX: Double,
+    val centreY: Double,
+    val bubble: Int,
+    val lobe: Int,
+    val glyph: Double,
+    val ownSize: Boolean = false,
+)
+
+internal object Letters {
+
+    /** [letters] with one bubble's side-by-side columns joined and a name plate's lines split, as they are lettered. */
+    fun arranged(letters: List<Letter>, lines: Components): List<Letter> = split(joined(letters), lines)
+
+    // A model can list one bubble's vertical text as a region per column: side-by-side columns in one lobe become one,
+    // read right to left. Stacked lines (a name over an age) stay apart, as do a joined bubble's lobes
+    private fun joined(letters: List<Letter>): List<Letter> {
+        val groups = mutableListOf<MutableList<Letter>>()
+        for (l in letters) {
+            val hit = groups.filter { gr -> l.bubble != 0 && gr[0].bubble == l.bubble && gr.any { near(l, it) } }
+            hit.drop(1).forEach { gr ->
+                hit[0] += gr
+                groups.remove(gr)
+            }
+            if (hit.isNotEmpty()) hit[0] += l else groups += mutableListOf(l)
+        }
+        return groups.map { gr ->
+            if (gr.size == 1) return@map gr[0]
+            val sorted = gr.sortedBy { -it.textBox.left }
+            val box = Box(
+                gr.minOf { it.textBox.left },
+                gr.minOf { it.textBox.top },
+                gr.maxOf { it.textBox.right },
+                gr.maxOf { it.textBox.bottom },
+            )
+            Letter(
+                sorted.joinToString(" ") { it.lettering.trim() },
+                box,
+                (box.left + box.right) / 2.0,
+                (box.top + box.bottom) / 2.0,
+                gr[0].bubble,
+                gr[0].lobe,
+                gr.maxOf { it.glyph },
+            )
+        }
+    }
+
+    private fun near(a: Letter, b: Letter): Boolean {
+        fun tall(t: Box) = t.height > 1.5 * t.width
+        if (!(tall(a.textBox) && tall(b.textBox)) || a.lobe != b.lobe) return false
+        val gapX = maxOf(0, maxOf(a.textBox.left, b.textBox.left) - minOf(a.textBox.right, b.textBox.right))
+        val overlapY = minOf(a.textBox.bottom, b.textBox.bottom) - maxOf(a.textBox.top, b.textBox.top)
+        return gapX <= 0.6 * minOf(a.textBox.width, b.textBox.width) + 8 &&
+            overlapY > 0.3 * minOf(a.textBox.height, b.textBox.height)
+    }
+
+    // A name plate given as one region of several lines: when its English has as many lines as the detector finds
+    // text lines across its box, each line is lettered on its own original line, so the name keeps its size
+    private fun split(letters: List<Letter>, lines: Components): List<Letter> = letters.flatMap { l ->
+        val parts = l.lettering.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val b = l.textBox
+        val rows = lines.parts.map { it.box }.filter {
+            it.width > it.height && b.left - 4 <= it.left && it.right <= b.right + 4 &&
+                b.top - 4 <= it.top && it.bottom <= b.bottom + 4
+        }.sortedBy { it.top }
+        if (parts.size < 2 || parts.size != rows.size) return@flatMap listOf(l)
+        parts.zip(rows).map { (text, row) ->
+            l.copy(
+                lettering = text,
+                textBox = Box(row.left - 4, row.top - 4, row.right + 4, row.bottom + 4),
+                centreX = row.left + row.width / 2.0,
+                centreY = row.top + row.height / 2.0,
+                glyph = 1.3 * minOf(row.width, row.height),
+                ownSize = true,
+            )
+        }
+    }
+}

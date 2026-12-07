@@ -187,22 +187,135 @@ object Lines {
     }
 
     /**
-     * [segment] drawn into [target] as line(..., [thickness]) draws it, round ends included: every pixel whose centre
-     * lies within reach of it. OpenCV rasterises a thick line as a polygon in fixed point, which this matches to within
-     * a pixel along the edges rather than exactly.
+     * [segment] drawn into [target] as `line(..., [thickness])` draws it: OpenCV's ThickLine, a four-cornered polygon
+     * in 1/65536 pixel steps, its outline stroked and its inside filled by the convex-polygon scanline (which leaves
+     * the last row to the outline), and a disk on each end.
      */
     fun draw(target: BooleanArray, width: Int, height: Int, segment: Segment, thickness: Int) {
-        // OpenCV's fixed-point polygon reaches half a pixel past half the thickness: 5 wide covers 7 rows
-        val r = ((thickness + 1) / 2).toDouble()
         val (x0, y0, x1, y1) = segment
-        val lx = x1 - x0.toDouble()
-        val ly = y1 - y0.toDouble()
-        val length2 = lx * lx + ly * ly
-        val pad = thickness / 2 + 2
-        for (y in maxOf(0, minOf(y0, y1) - pad)..minOf(height - 1, maxOf(y0, y1) + pad)) {
-            for (x in maxOf(0, minOf(x0, x1) - pad)..minOf(width - 1, maxOf(x0, x1) + pad)) {
-                val t = if (length2 == 0.0) 0.0 else (((x - x0) * lx + (y - y0) * ly) / length2).coerceIn(0.0, 1.0)
-                if (hypot(x - (x0 + t * lx), y - (y0 + t * ly)) <= r) target[y * width + x] = true
+        val dx = (x0 - x1).toDouble()
+        val dy = (y1 - y0).toDouble()
+        val length2 = dx * dx + dy * dy
+        val half = thickness.toLong() shl (FIX - 1)
+        if (length2 > 0) {
+            val r = (half + (thickness and 1) * ONE * 0.5) / kotlin.math.sqrt(length2)
+            val px = round(dy * r).toLong()
+            val py = round(dx * r).toLong()
+            val ax = x0.toLong() shl FIX
+            val ay = y0.toLong() shl FIX
+            val bx = x1.toLong() shl FIX
+            val by = y1.toLong() shl FIX
+            fillConvex(
+                target,
+                width,
+                height,
+                longArrayOf(ax + px, ax - px, bx - px, bx + px),
+                longArrayOf(ay + py, ay - py, by - py, by + py),
+            )
+        }
+        val radius = ((half + (ONE shr 1)) shr FIX).toInt()
+        disk(target, width, height, x0, y0, radius)
+        disk(target, width, height, x1, y1, radius)
+    }
+
+    // OpenCV's FillConvexPoly for a non-antialiased fill: two edges walked down from the topmost vertex, each row
+    // filled between them rounded to the nearest pixel
+    private fun fillConvex(target: BooleanArray, width: Int, height: Int, vx: LongArray, vy: LongArray) {
+        val n = vx.size
+        val delta = ONE shr 1
+        for (i in 0 until n) {
+            val p = (i + n - 1) % n
+            stroke(target, width, height, vx[p], vy[p], vx[i], vy[i])
+        }
+        var imin = 0
+        for (i in 1 until n) if (vy[i] < vy[imin]) imin = i
+        val ymin = ((vy[imin] + delta) shr FIX).toInt()
+        val ymax = minOf(((vy.max() + delta) shr FIX).toInt(), height - 1)
+        if (((vx.max() + delta) shr FIX) < 0 || ymax < 0 || ((vx.min() + delta) shr FIX) >= width ||
+            ymin >= height
+        ) {
+            return
+        }
+        val idx = intArrayOf(imin, imin)
+        val di = intArrayOf(1, n - 1)
+        val ye = intArrayOf(ymin, ymin)
+        val ex = longArrayOf(-ONE, -ONE)
+        val edx = longArrayOf(0, 0)
+        var edges = n
+        var y = ymin
+        do {
+            for (i in 0..1) {
+                if (y < ye[i]) continue
+                var idx0 = idx[i]
+                var next = (idx0 + di[i]) % n
+                while (edges-- > 0) {
+                    val ty = ((vy[next] + delta) shr FIX).toInt()
+                    if (ty > y) {
+                        ye[i] = ty
+                        edx[i] = ((vx[next] - vx[idx0]) * 2 + (ty - y)) / (2L * (ty - y))
+                        ex[i] = vx[idx0]
+                        idx[i] = next
+                        break
+                    }
+                    idx0 = next
+                    next = (next + di[i]) % n
+                }
+            }
+            if (edges < 0) break
+            if (y >= 0) {
+                val (l, r) = if (ex[0] > ex[1]) 1 to 0 else 0 to 1
+                val from = maxOf(0, ((ex[l] + delta) shr FIX).toInt())
+                val to = minOf(width - 1, ((ex[r] + delta) shr FIX).toInt())
+                for (x in from..to) target[y * width + x] = true
+            }
+            ex[0] += edx[0]
+            ex[1] += edx[1]
+        } while (++y <= ymax)
+    }
+
+    // OpenCV's Line2: a one-pixel line between two points in 1/65536 pixel steps, one pixel a step along its longer axis
+    private fun stroke(target: BooleanArray, width: Int, height: Int, ax: Long, ay: Long, bx: Long, by: Long) {
+        fun put(x: Long, y: Long) {
+            if (x in 0 until width && y in 0 until height) target[y.toInt() * width + x.toInt()] = true
+        }
+        val alongX = abs(bx - ax) > abs(by - ay)
+        // Walked from the end with the smaller coordinate along the longer axis, as OpenCV swaps the ends
+        val swap = if (alongX) bx < ax else by < ay
+        var x1 = if (swap) bx else ax
+        var y1 = if (swap) by else ay
+        val x2 = if (swap) ax else bx
+        val y2 = if (swap) ay else by
+        put((x2 + (ONE shr 1)) shr FIX, (y2 + (ONE shr 1)) shr FIX)
+        if (alongX) {
+            val yStep = (y2 - y1) * ONE / (abs(bx - ax) or 1)
+            var count = (x2 - x1) shr FIX
+            x1 = (x1 + (ONE shr 1)) shr FIX
+            y1 += ONE shr 1
+            while (count >= 0) {
+                put(x1, y1 shr FIX)
+                x1++
+                y1 += yStep
+                count--
+            }
+        } else {
+            val xStep = (x2 - x1) * ONE / (abs(by - ay) or 1)
+            var count = (y2 - y1) shr FIX
+            y1 = (y1 + (ONE shr 1)) shr FIX
+            x1 += ONE shr 1
+            while (count >= 0) {
+                put(x1 shr FIX, y1)
+                x1 += xStep
+                y1++
+                count--
+            }
+        }
+    }
+
+    // A filled circle of [radius], as OpenCV's Circle fills one: every pixel within the radius of the centre
+    private fun disk(target: BooleanArray, width: Int, height: Int, cx: Int, cy: Int, radius: Int) {
+        for (y in maxOf(0, cy - radius)..minOf(height - 1, cy + radius)) {
+            for (x in maxOf(0, cx - radius)..minOf(width - 1, cx + radius)) {
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius) target[y * width + x] = true
             }
         }
     }
@@ -217,6 +330,8 @@ object Lines {
         }
     }
 
+    private const val FIX = 16
+    private const val ONE = 1L shl FIX
     private const val ANGLES = 360
     private const val SHIFT = 16
     private const val CANNY_SHIFT = 15

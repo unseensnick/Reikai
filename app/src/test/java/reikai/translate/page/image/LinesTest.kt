@@ -1,6 +1,5 @@
 package reikai.translate.page.image
 
-import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -42,14 +41,11 @@ class LinesTest {
     }
 
     @Test
-    fun `a segment drawn wide covers what OpenCV's thick line covers, to within its edge pixels (98% of them)`() {
+    fun `a segment drawn wide covers exactly what OpenCV's thick line covers`() {
         val drawn = BooleanArray(width * height)
+
         segments.forEach { Lines.draw(drawn, width, height, it, thickness = 5) }
-        val theirs = mask("thick")
 
-        val both = drawn.indices.count { drawn[it] && theirs[it] }
-        val either = drawn.indices.count { drawn[it] || theirs[it] }
-
-        both.toDouble() / either shouldBeGreaterThan 0.97
+        drawn.toList() shouldBe mask("thick").toList()
     }
 }

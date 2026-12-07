@@ -1,0 +1,119 @@
+package reikai.translate.page.erase
+
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.page.image.Box
+import kotlin.math.hypot
+
+/**
+ * The erase's promise on drawn pages: lettering goes, and nothing the artist drew around it does. Its rules one by one,
+ * the layers that keep an outline SAM's shape runs into among them, are checked against the spike's own erase on real
+ * pages (`PageEraseParityTest`).
+ */
+class PageEraseTest {
+
+    private val width = 400
+    private val height = 400
+
+    private fun mask(set: (x: Int, y: Int) -> Boolean) = BooleanArray(width * height) { set(it % width, it / width) }
+
+    private fun count(test: (x: Int, y: Int) -> Boolean) = (0 until width * height).count {
+        test(it % width, it / width)
+    }
+
+    // A bubble's outline round the page's centre, lettering in the middle of it
+    private fun ring(x: Int, y: Int) = hypot(x - 200.0, y - 200.0) in 70.0..74.0
+
+    // As SAM cuts a bubble: its paper, up to the outline
+    private fun disk(x: Int, y: Int) = hypot(x - 200.0, y - 200.0) < 70.0
+
+    private fun text(x: Int, y: Int) = x in 185 until 215 && y in 180 until 220 && (x / 4 + y / 4) % 2 == 0
+
+    private val core = mask { x, y -> x in 185 until 215 && y in 180 until 220 }
+
+    @Test
+    fun `a bubble's lettering goes and its outline stays`() {
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) ||
+                text(it % width, it / width)
+            ) {
+                20
+            } else {
+                245
+            }
+        }
+        // SAM cuts the bubble, whatever it is asked; not a raw page, whose sweep would take the text without it
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask(::disk) }
+
+        val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello")))
+
+        val textLeft = count { x, y -> text(x, y) && !result.erase[y * width + x] }
+        val outlineTaken = count { x, y -> ring(x, y) && result.erase[y * width + x] }
+        result.letters.single().bubble shouldBe 1
+        textLeft shouldBe 0
+        outlineTaken shouldBe 0
+    }
+
+    @Test
+    fun `a caption on art goes and the panel border through its margin stays`() {
+        // A grey textured panel with a caption at its centre and a border line running across just under it
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                y in 231..233 -> 10
+                text(x, y) -> 20
+                else -> 150 + (x * 7 + y * 13) % 40
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> BooleanArray(width * height) }
+
+        val result = erase.run(listOf(EraseRegion(Box(425, 400, 575, 600), "看板", "Sign")))
+
+        val textLeft = count { x, y -> text(x, y) && !result.erase[y * width + x] }
+        val borderTaken = count { x, y -> y in 231..233 && result.erase[y * width + x] }
+        result.letters.single().bubble shouldBe 0
+        textLeft shouldBe 0
+        borderTaken shouldBe 0
+    }
+
+    @ParameterizedTest(name = "{0} as {1}: erased {2}")
+    @CsvSource("EXIT, Exit!, false", "Выход, Вход, true")
+    fun `lettering already in the reader's language is left, whatever its script`(
+        original: String,
+        lettering: String,
+        erased: Boolean,
+    ) {
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) ||
+                text(it % width, it / width)
+            ) {
+                20
+            } else {
+                245
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask(::disk) }
+
+        val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), original, lettering)))
+
+        result.erase.any { it } shouldBe erased
+    }
+
+    @Test
+    fun `a box of no size or off the page is passed over, not fatal to the page`() {
+        val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> BooleanArray(width * height) }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(500, 500, 500, 600), "看板", "Sign"),
+                EraseRegion(Box(1100, 0, 1200, 50), "看板", "Sign"),
+            ),
+        )
+
+        result.letters shouldBe emptyList()
+    }
+}
