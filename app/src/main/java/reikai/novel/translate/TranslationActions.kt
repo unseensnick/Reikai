@@ -4,8 +4,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.manga.MergedChapterProvider
+import reikai.domain.manga.downloadedChapterIds
+import reikai.domain.manga.groupFlags
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
@@ -19,6 +23,7 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.novel.translate.engine.EngineSelection
 import reikai.translate.page.translatedChapter
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 
 /**
@@ -40,6 +45,9 @@ class TranslationActions(
     private val mangas: MangaRepository,
     private val setMangaFlags: SetMangaViewerFlags,
     private val preferences: TranslationPreferences,
+    private val mangaChapters: ChapterRepository,
+    private val mergedChapters: MergedChapterProvider,
+    private val mangaDownloads: DownloadManager,
 ) {
     /** The engine picked now when it bills for what it translates, which the actions warn about; null otherwise. */
     val billingEngine: String? get() = engines.selected()?.takeIf { it.chargesPerUse }?.name
@@ -49,6 +57,9 @@ class TranslationActions(
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean get() = service.isOn
+
+    /** Whether manga chapters are offered: translation and Translate manga pages, which fetches the page models. */
+    val translatesMangaPages: Boolean get() = isOn && preferences.translateMangaPages().get()
 
     /** Whether an engine is set up, without which only deleting a translation is offered. */
     val hasEngine: Boolean get() = engines.inUse() != null
@@ -124,6 +135,23 @@ class TranslationActions(
         queue.dequeue(picked.map { ChapterKey(StoredType.MANGA, it.id) })
         return forgetManga(picked)
     }
+
+    /**
+     * The chapters on the device of the manga [seriesIds] name, downloaded or local, for the library's Translate: the
+     * queue reads a manga chapter's pages from the device, so one online is not offered. A merged series gives its
+     * one unified list, as its Download does.
+     */
+    suspend fun mangaChaptersOnDevice(seriesIds: Collection<Long>): List<Chapter> =
+        mangas.getMangaByIds(seriesIds.distinct()).flatMap { manga ->
+            val group = mergedChapters.load(manga)
+            val ownerOf = { chapter: Chapter -> group.mangaById[chapter.mangaId] ?: manga }
+            val onDisk = group.groupFlags(group.chapters) { mangaDownloads.downloadedChapterIds(it, ownerOf) }
+            group.chapters.filter { it.id in onDisk.downloadedIds }
+        }
+
+    /** Deletes every translation [mangaIds]' chapters have. */
+    suspend fun deleteAllManga(mangaIds: Collection<Long>): Boolean =
+        deleteManga(mangaIds.distinct().flatMap { mangaChapters.getChapterByMangaId(it) })
 
     private suspend fun forgetManga(picked: List<Chapter>): Boolean {
         if (picked.isEmpty()) return true

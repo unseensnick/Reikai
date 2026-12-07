@@ -525,7 +525,7 @@ fun LibraryTab() {
                     engine.clearSelection()
                     exportFolder.launchOrToast(context, null)
                 }.takeIf { engine.canExportSelection(libraryContentType) },
-                // RK: the selected novels' chapters queued for translation
+                // RK: the selected series' chapters queued for translation
                 onTranslateClicked = { engine.openTranslateDialog(libraryContentType) }
                     .takeIf { engine.canTranslateSelection(libraryContentType) },
                 // RK: local series of one type become one series with volumes

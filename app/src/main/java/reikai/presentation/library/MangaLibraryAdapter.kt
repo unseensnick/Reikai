@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.library.LibraryViewModel
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,10 +19,12 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.groupedSourceIdsOf
+import reikai.novel.translate.TranslationActions
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -48,6 +51,9 @@ class MangaLibraryAdapter(
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
     private val trackerManager: TrackerManager,
     private val sourceManager: SourceManager,
+    private val translationActions: TranslationActions,
+    // Queuing and deleting outlive the library screen, as its other writes do
+    @AppCoroutineScope private val appScope: CoroutineScope,
 ) : LibraryProvider {
 
     @AssistedFactory
@@ -57,8 +63,18 @@ class MangaLibraryAdapter(
 
     override val contentType = ContentType.MANGA
 
-    // A manga chapter is images, so there is no text to translate
-    override val translation: LibraryTranslation? = null
+    override val translation = EntryLibraryTranslation(
+        contentType,
+        translationActions,
+        appScope,
+        members = { model.state.value.memberIdsFor(it) },
+        // While Translate manga pages is on, since that fetches the page models a chapter needs
+        offered = { translationActions.translatesMangaPages },
+        // Only chapters on the device: the queue reads a manga chapter's pages from there
+        chapters = { ids -> translationActions.mangaChaptersOnDevice(ids) to emptyList() },
+        queue = translationActions::translateManga,
+        deleteAll = translationActions::deleteAllManga,
+    )
 
     override val settings: LibraryProviderSettings by lazy {
         libraryProviderSettings(

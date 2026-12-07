@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.domain.category.GetNovelCategories
@@ -65,32 +64,17 @@ class NovelLibraryAdapter(
 
     override val contentType = ContentType.NOVELS
 
-    override val translation = object : LibraryTranslation {
-        override val billingEngine get() = translationActions.billingEngine
-        override val isOn get() = translationActions.isOn
-        override val translates get() = translationActions.hasEngine
-
-        // A merged series' members share its chapters and its translation switch
-        private fun members(entries: Set<EntryId>) = model.state.value.memberIdsFor(entries.ownIds())
-
-        // Counted over each series' own list, so a merged series counts a chapter its sources share once
-        override suspend fun counts(entries: Set<EntryId>) = translationActions.chaptersOf(entries.ownIds())
-            .let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
-
-        override fun translate(entries: Set<EntryId>, all: Boolean, onQueued: (Int) -> Unit) {
-            val ids = members(entries)
-            appScope.launch {
-                val split = translationActions.chaptersOf(entries.ownIds())
-                val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
-                onQueued(translationActions.translate(picked, ids))
-            }
-        }
-
-        override fun deleteTranslations(entries: Set<EntryId>) {
-            val ids = members(entries)
-            appScope.launch { val _ = translationActions.deleteAll(ids) }
-        }
-    }
+    // Counted over each series' own list, so a merged series counts a chapter its sources share once
+    override val translation = EntryLibraryTranslation(
+        contentType,
+        translationActions,
+        appScope,
+        members = { model.state.value.memberIdsFor(it) },
+        offered = { translationActions.isOn },
+        chapters = { ids -> translationActions.chaptersOf(ids).let { it.downloaded to it.notDownloaded } },
+        queue = translationActions::translate,
+        deleteAll = translationActions::deleteAll,
+    )
 
     // The custom-interval axis follows the novel smart-update restrictions, as manga's follows its own.
     override val settings: LibraryProviderSettings by lazy {

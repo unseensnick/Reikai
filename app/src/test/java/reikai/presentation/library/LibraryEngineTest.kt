@@ -15,6 +15,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,8 +25,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -43,6 +46,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.EntryMergeManager
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.mockIoDispatcher
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
@@ -680,6 +684,28 @@ class LibraryEngineTest {
 
         engine.setContentType(ContentType.NOVELS)
         engine.selection.value.isEmpty() shouldBe true
+    }
+
+    @Test
+    fun `Translate counts the chapters of every content type selected`() = runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            every { manga.translation } returns translationCounting(TranslateCounts(3, 0))
+            every { novel.translation } returns translationCounting(TranslateCounts(2, 5))
+            engine.toggleSelection(bucket, m1)
+            engine.toggleSelection(bucket, n1)
+
+            engine.openTranslateDialog(ContentType.ALL)
+            advanceUntilIdle()
+
+            (engine.dialog.value as LibraryDialog.Translate).counts shouldBe TranslateCounts(5, 5)
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
+    }
+
+    private fun translationCounting(answer: TranslateCounts) = mockk<LibraryTranslation>(relaxed = true) {
+        coEvery { counts(any()) } returns answer
     }
 
     @Test

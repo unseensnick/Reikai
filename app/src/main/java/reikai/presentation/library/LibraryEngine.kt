@@ -755,7 +755,7 @@ class LibraryEngine(
         singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS &&
             !selectionAllLocal(contentType)
 
-    /** Whether Translate takes the selection: an engine set up, and every selected series a type whose chapters are text. */
+    /** Whether Translate takes the selection: an engine set up, and every selected series a type that offers it. */
     fun canTranslateSelection(contentType: ContentType): Boolean =
         translationFor(contentType)?.translates == true &&
             providersFor(contentType).owning(selection.value).all { it.translation != null }
@@ -763,14 +763,18 @@ class LibraryEngine(
     private fun translationFor(contentType: ContentType): LibraryTranslation? =
         providersFor(contentType).owning(selection.value).firstNotNullOfOrNull { it.translation }
 
-    // Counted before it opens, so the dialog says how many chapters a tap would queue
+    // Counted before it opens, so the dialog says how many chapters a tap would queue, over every type selected
     fun openTranslateDialog(contentType: ContentType) {
         val entries = selection.value
-        val translation = translationFor(contentType) ?: return
-        // Off Main: counting reads every selected novel's chapters and what is on the device
+        val translations = providersFor(contentType).owning(entries).mapNotNull { it.translation }
+        if (translations.isEmpty()) return
+        // One engine translates every type, so the first one's answer is all of theirs
+        val billingEngine = translations.first().billingEngine
+        // Off Main: counting reads every selected series' chapters and what is on the device
         viewModelScope.launchIO {
-            val counts = translation.counts(entries)
-            mutableDialog.value = LibraryDialog.Translate(entries, counts, translation.billingEngine)
+            val counts = translations.map { it.counts(entries) }
+                .reduce { a, b -> TranslateCounts(a.downloaded + b.downloaded, a.notDownloaded + b.notDownloaded) }
+            mutableDialog.value = LibraryDialog.Translate(entries, counts, billingEngine)
         }
     }
 

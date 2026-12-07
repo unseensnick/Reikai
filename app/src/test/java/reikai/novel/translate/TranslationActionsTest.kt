@@ -66,6 +66,9 @@ class TranslationActionsTest {
         },
         setMangaFlags = setMangaFlags,
         preferences = TranslationPreferences(EmittingPreferenceStore()),
+        mangaChapters = mockk(),
+        mergedChapters = mockk(),
+        mangaDownloads = mockk(),
     )
 
     private val mangaOff = Manga.create().copy(id = 1, viewerFlags = TranslationSwitch.flagOf(false), title = "Off")
