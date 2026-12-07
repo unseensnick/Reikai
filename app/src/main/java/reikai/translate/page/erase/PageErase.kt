@@ -33,8 +33,8 @@ fun interface Segmenter {
 class Erased(val erase: BooleanArray, val labels: IntArray, val keptLines: BooleanArray, val letters: List<Letter>)
 
 /**
- * Erases a page's lettering and nothing else (owner ruling: no outline is redrawn and no art repainted), the
- * spike's rules ported whole. Inside a bubble SAM cuts out, everything that is not paper goes, kept inside the
+ * Erases a page's lettering and nothing else: no outline is redrawn and no art repainted. The spike's rules, ported
+ * whole. Inside a bubble SAM cuts out, everything that is not paper goes, kept inside the
  * outline, while ink joined to the outline that is not text (a joined bubble's dividing line) stays. A caption on art
  * loses its box and the detected lines mostly inside it, never a panel border or a kept outline. On a raw page every
  * detected line near a region goes too. The rules and their reasons: `docs/dev/plans/translation-rework.md`.
