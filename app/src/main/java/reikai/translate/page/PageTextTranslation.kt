@@ -3,6 +3,8 @@ package reikai.translate.page
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.TranslationPrompt
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.ChapterTranslator
 import reikai.novel.translate.SeriesTranslationSettings
@@ -15,10 +17,9 @@ import reikai.novel.translate.TranslationStatus
 data class TranslatedPage(val regions: List<PageRegion>, val status: TranslationStatus)
 
 /**
- * Translates a manga page's lettering through the jobs, cache and storage folder novel chapters use, planned by the
- * same rules, so a page's lines are paid for once and outlive a reinstall. A page is one job of its chapter, its
- * lines in reading order the units, so a line repeated on a later page is already answered. A page is translated,
- * never polished: the series' own rewrite prompt gives way to the global one, as for a novel whose switch is off.
+ * Translates a manga page's lettering, or rewrites a cleaned page's English, through the jobs, cache and storage folder
+ * novel chapters use, planned by the same rules, so a page's lines are paid for once and outlive a reinstall. A page is
+ * one job of its chapter, its lines in reading order the units, so a line repeated on a later page is already answered.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -36,23 +37,60 @@ class PageTextTranslation(
         mayTranslate: Boolean,
         wanted: () -> Boolean,
     ): TranslatedPage {
-        fun original(status: TranslationStatus) = TranslatedPage(regions, status)
         val global = planning.global()
-        if (!global.isOn) return original(TranslationStatus.Off)
+        if (!global.isOn) return TranslatedPage(regions, TranslationStatus.Off)
+        if (global.engine == null) {
+            return TranslatedPage(regions, TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        }
+        val to = planning.target()
+        if (ChapterTranslationService.sameLanguage(from, to)) return TranslatedPage(regions, TranslationStatus.Off)
+        val own = seriesSettings.of(chapter.series)
+        val prompt = TranslationPlanning.prompt(global, own?.promptId)
+        return job(global, own, chapter, regions, PageRegion::original, from, to, prompt, false, mayTranslate, wanted)
+    }
+
+    /**
+     * A cleaned page's [regions], their English already in [to], rewritten by [prompt] (Improve English), keeping the
+     * names set to be kept, as far as [mayTranslate] allows.
+     */
+    suspend fun rewrite(
+        chapter: TranslatedChapter,
+        regions: List<PageRegion>,
+        to: String,
+        prompt: TranslationPrompt,
+        mayTranslate: Boolean,
+        wanted: () -> Boolean,
+    ): TranslatedPage {
+        val own = seriesSettings.of(chapter.series)
+        val global = planning.global()
+        return job(global, own, chapter, regions, PageRegion::lettering, to, to, prompt, true, mayTranslate, wanted)
+    }
+
+    private suspend fun job(
+        global: TranslationPlanning.Global,
+        own: EntryTranslationSettings?,
+        chapter: TranslatedChapter,
+        regions: List<PageRegion>,
+        text: (PageRegion) -> String,
+        from: String,
+        to: String,
+        prompt: TranslationPrompt,
+        rewrite: Boolean,
+        mayTranslate: Boolean,
+        wanted: () -> Boolean,
+    ): TranslatedPage {
+        fun original(status: TranslationStatus) = TranslatedPage(regions, status)
         val selected = global.engine
             ?: return original(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
-        val to = planning.target()
-        val units = regions.map { it.original }.filter { it.isNotBlank() }.distinct()
-        if (units.isEmpty() || ChapterTranslationService.sameLanguage(from, to)) return original(TranslationStatus.Off)
+        val units = regions.map(text).filter { it.isNotBlank() }.distinct()
+        if (units.isEmpty()) return original(TranslationStatus.Off)
         TranslationPlanning.notReady(selected.engine, from, to)?.let { return original(it) }
-        val own = seriesSettings.of(chapter.series)
-        val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
-        val spec = planning.spec(global, selected, chapter, units, from, to, own, prompt, rewrite = false)
+        val spec = planning.spec(global, selected, chapter, units, from, to, own, prompt, rewrite)
         val result = translator.translate(spec, TranslationCaller(mayTranslate, wanted))
-        val status = TranslationPlanning.statusOf(result, from, to, rewrite = false)
+        val status = TranslationPlanning.statusOf(result, from, to, rewrite)
         if (!TranslationPlanning.shows(result)) return original(status)
         val lettered = regions.map { region ->
-            result.translations[region.original]?.takeIf { it.isNotBlank() }?.let { region.copy(lettering = it) }
+            result.translations[text(region)]?.takeIf { it.isNotBlank() }?.let { region.copy(lettering = it) }
                 ?: region
         }
         return TranslatedPage(lettered, status)

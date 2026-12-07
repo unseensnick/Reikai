@@ -44,6 +44,10 @@ fun deviceLanguageLabel(): String =
 fun targetLanguageLabel(code: String): String =
     if (code.isBlank()) deviceLanguageLabel() else Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
 
+/** The language [code] names, the device's for a blank one, as Improve's label names it. */
+fun readingLanguageName(code: String): String =
+    (if (code.isBlank()) Locale.getDefault() else Locale.forLanguageTag(code)).displayLanguage.ifBlank { code }
+
 /** [code]'s name as the source picker shows it, Detect for [ChapterTranslationService.AUTO]. */
 @Composable
 fun translationSourceLabel(code: String): String = if (code == ChapterTranslationService.AUTO) {

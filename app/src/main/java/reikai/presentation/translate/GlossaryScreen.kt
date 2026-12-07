@@ -79,7 +79,14 @@ fun GlossaryScreen(entry: EntryId) {
         GlossaryContent(
             header = {
                 ownLanguage?.let { OwnLanguageRow(it, onPick = model::setSourceLanguage) }
-                own?.let { OwnTranslationSection(it, onPrompt = model::setPrompt, onLearnNames = model::setLearnNames) }
+                own?.let {
+                    OwnTranslationSection(
+                        it,
+                        onPrompt = model::setPrompt,
+                        onLearnNames = model::setLearnNames,
+                        onImprove = model::setImprove,
+                    )
+                }
             },
             loaded = terms != null,
             isEmpty = terms.isNullOrEmpty(),
@@ -486,8 +493,14 @@ private fun OwnTranslationSection(
     own: OwnTranslation,
     onPrompt: (String?) -> Unit,
     onLearnNames: (Boolean) -> Unit,
+    onImprove: (promptId: String?, on: Boolean?) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
+    var pickingImprove by remember { mutableStateOf(false) }
+    val off = stringResource(MR.strings.off)
+    val improveTitle = stringResource(MR.strings.improve_language, readingLanguageName(own.language))
+    val improveDefault = stringResource(MR.strings.translation_prompt_default, own.globalImprove ?: off)
+    val wording = own.rewrites.firstOrNull { it.id == own.improveWording }?.name.orEmpty()
     val defaultLabel = stringResource(MR.strings.translation_prompt_default, own.globalPrompt)
     Row(
         Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -514,6 +527,46 @@ private fun OwnTranslationSection(
             )
         }
         Switch(checked = own.learnNames, onCheckedChange = null)
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable { pickingImprove = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(improveTitle, modifier = Modifier.weight(1f))
+        Text(
+            when (own.improve) {
+                null -> improveDefault
+                false -> off
+                true -> wording
+            },
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (pickingImprove) {
+        // Default and Off, then each rewrite prompt, which turns Improve on with that wording
+        val choices = listOf(Triple(null, null, improveDefault), Triple(null, false, off)) +
+            own.rewrites.map { Triple(it.id, true, it.name) }
+        AlertDialog(
+            onDismissRequest = { pickingImprove = false },
+            title = { Text(improveTitle) },
+            text = {
+                Column {
+                    choices.forEach { (id, on, name) ->
+                        RadioItem(
+                            label = name,
+                            selected = on == own.improve && (on != true || id == own.improveWording),
+                            onClick = {
+                                onImprove(id, on)
+                                pickingImprove = false
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingImprove = false }) { Text(stringResource(MR.strings.action_close)) }
+            },
+        )
     }
     if (picking) {
         AlertDialog(

@@ -15,10 +15,13 @@ import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
 import reikai.novel.translate.AskedChapters
+import reikai.novel.translate.ChapterJobSpec
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.GlossarySwap
 import reikai.novel.translate.SeriesTranslationSettings
@@ -92,6 +95,8 @@ class MangaPageTranslator(
              * edit never reads a page again unasked.
              */
             val names: List<GlossaryTerm> = emptyList(),
+            /** Improve English's rewrite of a cleaned page's English, by the text engine; null to letter it as read. */
+            val rewrite: TranslationPrompt? = null,
         ) : Plan
     }
 
@@ -134,21 +139,36 @@ class MangaPageTranslator(
         if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
         val own = seriesSettings.of(series)
-        val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
+        val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
-        val terms = spec.terms.filter { it.isUsers }.sortedBy { it.source }.joinToString("\u0001") {
-            it.source + "\u0002" + it.target
-        }
         val font = preferences.letteringFont().get()
-        val byText =
-            listOf(spec.engineKey, Hash.sha256(spec.prompt.orEmpty()), engineFrom, to, spec.epoch, Hash.sha256(terms))
+        val byText = listOf(
+            spec.engineKey,
+            Hash.sha256(spec.prompt.orEmpty()),
+            engineFrom,
+            to,
+            spec.epoch,
+            Hash.sha256(termsKey(spec)),
+        )
+        // A cleaned page's English rewritten by the text engine, whose wording and kept names then decide its pixels
+        val rewrite = if (cleans && selected.engine.takesPrompt) {
+            ImproveEnglish.prompt(global.prompts, global.improveEnglish, own, chapter.url, chapter.scanlator)
+        } else {
+            null
+        }
+        val rewrittenBy = rewrite?.let {
+            planning.spec(global, selected, translated, emptyList(), to, to, own, it, true)
+        }
+            ?.let { listOf(IMPROVED, it.engineKey, Hash.sha256(it.prompt.orEmpty()), Hash.sha256(termsKey(it))) }
+            .orEmpty()
         // An engine finding the bubbles translates too, so the text engine, its prompt and the glossary decide nothing
         // there; the epoch stays, since Translate again renews it
         val translatedBy = when {
             reader == null -> byText
             led -> byText + listOf(LED, reader.cacheKey)
-            else -> listOf(reader.cacheKey, to, spec.epoch) + listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans })
+            else -> listOf(reader.cacheKey, to, spec.epoch) + listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
+                rewrittenBy
         }
         val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
@@ -166,8 +186,13 @@ class MangaPageTranslator(
             engines.mangaPagesCharge(),
             mode,
             names,
+            rewrite,
         )
     }
+
+    // The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
+    private fun termsKey(spec: ChapterJobSpec) = spec.terms.filter { it.isUsers }.sortedBy { it.source }
+        .joinToString("\u0001") { it.source + "\u0002" + it.target }
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
@@ -210,7 +235,11 @@ class MangaPageTranslator(
                 if (reader != null && !run.led) {
                     // Translated as it was read
                     statuses[at] = TranslationStatus.Translated(run.engine, run.from, run.to)
-                    if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
+                    val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
+                    val rewrite = run.rewrite ?: return@run read
+                    val page = pageText.rewrite(run.chapter, read, run.to, rewrite, caller.canTranslate, caller.wanted)
+                    statuses[at] = page.status
+                    page.regions
                 } else {
                     val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
                     statuses[at] = page.status
@@ -221,8 +250,13 @@ class MangaPageTranslator(
                 val (index, image) = pending[at]
                 val bytes = bitmap?.let(::encode) ?: NOTHING
                 // A page the engine did not answer is not kept, or it would stay untranslated once it could be
-                val answered = statuses[at] is TranslationStatus.Translated || statuses[at] == TranslationStatus.Off
+                val answered = statuses[at] is TranslationStatus.Translated ||
+                    statuses[at] is TranslationStatus.Polished ||
+                    statuses[at] == TranslationStatus.Off
                 if (bitmap == null && !answered) return@run
+                // A rewrite that did not land leaves the English as read, which kept would never be improved
+                val improved = statuses[at] is TranslationStatus.Polished || statuses[at] == TranslationStatus.Off
+                if (run.rewrite != null && !improved) return@run
                 folder.writePage(run.chapter, run.to, index, keyOf(run, image), bytes)
                 done(index, bytes)
             },
@@ -274,6 +308,7 @@ class MangaPageTranslator(
 
         // In a led reader's page key, so its pages are never taken for the same engine's whole-page reads
         private const val LED = "led"
+        private const val IMPROVED = "improved"
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90

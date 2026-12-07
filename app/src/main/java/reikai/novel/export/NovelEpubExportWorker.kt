@@ -283,7 +283,7 @@ class NovelEpubExportWorker(
             }
             // Already in the target language, or no text to translate: the original is what was asked for, with the
             // names the reader respells there
-            TranslationStatus.Off -> GlossarySwap.respellHtml(
+            TranslationStatus.Off, TranslationStatus.AsWritten -> GlossarySwap.respellHtml(
                 stored,
                 result.names,
                 TranslationSegments.isSpaced(target),

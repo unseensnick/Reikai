@@ -41,6 +41,7 @@ import reikai.domain.reader.ChapterLength
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.ReaderProgressLook
 import reikai.domain.reader.pageIndex
+import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
@@ -374,6 +375,11 @@ class MangaReaderProvider(
             override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
 
             override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
+
+            override val improveEnglish: Flow<ImproveEnglish.Menu?> = viewModel.improveEnglish
+
+            override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) =
+                viewModel.setImproveEnglish(scope, on)
         }
     }
 

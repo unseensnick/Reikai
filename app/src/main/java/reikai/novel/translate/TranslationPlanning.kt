@@ -43,6 +43,8 @@ class TranslationPlanning(
         val chunkSize: Int,
         val contextUnits: Int,
         val sourceLanguage: String,
+        /** Improve English's rewrite prompt where a series picks none, blank for off. */
+        val improveEnglish: String = "",
     )
 
     // The key is read with the engine, since its model or address may change after
@@ -60,6 +62,7 @@ class TranslationPlanning(
         chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
         contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
         sourceLanguage = preferences.sourceLanguage().get(),
+        improveEnglish = preferences.improveEnglish().get(),
     )
 
     /** The language texts are translated into: the setting, else the device's. */
@@ -90,9 +93,10 @@ class TranslationPlanning(
             from = from,
             to = to,
             epoch = epochOf(own, chapter.chapterUrl),
-            // Every use of the terms before a translation (the swap, the AI's list, the keys) reads only these
+            // Every use of the terms in a job (the swap, the AI's list, the keys) reads only these: a rewrite keeps the
+            // names set to be kept by the English fix, a translation swaps in those set to apply before it
             terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
-                .filter { it.appliesTo(GlossaryUses.SWAP) },
+                .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) },
             prompt = prompt.text.takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
             chunkSize = global.chunkSize,
@@ -128,15 +132,14 @@ class TranslationPlanning(
         const val MAX_CONTEXT = 10
 
         /**
-         * The prompt an AI engine is sent: the series' own where it has one, else the global one. A rewrite prompt is
-         * the series' only while its own switch is on, so following the global switch never sends text to be polished.
+         * The prompt an AI engine translates with: the series' own where it has one, else the global one. Never a
+         * rewrite prompt, which only Improve English sends ([ImproveEnglish]).
          */
-        fun prompt(global: Global, ownId: String?, ownOn: Boolean): TranslationPrompt {
+        fun prompt(global: Global, ownId: String?): TranslationPrompt {
             val prompts = global.prompts
-            val shared = prompts.firstOrNull { it.id == global.promptId && !it.rewrite }
+            return prompts.firstOrNull { it.id == ownId && !it.rewrite }
+                ?: prompts.firstOrNull { it.id == global.promptId && !it.rewrite }
                 ?: prompts.first { it.id == TranslationPrompt.TRANSLATE }
-            val ownPrompt = prompts.firstOrNull { it.id == ownId } ?: return shared
-            return if (!ownPrompt.rewrite || ownOn) ownPrompt else shared
         }
 
         /** Why [engine] cannot translate [from] into [to] now, or null when it can. */

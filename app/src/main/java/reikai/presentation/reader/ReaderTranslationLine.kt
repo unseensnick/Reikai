@@ -1,11 +1,13 @@
 package reikai.presentation.reader
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,10 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jsoup.Jsoup
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationStatus.Reason
 import reikai.presentation.translate.TranslationLanguageDialog
 import reikai.presentation.translate.engineErrorText
+import reikai.presentation.translate.readingLanguageName
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale
@@ -40,9 +44,18 @@ fun ReaderTranslationLine(
     onTranslate: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The chapter's Improve settings, null where they cannot be set. */
+    improveEnglish: ImproveEnglish.Menu? = null,
+    onImproveEnglish: (ImproveEnglish.Scope, Boolean?) -> Unit = { _, _ -> },
 ) {
     var picking by remember { mutableStateOf(false) }
+    var improving by remember { mutableStateOf(false) }
     if (picking) TranslationLanguageDialog(targetLanguage, onPick = onPickLanguage, onDismiss = { picking = false })
+    val language = readingLanguageName(targetLanguage)
+    if (improving && improveEnglish != null) {
+        ImproveDialog(language, improveEnglish, onSet = onImproveEnglish, onDismiss = { improving = false })
+    }
+    val improve = improveEnglish?.let { { improving = true } }
     val (text, action) = when (status) {
         is TranslationStatus.Translated -> stringResource(
             MR.strings.translation_line_translated,
@@ -51,6 +64,12 @@ fun ReaderTranslationLine(
         ) to (MR.strings.translation_show_original to onShowOriginal)
         is TranslationStatus.Polished -> stringResource(MR.strings.translation_line_polished, status.engine) to
             (MR.strings.translation_show_original to onShowOriginal)
+        // Already in the reading language, which an AI engine could improve
+        TranslationStatus.AsWritten -> if (improve != null) {
+            stringResource(MR.strings.translation_as_written) to null
+        } else {
+            return
+        }
         TranslationStatus.Off ->
             // Only a novel set to show its original says so, so it can be translated again from here
             if (ownTranslation == false) {
@@ -82,6 +101,56 @@ fun ReaderTranslationLine(
     ) {
         Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(stringResource(label)) } }
+        if (improve != null && (status == TranslationStatus.AsWritten || status is TranslationStatus.Polished)) {
+            TextButton(onClick = improve) { Text(stringResource(MR.strings.improve_language, language)) }
+        }
+    }
+}
+
+/** Improve [language] for the chapter on screen, its scanlation group and its series, each On, Off or Default. */
+@Composable
+private fun ImproveDialog(
+    language: String,
+    menu: ImproveEnglish.Menu,
+    onSet: (ImproveEnglish.Scope, Boolean?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.improve_language, language)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ImproveRow(stringResource(MR.strings.improve_this_chapter), menu.chapter) {
+                    onSet(ImproveEnglish.Scope.Chapter(menu.chapterUrl), it)
+                }
+                menu.group?.let { group ->
+                    ImproveRow(stringResource(MR.strings.improve_group, group), menu.groupOn) {
+                        onSet(ImproveEnglish.Scope.Group(group), it)
+                    }
+                }
+                ImproveRow(stringResource(MR.strings.improve_this_series), menu.series) {
+                    onSet(ImproveEnglish.Scope.Series, it)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) } },
+    )
+}
+
+@Composable
+private fun ImproveRow(label: String, value: Boolean?, onPick: (Boolean?) -> Unit) {
+    Column {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(true to MR.strings.on, false to MR.strings.off, null to MR.strings.label_default)
+                .forEach { (choice, name) ->
+                    FilterChip(
+                        selected = value == choice,
+                        onClick = { onPick(choice) },
+                        label = { Text(stringResource(name)) },
+                    )
+                }
+        }
     }
 }
 

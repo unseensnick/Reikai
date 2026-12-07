@@ -506,13 +506,20 @@ data object SettingsTranslationScreen : SearchableSettings {
     @Composable
     private fun promptItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val prompts by prefs.prompts().collectAsState()
+        val target by prefs.targetLanguage().collectAsState()
         val navigator = LocalNavigator.current
+        val off = stringResource(MR.strings.off)
         return listOf(
             Preference.PreferenceItem.ListPreference(
                 preference = prefs.promptId(),
-                // A rewrite prompt is never the global one, so no global setting polishes every novel
+                // A rewrite prompt only ever rewrites, through Improve below
                 entries = prompts.filterNot { it.rewrite }.associate { it.id to it.name },
                 title = stringResource(MR.strings.pref_translation_prompt),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.improveEnglish(),
+                entries = mapOf("" to off) + prompts.filter { it.rewrite }.associate { it.id to it.name },
+                title = stringResource(MR.strings.improve_language, readingLanguageName(target)),
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.pref_translation_prompts),

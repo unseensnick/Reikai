@@ -28,6 +28,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.translate.TranslationStatus
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ReaderDisplayFilters
@@ -231,6 +232,8 @@ class NovelSheetProbe : SheetProbe {
         override fun setBilingual(on: Boolean) = Unit
         override val targetLanguage = flowOf("")
         override fun setTargetLanguage(code: String) = Unit
+        override val improveEnglish = flowOf<ImproveEnglish.Menu?>(null)
+        override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) = Unit
     }
     override val seriesModeRows = listOf("Reading mode", "Chapter display")
     override fun toString() = "novels"

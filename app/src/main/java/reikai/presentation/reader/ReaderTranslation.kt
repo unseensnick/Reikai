@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import kotlinx.coroutines.flow.Flow
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 
@@ -41,4 +42,10 @@ interface ReaderTranslation {
     val targetLanguage: Flow<String>
 
     fun setTargetLanguage(code: String)
+
+    /** The chapter on screen's Improve English settings, null with none to show. */
+    val improveEnglish: Flow<ImproveEnglish.Menu?>
+
+    /** Improve English for the chapter on screen, its group or its series ([scope]); turning it on asks for it. */
+    fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?)
 }

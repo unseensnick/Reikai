@@ -24,6 +24,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
@@ -163,11 +164,16 @@ class ChapterTranslationServiceTest {
         translate().status shouldBe TranslationStatus.Original(Reason.NO_ENGINE)
     }
 
-    @Test
-    fun `a novel already in the target language is left alone`() = runTest {
+    @ParameterizedTest(name = "engine reads prompts {0}: {1}")
+    @CsvSource("true, AsWritten", "false, Off")
+    fun `a novel already in the target language is shown as written, which only an engine reading prompts improves`(
+        readsPrompts: Boolean,
+        shown: String,
+    ) = runTest {
         preferences.targetLanguage().set("ko-KR")
+        engine.takesPrompt = readsPrompts
 
-        (translate().status to engine.requests) shouldBe (TranslationStatus.Off to emptyList<List<String>>())
+        (translate().status.toString() to engine.requests) shouldBe (shown to emptyList<List<String>>())
     }
 
     @Test
@@ -350,19 +356,17 @@ class ChapterTranslationServiceTest {
         engine.prompts shouldBe listOf(null)
     }
 
-    @ParameterizedTest(name = "own switch {0}: polished {1}")
-    @CsvSource("true, true", ", false")
-    fun `a rewrite prompt polishes a novel in the target language only while its own switch is on`(
-        own: Boolean?,
-        polished: Boolean,
-    ) = runTest {
+    @Test
+    fun `a chapter in the target language whose group is improved is rewritten with the novel's wording`() = runTest {
         sourceLanguage = "en"
-        novel = novel.copy(viewerFlags = NovelTranslation.flagOf(own))
+        val grouped = chapter.copy(scanlator = "Group")
+        settings.setGroupFix(StoredType.NOVELS, novel.id, "Group", true)
         settings.setPrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
 
-        val status = translate().status
+        val status = service().translate(grouped, html("<p>He go home.</p>"), mayTranslate = true) { true }.status
 
-        (status == TranslationStatus.Polished("Engine")) shouldBe polished
+        (status to engine.prompts.last()) shouldBe
+            (TranslationStatus.Polished("Engine") to TranslationPrompt.POLISH_TEXT)
     }
 
     @Test
@@ -439,7 +443,7 @@ class ChapterTranslationServiceTest {
 
         val result = translate(html("<p>Reon met Reonard.</p>"))
 
-        (result.status to Jsoup.parse(result.content.text).text()) shouldBe (TranslationStatus.Off to shown)
+        (result.status to Jsoup.parse(result.content.text).text()) shouldBe (TranslationStatus.AsWritten to shown)
         engine.requests.shouldBeEmpty()
     }
 
@@ -451,5 +455,17 @@ class ChapterTranslationServiceTest {
         translate(html("<p>가나</p>"))
 
         engine.requests.flatten() shouldContain sent
+    }
+
+    @Test
+    fun `an improved chapter still shows the names set for text in the reading language`() = runTest {
+        sourceLanguage = "en"
+        settings.setFixEnglish(StoredType.NOVELS, novel.id, true)
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("Reon", "Leon", uses = GlossaryUses.SHOWN))
+
+        val result = translate(html("<p>He met Reon.</p>"))
+
+        (result.status to Jsoup.parse(result.content.text).text()) shouldBe
+            (TranslationStatus.Polished("Engine") to "EN He met Leon.")
     }
 }

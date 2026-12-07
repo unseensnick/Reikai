@@ -1,6 +1,7 @@
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -32,7 +33,7 @@ class MangaPageTranslatorTest {
 
     private val engine = mockk<TranslationEngine>(relaxed = true)
 
-    private fun global(on: Boolean, mangaDefault: Boolean) = TranslationPlanning.Global(
+    private fun global(on: Boolean, mangaDefault: Boolean, improve: String = "") = TranslationPlanning.Global(
         isOn = on,
         translateNovels = false,
         translateMangaPages = mangaDefault,
@@ -44,6 +45,7 @@ class MangaPageTranslatorTest {
         chunkSize = 20,
         contextUnits = 3,
         sourceLanguage = "auto",
+        improveEnglish = improve,
     )
 
     @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}, read by {4}: {5}")
@@ -120,6 +122,18 @@ class MangaPageTranslatorTest {
         after.decision shouldBe (before as MangaPageTranslator.Plan.Run).decision
     }
 
+    @Test
+    fun `an improved cleaned chapter is rewritten by the text engine, which decides its pages again`() = runTest {
+        every { engine.takesPrompt } returns true
+        val off = planned(on = true, mangaDefault = true, own = true, language = "en", reader = "engine")
+
+        val on = planned(true, true, true, "en", "engine", improve = TranslationPrompt.FIX)
+
+        (on as MangaPageTranslator.Plan.Run).rewrite?.id shouldBe TranslationPrompt.FIX
+        (off as MangaPageTranslator.Plan.Run).rewrite shouldBe null
+        on.decision shouldNotBe off.decision
+    }
+
     private val glossary = FakeGlossaryRepository()
 
     private suspend fun planned(
@@ -128,9 +142,10 @@ class MangaPageTranslatorTest {
         own: Boolean?,
         language: String,
         reader: String,
+        improve: String = "",
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault)
+            every { global() } returns global(on, mangaDefault, improve)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 ChapterJobSpec(arg(2), emptyList(), engine, "engine", arg(4), arg(5), "1")

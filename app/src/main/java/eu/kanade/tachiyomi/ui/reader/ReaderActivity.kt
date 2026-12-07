@@ -1280,6 +1280,7 @@ class ReaderActivity : BaseActivity() {
                     val own by translation.own.collectAsState(null)
                     val target by translation.targetLanguage.collectAsState("")
                     val pages by translation.pagesProgress.collectAsState(null)
+                    val improve by translation.improveEnglish.collectAsState(null)
                     Column {
                         ReaderTranslationLine(
                             status = status,
@@ -1289,6 +1290,8 @@ class ReaderActivity : BaseActivity() {
                             onShowOriginal = { translation.setOwn(false) },
                             onTranslate = { translation.setOwn(true) },
                             onRetry = translation::retry,
+                            improveEnglish = improve,
+                            onImproveEnglish = translation::setImproveEnglish,
                         )
                         pages?.let { ReaderTranslationStrip(it, labelled = true) }
                     }

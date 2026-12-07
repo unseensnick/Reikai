@@ -161,6 +161,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The prompt a novel with none of its own uses; never a rewrite prompt. */
     fun promptId() = preferenceStore.getString("translation_prompt_id", TranslationPrompt.TRANSLATE)
 
+    /** The rewrite prompt Improve English uses where a series picks none, blank for off ([ImproveEnglish]). */
+    fun improveEnglish() = preferenceStore.getString("translation_improve_english", "")
+
     /**
      * Emits when any translation setting is written, an engine's key or address included, so a listener compares
      * what it reads rather than keeping its own list of the settings that matter.

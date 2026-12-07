@@ -393,7 +393,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Settings -> Translation -> Show original with translation puts each original paragraph, smaller, above its translation in the novel reader.** The reader's Translation tab has it too, and read aloud speaks only the translation.
 - **A manga's or novel's Translation page (details ⋮ -> Translation) keeps a names list, so each name is spelled one way in every chapter.** A name lists every spelling it matches, two long-pressed names merge, the list imports and copies as text, and AI engines add the names they meet.
 - **A novel already in your language, and a newly cleaned scanlation page, show the series' names spelled your way.** Each name's edit sheet sets whether it applies there, before translating, or both.
-- **AI engines translate with saved prompts, including Polish machine translation for a novel already in your language.**
+- **AI engines translate with saved prompts.**
+- **Improve English rewrites novels and cleaned scanlation pages already in your language: Fix broken lines, Smooth everything, or your own wording.** Set it in Settings -> Translation, per series, or per chapter and scanlation group from the reader's translation line.
 - **Downloaded chapters can be translated ahead in the background, and Export as EPUB can write a novel translated or with both languages.** Settings -> Translation -> Translation queue lists the chapters waiting, each removable.
 - **Translate, translate again or delete the translation of chosen chapters from a manga's or novel's details page, and translate selected series from the library.** The library takes downloaded chapters unless you include the rest, and an engine that charges asks before queuing any.
 - **An engine that charges per use translates only the chapters you tap Translate on, for manga and novels.** Nothing is translated on opening, ahead or in the background with it, so it never spends unasked.

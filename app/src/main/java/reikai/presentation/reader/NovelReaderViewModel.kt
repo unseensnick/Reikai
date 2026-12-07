@@ -43,8 +43,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -105,6 +107,7 @@ import reikai.domain.reader.ReaderProgressWrites
 import reikai.domain.reader.neighbourChapters
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.ImproveEnglish
 import reikai.navigation.ReaderReturn
 import reikai.novel.download.NovelDownload
 import reikai.novel.download.NovelDownloadCache
@@ -552,6 +555,22 @@ class NovelReaderViewModel(
         renderingMode.value = mode
         flagWrites.launch {
             withContext(io) { viewerFlags.await().write { setNovelViewerFlags.awaitSetRenderingMode(it, mode) } }
+        }
+    }
+
+    /** The chapter on screen's Improve English settings, read again whenever a translation setting changes. */
+    val improveEnglish: Flow<ImproveEnglish.Menu?> by lazy {
+        val ids = chapter.map { it?.chapterId }.distinctUntilChanged()
+        combine(ids, chapterTranslation.changes.onStart { emit(Unit) }) { id, _ -> id }
+            .mapLatest { id -> id?.let { chapterRepo.getById(it) }?.let { chapterTranslation.improveEnglish(it) } }
+    }
+
+    /** Turning Improve English on is a tap on this chapter, so an engine that charges rewrites it without asking again. */
+    fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) {
+        val chapterId = currentChapterId
+        if (on == true) askedChapters.ask(chapterId)
+        appScope.launch {
+            chapterRepo.getById(chapterId)?.let { chapterTranslation.setImproveEnglish(it, scope, on) }
         }
     }
 

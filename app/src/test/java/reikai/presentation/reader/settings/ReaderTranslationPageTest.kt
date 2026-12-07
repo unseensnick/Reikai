@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.translate.TranslationStatus
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ReaderTranslation
@@ -41,6 +42,8 @@ class ReaderTranslationPageTest {
             override fun setBilingual(on: Boolean) = Unit
             override val targetLanguage = flowOf("")
             override fun setTargetLanguage(code: String) = Unit
+            override val improveEnglish = flowOf<ImproveEnglish.Menu?>(null)
+            override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) = Unit
         }
         compose.setContent { ComposeTestHost { ReaderTranslationPage(translation) } }
 

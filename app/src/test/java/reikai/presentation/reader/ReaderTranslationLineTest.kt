@@ -3,6 +3,7 @@ package reikai.presentation.reader
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -11,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.ComposeTestHost
@@ -66,5 +68,30 @@ class ReaderTranslationLineTest {
         }
 
         compose.onNodeWithText("Couldn't translate this chapter: the API key was refused").assertExists()
+    }
+
+    @Test
+    fun `a chapter in the reading language improves its scanlation group from the line`() {
+        val set = mutableListOf<Pair<ImproveEnglish.Scope, Boolean?>>()
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.AsWritten,
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                    improveEnglish = ImproveEnglish.Menu("/c", null, "Asura", null, null),
+                    onImproveEnglish = { scope, on -> set += scope to on },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Improve English").performClick()
+        compose.onAllNodesWithText("On")[1].performClick()
+
+        set shouldBe listOf(ImproveEnglish.Scope.Group("Asura") to true)
     }
 }

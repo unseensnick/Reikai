@@ -333,6 +333,8 @@ class MangaReaderViewModelHarness private constructor(
                 localVolumes = NoLocalVolumes,
                 mangaPageTranslator = mockk(relaxed = true),
                 translationPreferences = TranslationPreferences(prefs),
+                chapterTranslation = mockk(relaxed = true),
+                seriesTranslationSettings = mockk(relaxed = true),
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {
                     coEvery { awaitSetReadingMode(any(), any()) } coAnswers {

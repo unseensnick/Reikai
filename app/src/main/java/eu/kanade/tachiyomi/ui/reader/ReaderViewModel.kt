@@ -69,12 +69,16 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -131,8 +135,11 @@ import reikai.domain.source.isInstalled
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.source.ChapterWrite // RK
 import reikai.domain.track.source.SourceTrackerDispatcher // RK
+import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.SeriesTranslationSettings
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.savedPictureFolder
 import reikai.presentation.details.ChapterVolume
@@ -216,6 +223,8 @@ class ReaderViewModel(
     private val localVolumes: LocalVolumeRepository,
     mangaPageTranslator: MangaPageTranslator,
     val translationPreferences: TranslationPreferences,
+    private val chapterTranslation: ChapterTranslationService,
+    private val seriesTranslationSettings: SeriesTranslationSettings,
     // RK <--
 ) : ViewModel() {
 
@@ -252,6 +261,33 @@ class ReaderViewModel(
             currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
             withUIContext { pageTranslation.reset() }
             mutableState.update { it.copy(manga = updated) }
+            eventChannel.send(Event.ReloadViewerChapters)
+        }
+    }
+
+    /** The chapter on screen's Improve English settings, under its own member, read again as a setting changes. */
+    val improveEnglish: Flow<ImproveEnglish.Menu?> = combine(
+        state.map { it.visibleChapter?.chapter }.distinctUntilChangedBy { it?.id },
+        chapterTranslation.changes.onStart { emit(Unit) },
+    ) { chapter, _ -> chapter }.mapLatest { chapter ->
+        chapter?.let {
+            ImproveEnglish.menu(seriesTranslationSettings.of(EntryId.Manga(it.mangaId)), it.url, it.scanlator)
+        }
+    }
+
+    /** Improve English set from the reader; turning it on is a tap on this chapter, so it is asked for. */
+    fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) {
+        val chapter = state.value.visibleChapter?.chapter ?: return
+        if (on == true) pageTranslation.ask(chapter.id)
+        appScope.launchIO {
+            chapterTranslation.setImproveEnglish(EntryId.Manga(chapter.mangaId), scope, on)
+            val currChapters = state.value.viewerChapters ?: return@launchIO
+            currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
+            // Planned again here, since the state the follower watches has not changed
+            withUIContext {
+                pageTranslation.reset()
+                followPages(state.value)
+            }
             eventChannel.send(Event.ReloadViewerChapters)
         }
     }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.ImproveEnglish
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.engine.TranslationResult
 
@@ -13,10 +14,13 @@ sealed interface TranslationStatus {
     /** Translation is off for the chapter, or its text is already in the target language. */
     data object Off : TranslationStatus
 
+    /** Already in the target language and shown as written, where an AI engine could improve its English. */
+    data object AsWritten : TranslationStatus
+
     /** Translated by [engine] from [from] into [to], the language read aloud speaks it in. */
     data class Translated(val engine: String, val from: String, val to: String = "") : TranslationStatus
 
-    /** Rewritten in its own language by a rewrite prompt, as a machine translation is polished. */
+    /** Rewritten in its own language by Improve English, or a scanlation cleaned of its leftover original text. */
     data class Polished(val engine: String) : TranslationStatus
 
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
@@ -93,6 +97,12 @@ interface NovelChapterTranslation {
 
     /** Whether a novel with [viewerFlags] is translated: its own switch over the global one, shared by a merged series. */
     fun translates(viewerFlags: Long): Boolean
+
+    /** [chapter]'s Improve English settings, for the reader's menu; null where none can be set. */
+    suspend fun improveEnglish(chapter: NovelChapter): ImproveEnglish.Menu? = null
+
+    /** Whether Improve English rewrites [chapter], its group or its novel ([scope]), null to follow the wider one. */
+    suspend fun setImproveEnglish(chapter: NovelChapter, scope: ImproveEnglish.Scope, on: Boolean?) = Unit
 
     /**
      * [prepared] translated as the settings ask for [chapter], or as it is with why not. [mayTranslate] false

@@ -2269,7 +2269,12 @@
     <string name="translation_queue_none_waiting">Nothing waiting</string>
     <string name="translation_queue_now">Translating now</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
-    <string name="translation_line_polished">Polished by %1$s</string>
+    <string name="translation_line_polished">Improved by %1$s</string>
+    <string name="translation_as_written">In your language</string>
+    <string name="improve_language">Improve %1$s</string>
+    <string name="improve_this_chapter">This chapter</string>
+    <string name="improve_group">Group: %1$s</string>
+    <string name="improve_this_series">This series</string>
     <string name="reader_translating_progress">Translating, %1$d of %2$d paragraphs</string>
     <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>
