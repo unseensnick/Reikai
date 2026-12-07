@@ -61,6 +61,17 @@ class ChapterTextSelectionTest {
     }
 
     @Test
+    fun `the menu's Spell as hands the selected word to the reader`() {
+        val asked = mutableListOf<String>()
+        val callback = ChapterTextSelection(view, onTranslate = null, onSpell = { asked += it })
+        callback.onCreateActionMode(mode, menu)
+
+        callback.onActionItemClicked(mode, mockk<MenuItem> { every { itemId } returns added.captured })
+
+        asked shouldBe listOf("wonderful")
+    }
+
+    @Test
     fun `with no search app the menu offers no Web search`() {
         ChapterTextSelection(view, onTranslate = null).onCreateActionMode(mode, menu)
 

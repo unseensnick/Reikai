@@ -2275,6 +2275,11 @@
     <string name="improve_this_chapter">This chapter</string>
     <string name="improve_group">Group: %1$s</string>
     <string name="improve_this_series">This series</string>
+    <string name="spell_as">Spell as</string>
+    <string name="spell_as_title">Spell \"%1$s\" as</string>
+    <string name="spell_as_new">New name</string>
+    <string name="glossary_looks_like">%1$s looks like %2$s</string>
+    <string name="glossary_keep_apart">Keep apart</string>
     <string name="reader_translating_progress">Translating, %1$d of %2$d paragraphs</string>
     <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>

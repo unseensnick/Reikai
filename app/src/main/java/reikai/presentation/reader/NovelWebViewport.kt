@@ -223,7 +223,7 @@ class NovelWebViewport(
     /** Set when the renderer dies, after which the WebView takes nothing but destroy(). */
     private var rendererGone = false
 
-    internal val webView = ChapterWebView(context, callbacks.onTranslateAsked).apply {
+    internal val webView = ChapterWebView(context, callbacks.onTranslateAsked, callbacks.onSpellAsked).apply {
         setDefaultSettings()
         context.applyWebContentsDebugging(devTools)
         if (devTools) {

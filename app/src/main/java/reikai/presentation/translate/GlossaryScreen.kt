@@ -53,6 +53,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.MergeProposal
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
@@ -71,6 +72,7 @@ fun GlossaryScreen(entry: EntryId) {
     val model = assistedMetroViewModel<GlossaryModel, GlossaryModel.Factory> { create(entry) }
     val terms by model.terms.collectAsState()
     val groups by model.groups.collectAsState()
+    val proposals by model.proposals.collectAsState()
     val query by model.query.collectAsState()
     val own by model.own.collectAsState()
     val ownLanguage by model.ownLanguage.collectAsState()
@@ -100,6 +102,8 @@ fun GlossaryScreen(entry: EntryId) {
             onExport = { context.copyToClipboard(label, model.export()) },
             onRetranslate = model::retranslate,
             onClose = navigator::pop,
+            proposals = proposals,
+            onKeepApart = model::keepApart,
         )
     }
 }
@@ -120,6 +124,9 @@ fun GlossaryContent(
     onClose: () -> Unit,
     /** The series' own translation settings, above its names. */
     header: @Composable () -> Unit = {},
+    /** Learned names that look like the user's own, each offered as a merge above the names. */
+    proposals: List<MergeProposal> = emptyList(),
+    onKeepApart: (GlossaryName) -> Unit = {},
 ) {
     // The name being edited, its old self null for a new one; null with no dialog open
     var editing by remember { mutableStateOf<Pair<GlossaryName?, GlossaryName>?>(null) }
@@ -176,6 +183,9 @@ fun GlossaryContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 NameList(
+                    proposals = proposals,
+                    onMergeProposal = { onMerge(it.into, listOf(it.from)) },
+                    onKeepApart = onKeepApart,
                     groups = groups,
                     picked = picked,
                     onClick = { name ->
@@ -252,6 +262,9 @@ private fun List<String>.toggled(target: String) = if (target in this) this - ta
 
 @Composable
 private fun NameList(
+    proposals: List<MergeProposal>,
+    onMergeProposal: (MergeProposal) -> Unit,
+    onKeepApart: (GlossaryName) -> Unit,
     groups: List<NameGroup>,
     picked: List<String>,
     onClick: (GlossaryName) -> Unit,
@@ -260,6 +273,21 @@ private fun NameList(
 ) {
     val otherKind = stringResource(MR.strings.glossary_kind_none)
     LazyColumn(Modifier.fillMaxSize().imePadding()) {
+        items(proposals, key = { "proposal:${it.from.target}" }, contentType = { "proposal" }) { proposal ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(MR.strings.glossary_looks_like, proposal.from.target, proposal.into.target),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onKeepApart(proposal.from) }) {
+                    Text(stringResource(MR.strings.glossary_keep_apart))
+                }
+                TextButton(onClick = { onMergeProposal(proposal) }) { Text(stringResource(MR.strings.action_merge)) }
+            }
+        }
         groups.forEach { group ->
             item(key = "kind:${group.kind}", contentType = "header") {
                 Text(

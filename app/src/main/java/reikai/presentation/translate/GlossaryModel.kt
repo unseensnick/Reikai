@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
@@ -26,6 +27,7 @@ import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
+import reikai.domain.translate.MergeProposal
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.editName
@@ -33,6 +35,7 @@ import reikai.domain.translate.exportNames
 import reikai.domain.translate.glossaryNames
 import reikai.domain.translate.importNames
 import reikai.domain.translate.mergeNames
+import reikai.domain.translate.mergeProposals
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.engine.EngineSelection
@@ -60,6 +63,11 @@ class GlossaryModel(
         field = MutableStateFlow("")
 
     val groups: StateFlow<List<NameGroup>> = combine(terms.filterNotNull(), query, ::nameGroups)
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
+
+    /** Learned names that look like one of the user's own, offered as merges. */
+    val proposals: StateFlow<List<MergeProposal>> = terms.filterNotNull().map(::mergeProposals)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
 
@@ -150,6 +158,10 @@ class GlossaryModel(
     /** Spells every name of [from] as [into]. */
     fun merge(into: GlossaryName, from: List<GlossaryName>) =
         write { mergeNames(into, from).forEach { glossary.put(type, entryId, it) } }
+
+    /** A proposed learned name kept apart: locked, so it is the user's and never proposed again. */
+    fun keepApart(name: GlossaryName) =
+        write { name.spellings.forEach { glossary.put(type, entryId, it.copy(locked = true)) } }
 
     /** Adds the names a text in the export's shape lists. */
     fun import(text: String) = write {

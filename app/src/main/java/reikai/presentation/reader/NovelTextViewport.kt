@@ -2137,7 +2137,8 @@ class NovelTextViewport(
             )
             NovelTextStyle.apply(this, settings, context, fontManager)
             setTextIsSelectable(textSelectable)
-            customSelectionActionModeCallback = ChapterTextSelection(this, callbacks.onTranslateAsked)
+            customSelectionActionModeCallback =
+                ChapterTextSelection(this, callbacks.onTranslateAsked, callbacks.onSpellAsked)
             // Selectable text has one tap owner, the watcher, so a click listener here would double
             // every tap: the Editor swallows a click on the text but not one past its last line.
             // Without selection the click is the owner instead, because LinkOnlyMovementMethod

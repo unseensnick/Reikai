@@ -116,21 +116,22 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
                 ?.groupValues?.get(1)?.toLongOrNull()?.let { it > whole } == true
 
         fun isMarkerTypo(word: String): Boolean = word.length >= 5 && editDistance(word, "chapter") <= 2
+    }
+}
 
-        fun editDistance(a: String, b: String): Int {
-            val row = IntArray(b.length + 1) { it }
-            for (i in 1..a.length) {
-                var diagonal = row[0]
-                row[0] = i
-                for (j in 1..b.length) {
-                    val above = row[j]
-                    row[j] = minOf(row[j] + 1, row[j - 1] + 1, diagonal + if (a[i - 1] == b[j - 1]) 0 else 1)
-                    diagonal = above
-                }
-            }
-            return row[b.length]
+/** The fewest single-character insertions, deletions and substitutions turning [a] into [b]. */
+internal fun editDistance(a: String, b: String): Int {
+    val row = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        var diagonal = row[0]
+        row[0] = i
+        for (j in 1..b.length) {
+            val above = row[j]
+            row[j] = minOf(row[j] + 1, row[j - 1] + 1, diagonal + if (a[i - 1] == b[j - 1]) 0 else 1)
+            diagonal = above
         }
     }
+    return row[b.length]
 }
 
 /**

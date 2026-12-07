@@ -124,4 +124,29 @@ class GlossaryNamesTest {
     ) {
         GlossaryTerm("레온", "Leon", uses = uses).appliesTo(use) shouldBe applies
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "one letter off, Reon, character, false, Leon",
+        "only the case off, leon, character, false, Leon",
+        "two letters off a long name, Salvie, character, false, Selvia",
+        "another kind, Reon, place, false, ''",
+        "too far, Rio, character, false, ''",
+        "locked by the user, Reon, character, true, ''",
+    )
+    fun `a learned name like one of the user's own of its kind is proposed as a merge into it`(
+        case: String,
+        learned: String,
+        kind: String,
+        locked: Boolean,
+        into: String,
+    ) {
+        val terms = listOf(
+            GlossaryTerm("레온", "Leon", "character"),
+            GlossaryTerm("셀비아", "Selvia", "character"),
+            GlossaryTerm("x", learned, kind, learned = true, locked = locked),
+        )
+
+        mergeProposals(terms).map { it.into.target }.singleOrNull().orEmpty() shouldBe into
+    }
 }

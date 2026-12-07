@@ -70,6 +70,9 @@ sealed interface ReaderDialog {
     /** A passage the reader selected, translated from the language of [novelId] and its [source] on request. */
     data class TranslatePassage(val text: String, val source: SourceKey, val novelId: Long) : ReaderDialog
 
+    /** Spell as: the selected [text] added as a spelling of one of [novelId]'s names. */
+    data class SpellAs(val text: String, val novelId: Long) : ReaderDialog
+
     /** Carries the read-aloud capability, so a session without one cannot raise it. */
     data class SleepTimerSelect(val readAloud: ReaderReadAloud) : ReaderDialog
 }

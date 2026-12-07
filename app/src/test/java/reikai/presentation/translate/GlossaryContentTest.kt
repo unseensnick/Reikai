@@ -26,6 +26,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.editName
 import reikai.domain.translate.mergeNames
+import reikai.domain.translate.mergeProposals
 import reikai.presentation.ComposeTestHost
 
 /** The names list's search, edit sheet and merge, over a list that applies what the screen asks for. */
@@ -37,7 +38,7 @@ class GlossaryContentTest {
 
     private var saved: NameDraft? = null
 
-    private fun show() {
+    private fun show(extra: List<GlossaryTerm> = emptyList()) {
         compose.setContent {
             ComposeTestHost {
                 var terms by remember {
@@ -46,7 +47,7 @@ class GlossaryContentTest {
                             GlossaryTerm("김민수", "Kim Minsu", kind = "character", learned = true),
                             GlossaryTerm("서울", "Seoul", kind = "place"),
                             GlossaryTerm("Soul", "Seoul", kind = "place"),
-                        ),
+                        ) + extra,
                     )
                 }
                 var query by remember { mutableStateOf("") }
@@ -71,6 +72,10 @@ class GlossaryContentTest {
                     onExport = {},
                     onRetranslate = {},
                     onClose = {},
+                    proposals = mergeProposals(terms),
+                    onKeepApart = { name ->
+                        terms = terms.map { if (it.target == name.target) it.copy(locked = true) else it }
+                    },
                 )
             }
         }
@@ -131,5 +136,24 @@ class GlossaryContentTest {
         compose.onNodeWithText("Save").performClick()
 
         saved?.uses shouldBe (GlossaryUses.KEEP or GlossaryUses.SHOWN)
+    }
+
+    @Test
+    fun `a learned name like one of the user's own merges into it from its proposal`() {
+        show(listOf(GlossaryTerm("서을", "Seol", kind = "place", learned = true)))
+
+        compose.onNodeWithText("Seol looks like Seoul").assertExists()
+        compose.onNodeWithText("Merge").performClick()
+
+        compose.onNodeWithText("Matches: Soul, 서울, 서을").assertExists()
+    }
+
+    @Test
+    fun `a learned name kept apart is no longer proposed`() {
+        show(listOf(GlossaryTerm("서을", "Seol", kind = "place", learned = true)))
+
+        compose.onNodeWithText("Keep apart").performClick()
+
+        compose.onAllNodesWithText("Seol looks like Seoul").assertCountEquals(0)
     }
 }

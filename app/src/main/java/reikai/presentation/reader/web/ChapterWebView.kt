@@ -12,35 +12,43 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
 /**
- * The WebView mode's page, whose selection menu adds Translate as the native renderer's does
- * (`ChapterTextSelection`). The menu is the browser's own, so the item is added as it opens and the
- * selection read from the page when it is tapped; with no [onTranslate] the menu is left as it is.
+ * The WebView mode's page, whose selection menu adds Translate and Spell as as the native renderer's does
+ * (`ChapterTextSelection`). The menu is the browser's own, so the items are added as it opens and the selection read
+ * from the page when one is tapped; an item whose action is null is left out, and with neither the menu is as it is.
  */
-internal class ChapterWebView(context: Context, private val onTranslate: ((String) -> Unit)?) : WebView(context) {
+internal class ChapterWebView(
+    context: Context,
+    private val onTranslate: ((String) -> Unit)?,
+    private val onSpell: ((String) -> Unit)? = null,
+) : WebView(context) {
+
+    private val actions = listOfNotNull(
+        onTranslate?.let { Triple(TRANSLATE, MR.strings.translation_translate, it) },
+        onSpell?.let { Triple(SPELL, MR.strings.spell_as, it) },
+    )
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
-        super.startActionMode(onTranslate?.let { Translating(callback, it) } ?: callback, type)
+        super.startActionMode(if (actions.isEmpty()) callback else Adding(callback), type)
 
-    private inner class Translating(
-        private val inner: ActionMode.Callback,
-        private val translate: (String) -> Unit,
-    ) : ActionMode.Callback2() {
+    private inner class Adding(private val inner: ActionMode.Callback) : ActionMode.Callback2() {
 
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val created = inner.onCreateActionMode(mode, menu)
-            val title = context.stringResource(MR.strings.translation_translate)
-            menu.add(Menu.NONE, TRANSLATE, Menu.CATEGORY_SECONDARY, title)
+            actions.forEach { (id, title, _) ->
+                menu.add(Menu.NONE, id, Menu.CATEGORY_SECONDARY, context.stringResource(title))
+            }
             return created
         }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = inner.onPrepareActionMode(mode, menu)
 
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            if (item.itemId != TRANSLATE) return inner.onActionItemClicked(mode, item)
+            val action = actions.firstOrNull { it.first == item.itemId }?.third
+                ?: return inner.onActionItemClicked(mode, item)
             // The answer is the selection as a JSON string, which one-element array parsing unquotes
             evaluateJavascript("window.getSelection().toString()") { json ->
                 val text = runCatching { JSONArray("[$json]").getString(0) }.getOrNull()
-                if (!text.isNullOrBlank()) translate(text)
+                if (!text.isNullOrBlank()) action(text)
             }
             mode.finish()
             return true
@@ -56,5 +64,6 @@ internal class ChapterWebView(context: Context, private val onTranslate: ((Strin
 
     private companion object {
         val TRANSLATE = View.generateViewId()
+        val SPELL = View.generateViewId()
     }
 }

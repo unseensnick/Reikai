@@ -55,5 +55,7 @@ class NovelViewportCallbacks(
     val onOriginalAsked: (chapterId: Long, index: Int) -> Unit = { _, _ -> },
     /** Translate on selected text, with the text; null hides the item, as while no engine is set up. */
     val onTranslateAsked: ((text: String) -> Unit)? = null,
+    /** Spell as on selected text, with the text; null hides the item, as while translation is off. */
+    val onSpellAsked: ((text: String) -> Unit)? = null,
     val onWebLink: ((String) -> Unit)? = null,
 )

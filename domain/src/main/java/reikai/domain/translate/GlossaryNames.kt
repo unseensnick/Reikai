@@ -1,5 +1,8 @@
 package reikai.domain.translate
 
+import reikai.domain.chapter.editDistance
+import kotlin.math.abs
+
 /** The uses a glossary name applies to, as the bits of [GlossaryTerm.uses]; null there applies it to all. */
 object GlossaryUses {
     /** Swapped in before a translation, and listed to an AI engine. */
@@ -82,6 +85,30 @@ fun mergeNames(into: GlossaryName, from: List<GlossaryName>): List<GlossaryTerm>
     from.filter { it.target != into.target }.flatMap { name ->
         name.spellings.map { it.copy(target = into.target, kind = into.kind).savedOver(it) }
     }
+
+/** A learned name [from] that looks like the user's own name [into], offered as a merge. */
+data class MergeProposal(val from: GlossaryName, val into: GlossaryName)
+
+/**
+ * Each name only an AI engine learned that looks like one of the user's own of the same kind, its spelling within
+ * two letters (case ignored, so one differing only by case too, at most a third of the shorter), paired with the closest. A learned name the user locked
+ * is theirs, so Keep apart locks it and it is never proposed again.
+ */
+fun mergeProposals(terms: List<GlossaryTerm>): List<MergeProposal> {
+    val names = glossaryNames(terms)
+    val own = names.filter { name -> name.spellings.any { it.isUsers } }
+    return names.filter { name -> name.spellings.none { it.isUsers } }.mapNotNull { learned ->
+        own.filter { it.kind.equals(learned.kind, ignoreCase = true) }
+            // A length apart by more than the distance allowed can never come within it
+            .filter { abs(it.target.length - learned.target.length) <= 2 }
+            .map { it to editDistance(it.target.lowercase(), learned.target.lowercase()) }
+            .filter { (into, distance) ->
+                distance <= 2 && distance * 3 <= minOf(into.target.length, learned.target.length)
+            }
+            .minByOrNull { it.second }
+            ?.let { MergeProposal(learned, it.first) }
+    }
+}
 
 /** A line a name per name, `Leon = Reon, Lion, レオン`, the target spelling first. */
 fun exportNames(terms: List<GlossaryTerm>): String =

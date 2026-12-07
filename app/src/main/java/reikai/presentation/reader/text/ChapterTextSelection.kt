@@ -12,18 +12,23 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
 /**
- * Adds Translate and Web search to a chapter text's selection menu, as the WebView mode's menu has them. Web
- * search is offered only when an app answers one, so it never does nothing; Translate only with [onTranslate].
+ * Adds Translate, Spell as and Web search to a chapter text's selection menu, as the WebView mode's menu has them.
+ * Web search is offered only when an app answers one, so it never does nothing; Translate only with [onTranslate],
+ * Spell as only with [onSpell].
  */
 internal class ChapterTextSelection(
     private val view: TextView,
     private val onTranslate: ((String) -> Unit)?,
+    private val onSpell: ((String) -> Unit)? = null,
 ) : ActionMode.Callback {
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
         if (onTranslate != null) {
             val title = view.context.stringResource(MR.strings.translation_translate)
             menu.add(Menu.NONE, TRANSLATE, Menu.CATEGORY_SECONDARY, title)
+        }
+        if (onSpell != null) {
+            menu.add(Menu.NONE, SPELL, Menu.CATEGORY_SECONDARY, view.context.stringResource(MR.strings.spell_as))
         }
         if (webSearch("").resolveActivity(view.context.packageManager) != null) {
             val title = view.context.stringResource(MR.strings.action_web_search)
@@ -38,6 +43,7 @@ internal class ChapterTextSelection(
         val selected = selectedText()
         when (item.itemId) {
             TRANSLATE -> onTranslate?.invoke(selected)
+            SPELL -> onSpell?.invoke(selected)
             WEB_SEARCH -> try {
                 view.context.startActivity(webSearch(selected))
             } catch (_: ActivityNotFoundException) {
@@ -62,6 +68,7 @@ internal class ChapterTextSelection(
 
     private companion object {
         val TRANSLATE = View.generateViewId()
+        val SPELL = View.generateViewId()
         val WEB_SEARCH = View.generateViewId()
     }
 }
