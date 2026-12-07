@@ -55,3 +55,14 @@ out = {
 os.makedirs(OUT, exist_ok=True)
 json.dump(out, open(os.path.join(OUT, "morphology.json"), "w"), separators=(",", ":"))
 print("cv2", cv2.__version__, "->", os.path.normpath(os.path.join(OUT, "morphology.json")))
+
+# Outer contours as the erase reads them: their corner points, area and convex hull's area, and the largest filled
+cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+largest = np.zeros_like(m)
+cv2.drawContours(largest, [max(cs, key=cv2.contourArea)], -1, 1, -1)
+contours = {
+    "width": W, "height": H, "mask": m.ravel().tolist(), "largestFilled": largest.ravel().tolist(),
+    "contours": [{"points": c[:, 0].tolist(), "area": float(cv2.contourArea(c)),
+                  "hullArea": float(cv2.contourArea(cv2.convexHull(c)))} for c in cs],
+}
+json.dump(contours, open(os.path.join(OUT, "contours.json"), "w"), separators=(",", ":"))
