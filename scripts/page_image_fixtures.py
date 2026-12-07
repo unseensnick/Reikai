@@ -66,3 +66,25 @@ contours = {
                   "hullArea": float(cv2.contourArea(cv2.convexHull(c)))} for c in cs],
 }
 json.dump(contours, open(os.path.join(OUT, "contours.json"), "w"), separators=(",", ":"))
+
+# Panel borders as the erase finds them: edges of the dark ink, long straight segments in them, drawn back 5 px wide
+PW, PH = 240, 200
+rng = np.random.default_rng(2)
+panel = rng.integers(170, 256, (PH, PW)).astype(np.uint8)
+cv2.rectangle(panel, (10, 12), (228, 186), 20, 3)              # a panel's frame
+cv2.line(panel, (10, 100), (228, 96), 30, 2)                   # a gutter's edge, slightly tilted
+cv2.line(panel, (40, 30), (200, 170), 60, 1)                   # a diagonal speed line
+cv2.circle(panel, (70, 60), 22, 10, 2)                         # a bubble's outline, not straight
+cv2.putText(panel, "ABC", (120, 60), cv2.FONT_HERSHEY_SIMPLEX, 1, 0, 2)
+dark = (panel < 110).astype(np.uint8)
+edges = cv2.Canny(dark * 255, 50, 150)
+segs = cv2.HoughLinesP(edges, 1, np.pi / 360, 60, minLineLength=80, maxLineGap=4)
+segs = segs.reshape(-1, 4).tolist() if segs is not None else []
+thick = np.zeros((PH, PW), np.uint8)
+for x_a, y_a, x_b, y_b in segs:
+    cv2.line(thick, (x_a, y_a), (x_b, y_b), 1, 5)
+lines = {"width": PW, "height": PH, "dark": (dark * 255).ravel().tolist(), "edges": (edges > 0).astype(int).ravel().tolist(),
+         "panel": panel.ravel().tolist(), "panelEdges": (cv2.Canny(panel, 50, 150) > 0).astype(int).ravel().tolist(),
+         "segments": segs, "thick": thick.ravel().tolist()}
+json.dump(lines, open(os.path.join(OUT, "lines.json"), "w"), separators=(",", ":"))
+print("segments", segs)
