@@ -49,14 +49,25 @@ data class TextBlock(val box: Box, val lines: List<Box>) {
  */
 object TextBlocks {
 
-    /** The blocks of a page whose grey levels are [gray] and whose detected text [lines] are. */
-    fun of(gray: IntArray, lines: List<Box>, width: Int, height: Int): List<TextBlock> {
+    /** The page's glyph size: the median of its lines' short sides. */
+    fun glyphOf(lines: List<Box>): Int {
         val sizes = lines.map { minOf(it.width, it.height) }.sorted()
-        val glyph = if (sizes.isEmpty()) DEFAULT_GLYPH else (sizes[(sizes.size - 1) / 2] + sizes[sizes.size / 2]) / 2
+        return if (sizes.isEmpty()) DEFAULT_GLYPH else (sizes[(sizes.size - 1) / 2] + sizes[sizes.size / 2]) / 2
+    }
+
+    /** A mask of [lines], each filled to its box. */
+    fun coreOf(lines: List<Box>, width: Int, height: Int): BooleanArray {
         val core = BooleanArray(width * height)
         for (line in lines) {
             for (y in line.top until line.bottom) core.fill(true, y * width + line.left, y * width + line.right)
         }
+        return core
+    }
+
+    /** The blocks of a page whose grey levels are [gray] and whose detected text [lines] are. */
+    fun of(gray: IntArray, lines: List<Box>, width: Int, height: Int): List<TextBlock> {
+        val glyph = glyphOf(lines)
+        val core = coreOf(lines, width, height)
         val (inBubbles, owner) = bubbleGroups(gray, core, width, height, glyph)
         val groups = inBubbles + artGroups(gray, core, owner, width, height, glyph)
         val band = height / ROW_BANDS.toFloat()

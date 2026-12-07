@@ -3,12 +3,12 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import reikai.translate.page.PageBox
 import reikai.translate.page.PageRegion
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
 import reikai.translate.page.model.PageModel
+import reikai.translate.page.onPage
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 
@@ -50,13 +50,7 @@ internal class FreePageReader(
             ocr.read(gray, w, it)
         }
         if (!JAPANESE.containsMatchIn(text)) return null
-        val box = PageBox(
-            block.box.left.toFloat() / w,
-            block.box.top.toFloat() / h,
-            block.box.right.toFloat() / w,
-            block.box.bottom.toFloat() / h,
-        )
-        return PageRegion(box, original = text, lettering = "", letterBox = null)
+        return PageRegion(block.box.onPage(w, h), original = text, lettering = "", letterBox = null)
     }
 
     companion object {

@@ -3,15 +3,25 @@ package reikai.translate.page
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.BoxStyle
 import reikai.novel.translate.engine.ReadsImages
+import reikai.translate.page.image.Box
 import kotlin.math.max
 import kotlin.math.min
 
 /** A rectangle as fractions of a page's width and height, so it holds at any resolution the page is decoded at. */
-data class PageBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
+data class PageBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    /** This box in the pixels of a [width] by [height] page. */
+    fun inPixels(width: Int, height: Int) =
+        Box((left * width).toInt(), (top * height).toInt(), (right * width).toInt(), (bottom * height).toInt())
+}
+
+/** This pixel box as fractions of a [width] by [height] page. */
+fun Box.onPage(width: Int, height: Int) =
+    PageBox(left.toFloat() / width, top.toFloat() / height, right.toFloat() / width, bottom.toFloat() / height)
 
 /**
  * One region of lettering on a page: where the original text is ([box]), what it says, what to letter there (its
@@ -31,8 +41,23 @@ interface PageImage {
     /** The whole page, scaled so its long side is at most [maxSide] and its area at most [maxPixels]. */
     fun whole(maxSide: Int, maxPixels: Int): EncodedImage
 
-    /** A part of the page at full resolution, in its pixels, scaled so its long side is [longSide]. */
-    fun part(left: Int, top: Int, right: Int, bottom: Int, longSide: Int): EncodedImage
+    /**
+     * A part of the page at full resolution, in its pixels, scaled so its long side is [longSide], with [outlines]
+     * (page pixels) drawn on it before it is scaled: the first in red, the next in blue.
+     */
+    fun part(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        longSide: Int,
+        outlines: List<Box> = emptyList(),
+    ): EncodedImage
+}
+
+/** The text detector's lines on a page, in its pixels. */
+fun interface PageTextLines {
+    suspend fun of(page: PageImage): List<Box>
 }
 
 enum class PageMode {
@@ -47,14 +72,87 @@ enum class PageMode {
  * Reads a manga page with an engine that looks at images: one read of the whole page lists its lettering, then a
  * close-up of each region boxes all its lettering, since the whole page shrunk to the model's size blurs tangled
  * lettering. The lettering stays the first read's, since on a degraded crop the close-up can invent a sentence.
+ * On a raw page the detector's text no region touches is read again first ([MissedText]).
  */
-class PageReader(private val engine: ReadsImages) {
+class PageReader(private val engine: ReadsImages, private val textLines: PageTextLines) {
 
+    /** [page]'s regions; on a raw page it builds several page-sized masks, so it runs off the main thread. */
     suspend fun read(page: PageImage, mode: PageMode, targetLanguage: String): List<PageRegion> {
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val answer = AiEngine.answerObject(engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent)))
         val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
-        return regions.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+        val found = if (mode == PageMode.RAW) withMissed(page, regions, targetLanguage) else regions
+        return found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+    }
+
+    /**
+     * [regions] with the text the whole read left out, each missed block read in a crop beside its nearest region,
+     * both boxed, so a sentence run across two bubbles is split between them.
+     */
+    private suspend fun withMissed(page: PageImage, regions: List<PageRegion>, target: String): List<PageRegion> {
+        val w = page.width
+        val h = page.height
+        val found = MissedText.find(textLines.of(page), regions, w, h)
+        val read = regions.toMutableList()
+        val split = mutableSetOf<Int>()
+        val added = mutableListOf<PageRegion>()
+        val margin = 2 * found.glyph
+        for (block in found.blocks) {
+            val near = MissedText.nearest(block, read, w, h)
+            val boxes = listOfNotNull(block, near?.let { read[it].box.inPixels(w, h) })
+            val crop = page.part(
+                max(0, boxes.minOf { it.left } - margin),
+                max(0, boxes.minOf { it.top } - margin),
+                min(w, boxes.maxOf { it.right } + margin),
+                min(h, boxes.maxOf { it.bottom } + margin),
+                CROP_SIDE,
+                outlines = boxes,
+            )
+            // A request that fails fails the page, as a close-up's does; an answer that cannot be read skips the block
+            val asked = engine.askAboutImage(crop.jpeg, missedPrompt(near != null, target))
+            val answer = try {
+                AiEngine.answerObject(asked)
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            val red = (if (near == null) answer else answer["red"] as? JsonObject) ?: continue
+            val text = red.text("text")
+            val translation = red.text("translation")
+            // Only text in another script is erased and lettered; a sign in the target's letters or a lone "!" stays
+            if (!MissedText.hasOriginal(text) || translation.isBlank()) continue
+            val blue = answer["blue"] as? JsonObject
+            if (near != null && answer.flag("same_bubble") && answer.text("together").isNotBlank()) {
+                // A column the region's box left out of its own bubble: the box grows to it, and the lettering stays,
+                // since the page read saw the whole bubble
+                val region = read[near]
+                val grown = region.box.inPixels(w, h).let {
+                    Box(
+                        min(it.left, block.left),
+                        min(it.top, block.top),
+                        max(it.right, block.right),
+                        max(it.bottom, block.bottom),
+                    )
+                }
+                read[near] = region.copy(box = grown.onPage(w, h), original = blue?.text("text").orEmpty() + text)
+                continue
+            }
+            if (near != null && blue != null && blue.text("translation").isNotBlank()) {
+                read[near] = read[near].copy(original = blue.text("text"), lettering = blue.text("translation"))
+                split += near
+            }
+            added += PageRegion(block.onPage(w, h), text, translation, letterBox = null)
+        }
+        // A split can hand a region the text of a bubble another region already reads, its box having sat between
+        // one at a time, so of two that repeat each other the second, its twin gone, stays
+        val dropped = mutableSetOf<Int>()
+        for (i in split.sorted()) {
+            val repeat = read.indices.any {
+                it != i && it !in dropped &&
+                    MissedText.repeats(read[i].original, read[it].original)
+            }
+            if (repeat) dropped += i
+        }
+        return read.filterIndexed { i, _ -> i !in dropped } + added
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion, mode: PageMode): PageRegion {
@@ -122,6 +220,8 @@ class PageReader(private val engine: ReadsImages) {
         return clamped.takeIf { it.right > it.left && it.bottom > it.top }
     }
 
+    private fun JsonObject.flag(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull == true
+
     private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
 
     private fun boxShape(image: EncodedImage) = when (engine.boxes) {
@@ -165,6 +265,21 @@ class PageReader(private val engine: ReadsImages) {
                     "all of that lettering, the original and the English together, including any outline around the " +
                     "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
         }
+    }
+
+    private fun missedPrompt(paired: Boolean, target: String) = if (paired) {
+        "This crop from a manga page has a red box and a blue box. Read the Japanese, Chinese or Korean text inside " +
+            "each box only. The two may be one sentence split across two speech bubbles: then give each box the " +
+            "translation into $target of its own part only, so that read in order the two parts make the " +
+            "sentence. If the red box holds no such text (only Latin letters, or a drawing), give it empty " +
+            "strings. Set same_bubble to true when both boxes sit inside one speech bubble, and then give together " +
+            "the translation of all of that bubble's text read in order. Reply with only JSON: {\"red\": {\"text\": " +
+            "\"...\", \"translation\": \"...\"}, \"blue\": {\"text\": \"...\", \"translation\": \"...\"}, " +
+            "\"same_bubble\": false, \"together\": \"...\"}."
+    } else {
+        "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
+            "$target. If it holds no such text, give empty strings. Reply with only JSON: {\"text\": \"...\", " +
+            "\"translation\": \"...\"}."
     }
 
     companion object {

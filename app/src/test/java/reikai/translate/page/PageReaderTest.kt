@@ -5,11 +5,14 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.novel.translate.engine.BoxStyle
 import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationFailure
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.image.Box
 
 class PageReaderTest {
 
@@ -28,14 +31,21 @@ class PageReaderTest {
 
         override fun whole(maxSide: Int, maxPixels: Int) = EncodedImage(ByteArray(0), width, height)
 
-        override fun part(left: Int, top: Int, right: Int, bottom: Int, longSide: Int): EncodedImage {
+        override fun part(
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            longSide: Int,
+            outlines: List<Box>,
+        ): EncodedImage {
             val scale = longSide.toFloat() / maxOf(right - left, bottom - top)
             return EncodedImage(ByteArray(0), ((right - left) * scale).toInt(), ((bottom - top) * scale).toInt())
         }
     }
 
-    private suspend fun read(engine: Engine, mode: PageMode = PageMode.OVERLAID) =
-        PageReader(engine).read(Page, mode, "Spanish")
+    private suspend fun read(engine: Engine, mode: PageMode = PageMode.OVERLAID, lines: List<Box> = emptyList()) =
+        PageReader(engine) { lines }.read(Page, mode, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -102,5 +112,103 @@ class PageReaderTest {
 
         region.box shouldBe PageBox(0.25f, 0.1f, 0.5f, 0.2f)
         region.letterBox shouldBe null
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missedCases")
+    fun `a raw page's text the whole read left out is read again beside its nearest region`(
+        case: String,
+        others: String,
+        line: Box,
+        missed: String?,
+        lettering: List<String>,
+    ) = runTest {
+        val whole = """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}$others]}"""
+        val answers = listOfNotNull(whole, missed) + List(4) { """{"box": [0, 0, 1000, 1000]}""" }
+
+        val regions = read(Engine(BoxStyle.XY_1000, *answers.toTypedArray()), PageMode.RAW, listOf(line))
+
+        regions.map { it.lettering } shouldBe lettering
+    }
+
+    @Test
+    fun `a column of a region's own bubble grows the region's box to take it in, its lettering kept`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"red": {"text": "だ", "translation": "on"}, "blue": {"text": "行く", "translation": "Come"},""" +
+                """ "same_bubble": true, "together": "Come on"}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        val region = read(engine, PageMode.RAW, listOf(Box(260, 320, 280, 400))).single()
+
+        // the line, grown by a glyph (20 px) to its block, reaches down to 410 px
+        region.box shouldBe PageBox(0.25f, 0.1f, 0.5f, 410f / 1500)
+        region.original shouldBe "行くだ"
+        region.lettering shouldBe "Hola"
+    }
+
+    @Test
+    fun `of two splits that repeat each other only the first goes`() = runTest {
+        // A at 180..360 px across and C at 360..540, a missed line below each
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"},""" +
+                """ {"box": [500, 100, 750, 200], "text": "y", "translation": "Hey"}]}""",
+            "$PAIR, \"same_bubble\": false}",
+            """{"red": {"text": "よ", "translation": "now"}, "blue": {"text": "行く", "translation": "Go"},""" +
+                """ "same_bubble": false}""",
+            *Array(4) { """{"box": [0, 0, 1000, 1000]}""" },
+        )
+        val lines = listOf(Box(200, 320, 220, 400), Box(450, 320, 470, 400))
+
+        val regions = read(engine, PageMode.RAW, lines)
+
+        regions.map { it.lettering } shouldBe listOf("Go", "on", "now")
+    }
+
+    companion object {
+        // The whole read's region A sits at 180..360 x 150..300 px; B, where present, far off at the bottom
+        private val inside = Box(200, 160, 220, 260)
+        private val far = Box(500, 1000, 520, 1100)
+        private val below = Box(260, 320, 280, 400)
+        private const val B = """, {"box": [100, 900, 300, 950], "text": "行く", "translation": "Go"}"""
+        private const val PAIR = """{"red": {"text": "だ", "translation": "on"},""" +
+            """ "blue": {"text": "行く", "translation": "Come"}"""
+
+        @JvmStatic
+        fun missedCases() = listOf(
+            // An answer that would split A, were the line asked about
+            Arguments.of("inside A, not asked about", "", inside, "$PAIR, \"same_bubble\": false}", listOf("Hola")),
+            Arguments.of(
+                "far from every region, added",
+                "",
+                far,
+                """{"text": "ダメ", "translation": "No"}""",
+                listOf("Hola", "No"),
+            ),
+            Arguments.of(
+                "a sign in Latin letters, left as drawn",
+                "",
+                far,
+                """{"text": "EXIT", "translation": "EXIT"}""",
+                listOf("Hola"),
+            ),
+            Arguments.of(
+                "a sentence run across two bubbles, split",
+                "",
+                below,
+                "$PAIR, \"same_bubble\": false}",
+                listOf("Come", "on"),
+            ),
+            Arguments.of(
+                "a split handing A another bubble's text, A dropped",
+                B,
+                below,
+                "$PAIR, \"same_bubble\": false}",
+                listOf("Go", "on"),
+            ),
+        )
     }
 }

@@ -1,0 +1,72 @@
+package reikai.translate.page
+
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.MaskOps
+import reikai.translate.page.image.TextBlocks
+
+/**
+ * Text a whole-page read left out: the detector's blocks no region's box touches. A model reading a page whole
+ * sometimes runs two bubbles of one sentence into one region and boxes only one of them, so the other keeps its
+ * original and the translation lands in the wrong bubble.
+ */
+internal object MissedText {
+
+    /** The page's missed blocks in pixels, and its glyph size, which the crops around them are padded by. */
+    class Found(val blocks: List<Box>, val glyph: Int)
+
+    fun find(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): Found {
+        val glyph = TextBlocks.glyphOf(lines)
+        // Lines a glyph apart join into a block: a bubble's columns, a caption's lines
+        val core = TextBlocks.coreOf(lines, width, height)
+        val joined = MaskOps.components(MaskOps.dilate(core, width, height, glyph), width, height, eight = true)
+        val covered = BooleanArray(width * height)
+        for (box in regions.flatMap { listOfNotNull(it.box, it.letterBox) }.map { it.inPixels(width, height) }) {
+            for (y in box.top until box.bottom) covered.fill(true, y * width + box.left, y * width + box.right)
+        }
+        val blocks = joined.parts.mapIndexedNotNull { i, part ->
+            // A stray mark, not a line of text
+            if (part.pixels < STRAY * glyph * glyph) return@mapIndexedNotNull null
+            var inside = 0
+            for (y in part.box.top until part.box.bottom) {
+                for (x in part.box.left until part.box.right) {
+                    val at = y * width + x
+                    if (joined.labels[at] == i + 1 && covered[at]) inside++
+                }
+            }
+            part.box.takeIf { inside <= COVERED * part.pixels }
+        }
+        return Found(blocks, glyph)
+    }
+
+    /** The region nearest [block], within a few times its size: the one most likely to have swallowed its text. */
+    fun nearest(block: Box, regions: List<PageRegion>, width: Int, height: Int): Int? {
+        var near: Int? = null
+        var best = NEAR * maxOf(block.width, block.height)
+        regions.forEachIndexed { i, region ->
+            val r = region.box.inPixels(width, height)
+            val gap = maxOf(0, maxOf(r.left, block.left) - minOf(r.right, block.right)) +
+                maxOf(0, maxOf(r.top, block.top) - minOf(r.bottom, block.bottom))
+            if (gap < best) {
+                near = i
+                best = gap
+            }
+        }
+        return near
+    }
+
+    /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
+    fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
+
+    /** Whether most of [text]'s original characters are in [other]: a split that handed a region another's bubble. */
+    fun repeats(text: String, other: String): Boolean {
+        val mine = ORIGINAL.findAll(text).map { it.value }.toSet()
+        val theirs = ORIGINAL.findAll(other).map { it.value }.toSet()
+        return mine.isNotEmpty() && (mine intersect theirs).size >= REPEAT * mine.size
+    }
+
+    private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
+    private const val STRAY = 4
+    private const val COVERED = 0.2f
+    private const val NEAR = 3
+    private const val REPEAT = 0.6f
+}
