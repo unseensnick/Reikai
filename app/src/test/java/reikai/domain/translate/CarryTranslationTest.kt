@@ -17,15 +17,24 @@ class CarryTranslationTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a series takes the other's glossary and settings, keeping its own and its epoch`(type: StoredType) = runTest {
+    fun `a series takes the other's glossary and settings, keeping its own and its chapters'`(
+        type: StoredType,
+    ) = runTest {
         glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
         glossary.put(type, 2, GlossaryTerm("미라", "Mira"))
-        settings.stored(type)[1] = EntryTranslationSettings(promptId = "polish", learnNames = false, epoch = "old")
+        settings.stored(type)[1] = EntryTranslationSettings(
+            promptId = "polish",
+            learnNames = false,
+            epoch = "old",
+            groupFix = mapOf("g" to true),
+            chapterFix = mapOf("/c" to true),
+        )
         settings.stored(type)[2] = EntryTranslationSettings(learnNames = true)
 
         carry.await(EntryId.of(type, 1), EntryId.of(type, 2))
 
         glossary.terms(type, 2).map { it.source }.sorted() shouldBe listOf("레온", "미라")
-        settings.stored(type)[2] shouldBe EntryTranslationSettings(promptId = "polish", learnNames = true, epoch = null)
+        settings.stored(type)[2] shouldBe
+            EntryTranslationSettings(promptId = "polish", learnNames = true, groupFix = mapOf("g" to true))
     }
 }

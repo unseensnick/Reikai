@@ -23,6 +23,8 @@ data class GlossaryTerm(
     val kind: String = "",
     val learned: Boolean = false,
     val locked: Boolean = false,
+    /** Which uses the name applies to, as bits; null applies it to all. */
+    val uses: Int? = null,
 ) {
     val isUsers get() = !learned || locked
 }
@@ -74,6 +76,15 @@ interface EntryTranslationSettingsRepository {
     /** The language the series is in, null to follow the global Translate from. */
     suspend fun setSourceLanguage(type: StoredType, id: Long, language: String?)
 
+    /** Whether the series' broken English is fixed, null to follow the global setting. */
+    suspend fun setFixEnglish(type: StoredType, id: Long, fix: Boolean?)
+
+    /** Whether one scanlation group's English is fixed in the series, null to follow the series. */
+    suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?)
+
+    /** Whether one chapter's English is fixed, null to follow its group and the series. */
+    suspend fun setChapterFix(type: StoredType, id: Long, url: String, fix: Boolean?)
+
     /** Fills what the series has not set from [settings], as a restore does. */
     suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings)
 }
@@ -87,6 +98,12 @@ data class EntryTranslationSettings(
     val chapterEpochs: Map<String, String> = emptyMap(),
     /** The language the series is in, null to follow the global Translate from. */
     val sourceLanguage: String? = null,
+    /** Whether broken English is fixed, null to follow the global setting. */
+    val fixEnglish: Boolean? = null,
+    /** Fix broken English by scanlation group name, over [fixEnglish]. */
+    val groupFix: Map<String, Boolean> = emptyMap(),
+    /** Fix broken English by chapter url, over [groupFix]. */
+    val chapterFix: Map<String, Boolean> = emptyMap(),
 )
 
 /**

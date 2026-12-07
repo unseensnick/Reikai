@@ -14,6 +14,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
+import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
 import java.util.UUID
 
@@ -65,8 +66,8 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 
     override val userTermsChanged = MutableSharedFlow<Pair<StoredType, Long>>(extraBufferCapacity = CHANGES_BUFFER)
 
-    private val toTerm = { source: String, target: String, kind: String, origin: Long, locked: Long ->
-        GlossaryTerm(source, target, kind, learned = origin == 1L, locked = locked == 1L)
+    private val toTerm = { source: String, target: String, kind: String, origin: Long, locked: Long, uses: Long? ->
+        GlossaryTerm(source, target, kind, learned = origin == 1L, locked = locked == 1L, uses = uses?.toInt())
     }
 
     override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> = when (type) {
@@ -75,11 +76,14 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
     }.awaitAsList()
 
     override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
-        val origin = if (term.learned) 1L else 0L
-        val locked = if (term.locked) 1L else 0L
+        val origin = term.learned.toLong()
+        val locked = term.locked.toLong()
+        val uses = term.uses?.toLong()
         when (type) {
-            StoredType.MANGA -> queries.putMangaTerm(entryId, term.source, term.target, term.kind, origin, locked)
-            StoredType.NOVELS -> queries.putNovelTerm(entryId, term.source, term.target, term.kind, origin, locked)
+            StoredType.MANGA ->
+                queries.putMangaTerm(entryId, term.source, term.target, term.kind, origin, locked, uses)
+            StoredType.NOVELS ->
+                queries.putNovelTerm(entryId, term.source, term.target, term.kind, origin, locked, uses)
         }
         userTermsChanged.tryEmit(type to entryId)
     }
@@ -106,9 +110,10 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
         if (entryIds.isEmpty()) return emptyMap()
-        val toEntry = { entryId: Long, source: String, target: String, kind: String, origin: Long, locked: Long ->
-            entryId to toTerm(source, target, kind, origin, locked)
-        }
+        val toEntry =
+            { entryId: Long, source: String, target: String, kind: String, origin: Long, locked: Long, uses: Long? ->
+                entryId to toTerm(source, target, kind, origin, locked, uses)
+            }
         return when (type) {
             StoredType.MANGA -> queries.mangaGlossaryOf(entryIds, toEntry)
             StoredType.NOVELS -> queries.novelGlossaryOf(entryIds, toEntry)
@@ -166,7 +171,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
 
     override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) = database.transaction {
         ensure(type, id)
-        val stored = learn?.let { if (it) 1L else 0L }
+        val stored = learn?.toLong()
         when (type) {
             StoredType.MANGA -> queries.setMangaLearnNames(stored, id)
             StoredType.NOVELS -> queries.setNovelLearnNames(stored, id)
@@ -181,38 +186,111 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         }
     }
 
+    override suspend fun setFixEnglish(type: StoredType, id: Long, fix: Boolean?) = database.transaction {
+        ensure(type, id)
+        when (type) {
+            StoredType.MANGA -> queries.setMangaFixEnglish(fix?.toLong(), id)
+            StoredType.NOVELS -> queries.setNovelFixEnglish(fix?.toLong(), id)
+        }
+    }
+
+    override suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?) =
+        setFix(type, id, GROUP, group, fix)
+
+    override suspend fun setChapterFix(type: StoredType, id: Long, url: String, fix: Boolean?) =
+        setFix(type, id, CHAPTER, url, fix)
+
+    private suspend fun setFix(type: StoredType, id: Long, scope: Long, key: String, fix: Boolean?) {
+        if (fix == null) {
+            when (type) {
+                StoredType.MANGA -> queries.deleteMangaFix(id, scope, key)
+                StoredType.NOVELS -> queries.deleteNovelFix(id, scope, key)
+            }
+        } else {
+            when (type) {
+                StoredType.MANGA -> queries.setMangaFix(id, scope, key, fix.toLong())
+                StoredType.NOVELS -> queries.setNovelFix(id, scope, key, fix.toLong())
+            }
+        }
+    }
+
     override suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings> {
         if (ids.isEmpty()) return emptyMap()
-        val row = { seriesId: Long, promptId: String?, learnNames: Long?, epoch: String?, language: String? ->
-            seriesId to
-                EntryTranslationSettings(promptId, learnNames?.let { it == 1L }, epoch, sourceLanguage = language)
+        val row = {
+                seriesId: Long,
+                promptId: String?,
+                learnNames: Long?,
+                epoch: String?,
+                language: String?,
+                fix: Long?,
+            ->
+            seriesId to EntryTranslationSettings(
+                promptId,
+                learnNames?.let { it == 1L },
+                epoch,
+                sourceLanguage = language,
+                fixEnglish = fix?.let { it == 1L },
+            )
         }
-        val (settings, chapterEpochs) = when (type) {
-            StoredType.MANGA -> queries.mangaSettingsOf(ids, row).awaitAsList().toMap() to
-                queries.mangaChapterEpochsOf(ids).awaitAsList().map { Triple(it.manga_id, it.chapter_url, it.epoch) }
-            StoredType.NOVELS -> queries.novelSettingsOf(ids, row).awaitAsList().toMap() to
-                queries.chapterEpochsOf(ids).awaitAsList().map { Triple(it.novel_id, it.chapter_url, it.epoch) }
+        val fixRow = { seriesId: Long, scope: Long, key: String, fix: Long -> Fix(seriesId, scope, key, fix == 1L) }
+        val (settings, chapterEpochs, fixes) = when (type) {
+            StoredType.MANGA -> Triple(
+                queries.mangaSettingsOf(ids, row).awaitAsList().toMap(),
+                queries.mangaChapterEpochsOf(ids).awaitAsList().map { Triple(it.manga_id, it.chapter_url, it.epoch) },
+                queries.mangaFixesOf(ids, fixRow).awaitAsList(),
+            )
+            StoredType.NOVELS -> Triple(
+                queries.novelSettingsOf(ids, row).awaitAsList().toMap(),
+                queries.chapterEpochsOf(ids).awaitAsList().map { Triple(it.novel_id, it.chapter_url, it.epoch) },
+                queries.novelFixesOf(ids, fixRow).awaitAsList(),
+            )
         }
         val epochsBySeries = chapterEpochs.groupBy({
             it.first
         }, { it.second to it.third }).mapValues { it.value.toMap() }
-        // A series with chapter epochs alone has no settings row
-        return (settings.keys + epochsBySeries.keys).associateWith { id ->
-            (settings[id] ?: EntryTranslationSettings()).copy(chapterEpochs = epochsBySeries[id].orEmpty())
+        val fixesBySeries = fixes.groupBy { it.seriesId }
+        fun fixesOf(id: Long, scope: Long) =
+            fixesBySeries[id].orEmpty().filter { it.scope == scope }.associate { it.key to it.fix }
+        // A series with chapter epochs or fixes alone has no settings row
+        return (settings.keys + epochsBySeries.keys + fixesBySeries.keys).associateWith { id ->
+            (settings[id] ?: EntryTranslationSettings()).copy(
+                chapterEpochs = epochsBySeries[id].orEmpty(),
+                groupFix = fixesOf(id, GROUP),
+                chapterFix = fixesOf(id, CHAPTER),
+            )
         }
     }
 
     override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) =
         database.transaction {
-            val learn = settings.learnNames?.let { if (it) 1L else 0L }
+            val learn = settings.learnNames?.toLong()
+            val fix = settings.fixEnglish?.toLong()
+            val fixes = settings.groupFix.map { Triple(GROUP, it.key, it.value) } +
+                settings.chapterFix.map { Triple(CHAPTER, it.key, it.value) }
             when (type) {
                 StoredType.MANGA -> {
                     settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreMangaChapterEpoch(id, url, epoch) }
-                    queries.restoreMangaSettings(id, settings.promptId, learn, settings.epoch, settings.sourceLanguage)
+                    fixes.forEach { (scope, key, on) -> queries.restoreMangaFix(id, scope, key, on.toLong()) }
+                    queries.restoreMangaSettings(
+                        id,
+                        settings.promptId,
+                        learn,
+                        settings.epoch,
+                        settings.sourceLanguage,
+                        fix,
+                    )
                 }
                 StoredType.NOVELS -> {
                     settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(id, url, epoch) }
-                    queries.restoreNovelSettings(id, settings.promptId, learn, settings.epoch, settings.sourceLanguage)
+                    fixes.forEach { (scope, key, on) -> queries.restoreNovelFix(id, scope, key, on.toLong()) }
+                    queries.restoreNovelSettings(
+                        id,
+                        settings.promptId,
+                        learn,
+                        settings.epoch,
+                        settings.sourceLanguage,
+                        fix,
+                    )
                 }
             }
         }
@@ -220,5 +298,13 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
     private suspend fun ensure(type: StoredType, id: Long) = when (type) {
         StoredType.MANGA -> queries.ensureMangaSettings(id)
         StoredType.NOVELS -> queries.ensureNovelSettings(id)
+    }
+
+    private class Fix(val seriesId: Long, val scope: Long, val key: String, val fix: Boolean)
+
+    private companion object {
+        // The fix tables' scope column
+        const val GROUP = 0L
+        const val CHAPTER = 1L
     }
 }

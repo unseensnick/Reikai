@@ -157,23 +157,24 @@ clearSegments:
 DELETE FROM translation_segment WHERE key IS NOT NULL;
 
 mangaGlossary:
-SELECT source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id = :entryId;
+SELECT source, target, kind, origin, locked, uses FROM manga_translation_glossary WHERE manga_id = :entryId;
 
 novelGlossary:
-SELECT source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id = :entryId;
+SELECT source, target, kind, origin, locked, uses FROM novel_translation_glossary WHERE novel_id = :entryId;
 
--- An edit updates the row in place, so a column it does not name (uses) keeps its value.
 putMangaTerm:
-INSERT INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked)
-VALUES (:entryId, :source, :target, :kind, :origin, :locked)
+INSERT INTO manga_translation_glossary(manga_id, source, target, kind, origin, locked, uses)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked, :uses)
 ON CONFLICT(manga_id, source) DO UPDATE SET
-    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked;
+    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked,
+    uses = excluded.uses;
 
 putNovelTerm:
-INSERT INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked)
-VALUES (:entryId, :source, :target, :kind, :origin, :locked)
+INSERT INTO novel_translation_glossary(novel_id, source, target, kind, origin, locked, uses)
+VALUES (:entryId, :source, :target, :kind, :origin, :locked, :uses)
 ON CONFLICT(novel_id, source) DO UPDATE SET
-    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked;
+    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked,
+    uses = excluded.uses;
 
 -- A learned name never replaces an entry already there.
 learnMangaTerm:
@@ -206,17 +207,18 @@ setMangaSourceLanguage:
 UPDATE manga_translation_settings SET source_language = :language WHERE manga_id = :mangaId;
 
 mangaSettingsOf:
-SELECT manga_id, prompt_id, learn_names, epoch, source_language FROM manga_translation_settings WHERE manga_id IN :mangaIds;
+SELECT manga_id, prompt_id, learn_names, epoch, source_language, fix_english FROM manga_translation_settings WHERE manga_id IN :mangaIds;
 
 -- A restore fills only what the device has not set.
 restoreMangaSettings:
-INSERT INTO manga_translation_settings(manga_id, prompt_id, learn_names, epoch, source_language)
-VALUES (:mangaId, :promptId, :learnNames, :epoch, :sourceLanguage)
+INSERT INTO manga_translation_settings(manga_id, prompt_id, learn_names, epoch, source_language, fix_english)
+VALUES (:mangaId, :promptId, :learnNames, :epoch, :sourceLanguage, :fixEnglish)
 ON CONFLICT(manga_id) DO UPDATE SET
     prompt_id = coalesce(prompt_id, excluded.prompt_id),
     learn_names = coalesce(learn_names, excluded.learn_names),
     epoch = coalesce(epoch, excluded.epoch),
-    source_language = coalesce(source_language, excluded.source_language);
+    source_language = coalesce(source_language, excluded.source_language),
+    fix_english = coalesce(fix_english, excluded.fix_english);
 
 mangaChapterEpochsOf:
 SELECT manga_id, chapter_url, epoch FROM manga_chapter_translation WHERE manga_id IN :mangaIds;
@@ -244,10 +246,10 @@ setNovelSourceLanguage:
 UPDATE novel_translation_settings SET source_language = :language WHERE novel_id = :novelId;
 
 mangaGlossaryOf:
-SELECT manga_id, source, target, kind, origin, locked FROM manga_translation_glossary WHERE manga_id IN :entryIds;
+SELECT manga_id, source, target, kind, origin, locked, uses FROM manga_translation_glossary WHERE manga_id IN :entryIds;
 
 novelGlossaryOf:
-SELECT novel_id, source, target, kind, origin, locked FROM novel_translation_glossary WHERE novel_id IN :entryIds;
+SELECT novel_id, source, target, kind, origin, locked, uses FROM novel_translation_glossary WHERE novel_id IN :entryIds;
 
 chapterEpochsOf:
 SELECT novel_id, chapter_url, epoch FROM novel_chapter_translation WHERE novel_id IN :novelIds;
@@ -260,14 +262,49 @@ restoreChapterEpoch:
 INSERT OR IGNORE INTO novel_chapter_translation(novel_id, chapter_url, epoch) VALUES (:novelId, :url, :epoch);
 
 novelSettingsOf:
-SELECT novel_id, prompt_id, learn_names, epoch, source_language FROM novel_translation_settings WHERE novel_id IN :novelIds;
+SELECT novel_id, prompt_id, learn_names, epoch, source_language, fix_english FROM novel_translation_settings WHERE novel_id IN :novelIds;
 
 -- A restore fills only what the device has not set.
 restoreNovelSettings:
-INSERT INTO novel_translation_settings(novel_id, prompt_id, learn_names, epoch, source_language)
-VALUES (:novelId, :promptId, :learnNames, :epoch, :sourceLanguage)
+INSERT INTO novel_translation_settings(novel_id, prompt_id, learn_names, epoch, source_language, fix_english)
+VALUES (:novelId, :promptId, :learnNames, :epoch, :sourceLanguage, :fixEnglish)
 ON CONFLICT(novel_id) DO UPDATE SET
     prompt_id = coalesce(prompt_id, excluded.prompt_id),
     learn_names = coalesce(learn_names, excluded.learn_names),
     epoch = coalesce(epoch, excluded.epoch),
-    source_language = coalesce(source_language, excluded.source_language);
+    source_language = coalesce(source_language, excluded.source_language),
+    fix_english = coalesce(fix_english, excluded.fix_english);
+
+setMangaFixEnglish:
+UPDATE manga_translation_settings SET fix_english = :fix WHERE manga_id = :entryId;
+
+-- Scope 0 is a scanlation group by name, 1 a chapter by url.
+mangaFixesOf:
+SELECT manga_id, scope, key, fix FROM manga_translation_fix WHERE manga_id IN :entryIds;
+
+setMangaFix:
+INSERT OR REPLACE INTO manga_translation_fix(manga_id, scope, key, fix) VALUES (:entryId, :scope, :key, :fix);
+
+deleteMangaFix:
+DELETE FROM manga_translation_fix WHERE manga_id = :entryId AND scope = :scope AND key = :key;
+
+-- A restore fills only what the device has not set.
+restoreMangaFix:
+INSERT OR IGNORE INTO manga_translation_fix(manga_id, scope, key, fix) VALUES (:entryId, :scope, :key, :fix);
+
+setNovelFixEnglish:
+UPDATE novel_translation_settings SET fix_english = :fix WHERE novel_id = :entryId;
+
+-- Scope 0 is a scanlation group by name, 1 a chapter by url.
+novelFixesOf:
+SELECT novel_id, scope, key, fix FROM novel_translation_fix WHERE novel_id IN :entryIds;
+
+setNovelFix:
+INSERT OR REPLACE INTO novel_translation_fix(novel_id, scope, key, fix) VALUES (:entryId, :scope, :key, :fix);
+
+deleteNovelFix:
+DELETE FROM novel_translation_fix WHERE novel_id = :entryId AND scope = :scope AND key = :key;
+
+-- A restore fills only what the device has not set.
+restoreNovelFix:
+INSERT OR IGNORE INTO novel_translation_fix(novel_id, scope, key, fix) VALUES (:entryId, :scope, :key, :fix);

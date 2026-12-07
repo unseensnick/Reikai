@@ -30,10 +30,14 @@ class GlossaryAndSettingsCarry(
         val terms = glossary.terms(from.storedType, from.rawId)
         // carryGlossary keeps what the other series has, as a restore does
         if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms)
-        // Settings only between series of one type, whose rows hold them; the epochs stay the other series' own,
-        // since they key that series' units, not these
+        // Settings only between series of one type, whose rows hold them; the epochs and chapter fixes stay the
+        // other series' own, since they key that series' units and chapters, not these
         if (from.storedType != to.storedType) return
         val own = settings.settingsOf(from.storedType, listOf(from.rawId))[from.rawId] ?: return
-        settings.restore(to.storedType, to.rawId, own.copy(epoch = null, chapterEpochs = emptyMap()))
+        settings.restore(
+            to.storedType,
+            to.rawId,
+            own.copy(epoch = null, chapterEpochs = emptyMap(), chapterFix = emptyMap()),
+        )
     }
 }

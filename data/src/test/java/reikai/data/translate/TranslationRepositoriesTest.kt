@@ -1,7 +1,6 @@
 package reikai.data.translate
 
 import app.cash.sqldelight.async.coroutines.awaitAsOne
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -140,20 +139,51 @@ class TranslationRepositoriesTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `editing a glossary term keeps which uses it applies to`(type: StoredType) = runTest {
+    fun `a glossary term's uses are stored with it and changed by an edit`(type: StoredType) = runTest {
         val glossary = GlossaryRepositoryImpl(database)
-        val table = if (type == StoredType.MANGA) "manga_translation_glossary" else "novel_translation_glossary"
-        glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
-        driver.execute(null, "UPDATE $table SET uses = 3", 0).await()
+        glossary.put(type, 1, GlossaryTerm("레온", "Leon", uses = 3))
 
-        glossary.put(type, 1, GlossaryTerm("레온", "Reon"))
+        glossary.put(type, 1, glossary.terms(type, 1).single().copy(uses = 1))
 
-        driver.executeQuery(
-            null,
-            "SELECT uses FROM $table",
-            { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null) },
-            0,
-        ).await() shouldBe 3L
+        glossary.terms(type, 1).single().uses shouldBe 1
+        glossary.termsOf(type, listOf(1L)).getValue(1L).single().uses shouldBe 1
+    }
+
+    @ParameterizedTest(name = "{0}, on the device {1}: {2}")
+    @CsvSource("MANGA, true, true", "MANGA, , false", "NOVELS, true, true", "NOVELS, , false")
+    fun `a restore fills fixing English where the device has not set it`(
+        type: StoredType,
+        mine: Boolean?,
+        kept: Boolean,
+    ) =
+        runTest {
+            val settings = EntryTranslationSettingsRepositoryImpl(database)
+            settings.setPrompt(type, 1, "p")
+            mine?.let { settings.setFixEnglish(type, 1, it) }
+
+            settings.restore(type, 1, EntryTranslationSettings(fixEnglish = false))
+
+            settings.settingsOf(type, listOf(1L)).getValue(1L).fixEnglish shouldBe kept
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `group and chapter fixes are kept apart, cleared by null, and filled by a restore`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.setGroupFix(type, 1, "x", true)
+        settings.setChapterFix(type, 1, "x", false)
+        settings.setGroupFix(type, 1, "gone", true)
+        settings.setGroupFix(type, 1, "gone", null)
+
+        settings.restore(
+            type,
+            1,
+            EntryTranslationSettings(groupFix = mapOf("x" to false, "b" to true), chapterFix = mapOf("/b" to true)),
+        )
+
+        val stored = settings.settingsOf(type, listOf(1L)).getValue(1L)
+        stored.groupFix shouldBe mapOf("x" to true, "b" to true)
+        stored.chapterFix shouldBe mapOf("x" to false, "/b" to true)
     }
 
     @ParameterizedTest(name = "{0}, on the device {1}: {2}")

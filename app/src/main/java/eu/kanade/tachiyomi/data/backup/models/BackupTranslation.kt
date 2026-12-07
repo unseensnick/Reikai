@@ -14,11 +14,12 @@ class BackupGlossaryTerm(
     @ProtoNumber(3) var kind: String = "",
     @ProtoNumber(4) var learned: Boolean = false,
     @ProtoNumber(5) var locked: Boolean = false,
+    @ProtoNumber(6) var uses: Int? = null,
 ) {
-    fun toTerm() = GlossaryTerm(source, target, kind, learned, locked)
+    fun toTerm() = GlossaryTerm(source, target, kind, learned, locked, uses)
 }
 
-fun GlossaryTerm.toBackup() = BackupGlossaryTerm(source, target, kind, learned, locked)
+fun GlossaryTerm.toBackup() = BackupGlossaryTerm(source, target, kind, learned, locked, uses)
 
 /** The glossary a series carries, on BackupManga and BackupNovel alike at 710. */
 interface BackupGlossaryFields {
@@ -38,9 +39,30 @@ class BackupTranslationSettings(
     // By chapter url, so a deleted chapter translation stays deleted on the device restored to
     @ProtoNumber(4) var chapterEpochs: Map<String, String> = emptyMap(),
     @ProtoNumber(5) var sourceLanguage: String? = null,
+    @ProtoNumber(6) var fixEnglish: Boolean? = null,
+    // By scanlation group name, then by chapter url
+    @ProtoNumber(7) var groupFix: Map<String, Boolean> = emptyMap(),
+    @ProtoNumber(8) var chapterFix: Map<String, Boolean> = emptyMap(),
 ) {
-    fun toSettings() = EntryTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
+    fun toSettings() = EntryTranslationSettings(
+        promptId,
+        learnNames,
+        epoch,
+        chapterEpochs,
+        sourceLanguage,
+        fixEnglish,
+        groupFix,
+        chapterFix,
+    )
 }
 
-fun EntryTranslationSettings.toBackup() =
-    BackupTranslationSettings(promptId, learnNames, epoch, chapterEpochs, sourceLanguage)
+fun EntryTranslationSettings.toBackup() = BackupTranslationSettings(
+    promptId,
+    learnNames,
+    epoch,
+    chapterEpochs,
+    sourceLanguage,
+    fixEnglish,
+    groupFix,
+    chapterFix,
+)

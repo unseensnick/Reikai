@@ -65,6 +65,15 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
     override suspend fun setSourceLanguage(type: StoredType, id: Long, language: String?) =
         update(type, id) { copy(sourceLanguage = language) }
 
+    override suspend fun setFixEnglish(type: StoredType, id: Long, fix: Boolean?) =
+        update(type, id) { copy(fixEnglish = fix) }
+
+    override suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?) =
+        update(type, id) { copy(groupFix = if (fix == null) groupFix - group else groupFix + (group to fix)) }
+
+    override suspend fun setChapterFix(type: StoredType, id: Long, url: String, fix: Boolean?) =
+        update(type, id) { copy(chapterFix = if (fix == null) chapterFix - url else chapterFix + (url to fix)) }
+
     override suspend fun settingsOf(type: StoredType, ids: Collection<Long>) = stored(type).filterKeys { it in ids }
 
     override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) = update(type, id) {
@@ -74,6 +83,9 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             epoch ?: settings.epoch,
             settings.chapterEpochs + chapterEpochs,
             sourceLanguage ?: settings.sourceLanguage,
+            fixEnglish ?: settings.fixEnglish,
+            settings.groupFix + groupFix,
+            settings.chapterFix + chapterFix,
         )
     }
 }
