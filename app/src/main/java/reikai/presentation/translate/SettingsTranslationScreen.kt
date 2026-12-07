@@ -1,5 +1,6 @@
 package reikai.presentation.translate
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -43,6 +44,7 @@ import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.font.NovelFont
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.EngineSetting
@@ -130,8 +132,10 @@ data object SettingsTranslationScreen : SearchableSettings {
         val detect = stringResource(MR.strings.translation_detect)
         val sources = remember(detect) { translationSourceLanguages(detect).toMap() }
         val aiLabel = stringResource(MR.strings.translation_engine_ai)
-        // Settings for novel chapters, gone while Show leaves novels out
+        // Settings for one content type, gone while Show leaves that type out
         val novels = showsContent(ContentType.NOVELS)
+        val manga = showsContent(ContentType.MANGA)
+        val mangaPagesOn by prefs.translateMangaPages().collectAsState()
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
@@ -142,6 +146,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                         subtitle = stringResource(MR.strings.pref_translate_novels_summary),
                         visible = novels,
                     ),
+                    mangaPagesItem(prefs, visible = manga),
+                    letteringFontItem(prefs, visible = manga && mangaPagesOn),
                     Preference.PreferenceItem.ListPreference(
                         preference = prefs.targetLanguage(),
                         entries = languages,
@@ -194,7 +200,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.translateDownloads(),
                         title = stringResource(MR.strings.pref_translate_downloads),
                         subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
-                        visible = novels,
                     ),
                 ),
             ),
@@ -530,6 +535,69 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
+    /**
+     * Translate manga pages, which asks before its first download: the page models (about 390 MB) are fetched only
+     * once the user agrees, and the switch turns on with that answer.
+     */
+    @Composable
+    internal fun mangaPagesItem(
+        prefs: TranslationPreferences,
+        visible: Boolean,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val pageModels = remember { context.appGraph.pageModels }
+        var missing by rememberSaveable { mutableStateOf(0L) }
+        if (missing > 0) {
+            val dismiss = { missing = 0L }
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(stringResource(MR.strings.page_models_ask_title)) },
+                text = {
+                    Text(stringResource(MR.strings.page_models_ask, Formatter.formatShortFileSize(context, missing)))
+                },
+                dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            dismiss()
+                            pageModels.download()
+                            prefs.translateMangaPages().set(true)
+                        },
+                    ) { Text(stringResource(MR.strings.action_download)) }
+                },
+            )
+        }
+        return Preference.PreferenceItem.SwitchPreference(
+            preference = prefs.translateMangaPages(),
+            title = stringResource(MR.strings.pref_translate_manga_pages),
+            subtitle = stringResource(MR.strings.pref_translate_manga_pages_summary),
+            visible = visible,
+            onValueChanged = { on ->
+                val needed = if (on) withIOContext { pageModels.missingBytes() } else 0L
+                // Asked first while models are missing: the switch turns on with the answer
+                if (needed > 0) missing = needed
+                needed == 0L
+            },
+        )
+    }
+
+    /** The font a page is lettered in: Comic Neue Bold, or one the user added for novels. */
+    @Composable
+    private fun letteringFontItem(
+        prefs: TranslationPreferences,
+        visible: Boolean,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val fonts = remember { context.appGraph.novelFontManager }
+        val added = produceState(emptyList<NovelFont>()) { value = fonts.installed() }.value
+        return Preference.PreferenceItem.ListPreference(
+            preference = prefs.letteringFont(),
+            entries = mapOf("" to LETTERING_DEFAULT) + added.associate { it.fileName to it.displayName },
+            title = stringResource(MR.strings.pref_lettering_font),
+            visible = visible,
+        )
+    }
+
     @Composable
     private fun clearItem(): Preference.PreferenceItem<out Any, out Any> {
         val context = LocalContext.current
@@ -566,6 +634,9 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     // More than a few at once only queues requests behind the engine's spacing
     private const val MAX_PARALLEL = 4
+
+    // The bundled font's own name, the same in every language
+    private const val LETTERING_DEFAULT = "Comic Neue"
 
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")

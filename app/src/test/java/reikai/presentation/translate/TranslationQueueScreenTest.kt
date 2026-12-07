@@ -9,10 +9,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.novel.translate.ChapterKey
 import reikai.novel.translate.TranslationTask
 import reikai.presentation.ComposeTestHost
 
-/** The translation queue lists what waits by novel, each chapter removable. */
+/** The translation queue lists what waits by series, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)
 class TranslationQueueScreenTest {
 
@@ -20,24 +23,30 @@ class TranslationQueueScreenTest {
     val compose = createComposeRule()
 
     @Test
-    fun `chapters are grouped by novel in reading order, the running one shown once and marked`() {
+    fun `chapters are grouped by series in reading order, a manga apart from a novel, the running one once`() {
+        val manga = StoredType.MANGA
         val tasks = listOf(
             TranslationTask(id = 1, seriesId = 1, chapterId = 12, sourceOrder = 2),
-            TranslationTask(id = 2, seriesId = 2, chapterId = 20, sourceOrder = 0),
+            TranslationTask(id = 2, seriesId = 1, chapterId = 12, sourceOrder = 0, type = manga),
             TranslationTask(id = 3, seriesId = 1, chapterId = 11, sourceOrder = 1),
         )
         val running = TranslationTask(id = 0, seriesId = 1, chapterId = 12, sourceOrder = 2)
+        val novel = { id: Long -> ChapterKey(StoredType.NOVELS, id) }
 
-        val novels = waitingNovels(
+        val series = waitingSeries(
             listOf(running) + tasks,
-            now = setOf(12L),
-            titles = mapOf(1L to "A", 2L to "B"),
-            names = mapOf(11L to "One", 12L to "Two", 20L to "Other"),
+            now = setOf(novel(12)),
+            titles = mapOf(EntryId.Novel(1) to "A", EntryId.Manga(1) to "B"),
+            names = mapOf(novel(11) to "One", novel(12) to "Two", ChapterKey(manga, 12) to "Page"),
         )
 
-        novels shouldBe listOf(
-            WaitingNovel(1, "A", listOf(WaitingChapter(11, "One", false), WaitingChapter(12, "Two", true))),
-            WaitingNovel(2, "B", listOf(WaitingChapter(20, "Other", false))),
+        series shouldBe listOf(
+            WaitingSeries(
+                EntryId.Novel(1),
+                "A",
+                listOf(WaitingChapter(novel(11), "One", false), WaitingChapter(novel(12), "Two", true)),
+            ),
+            WaitingSeries(EntryId.Manga(1), "B", listOf(WaitingChapter(ChapterKey(manga, 12), "Page", false))),
         )
     }
 
@@ -51,10 +60,20 @@ class TranslationQueueScreenTest {
 
     @Test
     fun `each chapter is removed by its own button, the one translating now included`() {
-        var removed: Long? = null
+        var removed: ChapterKey? = null
+        val one = ChapterKey(StoredType.MANGA, 11)
         show(
             TranslationQueueState(
-                listOf(WaitingNovel(1, "A", listOf(WaitingChapter(11, "One", true), WaitingChapter(12, "Two", false)))),
+                listOf(
+                    WaitingSeries(
+                        EntryId.Manga(1),
+                        "A",
+                        listOf(
+                            WaitingChapter(one, "One", true),
+                            WaitingChapter(ChapterKey(StoredType.MANGA, 12), "Two", false),
+                        ),
+                    ),
+                ),
             ),
             onRemove = { removed = it },
         )
@@ -62,10 +81,10 @@ class TranslationQueueScreenTest {
         compose.onAllNodesWithContentDescription("Remove")[0].performClick()
 
         compose.onNodeWithText("Translating now").assertExists()
-        removed shouldBe 11L
+        removed shouldBe one
     }
 
-    private fun show(state: TranslationQueueState, onRemove: (Long) -> Unit = {}) = compose.setContent {
+    private fun show(state: TranslationQueueState, onRemove: (ChapterKey) -> Unit = {}) = compose.setContent {
         ComposeTestHost { TranslationQueueContent(state, onRemove, {}, {}, {}, {}) }
     }
 }

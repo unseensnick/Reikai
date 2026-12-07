@@ -86,11 +86,10 @@ class TranslationQueueModel(
 
 /**
  * Chapters waiting to be translated after their download, with Pause or Resume and Clear, opening the queue on a tap;
- * novels only, since a manga chapter has no text, and drawn only while the queue holds something.
+ * drawn only while the queue holds something.
  */
 @Composable
 fun TranslationQueueSection(modifier: Modifier = Modifier) {
-    if (!LocalShownContent.current.includes(ContentType.NOVELS)) return
     val model = metroViewModel<TranslationQueueModel>()
     val view by model.view.collectAsStateWithLifecycle()
     if (view.left == 0 || !view.isOn) return

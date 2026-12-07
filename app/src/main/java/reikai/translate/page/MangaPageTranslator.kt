@@ -12,7 +12,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.novel.font.NovelFontManager
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TitleTranslator
@@ -44,14 +46,25 @@ class MangaPageTranslator(
     private val pageText: PageTextTranslation,
     private val folder: TranslationFolder,
     private val models: PageModels,
+    private val preferences: TranslationPreferences,
+    private val fonts: NovelFontManager,
 ) {
 
     sealed interface Plan {
         /** Not translated, and why. */
         data class Skip(val status: TranslationStatus) : Plan
 
-        /** Translated from [from] into [to]; [decision] is all but a page's own image that decides its pixels. */
-        data class Run(val chapter: TranslatedChapter, val from: String, val to: String, val decision: String) : Plan
+        /**
+         * Translated from [from] into [to], lettered in [font] (blank for the bundled one); [decision] is all but a
+         * page's own image that decides its pixels.
+         */
+        data class Run(
+            val chapter: TranslatedChapter,
+            val from: String,
+            val to: String,
+            val font: String,
+            val decision: String,
+        ) : Plan
     }
 
     /** What translating [chapter] of [manga] would do, or why it is not translated. */
@@ -81,8 +94,10 @@ class MangaPageTranslator(
         val terms = spec.terms.filter { it.isUsers }.sortedBy { it.source }.joinToString("\u0001") {
             it.source + "\u0002" + it.target
         }
+        val font = preferences.letteringFont().get()
         val decision = listOf(
             PIPELINE_VERSION.toString(),
+            font,
             spec.engineKey,
             Hash.sha256(spec.prompt.orEmpty()),
             engineFrom,
@@ -90,7 +105,7 @@ class MangaPageTranslator(
             spec.epoch,
             Hash.sha256(terms),
         ).joinToString("\u0000")
-        return Plan.Run(translated, engineFrom, to, decision)
+        return Plan.Run(translated, engineFrom, to, font, decision)
     }
 
     /** Whether the page models are all on the device. */
@@ -121,7 +136,7 @@ class MangaPageTranslator(
         }
         if (pending.isEmpty()) return@withIOContext
         val statuses = mutableMapOf<Int, TranslationStatus>()
-        PagePipeline(models::fileOf, LetterPainter.bundled(context.assets)).run(
+        PagePipeline(models::fileOf, painter(run.font)).run(
             count = pending.size,
             page = { decode(pending[it].second) },
             translate = { at, regions ->
@@ -143,6 +158,15 @@ class MangaPageTranslator(
 
     private fun keyOf(run: Plan.Run, image: ByteArray) =
         Hash.sha256(Hash.sha256(image) + "\u0000" + run.decision).take(KEY_LENGTH)
+
+    // A user's font that has gone letters in the bundled one, as a missing reader font falls back
+    private suspend fun painter(font: String): LetterPainter {
+        if (font.isNotBlank()) {
+            fonts.warm(font)
+            fonts.typeface(font)?.let { return LetterPainter(it) }
+        }
+        return LetterPainter.bundled(context.assets)
+    }
 
     private fun decode(bytes: ByteArray): Raster {
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }

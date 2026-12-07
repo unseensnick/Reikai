@@ -7,6 +7,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.translate.ChapterJobSpec
@@ -16,6 +17,7 @@ import reikai.novel.translate.TranslatedChapter
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.TranslationEngine
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -69,7 +71,9 @@ class MangaPageTranslatorTest {
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns null }
-        val translator = MangaPageTranslator(mockk(), planning, settings, titles, mockk(), mockk(), mockk())
+        val preferences = TranslationPreferences(InMemoryPreferenceStore())
+        val translator =
+            MangaPageTranslator(mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk())
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
 
         val plan = translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))

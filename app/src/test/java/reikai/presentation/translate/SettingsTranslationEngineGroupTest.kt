@@ -93,7 +93,6 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 "ML Kit",
                 listOf(
                     "Language models",
-                    "Download language models on Wi-Fi only",
                     "ML Kit translates on your device. Google receives usage data about it.",
                     TEST,
                 ),

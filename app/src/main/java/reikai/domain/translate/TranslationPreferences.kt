@@ -32,6 +32,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate manga pages not in your language, the manga default beside [translateNovels]; off by default. */
     fun translateMangaPages() = preferenceStore.getBoolean("translation_manga_pages_enabled", false)
 
+    /** The font a manga page is lettered in: a font the user added, by file name, or blank for Comic Neue Bold. */
+    fun letteringFont() = preferenceStore.getString("translation_lettering_font", "")
+
     /** The engine in use, by its id: ML Kit by default where the build carries it, else none until one is picked. */
     fun engineId() = preferenceStore.getLong(
         "translation_engine_id",
@@ -153,7 +156,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         listOf(
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(),
-            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(),
+            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(), letteringFont(),
         ).forEach { it.delete() }
     }
 

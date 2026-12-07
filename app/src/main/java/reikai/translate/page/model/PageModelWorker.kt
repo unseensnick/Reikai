@@ -1,5 +1,6 @@
 package reikai.translate.page.model
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
@@ -25,11 +26,15 @@ import mihon.core.metro.metroGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import mihon.icons.materialsymbols.R as MaterialSymbolsR
 
 /** Fetches the page models with a progress notification; a dropped connection is retried, a bad file is not kept. */
 class PageModelWorker(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     private val models get() = context.metroGraph<AppGraph>().pageModels
+
+    // WorkManager's own cancel intent for this run, so the notification's Cancel needs no receiver
+    private val cancelIntent: PendingIntent by lazy { context.workManager.createCancelPendingIntent(id) }
 
     override suspend fun getForegroundInfo() = ForegroundInfo(
         Notifications.ID_PAGE_MODELS_PROGRESS,
@@ -51,7 +56,10 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
             }
             if (whole) return Result.success()
             logcat(LogPriority.WARN) { "Page models incomplete after attempt ${runAttemptCount + 1}" }
-            return if (runAttemptCount + 1 < MAX_ATTEMPTS) Result.retry() else Result.failure()
+            if (runAttemptCount + 1 < MAX_ATTEMPTS) return Result.retry()
+            // Its own id: WorkManager takes the progress notification's down with the worker
+            context.notify(Notifications.ID_PAGE_MODELS_FAILED, failed())
+            return Result.failure()
         } finally {
             context.cancelNotification(Notifications.ID_PAGE_MODELS_PROGRESS)
         }
@@ -63,6 +71,18 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
         setSmallIcon(android.R.drawable.stat_sys_download)
         setOngoing(true)
         setOnlyAlertOnce(true)
+        addAction(
+            MaterialSymbolsR.drawable.rounded_close,
+            context.stringResource(MR.strings.action_cancel),
+            cancelIntent,
+        )
+    }.build()
+
+    private fun failed() = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
+        setContentTitle(context.stringResource(MR.strings.page_models_failed))
+        setContentText(context.stringResource(MR.strings.page_models_failed_summary))
+        setSmallIcon(android.R.drawable.stat_notify_error)
+        setAutoCancel(true)
     }.build()
 
     companion object {

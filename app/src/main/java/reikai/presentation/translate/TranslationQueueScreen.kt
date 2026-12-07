@@ -46,12 +46,15 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.novel.translate.ChapterKey
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationTask
+import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -61,13 +64,13 @@ import tachiyomi.presentation.core.screens.EmptyScreen
 data object TranslationQueueRoute : NavKey
 
 @Immutable
-data class WaitingChapter(val chapterId: Long, val name: String, val translatingNow: Boolean)
+data class WaitingChapter(val key: ChapterKey, val name: String, val translatingNow: Boolean)
 
 @Immutable
-data class WaitingNovel(val novelId: Long, val title: String, val chapters: List<WaitingChapter>)
+data class WaitingSeries(val series: EntryId, val title: String, val chapters: List<WaitingChapter>)
 
 @Immutable
-data class TranslationQueueState(val novels: List<WaitingNovel> = emptyList(), val paused: Boolean = false)
+data class TranslationQueueState(val series: List<WaitingSeries> = emptyList(), val paused: Boolean = false)
 
 @Inject
 @ViewModelKey
@@ -76,6 +79,8 @@ class TranslationQueueScreenModel(
     private val queue: TranslationQueue,
     private val novels: NovelRepository,
     private val chapters: NovelChapterRepository,
+    private val mangas: MangaRepository,
+    private val mangaChapters: ChapterRepository,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -84,9 +89,9 @@ class TranslationQueueScreenModel(
         combine(queue.queued, queue.running, queue.paused) { queued, running, paused ->
             Triple(queued, running, paused)
         }.mapLatest { (queued, running, paused) ->
-            TranslationQueueState(rows(running.toList() + queued, running.mapTo(HashSet()) { it.chapterId }), paused)
+            TranslationQueueState(rows(running.toList() + queued, running.mapTo(HashSet()) { it.key }), paused)
         }
-            // A queue can hold a library's worth of chapters, named from one read per novel, grouped off Main
+            // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), TranslationQueueState())
 
@@ -95,8 +100,8 @@ class TranslationQueueScreenModel(
         viewModelScope.launch { queue.restore() }
     }
 
-    fun remove(chapterId: Long) {
-        appScope.launch { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, chapterId))) }
+    fun remove(chapter: ChapterKey) {
+        appScope.launch { queue.dequeue(listOf(chapter)) }
     }
 
     fun pause() = queue.pause()
@@ -109,12 +114,25 @@ class TranslationQueueScreenModel(
         appScope.launch { queue.clear() }
     }
 
-    private suspend fun rows(tasks: List<TranslationTask>, now: Set<Long>): List<WaitingNovel> {
+    private suspend fun rows(tasks: List<TranslationTask>, now: Set<ChapterKey>): List<WaitingSeries> {
         if (tasks.isEmpty()) return emptyList()
-        val novelIds = tasks.map { it.seriesId }.distinct()
-        val titles = novels.getByIds(novelIds).associate { it.id to it.title }
-        val names = chapters.getByNovelIds(novelIds).values.flatten().associate { it.id to it.name }
-        return waitingNovels(tasks, now, titles, names)
+        val titles = mutableMapOf<EntryId, String>()
+        val names = mutableMapOf<ChapterKey, String>()
+        val novelIds = tasks.filter { it.type == StoredType.NOVELS }.map { it.seriesId }.distinct()
+        if (novelIds.isNotEmpty()) {
+            novels.getByIds(novelIds).forEach { titles[EntryId.Novel(it.id)] = it.title }
+            chapters.getByNovelIds(novelIds).values.flatten().forEach {
+                names[ChapterKey(StoredType.NOVELS, it.id)] =
+                    it.name
+            }
+        }
+        val mangaIds = tasks.filter { it.type == StoredType.MANGA }.map { it.seriesId }.distinct()
+        if (mangaIds.isNotEmpty()) {
+            mangas.getMangaByIds(mangaIds).forEach { titles[EntryId.Manga(it.id)] = it.title }
+            mangaChapters.getChaptersByMangaIds(mangaIds).values.flatten()
+                .forEach { names[ChapterKey(StoredType.MANGA, it.id)] = it.name }
+        }
+        return waitingSeries(tasks, now, titles, names)
     }
 
     private companion object {
@@ -123,21 +141,19 @@ class TranslationQueueScreenModel(
 }
 
 /**
- * [tasks] by novel in the order they were first met, each novel's chapters in reading order, those translating
- * [now] marked; a chapter listed twice (queued and running) shows once.
+ * [tasks] by series in the order they were first met, a manga and a novel of one id apart, each series' chapters in
+ * reading order, those translating [now] marked; a chapter listed twice (queued and running) shows once.
  */
-internal fun waitingNovels(
+internal fun waitingSeries(
     tasks: List<TranslationTask>,
-    now: Set<Long>,
-    titles: Map<Long, String>,
-    names: Map<Long, String>,
-): List<WaitingNovel> = tasks.distinctBy { it.chapterId }.groupBy { it.seriesId }.map { (novelId, own) ->
-    WaitingNovel(
-        novelId,
-        titles[novelId].orEmpty(),
-        own.sortedBy { it.sourceOrder }.map {
-            WaitingChapter(it.chapterId, names[it.chapterId].orEmpty(), it.chapterId in now)
-        },
+    now: Set<ChapterKey>,
+    titles: Map<EntryId, String>,
+    names: Map<ChapterKey, String>,
+): List<WaitingSeries> = tasks.distinctBy { it.key }.groupBy { it.series }.map { (series, own) ->
+    WaitingSeries(
+        series,
+        titles[series].orEmpty(),
+        own.sortedBy { it.sourceOrder }.map { WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now) },
     )
 }
 
@@ -161,7 +177,7 @@ fun TranslationQueueScreen() {
 @Composable
 fun TranslationQueueContent(
     state: TranslationQueueState,
-    onRemove: (Long) -> Unit,
+    onRemove: (ChapterKey) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onClear: () -> Unit,
@@ -172,7 +188,7 @@ fun TranslationQueueContent(
             title = stringResource(MR.strings.pref_translation_queue),
             navigateUp = onClose,
             actions = {
-                if (state.novels.isNotEmpty()) {
+                if (state.series.isNotEmpty()) {
                     if (state.paused) {
                         TextButton(onClick = onResume) { Text(stringResource(MR.strings.action_resume)) }
                     } else {
@@ -182,21 +198,23 @@ fun TranslationQueueContent(
                 }
             },
         )
-        if (state.novels.isEmpty()) {
+        if (state.series.isEmpty()) {
             EmptyScreen(stringRes = MR.strings.translation_queue_nothing)
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            state.novels.forEach { novel ->
-                item(key = "novel-${novel.novelId}", contentType = "novel") {
+            state.series.forEach { series ->
+                item(key = "series-${series.series}", contentType = "series") {
                     Text(
-                        novel.title,
+                        series.title,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
                     )
                 }
-                items(novel.chapters, key = { it.chapterId }, contentType = { "chapter" }) { chapter ->
+                items(series.chapters, key = {
+                    "${it.key.type}-${it.key.chapterId}"
+                }, contentType = { "chapter" }) { chapter ->
                     WaitingChapterRow(chapter, onRemove)
                 }
             }
@@ -205,7 +223,7 @@ fun TranslationQueueContent(
 }
 
 @Composable
-private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (Long) -> Unit) {
+private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +239,7 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (Long) -> Unit)
             }
         }
         // One translating now stops at its next chunk, as it does when the queue is cleared
-        IconButton(onClick = { onRemove(chapter.chapterId) }) {
+        IconButton(onClick = { onRemove(chapter.key) }) {
             Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(MR.strings.action_remove))
         }
     }
