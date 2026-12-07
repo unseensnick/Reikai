@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.GlossaryTerm
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.engine.TranslationResult
 
@@ -113,6 +114,8 @@ interface NovelChapterTranslation {
         val status: TranslationStatus,
         val originals: List<String> = emptyList(),
         val title: String? = null,
+        /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
+        val names: List<GlossaryTerm> = emptyList(),
     )
 
     /** Translation that never translates, for a reader built without it. */

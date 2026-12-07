@@ -26,8 +26,10 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.domain.translate.appliesTo
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.local.LocalNovelSource
@@ -169,7 +171,15 @@ class ChapterTranslationService(
         wanted: () -> Boolean,
     ): Translation {
         val plan = when (val planned = plan(chapter, prepared, to)) {
-            is Planned.Skip -> return Translation(prepared, planned.status)
+            is Planned.Skip -> return if (planned.inReadingLanguage) {
+                respelled(
+                    chapter,
+                    prepared,
+                    to,
+                )
+            } else {
+                Translation(prepared, planned.status)
+            }
             is Planned.Job -> planned
         }
         val result = translator.translate(plan.spec, TranslationCaller(mayTranslate, wanted))
@@ -183,7 +193,8 @@ class ChapterTranslationService(
 
     /** What translating [chapter] would join, or why it is not translated. */
     sealed interface Planned {
-        data class Skip(val status: TranslationStatus) : Planned
+        /** [inReadingLanguage] for a chapter already in the target language, shown with the novel's names respelled. */
+        data class Skip(val status: TranslationStatus, val inReadingLanguage: Boolean = false) : Planned
 
         class Job(val spec: ChapterJobSpec, val segments: TranslationSegments, val rewrite: Boolean = false) : Planned
     }
@@ -212,7 +223,7 @@ class ChapterTranslationService(
         // The novel's prompt whichever engine reads it, so a backup that reads prompts is sent it too
         val novelPrompt = TranslationPlanning.prompt(global, novelSettings?.promptId, ownOn = own == true)
         val rewrite = engine.takesPrompt && novelPrompt.rewrite
-        if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
+        if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off, inReadingLanguage = true)
         TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
@@ -229,6 +240,19 @@ class ChapterTranslationService(
             rewrite = rewrite,
         )
         return Planned.Job(spec, segments, rewrite)
+    }
+
+    /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
+    private suspend fun respelled(chapter: NovelChapter, prepared: NovelChapterContent, to: String): Translation {
+        val names = glossary.terms(StoredType.NOVELS, chapter.novelId)
+            .filter { it.isUsers && it.appliesTo(GlossaryUses.SHOWN) }
+        val spaced = TranslationSegments.isSpaced(to)
+        val text = when {
+            names.isEmpty() -> prepared.text
+            prepared.isPlainText -> GlossarySwap.respell(prepared.text, names, spaced)
+            else -> GlossarySwap.respellHtml(prepared.text, names, spaced)
+        }
+        return Translation(prepared.copy(text = text), TranslationStatus.Off, names = names)
     }
 
     private fun translated(novel: Novel, chapter: NovelChapter) =

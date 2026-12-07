@@ -7,8 +7,10 @@ import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.domain.translate.appliesTo
 import reikai.novel.translate.engine.EngineSelection
 import reikai.novel.translate.engine.Readiness
 import reikai.novel.translate.engine.TranslationEngine
@@ -88,7 +90,9 @@ class TranslationPlanning(
             from = from,
             to = to,
             epoch = epochOf(own, chapter.chapterUrl),
-            terms = glossary.terms(chapter.series.storedType, chapter.series.rawId),
+            // Every use of the terms before a translation (the swap, the AI's list, the keys) reads only these
+            terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
+                .filter { it.appliesTo(GlossaryUses.SWAP) },
             prompt = prompt.text.takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
             chunkSize = global.chunkSize,

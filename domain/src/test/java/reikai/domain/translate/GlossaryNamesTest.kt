@@ -28,7 +28,7 @@ class GlossaryNamesTest {
         val old = glossaryNames(leon + GlossaryTerm("リオン", "Leon", learned = true)).single()
         val sources = listOf("레온", "リオン", "Rion", "R", "Rion")
 
-        val edit = editName(old, " Lion ", "character", sources, locked = setOf("リオン"))
+        val edit = editName(old, " Lion ", "character", old.uses, sources, locked = setOf("リオン"))
 
         edit.put shouldBe listOf(
             GlossaryTerm("레온", "Lion", "character", uses = 3),
@@ -43,7 +43,7 @@ class GlossaryNamesTest {
         // Sorted after 레온, so the name's kind is the user's "character", not this spelling's
         val old = glossaryNames(leon + GlossaryTerm("리온", "Leon", "person", learned = true, uses = 1)).single()
 
-        val edit = editName(old, old.target, old.kind, old.spellings.map { it.source }, locked = emptySet())
+        val edit = editName(old, old.target, old.kind, old.uses, old.spellings.map { it.source }, locked = emptySet())
 
         edit.put.single { it.source == "리온" } shouldBe GlossaryTerm("리온", "Leon", "person", learned = true, uses = 1)
     }
@@ -93,5 +93,35 @@ class GlossaryNamesTest {
         val old = GlossaryTerm("김민수", "Kim Minsu", learned = true)
 
         GlossaryTerm(source, target, kind).savedOver(old).learned shouldBe learned
+    }
+
+    @Test
+    fun `changing a name's uses writes them to every spelling`() {
+        val old = glossaryNames(leon).single()
+
+        val edit = editName(old, old.target, old.kind, GlossaryUses.SHOWN, old.spellings.map { it.source }, emptySet())
+
+        edit.put.map { it.uses } shouldBe listOf(GlossaryUses.SHOWN, GlossaryUses.SHOWN)
+    }
+
+    @ParameterizedTest(name = "uses {0}, {1} turned {2}: {3}")
+    @CsvSource(", 1, false, 6", "6, 1, true, ", "1, 4, true, 5", "7, 2, true, ")
+    fun `turning a use on or off keeps the rest, and every use on is stored as all`(
+        uses: Int?,
+        use: Int,
+        on: Boolean,
+        stored: Int?,
+    ) {
+        GlossaryUses.with(uses, use, on) shouldBe stored
+    }
+
+    @ParameterizedTest(name = "uses {0}, use {1}: {2}")
+    @CsvSource(", 4, true", "3, 4, false", "5, 4, true")
+    fun `an entry applies to a use its bits hold, or to every use with none stored`(
+        uses: Int?,
+        use: Int,
+        applies: Boolean,
+    ) {
+        GlossaryTerm("레온", "Leon", uses = uses).appliesTo(use) shouldBe applies
     }
 }

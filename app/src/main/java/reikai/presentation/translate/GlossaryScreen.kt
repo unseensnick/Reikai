@@ -52,7 +52,9 @@ import mihon.icons.materialsymbols.rounded.LockOpen
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -320,6 +322,7 @@ private fun NameDialog(
 ) {
     var target by rememberSaveable { mutableStateOf(initial.target) }
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
+    var uses by rememberSaveable { mutableStateOf(initial.uses) }
     var sources by remember { mutableStateOf(initial.spellings.map { it.source }) }
     var locked by remember { mutableStateOf(initial.spellings.filter { it.locked }.map { it.source }.toSet()) }
     var adding by rememberSaveable { mutableStateOf("") }
@@ -378,6 +381,21 @@ private fun NameDialog(
                         }
                     },
                 )
+                Text(
+                    stringResource(MR.strings.glossary_uses),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                listOf(
+                    GlossaryUses.SWAP to MR.strings.glossary_use_swap,
+                    GlossaryUses.SHOWN to MR.strings.glossary_use_shown,
+                ).forEach { (use, label) ->
+                    LabeledCheckbox(
+                        label = stringResource(label),
+                        checked = GlossaryUses.has(uses, use),
+                        onCheckedChange = { uses = GlossaryUses.with(uses, use, it) },
+                    )
+                }
             }
         },
         dismissButton = {
@@ -389,7 +407,7 @@ private fun NameDialog(
         confirmButton = {
             TextButton(
                 enabled = target.isNotBlank() && all.isNotEmpty(),
-                onClick = { onSave(NameDraft(target, kind, all, locked)) },
+                onClick = { onSave(NameDraft(target, kind, uses, all, locked)) },
             ) { Text(stringResource(MR.strings.action_save)) }
         },
     )

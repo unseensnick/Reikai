@@ -8,6 +8,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.library.StoredType
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
@@ -106,6 +109,19 @@ class MangaPageTranslatorTest {
             decisions.distinct().size shouldBe 3
         }
 
+    @Test
+    fun `a cleaned chapter takes the series' names, which stay out of what decides its pages`() = runTest {
+        val before = planned(on = true, mangaDefault = true, own = true, language = "en", reader = "engine")
+        glossary.put(StoredType.MANGA, 1, GlossaryTerm("Reon", "Leon"))
+
+        val after = planned(on = true, mangaDefault = true, own = true, language = "en", reader = "engine")
+
+        (after as MangaPageTranslator.Plan.Run).names shouldBe listOf(GlossaryTerm("Reon", "Leon"))
+        after.decision shouldBe (before as MangaPageTranslator.Plan.Run).decision
+    }
+
+    private val glossary = FakeGlossaryRepository()
+
     private suspend fun planned(
         on: Boolean,
         mangaDefault: Boolean,
@@ -133,7 +149,7 @@ class MangaPageTranslatorTest {
             }
         }
         val translator = MangaPageTranslator(
-            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines,
+            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines, glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))

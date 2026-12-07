@@ -1,6 +1,7 @@
 package reikai.novel.translate
 
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.coEvery
@@ -9,6 +10,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -424,5 +426,30 @@ class ChapterTranslationServiceTest {
             },
             Change("a setting that decides no answer", 0) { preferences.requestDelayMs().set(2_000) },
         )
+    }
+
+    @ParameterizedTest(name = "uses {0}: {1}")
+    @CsvSource(", Leon met Reonard.", "1, Reon met Reonard.", "4, Leon met Reonard.")
+    fun `a novel already in the target language shows the names that apply to it respelled, with no call`(
+        uses: Int?,
+        shown: String,
+    ) = runTest {
+        sourceLanguage = "en"
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("Reon", "Leon", uses = uses))
+
+        val result = translate(html("<p>Reon met Reonard.</p>"))
+
+        (result.status to Jsoup.parse(result.content.text).text()) shouldBe (TranslationStatus.Off to shown)
+        engine.requests.shouldBeEmpty()
+    }
+
+    @ParameterizedTest(name = "uses {0}: sent {1}")
+    @CsvSource(", Gana", "4, 가나")
+    fun `a name swapped in before translating only while it applies there`(uses: Int?, sent: String) = runTest {
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("가나", "Gana", uses = uses))
+
+        translate(html("<p>가나</p>"))
+
+        engine.requests.flatten() shouldContain sent
     }
 }

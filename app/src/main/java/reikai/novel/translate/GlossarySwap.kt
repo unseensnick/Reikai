@@ -1,6 +1,9 @@
 package reikai.novel.translate
 
+import org.jsoup.Jsoup
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.appliesTo
 
 /**
  * A glossary applied to a unit for every engine alike: each of the user's own terms (two characters at least,
@@ -55,6 +58,31 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
                 from = m?.let { it.range.last + 1 } ?: unit.length
             }
             return GlossarySwap(out.toString(), counts)
+        }
+
+        /**
+         * [unit], already in the reading language, with each of the user's own names that applies to such text
+         * respelled as chosen ("Reon" as "Leon"), at word edges in a [spaced] script, outside the kernel's tags.
+         */
+        fun respell(unit: String, terms: List<GlossaryTerm>, spaced: Boolean): String =
+            of(unit, terms.filter { it.appliesTo(GlossaryUses.SHOWN) }, spaced).text
+
+        /**
+         * [html] with [respell] applied to each of its text nodes in place, so its markup (ruby, notes, spacing) is
+         * left exactly as it was; a name split across two tags is not matched.
+         */
+        fun respellHtml(html: String, terms: List<GlossaryTerm>, spaced: Boolean): String {
+            if (terms.none { it.source in html }) return html
+            val doc = Jsoup.parseBodyFragment(html).apply { outputSettings().prettyPrint(false) }
+            var changed = false
+            doc.body().allElements.flatMap { it.textNodes() }.forEach { node ->
+                val respelled = respell(node.wholeText, terms, spaced)
+                if (respelled != node.wholeText) {
+                    node.text(respelled)
+                    changed = true
+                }
+            }
+            return if (changed) doc.body().html() else html
         }
 
         /**

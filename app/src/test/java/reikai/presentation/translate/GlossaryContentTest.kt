@@ -14,13 +14,16 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import io.kotest.matchers.shouldBe
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.editName
 import reikai.domain.translate.mergeNames
 import reikai.presentation.ComposeTestHost
@@ -31,6 +34,8 @@ class GlossaryContentTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    private var saved: NameDraft? = null
 
     private fun show() {
         compose.setContent {
@@ -52,7 +57,8 @@ class GlossaryContentTest {
                     query = query,
                     onSearch = { query = it },
                     onSave = { old, draft ->
-                        val edit = editName(old, draft.target, draft.kind, draft.sources, draft.locked)
+                        saved = draft
+                        val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
                         terms =
                             terms.filter { it.source !in edit.delete && edit.put.none { p -> p.source == it.source } } +
                             edit.put
@@ -114,5 +120,16 @@ class GlossaryContentTest {
         compose.onNodeWithText("Search any spelling").performTextInput("Soul")
 
         compose.onNodeWithText("Translation").assertExists()
+    }
+
+    @Test
+    fun `turning a use off in the edit sheet saves the name without it`() {
+        show()
+        compose.onNodeWithText("Seoul").performClick()
+
+        compose.onNodeWithText("Before translating").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        saved?.uses shouldBe (GlossaryUses.KEEP or GlossaryUses.SHOWN)
     }
 }

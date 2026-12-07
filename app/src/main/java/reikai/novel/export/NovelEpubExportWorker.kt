@@ -54,6 +54,7 @@ import reikai.novel.local.epub.EpubBook
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.GlossarySwap
 import reikai.novel.translate.PreparedChapters
 import reikai.novel.translate.TranslationSegments
 import reikai.novel.translate.TranslationStatus
@@ -280,8 +281,13 @@ class NovelEpubExportWorker(
             } else {
                 result.content.text
             }
-            // Already in the target language, or no text to translate: the original is what was asked for
-            TranslationStatus.Off -> stored
+            // Already in the target language, or no text to translate: the original is what was asked for, with the
+            // names the reader respells there
+            TranslationStatus.Off -> GlossarySwap.respellHtml(
+                stored,
+                result.names,
+                TranslationSegments.isSpaced(target),
+            )
             is TranslationStatus.Original -> stored.also { untranslated++ }
         }
     }

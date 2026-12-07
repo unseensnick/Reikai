@@ -65,4 +65,25 @@ class GlossarySwapTest {
     fun `a spelling is put back against the next character in an unspaced target`() {
         swap("레온 왔다", "레온" to "Leon", spaced = false).restore("LEON来了", spacedTarget = false) shouldBe "Leon来了"
     }
+
+    @ParameterizedTest(name = "uses {0}, learned {1}: respelled {2}")
+    @CsvSource(", false, true", "4, false, true", "1, false, false", ", true, false")
+    fun `text already in the reading language takes the user's names that apply to it, at word edges`(
+        uses: Int?,
+        learned: Boolean,
+        respelled: Boolean,
+    ) {
+        val term = GlossaryTerm("Reon", "Leon", learned = learned, uses = uses)
+
+        GlossarySwap.respell("Reon met Reonard.", listOf(term), spaced = true) shouldBe
+            if (respelled) "Leon met Reonard." else "Reon met Reonard."
+    }
+
+    @Test
+    fun `a chapter's names are respelled in its text alone, its markup and spacing left as they were`() {
+        val html = "<p><ruby>漢<rt>kan</rt></ruby> Reon <b>met</b>  Reonard.<sup>1</sup></p>"
+
+        GlossarySwap.respellHtml(html, listOf(GlossaryTerm("Reon", "Leon")), spaced = true) shouldBe
+            "<p><ruby>漢<rt>kan</rt></ruby> Leon <b>met</b>  Reonard.<sup>1</sup></p>"
+    }
 }

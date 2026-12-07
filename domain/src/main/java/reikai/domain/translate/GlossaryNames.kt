@@ -1,5 +1,31 @@
 package reikai.domain.translate
 
+/** The uses a glossary name applies to, as the bits of [GlossaryTerm.uses]; null there applies it to all. */
+object GlossaryUses {
+    /** Swapped in before a translation, and listed to an AI engine. */
+    const val SWAP = 1
+
+    /** Kept exactly by the English fix. */
+    const val KEEP = 2
+
+    /** Respelled in text already in the reading language: a novel read as it is, a cleaned page's English. */
+    const val SHOWN = 4
+
+    const val ALL = SWAP or KEEP or SHOWN
+
+    /** Whether [uses] hold [use]; null holds every use. */
+    fun has(uses: Int?, use: Int): Boolean = uses == null || uses and use != 0
+
+    /** [uses] with [use] turned [on], null where that leaves every use on. */
+    fun with(uses: Int?, use: Int, on: Boolean): Int? {
+        val bits = (uses ?: ALL).let { if (on) it or use else it and use.inv() }
+        return bits.takeIf { it != ALL }
+    }
+}
+
+/** Whether the entry applies to [use], one of [GlossaryUses]' bits. */
+fun GlossaryTerm.appliesTo(use: Int): Boolean = GlossaryUses.has(uses, use)
+
 /**
  * A name: every glossary entry spelled [target], each a spelling it matches (an original-language term, a
  * scanlation's variant). Kind and uses are the name's, though each entry stores its own.
@@ -22,13 +48,21 @@ data class NameEdit(val put: List<GlossaryTerm>, val delete: List<String>)
 
 /**
  * [old] (null for a new name) saved as [target] with [sources] as its spellings, those in [locked] locked. A spelling
- * keeps its own kind unless [kind] changed and always its own uses, so a save that changes nothing leaves a learned
- * name learned; a new one takes the name's. A spelling another name holds moves here, since an entry is keyed by its
- * source term; one too short for the swap is dropped.
+ * keeps its own kind and uses unless the name's changed, so a save that changes nothing leaves a learned name learned;
+ * a new one takes the name's. A spelling another name holds moves here, since an entry is keyed by its source term;
+ * one too short for the swap is dropped.
  */
-fun editName(old: GlossaryName?, target: String, kind: String, sources: List<String>, locked: Set<String>): NameEdit {
+fun editName(
+    old: GlossaryName?,
+    target: String,
+    kind: String,
+    uses: Int?,
+    sources: List<String>,
+    locked: Set<String>,
+): NameEdit {
     val held = old?.spellings.orEmpty().associateBy { it.source }
     val kindChanged = kind.trim() != old?.kind
+    val usesChanged = old == null || uses != old.uses
     val kept = sources.map { it.trim() }.filter { it.length >= GlossaryTerm.MIN_SOURCE }.distinct()
     val put = kept.map { source ->
         val before = held[source]
@@ -37,7 +71,7 @@ fun editName(old: GlossaryName?, target: String, kind: String, sources: List<Str
             target.trim(),
             if (before == null || kindChanged) kind.trim() else before.kind,
             locked = source in locked,
-            uses = if (before == null) old?.uses else before.uses,
+            uses = if (before == null || usesChanged) uses else before.uses,
         ).savedOver(before)
     }
     return NameEdit(put, held.keys.filter { it !in kept })

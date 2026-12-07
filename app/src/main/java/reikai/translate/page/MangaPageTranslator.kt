@@ -11,18 +11,23 @@ import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
 import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.GlossarySwap
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslatedChapter
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationFolder
 import reikai.novel.translate.TranslationPlanning
+import reikai.novel.translate.TranslationSegments
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.ReadsImages
@@ -55,6 +60,7 @@ class MangaPageTranslator(
     private val preferences: TranslationPreferences,
     private val fonts: NovelFontManager,
     private val engines: TranslationEngines,
+    private val glossary: GlossaryRepository,
 ) {
 
     sealed interface Plan {
@@ -80,6 +86,12 @@ class MangaPageTranslator(
             val paid: Boolean = false,
             /** [PageMode.OVERLAID] for a scanlation in the reading language, whose leftover original text is cleaned. */
             val mode: PageMode = PageMode.RAW,
+            /**
+             * The series' glossary, whose names respell a cleaned page's English as it is lettered. Not in [decision]:
+             * a page cleaned before a name changed keeps its spelling until its chapter is translated again, so an
+             * edit never reads a page again unasked.
+             */
+            val names: List<GlossaryTerm> = emptyList(),
         ) : Plan
     }
 
@@ -141,7 +153,20 @@ class MangaPageTranslator(
         val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
-        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led, engines.mangaPagesCharge(), mode)
+        val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
+        return Plan.Run(
+            translated,
+            engineFrom,
+            to,
+            name,
+            font,
+            decision,
+            reader,
+            led,
+            engines.mangaPagesCharge(),
+            mode,
+            names,
+        )
     }
 
     /** Whether the page models are all on the device. */
@@ -185,7 +210,7 @@ class MangaPageTranslator(
                 if (reader != null && !run.led) {
                     // Translated as it was read
                     statuses[at] = TranslationStatus.Translated(run.engine, run.from, run.to)
-                    regions
+                    if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
                 } else {
                     val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
                     statuses[at] = page.status
@@ -202,6 +227,11 @@ class MangaPageTranslator(
                 done(index, bytes)
             },
         )
+    }
+
+    private fun respelled(regions: List<PageRegion>, run: Plan.Run): List<PageRegion> {
+        val spaced = TranslationSegments.isSpaced(run.to)
+        return regions.map { it.copy(lettering = GlossarySwap.respell(it.lettering, run.names, spaced)) }
     }
 
     private fun keyOf(run: Plan.Run, image: ByteArray) =
