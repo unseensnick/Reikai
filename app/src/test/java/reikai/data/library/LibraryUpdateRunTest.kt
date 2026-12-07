@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.task.AppTask
 import reikai.data.task.AppTaskProgress
+import reikai.data.task.BannerShown
 import reikai.data.task.BannerTask
 import reikai.data.task.bannerTask
 import reikai.domain.download.SourceContacts
@@ -324,12 +325,7 @@ class LibraryUpdateRunTest {
         ) {
             it.progressed(1, 4)
             shown =
-                bannerTask(
-                    tasks.running.value,
-                    showUpdating = true,
-                    showRestoring = true,
-                    showUpdatingExtensions = true,
-                )
+                bannerTask(tasks.running.value, BannerShown(true, true, true, true))
         }
 
         shown shouldBe BannerTask.Updating(0.25f)

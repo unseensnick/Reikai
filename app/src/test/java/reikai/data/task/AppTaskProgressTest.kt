@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class AppTaskProgressTest {
 
@@ -17,12 +19,8 @@ class AppTaskProgressTest {
         updating: Boolean = true,
         restoring: Boolean = true,
         extensions: Boolean = true,
-    ) = bannerTask(
-        running.toMap(),
-        showUpdating = updating,
-        showRestoring = restoring,
-        showUpdatingExtensions = extensions,
-    )
+        translating: Boolean = true,
+    ) = bannerTask(running.toMap(), BannerShown(updating, restoring, extensions, translating))
 
     @Test
     fun `the manga and novel updates show as one percent`() {
@@ -34,6 +32,14 @@ class AppTaskProgressTest {
     fun `an update shows before a restore`() {
         banner(AppTask.RESTORE to TaskCount(1, 2), AppTask.NOVEL_UPDATE to TaskCount(1, 4)) shouldBe
             BannerTask.Updating(0.25f)
+    }
+
+    @ParameterizedTest(name = "shown {0}: {1}")
+    @CsvSource("true, 0.25", "false, ")
+    fun `the background translation shows last, behind its own setting`(shown: Boolean, progress: Float?) {
+        val task = banner(AppTask.TRANSLATION to TaskCount(1, 4), translating = shown)
+
+        task shouldBe progress?.let { BannerTask.Translating(it) }
     }
 
     @Test
@@ -93,7 +99,7 @@ class AppTaskProgressTest {
     fun `a job shorter than the delay never shows`() = runTest {
         val progress = AppTaskProgress()
         val shown = mutableListOf<BannerTask?>()
-        val collector = launch { progress.banner(flowOf(true), flowOf(true), flowOf(true)).toList(shown) }
+        val collector = launch { progress.banner(flowOf(BannerShown(true, true, true, true))).toList(shown) }
         runCurrent()
 
         progress.during(AppTask.MANGA_UPDATE) { advanceTimeBy(SHOW_DELAY_MS / 2) }
@@ -107,7 +113,7 @@ class AppTaskProgressTest {
     fun `a longer job shows once the delay passes`() = runTest {
         val progress = AppTaskProgress()
         val shown = mutableListOf<BannerTask?>()
-        val collector = launch { progress.banner(flowOf(true), flowOf(true), flowOf(true)).toList(shown) }
+        val collector = launch { progress.banner(flowOf(BannerShown(true, true, true, true))).toList(shown) }
         val release = CompletableDeferred<Unit>()
         val job = launch { progress.during(AppTask.MANGA_UPDATE) { release.await() } }
         runCurrent()

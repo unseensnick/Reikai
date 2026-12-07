@@ -213,6 +213,10 @@ data object SettingsTranslationScreen : SearchableSettings {
                         visible = novels,
                     ),
                     clearItem(),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = remember { context.appGraph.taskBannerPreferences }.showTranslating,
+                        title = stringResource(MR.strings.pref_show_translating_banner),
+                    ),
                 ),
             ),
             Preference.PreferenceGroup(

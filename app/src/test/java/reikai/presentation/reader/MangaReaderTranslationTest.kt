@@ -1,0 +1,132 @@
+package reikai.presentation.reader
+
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import reikai.novel.translate.TranslatedChapter
+import reikai.novel.translate.TranslationProgress
+import reikai.novel.translate.TranslationStatus
+import reikai.translate.page.MangaPageTranslator
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+
+/** A manga chapter's pages drawn translated as their translations land, and as originals again after a reset. */
+class MangaReaderTranslationTest {
+
+    private val run = MangaPageTranslator.Plan.Run(
+        TranslatedChapter(reikai.domain.entry.EntryId.Manga(1), 7, "2", "T", "C", "/c"),
+        "ja",
+        "en",
+        "Engine",
+        "",
+        "decision",
+    )
+
+    private fun chapter(pages: Int): ReaderChapter = ReaderChapter(Chapter.create().copy(id = 7)).also { chapter ->
+        val list = (0 until pages).map { index ->
+            ReaderPage(index, stream = { byteArrayOf(index.toByte()).inputStream() }).apply {
+                this.chapter = chapter
+                status = Page.State.Ready
+            }
+        }
+        chapter.state = ReaderChapter.State.Loaded(list)
+    }
+
+    private fun translator(kept: Map<Int, ByteArray>, modelsReady: Boolean = true) = mockk<MangaPageTranslator> {
+        coEvery { plan(any(), any()) } returns run
+        every { modelsReady() } returns modelsReady
+        coEvery { stored(run, any(), any()) } answers { kept[secondArg()] }
+        coEvery { translate(run, any(), any(), any()) } coAnswers {
+            val pages = secondArg<List<Pair<Int, suspend () -> ByteArray>>>()
+            val done = arg<suspend (Int, ByteArray) -> Unit>(3)
+            pages.forEach { (index, _) -> done(index, byteArrayOf(9, index.toByte())) }
+        }
+    }
+
+    @Test
+    fun `a page already kept is drawn translated at once, and its original again after a reset`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation =
+            MangaReaderTranslation(scope, translator(mapOf(0 to byteArrayOf(5))), StandardTestDispatcher(testScheduler))
+        val chapter = chapter(pages = 1)
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+        val shown = translation.image(chapter.pages!!.single())?.toList()
+        translation.reset()
+        advanceUntilIdle()
+
+        (shown to translation.image(chapter.pages!!.single())) shouldBe (listOf<Byte>(5) to null)
+        arrived shouldBe listOf(PageId(7, 0), PageId(7, 0))
+        scope.cancel()
+    }
+
+    @Test
+    fun `pages not kept yet are translated in the background and counted as they land`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = MangaReaderTranslation(scope, translator(emptyMap()), StandardTestDispatcher(testScheduler))
+        val chapter = chapter(pages = 3)
+
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+
+        val shown = chapter.pages!!.map { page -> translation.image(page)?.toList() }
+        shown shouldBe (0 until 3).map { listOf<Byte>(9, it.toByte()) }
+        translation.progress.value shouldBe mapOf(7L to TranslationProgress(3, 3))
+        scope.cancel()
+    }
+
+    @Test
+    fun `with the page models missing the chapter waits on their download and no page is read`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator(emptyMap(), modelsReady = false)
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+
+        translation.follow(Manga.create(), listOf(chapter(pages = 1)))
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        coVerify(exactly = 0) { translator.stored(any(), any(), any()) }
+        scope.cancel()
+    }
+
+    @Test
+    fun `a batch still running when the original is asked for lands nothing after it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val gate = CompletableDeferred<Unit>()
+        val translator = translator(emptyMap()).apply {
+            coEvery { translate(run, any(), any(), any()) } coAnswers {
+                gate.await()
+                arg<suspend (Int, ByteArray) -> Unit>(3)(0, byteArrayOf(9))
+            }
+        }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+        val chapter = chapter(pages = 1)
+
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+        translation.reset()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        translation.image(chapter.pages!!.single()) shouldBe null
+        scope.cancel()
+    }
+}

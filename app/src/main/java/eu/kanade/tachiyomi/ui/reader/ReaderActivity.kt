@@ -19,12 +19,14 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
@@ -154,6 +156,7 @@ import reikai.presentation.reader.ReaderSleepTimerDialog
 import reikai.presentation.reader.ReaderTextSizeDialog
 import reikai.presentation.reader.ReaderThemeDialog
 import reikai.presentation.reader.ReaderTranslationLine
+import reikai.presentation.reader.ReaderTranslationStrip
 import reikai.presentation.reader.ReaderViewport
 import reikai.presentation.reader.TextViewport
 import reikai.presentation.reader.awaitChapterLink // RK
@@ -622,6 +625,18 @@ class ReaderActivity : BaseActivity() {
                 }
 
                 ContentOverlay(state = state) // RK
+
+                // RK: a manga chapter's pages still translating, a thin bar over the page while the menu is hidden
+                engine.provider.translation?.let { translation ->
+                    val pages by translation.pagesProgress.collectAsState(null)
+                    pages?.takeIf { !state.menuVisible }?.let {
+                        ReaderTranslationStrip(
+                            it,
+                            labelled = false,
+                            Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                        )
+                    }
+                }
 
                 AppBars(state = state)
             }
@@ -1264,15 +1279,19 @@ class ReaderActivity : BaseActivity() {
                     val status by translation.status.collectAsState(TranslationStatus.Off)
                     val own by translation.own.collectAsState(null)
                     val target by translation.targetLanguage.collectAsState("")
-                    ReaderTranslationLine(
-                        status = status,
-                        ownTranslation = own,
-                        targetLanguage = target,
-                        onPickLanguage = translation::setTargetLanguage,
-                        onShowOriginal = { translation.setOwn(false) },
-                        onTranslate = { translation.setOwn(true) },
-                        onRetry = translation::retry,
-                    )
+                    val pages by translation.pagesProgress.collectAsState(null)
+                    Column {
+                        ReaderTranslationLine(
+                            status = status,
+                            ownTranslation = own,
+                            targetLanguage = target,
+                            onPickLanguage = translation::setTargetLanguage,
+                            onShowOriginal = { translation.setOwn(false) },
+                            onTranslate = { translation.setOwn(true) },
+                            onRetry = translation::retry,
+                        )
+                        pages?.let { ReaderTranslationStrip(it, labelled = true) }
+                    }
                 }
             },
             autoScrollActive = autoScrollActive,

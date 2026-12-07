@@ -55,13 +55,14 @@ class MangaPageTranslator(
         data class Skip(val status: TranslationStatus) : Plan
 
         /**
-         * Translated from [from] into [to], lettered in [font] (blank for the bundled one); [decision] is all but a
-         * page's own image that decides its pixels.
+         * Translated from [from] into [to] by [engine], lettered in [font] (blank for the bundled one); [decision] is
+         * all but a page's own image that decides its pixels.
          */
         data class Run(
             val chapter: TranslatedChapter,
             val from: String,
             val to: String,
+            val engine: String,
             val font: String,
             val decision: String,
         ) : Plan
@@ -105,7 +106,7 @@ class MangaPageTranslator(
             spec.epoch,
             Hash.sha256(terms),
         ).joinToString("\u0000")
-        return Plan.Run(translated, engineFrom, to, font, decision)
+        return Plan.Run(translated, engineFrom, to, selected.engine.name, font, decision)
     }
 
     /** Whether the page models are all on the device. */
@@ -116,18 +117,18 @@ class MangaPageTranslator(
         folder.readPage(run.chapter, run.to, index, keyOf(run, image))
 
     /**
-     * Translates the pages [pages] gives (each page's original image bytes, by index) that are not kept yet, keeping
-     * each as it is done and handing it to [done]: its bytes, or empty for one with nothing to change. A page whose
-     * text the engine did not answer is handed nothing and kept nothing, so it is tried again.
+     * Translates [pages] (each page's index and its original image bytes) that are not kept yet, keeping each as it
+     * is done and handing it to [done]: its bytes, or empty for one with nothing to change. A page whose text the
+     * engine did not answer is handed nothing and kept nothing, so it is tried again.
      */
     suspend fun translate(
         run: Plan.Run,
-        pages: List<suspend () -> ByteArray>,
+        pages: List<Pair<Int, suspend () -> ByteArray>>,
         caller: TranslationCaller,
         done: suspend (Int, ByteArray) -> Unit,
     ) = withIOContext {
         val pending = mutableListOf<Pair<Int, ByteArray>>()
-        for ((index, page) in pages.withIndex()) {
+        for ((index, page) in pages) {
             currentCoroutineContext().ensureActive()
             if (!caller.wanted()) return@withIOContext
             val image = page()

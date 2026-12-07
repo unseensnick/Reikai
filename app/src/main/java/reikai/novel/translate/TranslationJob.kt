@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
+import reikai.data.task.AppTask
 import reikai.data.work.runIsOver
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -31,6 +32,7 @@ import tachiyomi.i18n.MR
 class TranslationJob(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     private val queue get() = context.metroGraph<AppGraph>().translationQueue
+    private val tasks get() = context.metroGraph<AppGraph>().appTaskProgress
 
     override suspend fun getForegroundInfo() = ForegroundInfo(
         Notifications.ID_TRANSLATION_PROGRESS,
@@ -47,7 +49,24 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
         try {
             setForegroundSafely()
             ran = true
-            queue.run()
+            tasks.during(AppTask.TRANSLATION) {
+                // Chapters done since the run began, of those and the ones still queued, for the app-state banner
+                val counted = launch {
+                    var done = 0
+                    var before = emptySet<ChapterKey>()
+                    queue.queued.collect { now ->
+                        val keys = now.mapTo(HashSet()) { it.key }
+                        done += (before - keys).size
+                        before = keys
+                        tasks.report(AppTask.TRANSLATION, done, done + keys.size)
+                    }
+                }
+                try {
+                    queue.run()
+                } finally {
+                    counted.cancel()
+                }
+            }
         } finally {
             updates.cancel()
             context.cancelNotification(Notifications.ID_TRANSLATION_PROGRESS)

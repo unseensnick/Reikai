@@ -91,6 +91,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
@@ -120,6 +121,7 @@ import mihon.domain.database.repository.DatabaseRepository
 import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.presentation.core.util.isTabletUi
 import reikai.data.task.AppTaskProgress
+import reikai.data.task.BannerShown
 import reikai.data.task.banner
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
@@ -271,12 +273,16 @@ open class MainActivity : BaseActivity() { // RK
             val mangaIndexing by downloadCache.isInitializing.collectAsState() // RK
             val novelIndexing by novelDownloadCache.isInitializing.collectAsState() // RK
             val indexing = mangaIndexing || novelIndexing // RK
-            // RK --> a running library update, restore or extension update, which the indexing banner shows
+            // RK --> a running library update, restore, extension update or translation, on the indexing banner
             val task by remember {
                 appTaskProgress.banner(
-                    taskBannerPreferences.showUpdating.changes(),
-                    taskBannerPreferences.showRestoring.changes(),
-                    taskBannerPreferences.showUpdatingExtensions.changes(),
+                    combine(
+                        taskBannerPreferences.showUpdating.changes(),
+                        taskBannerPreferences.showRestoring.changes(),
+                        taskBannerPreferences.showUpdatingExtensions.changes(),
+                        taskBannerPreferences.showTranslating.changes(),
+                        ::BannerShown,
+                    ),
                 )
             }.collectAsState(initial = null)
             // RK <--

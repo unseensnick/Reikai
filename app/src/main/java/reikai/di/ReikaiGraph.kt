@@ -20,6 +20,7 @@ import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import reikai.data.backup.RestoreReportStore
 import reikai.data.local.LocalFileJournalReplay
 import reikai.data.novel.update.NovelUpdateWorker
+import reikai.data.task.AppTaskProgress
 import reikai.data.track.TrackerRefreshWorker
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMarkRepository
@@ -146,7 +147,10 @@ interface ReikaiGraph {
     val refreshTrackerLibrary: RefreshTrackerLibrary
     val reikaiLibraryPreferences: ReikaiLibraryPreferences
     val reikaiSourcePreferences: ReikaiSourcePreferences
-    val taskBannerPreferences: TaskBannerPreferences // the Library and Data settings host its two switches
+    val taskBannerPreferences: TaskBannerPreferences // switches in the Library, Data, Browse and Translation settings
+
+    /** The jobs the app-state banner shows; the translation job reports its own there. */
+    val appTaskProgress: AppTaskProgress
     val restoreReportStore: RestoreReportStore // the Data settings' last-report row
     val chapterCopyMarks: ChapterCopyMarkRepository
     val volumePicking: VolumePicking

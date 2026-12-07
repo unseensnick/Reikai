@@ -1330,6 +1330,9 @@
     <string name="pref_show_updating_extensions_banner">Show extension update progress banner</string>
     <string name="updating_extensions">Updating extensions…</string>
     <string name="updating_extensions_progress">Updating extensions… (%s)</string>
+    <string name="translating">Translating chapters…</string>
+    <string name="translating_progress">Translating chapters… (%s)</string>
+    <string name="pref_show_translating_banner">Show translation progress banner</string>
     <string name="ext_updating_progress">Updating %1$d of %2$d</string>
     <string name="ext_updating_progress_left">Updating %1$d of %2$d, about %3$s left</string>
     <string name="ext_cancel_all">Cancel all</string>
@@ -2309,7 +2312,7 @@
     <string name="pref_translation_enabled_summary">Translate titles, details and novel chapters</string>
     <string name="pref_translate_novels">Translate novels</string>
     <string name="pref_translate_novels_summary">Novels not in your language</string>
-    <string name="pref_translation_summary">Titles, details and novels in your language</string>
+    <string name="pref_translation_summary">Titles, details, novels and manga pages in your language</string>
     <string name="pref_translation_engine">Engine</string>
     <string name="translation_engine_ai">AI model (OpenAI-compatible)</string>
     <string name="pref_translation_target_language">Translate into</string>
@@ -2329,6 +2332,7 @@
     <string name="pref_translate_manga_pages">Translate manga pages</string>
     <string name="pref_translate_manga_pages_summary">Japanese pages, read on this phone</string>
     <string name="pref_lettering_font">Lettering font</string>
+    <string name="translation_pages_progress">Translating pages, %1$d of %2$d</string>
     <string name="pref_translation_method">Method</string>
     <string name="pref_translation_backup_engine">Backup engine</string>
     <string name="pref_translation_backup_engine_summary">Translates a chapter the engine fails: %s</string>

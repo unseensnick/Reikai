@@ -41,6 +41,9 @@ import reikai.domain.reader.ChapterLength
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.ReaderProgressLook
 import reikai.domain.reader.pageIndex
+import reikai.domain.translate.TranslationPreferences
+import reikai.novel.translate.TranslationProgress
+import reikai.novel.translate.TranslationStatus
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.details.mangaDetailsIntent
@@ -60,6 +63,8 @@ class MangaReaderProvider(
     private val downloadManager: DownloadManager,
     private val titleWords: ChapterTitleWords,
 ) : ReaderProvider {
+
+    private val translationPreferences get() = viewModel.translationPreferences
 
     // The visible chapter rather than the active one: they differ mid-scroll across a boundary, and
     // pairing a title from one with a page count from the other is the chrome tear.
@@ -335,8 +340,42 @@ class MangaReaderProvider(
     // act on. The buttons are absent rather than shown doing nothing.
     override val textSettings: ReaderTextSettings? = null
 
-    // Manga pages are not translated: there is no text in them to send
-    override val translation: ReaderTranslation? = null
+    // The pages' lettering, read and translated on the phone behind the pages shown
+    override val translation: ReaderTranslation? by lazy { translation() }
+
+    private fun translation(): ReaderTranslation? = if (!translationPreferences.enabled().get()) {
+        null
+    } else {
+        object : ReaderTranslation {
+            private val visible = viewModel.state.map { it.visibleChapter?.chapter?.id }.distinctUntilChanged()
+
+            override val status: Flow<TranslationStatus> = visible.flatMapLatest { id ->
+                id?.let(viewModel.pageTranslation::statusOf) ?: flowOf(TranslationStatus.Off)
+            }
+
+            // A chapter opens at once, its pages drawn as originals until their translations land
+            override fun progress(chapterId: Long): Flow<TranslationProgress?> = flowOf(null)
+
+            override val pagesProgress: Flow<TranslationProgress?> =
+                combine(visible, viewModel.pageTranslation.progress) { id, all ->
+                    all[id]?.takeIf { it.done < it.total }
+                }.distinctUntilChanged()
+
+            override val own: Flow<Boolean?> = viewModel.ownPageTranslation
+
+            override fun setOwn(on: Boolean?) = viewModel.setPageTranslation(on)
+
+            override fun retry() = viewModel.retryPageTranslation()
+
+            override val bilingual: Flow<Boolean>? = null
+
+            override fun setBilingual(on: Boolean) = Unit
+
+            override val targetLanguage: Flow<String> by lazy { translationPreferences.targetLanguage().changes() }
+
+            override fun setTargetLanguage(code: String) = translationPreferences.targetLanguage().set(code)
+        }
+    }
 
     override val autoScrollOnOpen = readerPreferences.autoScrollOnOpen
 

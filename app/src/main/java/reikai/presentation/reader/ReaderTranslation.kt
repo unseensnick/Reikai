@@ -23,8 +23,17 @@ interface ReaderTranslation {
     /** Asks for the open chapter's translation again, after a failure or a stop. */
     fun retry()
 
-    /** Whether each translated paragraph shows under its original; a global setting, not this series'. */
-    val bilingual: Flow<Boolean>
+    /**
+     * How far the visible chapter's translation has got while it is read, null when none is running: a manga's pages,
+     * translated behind the ones shown. A novel's chapter waits for its own, shown by [progress] instead.
+     */
+    val pagesProgress: Flow<TranslationProgress?>
+
+    /**
+     * Whether each translated paragraph shows under its original; a global setting, not this series'. Null for a type
+     * with no paragraphs to show twice, a manga page.
+     */
+    val bilingual: Flow<Boolean>?
 
     fun setBilingual(on: Boolean)
 

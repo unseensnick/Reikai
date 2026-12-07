@@ -383,7 +383,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Added
 
 - **Novels can be read in your own language, translated on your device with ML Kit or Gemini Nano, or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn on Use translation in Settings -> Translation, which can also test an engine; while it is off, no translation option shows anywhere.
-- **A line under the reader's top bar says what a chapter was translated from, with Show original, and each novel can be set to Translate or Show original in the reader settings' Translation tab.**
+- **Settings -> Translation -> Translate manga pages erases the text on Japanese manga pages and letters it in your language, in the high quality renderer.** The page models download first, and downloaded chapters are translated in the background.
+- **A line under the reader's top bar says what a chapter was translated from, with Show original, and each manga or novel can be set to Translate or Show original in the reader settings' Translation tab.**
 - **Long press a translated paragraph in the novel reader to see its original.**
 - **With Select text by long press on, the novel reader's text menu has Translate, which shows the selected text in your language, even in a chapter that is not translated.**
 - **Settings -> Translation -> Translate from sets the language novels, and manga and novel titles and descriptions, are translated from, and a manga's or novel's Translation page (details ⋮ -> Translation) can set its own.** Detect, the default, reads it from the source as before.
@@ -396,6 +397,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Read aloud speaks a translated chapter in its language.**
 - **Settings -> Translation has Reset to defaults in its top bar, which keeps engine keys, addresses, models and your prompts.**
 - **Settings -> Translation -> Model picks an AI engine's model from the provider's own list, searchable, with recommended models first.** A new key or model is tested right away.
+- **A banner shows how far background translation has got, which Settings -> Translation can hide.**
 
 ### Statistics
 

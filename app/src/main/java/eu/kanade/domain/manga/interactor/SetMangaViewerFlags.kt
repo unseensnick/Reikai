@@ -3,6 +3,7 @@ package eu.kanade.domain.manga.interactor
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import reikai.domain.translate.TranslationSwitch
 import tachiyomi.domain.manga.repository.MangaRepository
 
 @Inject
@@ -19,6 +20,11 @@ class SetMangaViewerFlags(
 
     suspend fun awaitSetOrientation(id: Long, flag: Long) {
         val _ = mangaRepository.setViewerFlags(id, flag, ReaderOrientation.MASK.toLong())
+    }
+
+    /** The series' own page-translation switch: on, off, or null to follow the manga default. */
+    suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
+        val _ = mangaRepository.setViewerFlags(id, TranslationSwitch.flagOf(on), TranslationSwitch.MASK)
     }
     // RK <--
 }

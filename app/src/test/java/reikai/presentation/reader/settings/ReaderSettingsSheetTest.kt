@@ -224,6 +224,8 @@ class NovelSheetProbe : SheetProbe {
 
         override fun progress(chapterId: Long) = flowOf(null)
 
+        override val pagesProgress = flowOf(null)
+
         override val bilingual = flowOf(false)
 
         override fun setBilingual(on: Boolean) = Unit

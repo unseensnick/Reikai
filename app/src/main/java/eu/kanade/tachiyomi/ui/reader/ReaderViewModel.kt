@@ -66,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -130,6 +131,8 @@ import reikai.domain.source.isInstalled
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.source.ChapterWrite // RK
 import reikai.domain.track.source.SourceTrackerDispatcher // RK
+import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationSwitch
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.savedPictureFolder
 import reikai.presentation.details.ChapterVolume
@@ -137,9 +140,11 @@ import reikai.presentation.details.mangaChapterVolume
 import reikai.presentation.reader.ChapterSwitches
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
+import reikai.presentation.reader.MangaReaderTranslation
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
+import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
@@ -209,6 +214,8 @@ class ReaderViewModel(
     private val readingLog: ReadingLogRepository,
     private val copyMarks: ChapterCopyMarkRepository,
     private val localVolumes: LocalVolumeRepository,
+    mangaPageTranslator: MangaPageTranslator,
+    val translationPreferences: TranslationPreferences,
     // RK <--
 ) : ViewModel() {
 
@@ -225,6 +232,49 @@ class ReaderViewModel(
 
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
+
+    // RK --> the open chapters' pages translated on the phone, each drawn translated as it lands
+    val pageTranslation = MangaReaderTranslation(viewModelScope, mangaPageTranslator)
+
+    /** The series' own page-translation switch, null to follow the manga default. */
+    val ownPageTranslation: Flow<Boolean?> =
+        state.map { it.manga?.viewerFlags?.let(TranslationSwitch::ofFlags) }.distinctUntilChanged()
+
+    fun setPageTranslation(on: Boolean?) {
+        val manga = manga ?: return
+        appScope.launchIO {
+            viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
+            val updated = withSeriesViewerFlags(getManga.await(manga.id))
+            // A new manga in state builds a new viewer, which gets its chapters only from the event below
+            val currChapters = state.value.viewerChapters ?: return@launchIO
+            currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
+            withUIContext { pageTranslation.reset() }
+            mutableState.update { it.copy(manga = updated) }
+            eventChannel.send(Event.ReloadViewerChapters)
+        }
+    }
+
+    /** Plans the chapters on hand again, after a failure or a stop. */
+    fun retryPageTranslation() {
+        pageTranslation.reset()
+        followPages(state.value)
+    }
+
+    private fun followPages(now: State) {
+        // Nothing planned or watched while translation is off
+        if (!translationPreferences.enabled().get()) return
+        val manga = now.manga ?: return
+        val chapters = now.viewerChapters ?: return
+        pageTranslation.follow(manga, listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter))
+    }
+
+    init {
+        // The chapters on hand, each followed once: its plan, and its pages as they load
+        state.distinctUntilChanged { a, b -> a.manga == b.manga && a.viewerChapters == b.viewerChapters }
+            .onEach(::followPages)
+            .launchIn(viewModelScope)
+    }
+    // RK <--
 
     /**
      * Ids of the manga and chapter the reader was launched with, taken from the activity intent.

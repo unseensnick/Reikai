@@ -6,7 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
-/** Whether the app-state banner shows a running library update or backup restore (from Komikku). */
+/** Whether the app-state banner shows a running library update, restore, extension update or translation. */
 @Inject
 @SingleIn(AppScope::class)
 class TaskBannerPreferences(preferenceStore: PreferenceStore) {
@@ -17,4 +17,6 @@ class TaskBannerPreferences(preferenceStore: PreferenceStore) {
 
     val showUpdatingExtensions: Preference<Boolean> =
         preferenceStore.getBoolean("pref_show_updating_extensions_banner_key", true)
+
+    val showTranslating: Preference<Boolean> = preferenceStore.getBoolean("pref_show_translating_banner_key", true)
 }

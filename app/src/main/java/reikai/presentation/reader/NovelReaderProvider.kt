@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -45,6 +46,7 @@ import reikai.domain.reader.ReaderProgressLook
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFontManager
 import reikai.novel.network.NovelImageRequests
+import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.details.novelDetailsIntent
@@ -284,6 +286,8 @@ class NovelReaderProvider(
             override fun retry() = viewModel.retryTranslation()
 
             override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
+
+            override val pagesProgress: Flow<TranslationProgress?> = flowOf(null)
 
             override val bilingual: Flow<Boolean> by lazy { translationPreferences.bilingual().changes() }
 

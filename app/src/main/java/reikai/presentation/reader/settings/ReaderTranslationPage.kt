@@ -34,12 +34,14 @@ fun ReaderTranslationPage(translation: ReaderTranslation) {
             )
         }
     }
-    val bilingual by translation.bilingual.collectAsState(false)
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_translation_bilingual),
-        checked = bilingual,
-        onClick = { translation.setBilingual(!bilingual) },
-    )
+    translation.bilingual?.let { flow ->
+        val bilingual by flow.collectAsState(false)
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_translation_bilingual),
+            checked = bilingual,
+            onClick = { translation.setBilingual(!bilingual) },
+        )
+    }
     TargetLanguageRow(translation)
 }
 

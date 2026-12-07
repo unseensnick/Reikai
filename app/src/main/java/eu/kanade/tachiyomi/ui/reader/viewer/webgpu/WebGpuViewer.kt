@@ -72,6 +72,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.app.di.appGraph
 import reikai.presentation.reader.LocalPageColorAdjust
+import reikai.presentation.reader.PageId
 import reikai.presentation.reader.ReaderRanges
 import reikai.presentation.reader.TapRetries
 import reikai.presentation.reader.WidePageShape
@@ -306,6 +307,34 @@ open class WebGpuViewer(
             PageState.LOADING, PageState.DECODING -> {}
         }
     }
+
+    // RK --> a page drawn again as its translation lands, or as its original is shown again
+    init {
+        scope.launch { activity.viewModel.pageTranslation.arrived.collect(::redraw) }
+    }
+
+    private fun redrawTranslated(page: ViewerReaderPage) = redraw(activity.viewModel.pageTranslation.idOf(page.page))
+
+    // A page still decoding is skipped here, and its decode draws it again if its image changed meanwhile
+    private fun redraw(id: PageId) {
+        synchronized(lock) {
+            val shown = pageCache.values.filterIsInstance<ViewerReaderPage>().filter {
+                activity.viewModel.pageTranslation.idOf(it.page) == id
+            }
+            for (page in shown) {
+                if (!page.isDecoded) continue
+                val old = page.imagePage
+                page.imagePage = ProgressPage(this)
+                page.state = PageState.IDLE
+                page.spreadPage?.let(::cleanupImage)
+                page.spreadPage = null
+                cleanupImage(old)
+                queueForDecode(page, prioritize = true)
+            }
+        }
+        viewerState.invalidate()
+    }
+    // RK <--
 
     init {
         scope.launch(decodeDispatcher) {
@@ -1503,7 +1532,9 @@ open class WebGpuViewer(
             return
         }
 
-        val stream = page.page.stream?.invoke() ?: run {
+        // RK: a page translated on the phone is drawn from its translation (MangaReaderTranslation)
+        val translated = activity.viewModel.pageTranslation.image(page.page)
+        val stream = translated?.inputStream() ?: page.page.stream?.invoke() ?: run {
             synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }
             return
         }
@@ -1529,6 +1560,7 @@ open class WebGpuViewer(
                 }
             }
         }
+        if (activity.viewModel.pageTranslation.image(page.page) !== translated) redrawTranslated(page) // RK
     }
 
     private fun pageName(page: ViewerReaderPage): String {
@@ -1612,6 +1644,8 @@ open class WebGpuViewer(
                         queueForDecode(page, prioritize = currentPage?.let { pageKey(it) == pageKey(page) } ?: false)
                     }
                 }
+                // RK: a streamed page is its original, so one translated meanwhile is drawn again
+                if (activity.viewModel.pageTranslation.image(page.page) != null) redrawTranslated(page)
             }
         }
     }

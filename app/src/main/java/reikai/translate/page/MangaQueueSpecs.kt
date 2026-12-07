@@ -67,7 +67,7 @@ class MangaQueueSpecs(
             DownloadPageLoader(context, ReaderChapter(chapter), manga, source, downloadManager, downloadProvider)
         try {
             val pages = loader.getPages().map { page ->
-                suspend {
+                page.index to suspend {
                     loader.loadPage(page)
                     val stream = page.stream ?: error("A downloaded page has no image")
                     stream().use { it.readBytes() }

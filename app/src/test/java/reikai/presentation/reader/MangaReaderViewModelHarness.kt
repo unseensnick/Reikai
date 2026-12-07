@@ -54,6 +54,7 @@ import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
+import reikai.domain.translate.TranslationPreferences
 import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
@@ -330,6 +331,8 @@ class MangaReaderViewModelHarness private constructor(
                 readingLog = NoReadingLog,
                 copyMarks = copyMarks,
                 localVolumes = NoLocalVolumes,
+                mangaPageTranslator = mockk(relaxed = true),
+                translationPreferences = TranslationPreferences(prefs),
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {
                     coEvery { awaitSetReadingMode(any(), any()) } coAnswers {

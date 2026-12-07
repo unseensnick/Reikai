@@ -11,6 +11,7 @@ import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
+import reikai.domain.translate.TranslationSwitch
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Instant
@@ -35,7 +36,7 @@ class GatherGroupViewerFlags(
         when (contentType) {
             ContentType.MANGA -> gather(
                 mangaMergeManager,
-                masks = listOf(ReadingMode.MASK.toLong(), ReaderOrientation.MASK.toLong()),
+                masks = listOf(ReadingMode.MASK.toLong(), ReaderOrientation.MASK.toLong(), TranslationSwitch.MASK),
                 member = { id ->
                     GroupViewerFlags.Member(
                         mangaRepository.getMangaById(id).viewerFlags,
