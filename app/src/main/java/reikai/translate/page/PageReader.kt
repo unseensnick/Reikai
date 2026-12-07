@@ -237,12 +237,15 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             PageMode.RAW ->
                 "List every text region on this manga page (speech bubbles, captions, sound effects), with its " +
                     "original text and its translation into $target."
+            // By block, not by place: asked for every place characters show, Qwen3-VL gave a region per word
             PageMode.OVERLAID ->
                 "On this manga page English lettering was drawn over the original Japanese text, which was " +
-                    "never erased, so in places both overlap. List every place where Japanese, Chinese or Korean " +
-                    "characters are visible, including the ones touching English. For each give one box covering " +
-                    "the original and the English lettered on it, and the English already lettered there, word for " +
-                    "word. Do not read or transcribe the original."
+                    "never erased, so in places both overlap. List each separate block of lettering where Japanese, " +
+                    "Chinese or Korean characters are still visible, including ones touching the English: a speech " +
+                    "bubble, each part of two bubbles joined together, a caption, a sign, or a note written outside " +
+                    "a bubble, which is its own block and never part of the bubble's. For each give one box " +
+                    "covering the original and the English lettered on it, and all of that block's English, word " +
+                    "for word. Do not read or transcribe the original."
         }
         val lettering = when (mode) {
             PageMode.RAW -> "\"translation\": its translation into $target"
