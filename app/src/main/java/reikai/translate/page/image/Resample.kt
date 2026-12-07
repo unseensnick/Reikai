@@ -74,13 +74,14 @@ private class Taps(val first: IntArray, val weights: Array<DoubleArray>) {
 }
 
 /**
- * A plane of 0 to 255 values shrunk as OpenCV's INTER_AREA shrinks it: each output pixel the mean of the input it
- * covers, partly covered pixels weighted by their share, in its float steps. Shrinks only, as LaMa's patches need.
+ * A plane of 0 to 255 values scaled as OpenCV's INTER_AREA scales it: a shrink makes each output pixel the mean of the
+ * input it covers, partly covered pixels weighted by their share, in its float steps; where either side grows (a patch
+ * clipped by a small page) it blends the two nearest in fixed point, as OpenCV falls back to.
  */
 fun resizeArea(plane: IntArray, width: Int, height: Int, toWidth: Int, toHeight: Int): IntArray {
     val scaleX = 1.0 / (toWidth.toDouble() / width)
     val scaleY = 1.0 / (toHeight.toDouble() / height)
-    require(scaleX >= 1 && scaleY >= 1) { "INTER_AREA from $width x $height to $toWidth x $toHeight is not a shrink" }
+    if (scaleX < 1 || scaleY < 1) return areaGrow(plane, width, height, toWidth, toHeight)
     val stepX = Math.rint(scaleX).toInt()
     val stepY = Math.rint(scaleY).toInt()
     val out = IntArray(toWidth * toHeight)
@@ -161,6 +162,57 @@ fun resizeCubic(planes: Array<IntArray>, width: Int, height: Int, toWidth: Int, 
     }
 }
 
+/** OpenCV's INTER_AREA where a side grows: linear in 1/2048 steps, each step placed by the area of the cell it ends. */
+private fun areaGrow(plane: IntArray, width: Int, height: Int, toWidth: Int, toHeight: Int): IntArray {
+    val (xFrom, xWeights) = linearAreaTaps(width, toWidth)
+    val (yFrom, yWeights) = linearAreaTaps(height, toHeight)
+    val rows = IntArray(toWidth * height)
+    for (y in 0 until height) {
+        for (x in 0 until toWidth) {
+            val s = xFrom[x]
+            rows[y * toWidth + x] = if (s >= width - 1) {
+                plane[y * width + width - 1] * LINEAR_ONE
+            } else {
+                plane[y * width + s] * xWeights[x * 2] + plane[y * width + s + 1] * xWeights[x * 2 + 1]
+            }
+        }
+    }
+    val out = IntArray(toWidth * toHeight)
+    for (y in 0 until toHeight) {
+        val r0 = yFrom[y].coerceIn(0, height - 1) * toWidth
+        val r1 = (yFrom[y] + 1).coerceIn(0, height - 1) * toWidth
+        val b0 = yWeights[y * 2]
+        val b1 = yWeights[y * 2 + 1]
+        for (x in 0 until toWidth) {
+            out[y * toWidth + x] =
+                ((((b0 * (rows[r0 + x] shr 4)) shr 16) + ((b1 * (rows[r1 + x] shr 4)) shr 16) + 2) shr 2)
+                    .coerceIn(0, 255)
+        }
+    }
+    return out
+}
+
+/** Each output position's first input index and its two weights in 1/2048 steps, as OpenCV places INTER_AREA's. */
+private fun linearAreaTaps(from: Int, to: Int): Pair<IntArray, IntArray> {
+    val inverse = to.toDouble() / from
+    val scale = 1.0 / inverse
+    val first = IntArray(to)
+    val weights = IntArray(to * 2)
+    for (d in 0 until to) {
+        var s = floor(d * scale).toInt()
+        var f = ((d + 1) - (s + 1) * inverse).toFloat()
+        f = if (f <= 0) 0f else f - floor(f)
+        if (s >= from - 1) {
+            f = 0f
+            s = from - 1
+        }
+        first[d] = s
+        weights[d * 2] = Math.rint(((1f - f) * LINEAR_ONE).toDouble()).toInt()
+        weights[d * 2 + 1] = Math.rint((f * LINEAR_ONE).toDouble()).toInt()
+    }
+    return first to weights
+}
+
 private class AreaTap(val to: Int, val from: Int, val alpha: Float)
 
 private fun areaTaps(from: Int, to: Int, scale: Double): List<AreaTap> = buildList {
@@ -205,4 +257,5 @@ private const val EPSILON = 2.220446049250313e-16
 private const val CUBIC_A = -0.75f
 private const val CUBIC_ONE = 2048f
 private const val CUBIC_SHIFT = 22
+private const val LINEAR_ONE = 2048
 private const val CUBIC_UNSCALE = 1f / (CUBIC_ONE * CUBIC_ONE)

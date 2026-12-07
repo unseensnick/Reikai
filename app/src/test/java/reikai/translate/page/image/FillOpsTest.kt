@@ -84,7 +84,7 @@ class FillOpsTest {
     }
 
     @ParameterizedTest(name = "case {0}")
-    @ValueSource(ints = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    @ValueSource(ints = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     fun `each resize gives OpenCV's pixels`(case: Int) {
         val o = fixture.getValue("resizes").jsonArray[case].jsonObject
         val (w, h) = ints("from", o)

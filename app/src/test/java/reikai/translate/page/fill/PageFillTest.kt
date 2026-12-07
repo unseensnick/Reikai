@@ -78,4 +78,25 @@ class PageFillTest {
 
         asked.sizes.size shouldBe asks
     }
+
+    @Test
+    fun `a hole too tall for one patch on a page narrower than a patch is read at full patch size, not refused`() {
+        val w = 300
+        val h = 600
+        val asked = Asked()
+        val page = Raster(
+            w,
+            h,
+            IntArray(w * h) {
+                val v =
+                    (it % w * 7 + it / w * 13) % 200
+                0xFF shl 24 or (v shl 16) or (v shl 8) or v
+            },
+        )
+        val text = BooleanArray(w * h) { it % w in 130 until 170 && it / w in 50 until 550 }
+
+        PageFill(asked).run(page, text, IntArray(w * h))
+
+        asked.sizes shouldBe listOf(512 to 512)
+    }
 }

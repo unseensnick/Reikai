@@ -126,6 +126,7 @@ fill = {
         for (w, h, tw, th, how, it) in [
             (88, 72, 48, 40, "area", cv2.INTER_AREA), (80, 80, 40, 40, "area", cv2.INTER_AREA),
             (75, 63, 40, 32, "area", cv2.INTER_AREA), (66, 54, 22, 18, "area", cv2.INTER_AREA),
+            (40, 32, 48, 40, "area", cv2.INTER_AREA), (80, 30, 40, 40, "area", cv2.INTER_AREA),
             (40, 32, 75, 63, "cubic", cv2.INTER_CUBIC), (48, 40, 88, 72, "cubic", cv2.INTER_CUBIC),
             (75, 63, 40, 32, "nearest", cv2.INTER_NEAREST), (88, 72, 48, 40, "nearest", cv2.INTER_NEAREST),
             (37, 29, 101, 77, "nearest", cv2.INTER_NEAREST), (22, 21, 18, 27, "nearest", cv2.INTER_NEAREST),
