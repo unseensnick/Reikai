@@ -238,7 +238,7 @@ class MangaPageTranslator(
 
     companion object {
         /** Raised when a change to the pipeline changes the pixels it draws, so every kept page is drawn again. */
-        const val PIPELINE_VERSION = 4
+        const val PIPELINE_VERSION = 5
 
         private const val JAPANESE = "ja"
 

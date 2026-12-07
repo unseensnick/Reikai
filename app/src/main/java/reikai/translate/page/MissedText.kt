@@ -36,20 +36,47 @@ internal object MissedText {
     }
 
     /**
-     * On an overlaid page, the blocks of the lines no region covers: a note beside a bubble often shares a detector
-     * line with the bubble's text, which [find]'s grouping joins into the bubble's own block, so a covered line is
-     * dropped before the rest are grouped.
+     * On an overlaid page, the blocks of what no region covers: a note beside a bubble often shares a detector line
+     * with the bubble's text, which [find]'s grouping joins into the bubble's own block, so each line is cut to its
+     * uncovered part before the rest are grouped, and the note keeps its own first row.
      */
     fun findBeside(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): Found {
         val covered = coveredBy(regions, width, height)
-        val free = lines.filter { line ->
-            var inside = 0
-            for (y in line.top until line.bottom) {
-                for (x in line.left until line.right) if (covered[y * width + x]) inside++
-            }
-            inside <= COVERED * line.area
-        }
+        val free = lines.mapNotNull { line -> uncovered(line, covered, width) }
         return Found(find(free, emptyList(), width, height).blocks, TextBlocks.glyphOf(lines))
+    }
+
+    // [line] cut to its longest stretch along its length where most of its thickness is uncovered, null when none is
+    private fun uncovered(line: Box, covered: BooleanArray, width: Int): Box? {
+        val across = line.width >= line.height
+        val (from, to) = if (across) line.left to line.right else line.top to line.bottom
+        val thickness = if (across) line.height else line.width
+
+        fun freeAt(p: Int): Boolean {
+            var open = 0
+            for (q in 0 until thickness) {
+                val at = if (across) (line.top + q) * width + p else p * width + line.left + q
+                if (!covered[at]) open++
+            }
+            return 2 * open >= thickness
+        }
+
+        var best: IntRange? = null
+        var start = -1
+        for (p in from..to) {
+            val free = p < to && freeAt(p)
+            if (free && start < 0) start = p
+            if (!free && start >= 0) {
+                if (best == null || p - start > best.count()) best = start until p
+                start = -1
+            }
+        }
+        val run = best ?: return null
+        return if (across) {
+            Box(run.first, line.top, run.last + 1, line.bottom)
+        } else {
+            Box(line.left, run.first, line.right, run.last + 1)
+        }
     }
 
     // A region's box and its lettering's, as read
