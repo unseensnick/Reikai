@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.novel.translate.engine.BoxStyle
@@ -76,6 +77,26 @@ class PageReaderTest {
         // the crop reaches 0.6 of the box's width plus 20 px sideways and a quarter of its height plus 20 px
         region.letterBox shouldBe PageBox(52f / 720, 92f / 1500, 488f / 720, 357f / 1500)
         region.lettering shouldBe "HELLO"
+    }
+
+    // As on a real page, the detector ran one line from the bubble's text into the note's first row, and the note's
+    // next line sits below it, beside the bubble
+    @ParameterizedTest(name = "original under the note {0}: {1}")
+    @CsvSource("true, BUBBLE.|NOTE.", "false, BUBBLE. NOTE.")
+    fun `a note beside a bubble on an overlaid page is read apart, unless it has no original to clean`(
+        original: Boolean,
+        lettered: String,
+    ) = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
+            """{"english": "BUBBLE.", "box": [0, 0, 500, 500]}""",
+            """{"red": {"english": "NOTE.", "original": $original}, "blue": {"english": "BUBBLE."}}""",
+        )
+
+        val regions = read(engine, lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)))
+
+        regions.joinToString("|") { it.lettering } shouldBe lettered
     }
 
     @Test

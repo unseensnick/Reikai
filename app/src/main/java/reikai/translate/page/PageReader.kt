@@ -82,7 +82,49 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val answer = AiEngine.answerObject(engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent)))
         val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
         val found = if (mode == PageMode.RAW) withMissed(page, regions, targetLanguage) else regions
-        return found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+        val boxed = found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+        return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else boxed
+    }
+
+    /**
+     * [regions] of an overlaid page with the notes beside them read apart: a model reading the page whole folds a
+     * note written next to a bubble into that bubble's English, so the note keeps its original and is lettered in
+     * the bubble too. Each block of the detector's no region's lettering covers is read with its nearest region,
+     * both boxed; one with original characters and English becomes its own region, and the region keeps its own.
+     */
+    private suspend fun withSideNotes(page: PageImage, regions: List<PageRegion>): List<PageRegion> {
+        val w = page.width
+        val h = page.height
+        val found = MissedText.findBeside(textLines.of(page), regions, w, h)
+        val read = regions.toMutableList()
+        val added = mutableListOf<PageRegion>()
+        val margin = 2 * found.glyph
+        for (block in found.blocks) {
+            // Only text a region may have swallowed: one far from every region was never read into one
+            val near = MissedText.nearest(block, read, w, h) ?: continue
+            val boxes = listOf(block, read[near].box.inPixels(w, h))
+            val crop = page.part(
+                max(0, boxes.minOf { it.left } - margin),
+                max(0, boxes.minOf { it.top } - margin),
+                min(w, boxes.maxOf { it.right } + margin),
+                min(h, boxes.maxOf { it.bottom } + margin),
+                CROP_SIDE,
+                outlines = boxes,
+            )
+            val answer = try {
+                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, SIDE_NOTE_PROMPT))
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            val red = answer["red"] as? JsonObject ?: continue
+            val english = red.text("english")
+            // English with no original under it is already clean: an English-only bubble beside a region stays
+            if (!red.flag("original") || english.isBlank()) continue
+            val own = (answer["blue"] as? JsonObject)?.text("english").orEmpty()
+            if (own.isNotBlank()) read[near] = read[near].copy(lettering = own)
+            added += PageRegion(block.onPage(w, h), original = "", lettering = english, letterBox = block.onPage(w, h))
+        }
+        return read + added
     }
 
     /**
@@ -290,5 +332,11 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         private const val WHOLE_SIDE = 1568
         private const val WHOLE_PIXELS = 1_150_000
         private const val CROP_SIDE = 1000
+
+        private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
+            "original text, which was never erased. It has a red box and a blue box. For each box give the English " +
+            "lettered inside that box only, word for word, or an empty string if there is none, and whether any " +
+            "Japanese, Chinese or Korean characters are visible inside the red box. Reply with only JSON: " +
+            "{\"red\": {\"english\": \"...\", \"original\": true or false}, \"blue\": {\"english\": \"...\"}}."
     }
 }

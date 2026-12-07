@@ -19,10 +19,7 @@ internal object MissedText {
         // Lines a glyph apart join into a block: a bubble's columns, a caption's lines
         val core = TextBlocks.coreOf(lines, width, height)
         val joined = MaskOps.components(MaskOps.dilate(core, width, height, glyph), width, height, eight = true)
-        val covered = BooleanArray(width * height)
-        for (box in regions.flatMap { listOfNotNull(it.box, it.letterBox) }.map { it.inPixels(width, height) }) {
-            for (y in box.top until box.bottom) covered.fill(true, y * width + box.left, y * width + box.right)
-        }
+        val covered = coveredBy(regions, width, height)
         val blocks = joined.parts.mapIndexedNotNull { i, part ->
             // A stray mark, not a line of text
             if (part.pixels < STRAY * glyph * glyph) return@mapIndexedNotNull null
@@ -36,6 +33,32 @@ internal object MissedText {
             part.box.takeIf { inside <= COVERED * part.pixels }
         }
         return Found(blocks, glyph)
+    }
+
+    /**
+     * On an overlaid page, the blocks of the lines no region covers: a note beside a bubble often shares a detector
+     * line with the bubble's text, which [find]'s grouping joins into the bubble's own block, so a covered line is
+     * dropped before the rest are grouped.
+     */
+    fun findBeside(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): Found {
+        val covered = coveredBy(regions, width, height)
+        val free = lines.filter { line ->
+            var inside = 0
+            for (y in line.top until line.bottom) {
+                for (x in line.left until line.right) if (covered[y * width + x]) inside++
+            }
+            inside <= COVERED * line.area
+        }
+        return Found(find(free, emptyList(), width, height).blocks, TextBlocks.glyphOf(lines))
+    }
+
+    // A region's box and its lettering's, as read
+    private fun coveredBy(regions: List<PageRegion>, width: Int, height: Int): BooleanArray {
+        val covered = BooleanArray(width * height)
+        for (box in regions.flatMap { listOfNotNull(it.box, it.letterBox) }.map { it.inPixels(width, height) }) {
+            for (y in box.top until box.bottom) covered.fill(true, y * width + box.left, y * width + box.right)
+        }
+        return covered
     }
 
     /** The region nearest [block], within a few times its size: the one most likely to have swallowed its text. */
