@@ -281,6 +281,7 @@ class App :
         widgetManager.init(scope)
         // RK: unified manga + novel updates widget (own driver: WidgetManager can't see novel flows)
         unifiedUpdatesWidgetManager.init(scope)
+        graph.pretranslateMangaDownloads.watch(scope) // RK: a downloaded manga chapter set to translate joins the queue
 
         initializeMigrator()
         // RK: the upgrade's dedupe leaves download folders to merge by copy, done after migrations, off the main thread

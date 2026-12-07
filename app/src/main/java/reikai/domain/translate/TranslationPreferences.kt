@@ -29,6 +29,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate novels not in your language; off by default, so nothing is translated until asked. */
     fun translateNovels() = preferenceStore.getBoolean("translation_novels_enabled", false)
 
+    /** Translate manga pages not in your language, the manga default beside [translateNovels]; off by default. */
+    fun translateMangaPages() = preferenceStore.getBoolean("translation_manga_pages_enabled", false)
+
     /** The engine in use, by its id: ML Kit by default where the build carries it, else none until one is picked. */
     fun engineId() = preferenceStore.getLong(
         "translation_engine_id",
@@ -148,9 +151,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
      */
     fun resetToDefaults() {
         listOf(
-            translateNovels(), engineId(), backupEngineId(), targetLanguage(), translateTitles(), sourceLanguage(),
-            bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(), requestDelayMs(),
-            parallelChapters(), requestTimeoutSeconds(), promptId(),
+            translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
+            sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(),
+            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(),
         ).forEach { it.delete() }
     }
 

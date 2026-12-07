@@ -67,6 +67,7 @@ import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.mlkit.MlKitTranslator
+import reikai.translate.page.PretranslateMangaDownloads
 import reikai.translate.page.model.PageModels
 import reikai.util.LauncherIconState
 import tachiyomi.core.common.preference.PreferenceStore
@@ -107,6 +108,9 @@ interface ReikaiGraph {
 
     /** The manga page models, which their download worker reaches. */
     val pageModels: PageModels
+
+    /** Queues a downloaded manga chapter whose series is set to translate; started with the app. */
+    val pretranslateMangaDownloads: PretranslateMangaDownloads
 
     // The translation settings screen's engine list, its test and Clear translations
     val translationPreferences: TranslationPreferences

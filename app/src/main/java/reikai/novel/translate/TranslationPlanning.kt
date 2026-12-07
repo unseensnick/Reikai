@@ -32,6 +32,7 @@ class TranslationPlanning(
     data class Global(
         val isOn: Boolean,
         val translateNovels: Boolean,
+        val translateMangaPages: Boolean,
         val engine: SelectedEngine?,
         val backup: SelectedEngine?,
         val target: String,
@@ -48,6 +49,7 @@ class TranslationPlanning(
     fun global() = Global(
         isOn = preferences.enabled().get(),
         translateNovels = preferences.translateNovels().get(),
+        translateMangaPages = preferences.translateMangaPages().get(),
         engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
         backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
         target = preferences.targetLanguage().get(),

@@ -27,6 +27,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationSwitch
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.local.LocalNovelSource
@@ -238,7 +239,7 @@ class ChapterTranslationService(
     override fun translates(viewerFlags: Long): Boolean =
         isOn && translates(viewerFlags, preferences.translateNovels().get())
 
-    private fun translates(viewerFlags: Long, globalOn: Boolean) = NovelTranslation.ofFlags(viewerFlags) ?: globalOn
+    private fun translates(viewerFlags: Long, globalOn: Boolean) = TranslationSwitch.translates(viewerFlags, globalOn)
 
     fun targetLanguage(): String = planning.target()
 

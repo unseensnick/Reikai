@@ -1,0 +1,176 @@
+package reikai.translate.page
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import reikai.domain.entry.EntryId
+import reikai.domain.source.SourceKey
+import reikai.domain.translate.TranslationSwitch
+import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.SeriesTranslationSettings
+import reikai.novel.translate.TitleTranslator
+import reikai.novel.translate.TranslatedChapter
+import reikai.novel.translate.TranslationCaller
+import reikai.novel.translate.TranslationFolder
+import reikai.novel.translate.TranslationPlanning
+import reikai.novel.translate.TranslationStatus
+import reikai.translate.page.image.Raster
+import reikai.translate.page.letter.LetterPainter
+import reikai.translate.page.model.PageModels
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+import java.io.ByteArrayOutputStream
+
+/**
+ * Translates a manga chapter's pages on the phone, the reader and the background queue alike: planned by the rules a
+ * novel chapter is (the switch, the languages, the engine), each page kept as a file by a key of what decides its
+ * pixels, so a page already done is never read again and Translate again does it anew.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class MangaPageTranslator(
+    private val context: Context,
+    private val planning: TranslationPlanning,
+    private val seriesSettings: SeriesTranslationSettings,
+    private val titles: TitleTranslator,
+    private val pageText: PageTextTranslation,
+    private val folder: TranslationFolder,
+    private val models: PageModels,
+) {
+
+    sealed interface Plan {
+        /** Not translated, and why. */
+        data class Skip(val status: TranslationStatus) : Plan
+
+        /** Translated from [from] into [to]; [decision] is all but a page's own image that decides its pixels. */
+        data class Run(val chapter: TranslatedChapter, val from: String, val to: String, val decision: String) : Plan
+    }
+
+    /** What translating [chapter] of [manga] would do, or why it is not translated. */
+    suspend fun plan(manga: Manga, chapter: Chapter): Plan {
+        val global = planning.global()
+        if (!global.isOn || !TranslationSwitch.translates(manga.viewerFlags, global.translateMangaPages)) {
+            return Plan.Skip(TranslationStatus.Off)
+        }
+        val selected =
+            global.engine ?: return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        val series = EntryId.Manga(manga.id)
+        val from = titles.languageOf(SourceKey.Manga(manga.source), series)
+        val to = planning.target()
+        if (ChapterTranslationService.sameLanguage(from, to)) return Plan.Skip(TranslationStatus.Off)
+        // The phone's reader reads Japanese only; a page of a series in another known language is left as it is
+        if (from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
+            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
+        }
+        val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
+        TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
+        val translated =
+            TranslatedChapter(series, chapter.id, manga.source.toString(), manga.title, chapter.name, chapter.url)
+        val own = seriesSettings.of(series)
+        val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
+        val spec =
+            planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
+        val terms = spec.terms.filter { it.isUsers }.sortedBy { it.source }.joinToString("\u0001") {
+            it.source + "\u0002" + it.target
+        }
+        val decision = listOf(
+            PIPELINE_VERSION.toString(),
+            spec.engineKey,
+            Hash.sha256(spec.prompt.orEmpty()),
+            engineFrom,
+            to,
+            spec.epoch,
+            Hash.sha256(terms),
+        ).joinToString("\u0000")
+        return Plan.Run(translated, engineFrom, to, decision)
+    }
+
+    /** Whether the page models are all on the device. */
+    fun modelsReady(): Boolean = models.missingBytes() == 0L
+
+    /** Page [index]'s kept file for [image] under [run]: its bytes, empty for a page left as it was, or null. */
+    suspend fun stored(run: Plan.Run, index: Int, image: ByteArray): ByteArray? =
+        folder.readPage(run.chapter, run.to, index, keyOf(run, image))
+
+    /**
+     * Translates the pages [pages] gives (each page's original image bytes, by index) that are not kept yet, keeping
+     * each as it is done and handing it to [done]: its bytes, or empty for one with nothing to change. A page whose
+     * text the engine did not answer is handed nothing and kept nothing, so it is tried again.
+     */
+    suspend fun translate(
+        run: Plan.Run,
+        pages: List<suspend () -> ByteArray>,
+        caller: TranslationCaller,
+        done: suspend (Int, ByteArray) -> Unit,
+    ) = withIOContext {
+        val pending = mutableListOf<Pair<Int, ByteArray>>()
+        for ((index, page) in pages.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            if (!caller.wanted()) return@withIOContext
+            val image = page()
+            val kept = stored(run, index, image)
+            if (kept != null) done(index, kept) else pending += index to image
+        }
+        if (pending.isEmpty()) return@withIOContext
+        val statuses = mutableMapOf<Int, TranslationStatus>()
+        PagePipeline(models::fileOf, LetterPainter.bundled(context.assets)).run(
+            count = pending.size,
+            page = { decode(pending[it].second) },
+            translate = { at, regions ->
+                val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
+                statuses[at] = page.status
+                page.regions
+            },
+            done = { at, bitmap ->
+                val (index, image) = pending[at]
+                val bytes = bitmap?.let(::encode) ?: NOTHING
+                // A page the engine did not answer is not kept, or it would stay untranslated once it could be
+                val answered = statuses[at] is TranslationStatus.Translated || statuses[at] == TranslationStatus.Off
+                if (bitmap == null && !answered) return@run
+                folder.writePage(run.chapter, run.to, index, keyOf(run, image), bytes)
+                done(index, bytes)
+            },
+        )
+    }
+
+    private fun keyOf(run: Plan.Run, image: ByteArray) =
+        Hash.sha256(Hash.sha256(image) + "\u0000" + run.decision).take(KEY_LENGTH)
+
+    private fun decode(bytes: ByteArray): Raster {
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: error("A page image could not be decoded")
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return Raster(bitmap.width, bitmap.height, pixels)
+    }
+
+    private fun encode(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use { out ->
+        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+        bitmap.compress(format, QUALITY, out)
+        out.toByteArray()
+    }
+
+    companion object {
+        /** Raised when a change to the pipeline changes the pixels it draws, so every kept page is drawn again. */
+        const val PIPELINE_VERSION = 1
+
+        private const val JAPANESE = "ja"
+        private const val KEY_LENGTH = 16
+        private const val QUALITY = 90
+        private val NOTHING = ByteArray(0)
+    }
+}

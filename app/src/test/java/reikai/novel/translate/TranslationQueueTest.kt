@@ -91,9 +91,13 @@ class TranslationQueueTest {
         var version = 0L
         var waiting = false
         var heldFor = emptySet<Long>()
+        var pages: suspend (TranslationCaller) -> Boolean = { true }
         override fun settingsVersion(task: TranslationTask) = version
-        override suspend fun planFor(task: TranslationTask) =
-            if (waiting || task.chapterId in heldFor) QueuePlan.Wait else QueuePlan.Translate(specFor(task))
+        override suspend fun planFor(task: TranslationTask) = when {
+            waiting || task.chapterId in heldFor -> QueuePlan.Wait
+            task.series is EntryId.Manga -> QueuePlan.Pages(pages)
+            else -> QueuePlan.Translate(specFor(task))
+        }
 
         fun specFor(task: TranslationTask) = ChapterJobSpec(
             TranslatedChapter(
@@ -238,6 +242,24 @@ class TranslationQueueTest {
         queue.run()
 
         (engine.requests.size to queue.queued.value.map { it.chapterId }) shouldBe (1 to listOf(10L))
+    }
+
+    @ParameterizedTest(name = "paused partway: {0}")
+    @CsvSource("false, 0", "true, 1")
+    fun `a manga chapter's pages run from the queue, kept queued when a pause stops them short`(
+        pause: Boolean,
+        left: Int,
+    ) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = {
+            if (pause) queue.pause()
+            !pause
+        }
+
+        queue.run()
+
+        queue.queued.value.size shouldBe left
     }
 
     @Test

@@ -6,8 +6,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelChapterRepository
+import reikai.translate.page.MangaQueueSpecs
 
-/** The background queue's chapters, prepared as the reader prepares them ([PreparedChapters]). */
+/** The background queue's chapters: a novel's prepared as the reader prepares it ([PreparedChapters]), a manga's pages. */
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
@@ -15,13 +16,13 @@ class QueueChapterSpecs(
     private val chapters: NovelChapterRepository,
     private val prepared: PreparedChapters,
     private val service: ChapterTranslationService,
+    private val manga: MangaQueueSpecs,
 ) : ChapterSpecs {
 
     override fun settingsVersion(task: TranslationTask): Long = service.settingsVersion(task.series)
 
     override suspend fun planFor(task: TranslationTask): QueuePlan {
-        // The queue takes novel chapters only ([TranslationQueue.enqueue]), so a task is always a novel's
-        check(task.series is EntryId.Novel) { "The translation queue holds a manga task" }
+        if (task.series is EntryId.Manga) return manga.planFor(task)
         // Held rather than dropped while translation is off, so switching it on again resumes the queue
         if (!service.isOn) return QueuePlan.Wait
         val chapter = chapters.getById(task.chapterId) ?: return QueuePlan.Done

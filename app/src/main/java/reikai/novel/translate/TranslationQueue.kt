@@ -52,6 +52,9 @@ interface TranslationQueueStore {
 sealed interface QueuePlan {
     class Translate(val spec: ChapterJobSpec) : QueuePlan
 
+    /** A manga chapter's pages, which [run] translates; true once every page is done, false when it stopped short. */
+    class Pages(val run: suspend (TranslationCaller) -> Boolean) : QueuePlan
+
     /** Nothing to translate: the novel is not translated, or the chapter is in the target language already. */
     data object Done : QueuePlan
 
@@ -126,11 +129,8 @@ class TranslationQueue(
         if (start) startJob()
     }
 
-    /**
-     * Queues [chapters] of [series] (chapter id to source order), skipping any already queued. Returns how many. Only a
-     * novel's: [ChapterSpecs] plans novel chapters, so a manga's task could not run.
-     */
-    suspend fun enqueue(series: EntryId.Novel, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
+    /** Queues [chapters] of [series] (chapter id to source order), skipping any already queued. Returns how many. */
+    suspend fun enqueue(series: EntryId, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
         val (added, start) = edit {
             val added = chapters.count { (chapterId, sourceOrder) ->
                 val task =
@@ -234,18 +234,24 @@ class TranslationQueue(
     private suspend fun translate(task: TranslationTask) {
         while (true) {
             val settings = specs.settingsVersion(task)
+            val caller = TranslationCaller(canTranslate = true) {
+                !pausedFlag.value && queued.value.any { it.key == task.key } && specs.settingsVersion(task) == settings
+            }
             val result = try {
                 val spec = when (val plan = specs.planFor(task)) {
                     is QueuePlan.Translate -> plan.spec
+                    is QueuePlan.Pages -> {
+                        if (plan.run(caller)) break
+                        // Stopped short: kept at its place for a resume, or planned again under changed settings
+                        if (pausedFlag.value) return
+                        if (specs.settingsVersion(task) != settings) continue
+                        break
+                    }
                     QueuePlan.Done -> break
                     QueuePlan.Wait -> {
                         lock.withLock { waiting += task.key }
                         return
                     }
-                }
-                val caller = TranslationCaller(canTranslate = true) {
-                    !pausedFlag.value && queued.value.any { it.key == task.key } &&
-                        specs.settingsVersion(task) == settings
                 }
                 translator.translate(spec, caller)
             } catch (e: CancellationException) {
