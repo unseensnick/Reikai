@@ -44,6 +44,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The page reader's model on [preset]; blank means the preset's own default. */
     fun pageAiModel(preset: String) = preferenceStore.getString("translation_page_ai_model_$preset", "")
 
+    /**
+     * Who finds a page's bubbles for an engine reader: [BUBBLES_AUTO], the phone for a model on the user's own
+     * machine and the model for one in the cloud; [BUBBLES_MODEL]; or [BUBBLES_PHONE], its detector.
+     */
+    fun pageBubbles() = preferenceStore.getString("translation_page_bubbles", BUBBLES_AUTO)
+
     /** The page reader's Claude model; blank means the engine's default. */
     fun pageClaudeModel() = preferenceStore.getString("translation_page_claude_model", "")
 
@@ -172,6 +178,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(),
             requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(), letteringFont(), pageReader(),
+            pageBubbles(),
         ).forEach { it.delete() }
     }
 
@@ -183,6 +190,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         const val PAGE_READER_SAME = "same"
         const val PAGE_READER_AI = "ai"
         const val PAGE_READER_CLAUDE = "claude"
+
+        const val BUBBLES_AUTO = "auto"
+        const val BUBBLES_MODEL = "model"
+        const val BUBBLES_PHONE = "phone"
 
         // Every key above starts with one of these; the queue's paused state is app state, not a setting
         private val KEY_PREFIXES = listOf(KEY_PREFIX, Preference.privateKey(KEY_PREFIX))

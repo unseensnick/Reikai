@@ -73,6 +73,8 @@ class MangaPageTranslator(
             val font: String,
             val decision: String,
             val reader: TranslationEngine? = null,
+            /** Whether [reader] is led by the phone's detector and only transcribes, for the text engine to translate. */
+            val led: Boolean = false,
         ) : Plan
     }
 
@@ -92,12 +94,19 @@ class MangaPageTranslator(
         if (reader == null && preferences.pageReader().get() != TranslationPreferences.PAGE_READER_PHONE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }
-        // The phone's reader reads Japanese only; an engine that reads images reads any language, and translates it
-        if (reader == null && from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
+        // Led by the phone's detector, the engine only transcribes, and the text engine translates
+        val led = reader != null && when (preferences.pageBubbles().get()) {
+            TranslationPreferences.BUBBLES_MODEL -> false
+            TranslationPreferences.BUBBLES_PHONE -> true
+            else -> (reader as ReadsImages).runsLocally
+        }
+        // Only an engine finding the bubbles itself reads any language, and translates it as it reads
+        val readsWhole = reader != null && !led
+        if (!readsWhole && from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
-        if (reader == null) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
+        if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
         val own = seriesSettings.of(series)
         val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
@@ -107,16 +116,18 @@ class MangaPageTranslator(
             it.source + "\u0002" + it.target
         }
         val font = preferences.letteringFont().get()
-        // An engine that reads the pages translates them too, so the text engine, its prompt and the glossary decide
-        // nothing there; the epoch stays, since Translate again renews it
-        val translatedBy = if (reader == null) {
+        val byText =
             listOf(spec.engineKey, Hash.sha256(spec.prompt.orEmpty()), engineFrom, to, spec.epoch, Hash.sha256(terms))
-        } else {
-            listOf(reader.cacheKey, to, spec.epoch)
+        // An engine finding the bubbles translates too, so the text engine, its prompt and the glossary decide nothing
+        // there; the epoch stays, since Translate again renews it
+        val translatedBy = when {
+            reader == null -> byText
+            led -> byText + listOf(LED, reader.cacheKey)
+            else -> listOf(reader.cacheKey, to, spec.epoch)
         }
         val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
-        val name = (reader ?: selected.engine).name
-        return Plan.Run(translated, engineFrom, to, name, font, decision, reader)
+        val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
+        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led)
     }
 
     /** Whether the page models are all on the device. */
@@ -148,16 +159,16 @@ class MangaPageTranslator(
         if (pending.isEmpty()) return@withIOContext
         val statuses = mutableMapOf<Int, TranslationStatus>()
         val reader = run.reader as? ReadsImages
-        val open = if (reader == null) {
-            { FreePageReader.open(models::fileOf) }
-        } else {
-            { VisionPageReader.open(models::fileOf, reader, PageMode.RAW, AiEngine.languageName(run.to)) }
+        val open: () -> PageReading = when {
+            reader == null -> { -> FreePageReader.open(models::fileOf) }
+            run.led -> { -> LedPageReader.open(models::fileOf, reader) }
+            else -> { -> VisionPageReader.open(models::fileOf, reader, PageMode.RAW, AiEngine.languageName(run.to)) }
         }
         PagePipeline(models::fileOf, painter(run.font), open).run(
             count = pending.size,
             page = { decode(pending[it].second) },
             translate = { at, regions ->
-                if (reader != null) {
+                if (reader != null && !run.led) {
                     // Translated as it was read
                     statuses[at] = TranslationStatus.Translated(run.engine, run.from, run.to)
                     regions
@@ -216,6 +227,9 @@ class MangaPageTranslator(
         const val PIPELINE_VERSION = 1
 
         private const val JAPANESE = "ja"
+
+        // In a led reader's page key, so its pages are never taken for the same engine's whole-page reads
+        private const val LED = "led"
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90

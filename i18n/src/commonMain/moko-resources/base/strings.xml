@@ -2332,6 +2332,10 @@
     <string name="pref_read_pages_with">Read manga pages with</string>
     <string name="page_reader_phone">This phone (free)</string>
     <string name="page_reader_same">Same as text engine</string>
+    <string name="pref_page_bubbles">Find speech bubbles with</string>
+    <string name="page_bubbles_auto">Automatic (this phone for a model on your PC)</string>
+    <string name="page_bubbles_model">The AI model</string>
+    <string name="page_reader_phone_short">This phone</string>
     <string name="pref_image_test">Test reading a picture</string>
     <string name="pref_image_test_summary">Shows the model a small picture of text</string>
     <string name="image_testing">Reading…</string>

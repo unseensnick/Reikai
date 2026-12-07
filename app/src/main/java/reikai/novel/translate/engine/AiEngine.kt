@@ -90,6 +90,9 @@ class AiEngine(
         it.baseUrl.isNotBlank() && it.model.isNotBlank() && (!preset.needsKey || it.apiKey.isNotBlank())
     }
 
+    // Ollama, and Other, which is how LM Studio is reached
+    override val runsLocally get() = preset == AiPreset.OLLAMA || preset == AiPreset.CUSTOM
+
     override val listsModels = true
 
     /** A preset's address, key and model, read together so a key always goes to its own preset's address. */

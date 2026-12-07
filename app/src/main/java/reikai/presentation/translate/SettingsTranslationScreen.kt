@@ -139,6 +139,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val novels = showsContent(ContentType.NOVELS)
         val manga = showsContent(ContentType.MANGA)
         val mangaPagesOn by prefs.translateMangaPages().collectAsState()
+        val pageReader by prefs.pageReader().collectAsState()
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
@@ -230,6 +231,16 @@ data object SettingsTranslationScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_advanced),
                 preferenceItems = listOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.pageBubbles(),
+                        entries = mapOf(
+                            TranslationPreferences.BUBBLES_AUTO to stringResource(MR.strings.page_bubbles_auto),
+                            TranslationPreferences.BUBBLES_MODEL to stringResource(MR.strings.page_bubbles_model),
+                            TranslationPreferences.BUBBLES_PHONE to stringResource(MR.strings.page_reader_phone_short),
+                        ),
+                        title = stringResource(MR.strings.pref_page_bubbles),
+                        visible = manga && mangaPagesOn && pageReader != TranslationPreferences.PAGE_READER_PHONE,
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.modelsWifiOnly(),
                         title = stringResource(MR.strings.pref_translation_models_wifi_only),

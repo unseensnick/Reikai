@@ -3,6 +3,7 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import reikai.translate.page.JAPANESE_TEXT
 import reikai.translate.page.PageRead
 import reikai.translate.page.PageReading
 import reikai.translate.page.PageRegion
@@ -58,14 +59,11 @@ internal class FreePageReader(
             context.ensureActive()
             ocr.read(gray, w, it)
         }
-        if (!JAPANESE.containsMatchIn(text)) return null
+        if (!JAPANESE_TEXT.containsMatchIn(text)) return null
         return PageRegion(block.box.onPage(w, h), original = text, lettering = "", letterBox = null)
     }
 
     companion object {
-        // kana and the CJK ideographs
-        private val JAPANESE = Regex("[぀-ヿ㐀-鿿]")
-
         /** The reader over the model files [fileOf] gives, about 120 MB held until it is closed. */
         fun open(fileOf: (PageModel) -> File): FreePageReader {
             val opened = mutableListOf<OrtSession>()

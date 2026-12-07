@@ -5,6 +5,9 @@ interface ReadsImages {
     /** How the model in use gives a box on an image, so a reader can ask for it the way the model was trained. */
     val boxes: BoxStyle
 
+    /** Whether the model runs on the user's own machine, where a small model reads far better led by the phone. */
+    val runsLocally: Boolean get() = false
+
     /**
      * Throws [TranslationFailure] when the server cannot be asked or refuses, and [IllegalArgumentException] when its
      * answer cannot be read.

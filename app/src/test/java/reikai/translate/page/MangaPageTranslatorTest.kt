@@ -56,9 +56,12 @@ class MangaPageTranslatorTest {
             "true, true, null, auto, phone, ja",
             "true, true, null, ko, phone, unsupported",
             "true, true, null, en, phone, skip",
-            // An engine that reads images reads any language; one picked but not set up reads none
+            // An engine that finds the bubbles reads any language; one picked but not set up reads none
             "true, true, null, ko, engine, ko",
             "true, true, null, ja, missing, no engine",
+            // A model on the user's own machine is led by the phone's detector, which reads Japanese only
+            "true, true, null, ja, local, ja",
+            "true, true, null, ko, local, unsupported",
         ],
     )
     fun `a manga chapter is translated by its switch, its language and what reads its pages`(
@@ -85,12 +88,16 @@ class MangaPageTranslatorTest {
     @Test
     fun `what reads the pages is part of what decides them, so one reader's pages are never shown as another's`() =
         runTest {
-            val phone = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "phone")
-            val engine = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+            val readers = listOf("phone", "engine", "local")
 
-            val decisions = listOf(phone, engine).map { (it as MangaPageTranslator.Plan.Run).decision }
+            val decisions = readers.map {
+                (
+                    planned(on = true, mangaDefault = true, own = null, language = "ja", reader = it) as
+                        MangaPageTranslator.Plan.Run
+                    ).decision
+            }
 
-            decisions.distinct().size shouldBe 2
+            decisions.distinct().size shouldBe 3
         }
 
     private suspend fun planned(
@@ -112,7 +119,11 @@ class MangaPageTranslatorTest {
         val preferences = TranslationPreferences(EmittingPreferenceStore())
         if (reader != "phone") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
         val engines = mockk<TranslationEngines> {
-            every { pageReader() } returns if (reader == "engine") vision else null
+            every { pageReader() } returns when (reader) {
+                "engine" -> vision
+                "local" -> local
+                else -> null
+            }
         }
         val translator = MangaPageTranslator(
             mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines,
@@ -123,6 +134,11 @@ class MangaPageTranslatorTest {
 
     private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
         every { cacheKey } returns "2:http://pc:1234/v1:qwen3-vl-8b"
+    }
+
+    private val local = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
+        every { cacheKey } returns "2:http://127.0.0.1:1234/v1:qwen3-vl-8b"
+        every { (this@mockk as ReadsImages).runsLocally } returns true
     }
 
     private companion object {

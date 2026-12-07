@@ -384,7 +384,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Novels can be read in your own language, translated on your device with ML Kit or Gemini Nano, or through an AI model, DeepL, Google or LibreTranslate (from Tsundoku).** Turn on Use translation in Settings -> Translation, which can also test an engine; while it is off, no translation option shows anywhere.
 - **Settings -> Translation -> Translate manga pages erases the text on Japanese manga pages and letters it in your language, in the high quality renderer.** The page models download first (Saved translations shows their size, with Delete), and downloaded and local chapters are translated in the background.
-- **Settings -> Translation -> Read manga pages with lets an AI model that sees images, through your own key or LM Studio, read and translate manga pages in any language.** It can run its own model beside the text engine's, and Test reading a picture checks the model sees images.
+- **Settings -> Translation -> Read manga pages with lets an AI model that sees images, through your own key or LM Studio on your PC, read manga pages.** It can use its own model beside the text engine's, and a cloud model reads pages in any language.
 - **A line under the reader's top bar says what a chapter was translated from, with Show original, and each manga or novel can be set to Translate or Show original in the reader settings' Translation tab.**
 - **Long press a translated paragraph in the novel reader to see its original.**
 - **With Select text by long press on, the novel reader's text menu has Translate, which shows the selected text in your language, even in a chapter that is not translated.**
