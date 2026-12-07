@@ -18,7 +18,7 @@ Seven phases, in order. Each phase lands with tests checked by mutation, its CHA
 
 **Phase 0, the foundation (landed).**
 
-- 0a: every setting that changes an answer lives in one snapshot, from which the job key, the unit cache key and the change signal derive. As built, the snapshot is private to the novel service and the two keys are still listed by hand; 5b finishes it for both types.
+- 0a: every setting that changes an answer lives in one snapshot, from which the job key, the unit cache key and the change signal derive. The snapshot is `TranslationPlanning.global`, which novel chapters and manga page text both plan from; the two keys are still listed by hand.
 - 0b: translations are deleted by file, never by folder. A chapter's delete removes its own files (one per target language) and removes the novel folder only once it is empty; two novels with one title from one source share that folder. "Forget this novel" deletes its chapters' files and renews its epoch, so its cached units go unused.
 - 0c: glossary restore matches at word edges when the target language spaces its words.
 - 0d: each engine declares what it is (needs a key, lists models, takes context, reads images, runs on the device) and brings its own settings items, so the settings screen holds no per-engine branch.
@@ -67,7 +67,7 @@ The free path's readers on the A22: manga-ocr, exported to ONNX and compressed t
 The build, in slices, each landing with its tests:
 
 - 5a, reading a page (landed): an engine that reads images answers one image and a prompt, and a page reader runs the whole-page read and each region's close-up read, turning every engine's box convention into one page-relative box.
-- 5b, a content-neutral layer (landed): jobs, the queue, learned names, progress and stop owned by a series (`EntryId`), not a bare novel id or chapter id; one lookup of a series' own settings (`SeriesTranslationSettings`) that the chapter plan and the title translator share, so the global Translate from now reaches manga titles too, and manga gets its own value in 5c; the change signal and glossary edits counted per series for both types. No schema change: a saved queue entry without a type reads as a novel. The global snapshot and the prompt rule move out of the novel service when the page reader becomes their second caller (5e), not before.
+- 5b, a content-neutral layer (landed): jobs, the queue, learned names, progress and stop owned by a series (`EntryId`), not a bare novel id or chapter id; one lookup of a series' own settings (`SeriesTranslationSettings`) that the chapter plan and the title translator share, so the global Translate from now reaches manga titles too, and manga gets its own value in 5c; the change signal and glossary edits counted per series for both types. No schema change: a saved queue entry without a type reads as a novel.
 - 5c, one migration (98) for everything Phases 5 and 6 store (landed), in one shape for both types: the per-series row (prompt, learn names, epoch, source language, fix English) for manga beside the novel's, which gains fix English; a manga per-chapter epoch table beside the novel's; fix-English maps by group name and by chapter url for both types; a uses column on both glossary tables. One backup settings class at field 711 on both `BackupNovel` and `BackupManga`, the manga restore no longer skipped for a series with no characters or glossary, and a migration or Combine carrying the row for both types. The switch stays in the reader flags and needs no migration.
 - 5d, the switches and settings (landed): the master switch, everything hidden while off and a queue held rather than dropped, the settings page regrouped (Basics, Engine, Automatic, Saved translations, Advanced), the Settings row for both types, and the Translation page opening for manga with its language row only. Moved to the page slices, since nothing reads them before: manga's switch bits in its reader flags and the Manga pages type default. Still open: a series' Default, On or Off on the Translation page, which needs the reader's merged-group write path (today it is only in the reader's Translation tab).
 - 5e, the phone models and the free reader: ONNX Runtime with its telemetry off; the text detector, SAM, LaMa and manga-ocr (int8) downloaded on first use after the ask, one loaded at a time; the free reader (bubble grouping, manga-ocr, the page's lines through the 5b layer to the text engine); the missed-text read joins the page reader here.
@@ -89,6 +89,8 @@ The build, in slices, each landing with its tests:
 
 - `app/src/main/java/reikai/novel/translate/ChapterTranslator.kt`: `ChapterJobSpec`, `jobKey`, `unitKey`.
 - `app/src/main/java/reikai/novel/translate/ChapterTranslationService.kt`: `plan`, `changes`, `engineChanges`.
+- `app/src/main/java/reikai/novel/translate/TranslationPlanning.kt`: `global`, `spec`, `prompt`, the rules both content types plan by.
+- `app/src/main/java/reikai/translate/page/PageTextTranslation.kt`: a page's lettering through the chapter jobs.
 - `app/src/main/java/reikai/novel/translate/TranslationStorage.kt`, `TranslationFolder.kt`: the storage owner and the folder copy.
 - `app/src/main/java/reikai/novel/translate/GlossarySwap.kt`: `restore`.
 - `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt`: `engineGroup`.

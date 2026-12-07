@@ -24,11 +24,9 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.TranslationPreferences
-import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.local.LocalNovelSource
@@ -36,8 +34,6 @@ import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
-import reikai.novel.translate.engine.Readiness
-import reikai.novel.translate.engine.TranslationEngine
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -62,6 +58,7 @@ class ChapterTranslationService(
     private val seriesSettings: SeriesTranslationSettings,
     private val glossary: GlossaryRepository,
     private val chapterLanguage: ChapterLanguage,
+    private val planning: TranslationPlanning,
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
@@ -75,43 +72,9 @@ class ChapterTranslationService(
         NovelTranslation.switched.map { id -> if (id == NovelTranslation.EVERY_NOVEL) null else EntryId.Novel(id) },
     )
 
-    /**
-     * Everything global [plan] reads, read once per plan, so a setting that decides answers cannot be left out of
-     * [changes]: any translation setting written makes a new one, and only one that differs is a change.
-     */
-    private data class GlobalSettings(
-        val isOn: Boolean,
-        val translateNovels: Boolean,
-        val engine: SelectedEngine?,
-        val backup: SelectedEngine?,
-        val target: String,
-        val prompts: List<TranslationPrompt>,
-        val promptId: String,
-        val chunkSize: Int,
-        val contextUnits: Int,
-        val sourceLanguage: String,
-    )
-
-    // The key is read with the engine, since its model or address may change after
-    private data class SelectedEngine(val engine: TranslationEngine, val key: String)
-
-    private fun globalSettings(): GlobalSettings {
-        return GlobalSettings(
-            isOn = preferences.enabled().get(),
-            translateNovels = preferences.translateNovels().get(),
-            engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
-            backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
-            target = preferences.targetLanguage().get(),
-            prompts = preferences.prompts().get(),
-            promptId = preferences.promptId().get(),
-            chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
-            contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
-            sourceLanguage = preferences.sourceLanguage().get(),
-        )
-    }
-
+    // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
     private val globalChanges: Flow<Unit> = merge(
-        preferences.changes().onStart { emit(Unit) }.map { globalSettings() }.distinctUntilChanged().drop(1).map {},
+        preferences.changes().onStart { emit(Unit) }.map { planning.global() }.distinctUntilChanged().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
     )
@@ -203,27 +166,9 @@ class ChapterTranslationService(
             is Planned.Job -> planned
         }
         val result = translator.translate(plan.spec, TranslationCaller(mayTranslate, wanted))
-        val status = when (result) {
-            is ChapterTranslationResult.Translated -> if (plan.rewrite) {
-                TranslationStatus.Polished(result.engine)
-            } else {
-                TranslationStatus.Translated(result.engine, plan.spec.from, plan.spec.to)
-            }
-            is ChapterTranslationResult.Original -> TranslationStatus.Original(
-                when (result.reason) {
-                    ChapterTranslationResult.Reason.STOPPED,
-                    ChapterTranslationResult.Reason.SETTINGS_CHANGED,
-                    -> TranslationStatus.Reason.STOPPED
-                    ChapterTranslationResult.Reason.ENGINE_FAILED -> TranslationStatus.Reason.ENGINE_FAILED
-                    ChapterTranslationResult.Reason.NOT_ASKED -> TranslationStatus.Reason.NOT_ASKED
-                },
-                result.error,
-            )
-        }
-        // What was found is shown only where nobody may pay for the rest; a stopped or failed chapter shows its original
-        val shown = result is ChapterTranslationResult.Translated ||
-            (result as ChapterTranslationResult.Original).reason == ChapterTranslationResult.Reason.NOT_ASKED
-        if (!shown || result.translations.isEmpty()) return Translation(prepared, status)
+        val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
+        // A stopped or failed chapter shows its original
+        if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
         val rebuilt = plan.segments.rebuild(result.translations, plan.spec.to)
         val title = result.translations[chapter.name]?.takeIf { it.isNotBlank() && it != chapter.name }
         return Translation(NovelChapterContent(rebuilt.html, isPlainText = false), status, rebuilt.originals, title)
@@ -238,7 +183,7 @@ class ChapterTranslationService(
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
-        val global = globalSettings()
+        val global = planning.global()
         val own = NovelTranslation.ofFlags(novel.viewerFlags)
         if (!global.isOn || !translates(novel.viewerFlags, global.translateNovels)) {
             return Planned.Skip(TranslationStatus.Off)
@@ -258,84 +203,29 @@ class ChapterTranslationService(
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
         val from = chosen?.let(::engineLanguage) ?: if (declared != AUTO) declared else identified(html) ?: AUTO
         // The novel's prompt whichever engine reads it, so a backup that reads prompts is sent it too
-        val novelPrompt = prompt(global, novelSettings?.promptId, ownOn = own == true)
-        val prompt = novelPrompt.takeIf { engine.takesPrompt }
-        val learnOn = novelSettings?.learnNames != false
-        val rewrite = prompt?.rewrite == true
+        val novelPrompt = TranslationPlanning.prompt(global, novelSettings?.promptId, ownOn = own == true)
+        val rewrite = engine.takesPrompt && novelPrompt.rewrite
         if (!rewrite && sameLanguage(from, to)) return Planned.Skip(TranslationStatus.Off)
-        when (engine.readiness(from, to)) {
-            Readiness.READY -> Unit
-            Readiness.DOWNLOADING -> return Planned.Skip(
-                TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING),
-            )
-            Readiness.UNSUPPORTED ->
-                return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
-        }
+        TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
-        val spec = ChapterJobSpec(
+        val spec = planning.spec(
+            global = global,
+            selected = selected,
             chapter = translated(novel, chapter),
             // The chapter's name rides along as one more unit, so the reader can show it translated
             units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
-            engine = engine,
-            engineKey = selected.key,
             from = from,
             to = to,
-            epoch = epochOf(novelSettings, chapter.url),
-            terms = glossary.terms(StoredType.NOVELS, novel.id),
-            prompt = prompt?.text,
-            learnNames = engine.takesPrompt && learnOn,
-            chunkSize = global.chunkSize,
-            contextUnits = global.contextUnits,
+            own = novelSettings,
+            prompt = novelPrompt,
+            rewrite = rewrite,
         )
-        val backup = backupOf(spec, global, novelPrompt, rewrite, learnOn)
-        return Planned.Job(spec.copy(backup = backup), segments, rewrite)
-    }
-
-    /**
-     * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine
-     * itself, it cannot translate the pair now, or the chapter is to be polished and it reads no prompt.
-     */
-    private suspend fun backupOf(
-        spec: ChapterJobSpec,
-        global: GlobalSettings,
-        prompt: TranslationPrompt,
-        rewrite: Boolean,
-        learnOn: Boolean,
-    ): ChapterJobSpec? {
-        val backup = global.backup?.takeIf { it.engine !== spec.engine } ?: return null
-        val takesPrompt = backup.engine.takesPrompt
-        if (rewrite && !takesPrompt) return null
-        if (backup.engine.readiness(spec.from, spec.to) != Readiness.READY) return null
-        return spec.copy(
-            engine = backup.engine,
-            engineKey = backup.key,
-            prompt = prompt.text.takeIf { takesPrompt },
-            learnNames = takesPrompt && learnOn,
-        )
+        return Planned.Job(spec, segments, rewrite)
     }
 
     private fun translated(novel: Novel, chapter: NovelChapter) =
         TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)
-
-    // A chapter with no epoch of its own keys its units by the novel's alone, as they were written before forget
-    private fun epochOf(own: EntryTranslationSettings?, chapterUrl: String): String {
-        val novelEpoch = own?.epoch ?: EntryTranslationSettingsRepository.FIRST_EPOCH
-        val chapterEpoch = own?.chapterEpochs?.get(chapterUrl) ?: return novelEpoch
-        return "$novelEpoch/$chapterEpoch"
-    }
-
-    /**
-     * The prompt an AI engine is sent: the novel's own where it has one, else the global one. A rewrite prompt is the
-     * novel's only while its own switch is on, so following the global switch never sends a novel to be polished.
-     */
-    private fun prompt(settings: GlobalSettings, ownId: String?, ownOn: Boolean): TranslationPrompt {
-        val prompts = settings.prompts
-        val global = prompts.firstOrNull { it.id == settings.promptId && !it.rewrite }
-            ?: prompts.first { it.id == TranslationPrompt.TRANSLATE }
-        val ownPrompt = prompts.firstOrNull { it.id == ownId } ?: return global
-        return if (!ownPrompt.rewrite || ownOn) ownPrompt else global
-    }
 
     private suspend fun identified(html: String): String? =
         chapterLanguage.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf {
@@ -350,7 +240,7 @@ class ChapterTranslationService(
 
     private fun translates(viewerFlags: Long, globalOn: Boolean) = NovelTranslation.ofFlags(viewerFlags) ?: globalOn
 
-    fun targetLanguage(): String = preferences.targetOrDevice()
+    fun targetLanguage(): String = planning.target()
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 
@@ -367,7 +257,6 @@ class ChapterTranslationService(
         /** The language a novel's text is in when one is set: its [own] over the [global] Translate from, Detect at
          *  either ([AUTO]) giving null, for the source and the text to say. */
         fun chosenLanguage(own: String?, global: String): String? = (own ?: global).takeIf { it != AUTO }
-        const val MAX_CONTEXT = 10
 
         // Enough text to tell a language apart; a whole chapter only costs time
         private const val IDENTIFY_CHARS = 2_000

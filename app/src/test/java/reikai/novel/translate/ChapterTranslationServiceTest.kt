@@ -103,13 +103,15 @@ class ChapterTranslationServiceTest {
         page = "", scanlator = null,
     )
 
+    private val engines = object : EngineSelection {
+        override fun selected() = selected
+
+        override fun backup() = backup
+    }
+
     private fun TestScope.service() = ChapterTranslationService(
         preferences,
-        object : EngineSelection {
-            override fun selected() = selected
-
-            override fun backup() = backup
-        },
+        engines,
         ChapterTranslator(this, storage, glossary),
         storage,
         mockk {
@@ -122,6 +124,7 @@ class ChapterTranslationServiceTest {
         SeriesTranslationSettings(settings),
         glossary,
         { identifiedAs },
+        TranslationPlanning(preferences, engines, glossary),
         backgroundScope,
     )
 

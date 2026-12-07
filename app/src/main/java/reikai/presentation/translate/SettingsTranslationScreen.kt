@@ -43,7 +43,7 @@ import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
-import reikai.novel.translate.ChapterTranslationService
+import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.EngineSetting
 import reikai.novel.translate.engine.ListedModel
@@ -465,7 +465,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             Preference.PreferenceItem.SliderPreference(
                 preference = prefs.contextParagraphs(),
                 title = stringResource(MR.strings.pref_translation_context),
-                valueRange = 0..ChapterTranslationService.MAX_CONTEXT,
+                valueRange = 0..TranslationPlanning.MAX_CONTEXT,
             ),
         )
     }

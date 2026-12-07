@@ -40,7 +40,7 @@ With Translate downloaded chapters on, a chapter a download saves for a translat
 
 ## Key files
 
-- `reikai/novel/translate/`: `TranslationSegments`, `ChapterTranslator` (with `ChapterKey`), `ChapterTranslationService`, `SeriesTranslationSettings`, `NovelChapterTranslation`, `GlossarySwap`, `TranslationStorage`, `TranslationFolder`, `TranslationQueue`, `TranslationJob`, `PreparedChapters`, `PretranslateDownloads`, `TitleTranslator`.
+- `reikai/novel/translate/`: `TranslationSegments`, `ChapterTranslator` (with `ChapterKey`), `ChapterTranslationService`, `TranslationPlanning`, `SeriesTranslationSettings`, `NovelChapterTranslation`, `GlossarySwap`, `TranslationStorage`, `TranslationFolder`, `TranslationQueue`, `TranslationJob`, `PreparedChapters`, `PretranslateDownloads`, `TitleTranslator`.
 - `reikai/novel/translate/engine/`: `TranslationEngine`, `NetworkTranslationEngine`, `TranslationHttp`, `AiEngine`, `DeepLEngine`, `GoogleCloudEngine`, `LibreTranslateEngine`, `MlKitEngine`, `TranslationEngines`, `TagMarkup`.
 - `translate-mlkit/`: `MlKitTranslator` in an `mlkit` and a `noop` source set, picked by `Config.includeMlKit`.
 - `reikai/domain/translate/`: `TranslationPreferences`, `TranslationPrompt`, `TranslationStores.kt` (the repositories and `carryGlossary`).
@@ -56,7 +56,7 @@ With Translate downloaded chapters on, a chapter a download saves for a translat
 - **A learned name never changes an entry or a source text.** It is the model's guess and stays out of the cache key, so it is only listed to the AI engine; a spelling the glossary swapped in is not learned back as a name (`ChapterTranslator`'s filter), or the next chapter's prompt lists the user's spelling as the source.
 - **Every stored write goes through a `TranslationStorage` session**, or Clear translations can be undone by work that was running across it.
 - **A delete names files, never a folder.** Same-titled novels from one source share a novel folder, and a storage-framework folder delete takes everything in it.
-- **Every setting `plan` reads comes from one snapshot**, which is also what `changes` compares on any translation setting written; reading a preference directly in `plan` is how a setting ends up not watched.
+- **Every setting `plan` reads comes from one snapshot** (`TranslationPlanning.global`, which manga page text plans from too), which is also what `changes` compares on any translation setting written; reading a preference directly in `plan` is how a setting ends up not watched.
 - **A job belongs to a series, not a novel id.** `TranslatedChapter` carries an `EntryId` and jobs, progress, stop and the queue are keyed by `ChapterKey` (type and chapter id), since manga and novel chapter ids repeat. A novel's unit key carries no type mark, so every key stored before manga is still found; a manga's is marked. The saved queue keeps its `novelId` field name and reads a task without a type as a novel's. A manga's translations are kept in the storage folder under `manga/<source id>/<title>/`, so no novel source's folder can share their name.
 - **The queue's stale check is `changes`**, the reader's own signal counted per series (manga glossary edits included), never a list of its own: a setting that decides answers and is missing from `changes` leaves the queue paying under the old one.
 - **Raw-HTML mode is never translated.**

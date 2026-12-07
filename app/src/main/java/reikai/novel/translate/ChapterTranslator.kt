@@ -78,8 +78,10 @@ data class ChapterJobSpec(
     /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
     val backup: ChapterJobSpec? = null,
 ) {
+    // The units too, so a caller joins only a job answering its own text: a manga page is one of several per chapter
     internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
-        .joinToString("|") + "|" + GlossarySwap.keyPart(units.joinToString("\n"), terms)
+        .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
+        GlossarySwap.keyPart(units.joinToString("\n"), terms)
 
     companion object {
         const val DEFAULT_CHUNK = 20
