@@ -28,6 +28,7 @@ import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.TranslationFailure
 import reikai.translate.page.MangaPageTranslator
+import reikai.translate.page.PageMode
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import java.util.concurrent.ConcurrentHashMap
@@ -119,6 +120,9 @@ class MangaReaderTranslation(
         when (val plan = all[chapterId]) {
             is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
                 TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+            } else if (plan.mode == PageMode.OVERLAID) {
+                // A scanlation cleaned of its leftover original text, its English kept
+                TranslationStatus.Polished(plan.engine)
             } else {
                 TranslationStatus.Translated(plan.engine, plan.from, plan.to)
             }

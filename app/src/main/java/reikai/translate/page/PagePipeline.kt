@@ -28,6 +28,8 @@ internal class PagePipeline(
     private val fileOf: (PageModel) -> File,
     private val painter: LetterPainter,
     private val open: () -> PageReading,
+    /** Whether the pages are in their original language, rather than a scanlation lettered over it. */
+    private val raw: Boolean = true,
 ) {
 
     /**
@@ -79,8 +81,7 @@ internal class PagePipeline(
                     val cut = Segmenter { box, point ->
                         if (point != null) sam.point(embedded, point) else sam.box(embedded, box)
                     }
-                    // The free path reads only the original language, so a page is raw: nothing lettered over it
-                    PageErase(raster.gray(), w.core, raster.width, raster.height, raw = true, sam = cut)
+                    PageErase(raster.gray(), w.core, raster.width, raster.height, raw = raw, sam = cut)
                         .run(w.regions.map(::eraseRegion))
                 }
             }

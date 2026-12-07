@@ -47,7 +47,7 @@ class ReaderTranslationPageTest {
         compose.onNodeWithText("Show original").performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText("Translate novels into").assertExists()
+        compose.onNodeWithText("Translate every series into").assertExists()
         own.value shouldBe false
     }
 }

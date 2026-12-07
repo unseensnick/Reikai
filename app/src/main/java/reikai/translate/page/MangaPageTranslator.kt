@@ -78,6 +78,8 @@ class MangaPageTranslator(
             val led: Boolean = false,
             /** Whether reading the pages may charge, when only a chapter asked for is read ([AskedChapters]). */
             val paid: Boolean = false,
+            /** [PageMode.OVERLAID] for a scanlation in the reading language, whose leftover original text is cleaned. */
+            val mode: PageMode = PageMode.RAW,
         ) : Plan
     }
 
@@ -92,7 +94,13 @@ class MangaPageTranslator(
         val series = EntryId.Manga(manga.id)
         val from = titles.languageOf(SourceKey.Manga(manga.source), series)
         val to = planning.target()
-        if (ChapterTranslationService.sameLanguage(from, to)) return Plan.Skip(TranslationStatus.Off)
+        // A scanlation in the reading language is only cleaned of its leftover original text, and only for a series
+        // switched on by hand, never by the manga default, since most have nothing to clean and each page may cost
+        val cleans = ChapterTranslationService.sameLanguage(from, to)
+        if (cleans && TranslationSwitch.ofFlags(manga.viewerFlags) != true) return Plan.Skip(TranslationStatus.Off)
+        if (cleans && preferences.pageReader().get() == TranslationPreferences.PAGE_READER_PHONE) {
+            return Plan.Skip(TranslationStatus.Off)
+        }
         val reader = engines.pageReader()
         if (reader == null && preferences.pageReader().get() != TranslationPreferences.PAGE_READER_PHONE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
@@ -103,8 +111,10 @@ class MangaPageTranslator(
             TranslationPreferences.BUBBLES_PHONE -> true
             else -> (reader as ReadsImages).runsLocally
         }
-        // Only an engine finding the bubbles itself reads any language, and translates it as it reads
+        // Only an engine finding the bubbles itself reads any language, and translates it as it reads; cleaning needs
+        // one, since it reads the English already lettered there
         val readsWhole = reader != null && !led
+        if (cleans && !readsWhole) return Plan.Skip(TranslationStatus.Off)
         if (!readsWhole && from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
         }
@@ -126,11 +136,12 @@ class MangaPageTranslator(
         val translatedBy = when {
             reader == null -> byText
             led -> byText + listOf(LED, reader.cacheKey)
-            else -> listOf(reader.cacheKey, to, spec.epoch)
+            else -> listOf(reader.cacheKey, to, spec.epoch) + listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans })
         }
         val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
-        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led, engines.mangaPagesCharge())
+        val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
+        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led, engines.mangaPagesCharge(), mode)
     }
 
     /** Whether the page models are all on the device. */
@@ -165,9 +176,9 @@ class MangaPageTranslator(
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
             run.led -> { -> LedPageReader.open(models::fileOf, reader) }
-            else -> { -> VisionPageReader.open(models::fileOf, reader, PageMode.RAW, AiEngine.languageName(run.to)) }
+            else -> { -> VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to)) }
         }
-        PagePipeline(models::fileOf, painter(run.font), open).run(
+        PagePipeline(models::fileOf, painter(run.font), open, raw = run.mode == PageMode.RAW).run(
             count = pending.size,
             page = { decode(pending[it].second) },
             translate = { at, regions ->

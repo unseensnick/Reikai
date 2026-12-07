@@ -62,6 +62,12 @@ class MangaPageTranslatorTest {
             // A model on the user's own machine is led by the phone's detector, which reads Japanese only
             "true, true, null, ja, local, ja",
             "true, true, null, ko, local, unsupported",
+            // A scanlation in the reading language is cleaned only when switched on by hand, by an engine finding
+            // the bubbles, which reads the English already there
+            "true, true, true, en, engine, en",
+            "true, true, null, en, engine, skip",
+            "true, true, true, en, phone, skip",
+            "true, true, true, en, local, skip",
         ],
     )
     fun `a manga chapter is translated by its switch, its language and what reads its pages`(
