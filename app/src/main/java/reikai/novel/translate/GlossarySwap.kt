@@ -33,7 +33,7 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
 
         fun of(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): GlossarySwap {
             val usable = terms.filter {
-                it.isUsers && it.source.length >= 2 && it.source in unit
+                it.isUsers && it.source.length >= GlossaryTerm.MIN_SOURCE && it.source in unit
             }.sortedByDescending { it.source.length }
             if (usable.isEmpty()) return GlossarySwap(unit, emptyMap())
             val counts = mutableMapOf<String, Int>()
@@ -62,7 +62,7 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
          * an inflection attached to a name defeats the swap, and only what occurs is listed, to keep the prompt short.
          */
         fun listed(texts: List<String>, terms: List<GlossaryTerm>): List<Pair<String, String>> =
-            terms.filter { term -> term.source.length >= 2 && texts.any { term.source in it } }
+            terms.filter { term -> term.source.length >= GlossaryTerm.MIN_SOURCE && texts.any { term.source in it } }
                 .map { it.source to it.target }
 
         /** The user's own terms [unit] holds, as the part of its cache key a glossary change misses by. */

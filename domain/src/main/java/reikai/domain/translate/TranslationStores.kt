@@ -27,6 +27,11 @@ data class GlossaryTerm(
     val uses: Int? = null,
 ) {
     val isUsers get() = !learned || locked
+
+    companion object {
+        /** The shortest source term the swap takes, since a single character matches inside too many words. */
+        const val MIN_SOURCE = 2
+    }
 }
 
 interface GlossaryRepository {

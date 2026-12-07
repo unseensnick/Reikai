@@ -1,0 +1,86 @@
+package reikai.domain.translate
+
+/** The uses a glossary name applies to, as the bits of [GlossaryTerm.uses]; null there applies it to all. */
+object GlossaryUses {
+    /** Swapped in before a translation. */
+    const val SWAP = 1
+
+    /** Kept exactly by the English fix. */
+    const val KEEP = 2
+
+    /** Applied at word edges to text shown untranslated. */
+    const val SHOWN = 4
+
+    const val ALL = SWAP or KEEP or SHOWN
+}
+
+/**
+ * A name: every glossary entry spelled [target], each a spelling it matches (an original-language term, a
+ * scanlation's variant). Kind and uses are the name's, though each entry stores its own.
+ */
+data class GlossaryName(val target: String, val spellings: List<GlossaryTerm>) {
+    val kind: String get() = spellings.firstOrNull { it.kind.isNotBlank() }?.kind.orEmpty()
+
+    /** The uses its entries share, null (all) where they differ. */
+    val uses: Int? get() = spellings.map { it.uses }.distinct().singleOrNull()
+}
+
+/** [terms] as names, one per target spelling, each spelling and each name in alphabetical order. */
+fun glossaryNames(terms: List<GlossaryTerm>): List<GlossaryName> = terms
+    .groupBy { it.target.trim() }
+    .map { (target, spellings) -> GlossaryName(target, spellings.sortedBy { it.source.lowercase() }) }
+    .sortedBy { it.target.lowercase() }
+
+/** What to write for an edit of a name: the entries to put and the source terms to delete. */
+data class NameEdit(val put: List<GlossaryTerm>, val delete: List<String>)
+
+/**
+ * [old] (null for a new name) saved as [target] with [sources] as its spellings. A spelling another name holds moves
+ * here, since an entry is keyed by its source term; one shorter than two characters is dropped, as the swap ignores it.
+ */
+fun editName(old: GlossaryName?, target: String, kind: String, uses: Int?, sources: List<String>): NameEdit {
+    val held = old?.spellings.orEmpty().associateBy { it.source }
+    val kept = sources.map { it.trim() }.filter { it.length >= GlossaryTerm.MIN_SOURCE }.distinct()
+    val put = kept.map { source ->
+        val before = held[source]
+        GlossaryTerm(source, target.trim(), kind.trim(), locked = before?.locked == true, uses = uses).savedOver(before)
+    }
+    return NameEdit(put, held.keys.filter { it !in kept })
+}
+
+/** The entries of [from] spelled as [into], each taking its kind and uses. */
+fun mergeNames(into: GlossaryName, from: List<GlossaryName>): List<GlossaryTerm> =
+    from.filter { it.target != into.target }.flatMap { name ->
+        name.spellings.map { it.copy(target = into.target, kind = into.kind, uses = into.uses).savedOver(it) }
+    }
+
+/** A line a name per name, `Leon = Reon, Lion, レオン`, the target spelling first. */
+fun exportNames(terms: List<GlossaryTerm>): String =
+    glossaryNames(terms).joinToString("\n") { name -> name.target + " = " + name.spellings.joinToString { it.source } }
+
+/**
+ * The entries a text in [exportNames]' shape asks for, over [existing]: a spelling already there keeps its kind,
+ * uses and lock and takes the line's target. A line without `=` or without a target is skipped.
+ */
+fun importNames(text: String, existing: List<GlossaryTerm>): List<GlossaryTerm> {
+    val held = existing.associateBy { it.source }
+    return text.lines().flatMap { line ->
+        val target = line.substringBefore('=', "").trim()
+        if (target.isEmpty()) return@flatMap emptyList()
+        line.substringAfter('=').split(',').map { it.trim() }
+            .filter { it.length >= GlossaryTerm.MIN_SOURCE && it != target }
+            .map { source ->
+                val before = held[source]
+                (before ?: GlossaryTerm(source, target)).copy(target = target).savedOver(before)
+            }
+    }.distinctBy { it.source }
+}
+
+/**
+ * This edit of [old] as stored: a learned name stays learned only while the user changed nothing of it, so an edit
+ * makes it the user's own, which a carry or a restore then keeps.
+ */
+fun GlossaryTerm.savedOver(old: GlossaryTerm?): GlossaryTerm = copy(
+    learned = old?.learned == true && old.source == source && old.target == target && old.kind == kind &&
+        old.uses == uses,
+)

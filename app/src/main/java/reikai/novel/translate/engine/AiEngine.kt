@@ -19,6 +19,7 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import tachiyomi.core.common.preference.Preference
@@ -271,7 +272,7 @@ Also add "names" to the object: the proper names the strings contain (characters
                     )
                 }
             }.getOrDefault(emptyList())
-                .filter { it.source.length >= 2 && it.target.isNotEmpty() && it.source in joined }
+                .filter { it.source.length >= GlossaryTerm.MIN_SOURCE && it.target.isNotEmpty() && it.source in joined }
             return Answer(translations, names = names)
         }
     }

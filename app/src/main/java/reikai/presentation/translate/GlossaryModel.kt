@@ -26,6 +26,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.domain.translate.savedOver
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.engine.EngineSelection
@@ -161,10 +162,6 @@ class GlossaryModel(
         const val STOP_MILLIS = 5_000L
     }
 }
-
-/** This edit of [old] as stored: a learned name whose spelling the user changed becomes the user's own. */
-fun GlossaryTerm.savedOver(old: GlossaryTerm?): GlossaryTerm =
-    copy(learned = old?.learned == true && old.source == source && old.target == target)
 
 /** A novel's own prompt (null for the global one, named [globalPrompt]) and whether names are learned from it. */
 data class OwnTranslation(
