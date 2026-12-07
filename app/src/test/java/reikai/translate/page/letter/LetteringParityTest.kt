@@ -50,7 +50,7 @@ class LetteringParityTest {
         val width = labelImage.width
         val labels = IntArray(width * labelImage.height) { labelImage.getSample(it % width, it / width, 0) }
         val lines = try {
-            Lettering(measure).lines(letters, labels, width, labelImage.height)
+            Lettering(measure).lay(letters, labels, width, labelImage.height).lines
         } catch (e: IllegalStateException) {
             return "${page.name}: ${e.message}"
         }

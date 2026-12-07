@@ -34,7 +34,8 @@ class LetterPainter(typeface: Typeface) : Measure {
     fun draw(page: Bitmap, lines: List<LetterLine>) {
         val canvas = Canvas(page)
         for (line in lines) {
-            val x = (line.mid - width(line.text, line.size) / 2).toFloat()
+            fill.textSize = line.size.toFloat()
+            val x = (line.mid - fill.measureText(line.text) / 2).toFloat()
             // A line's place is the top of its box, where the font's ascent starts, as the spike placed it
             val baseline = (line.top - fill.fontMetrics.ascent).toFloat()
             if (line.outline > 0) {

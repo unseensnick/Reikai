@@ -25,9 +25,12 @@ data class LetterLine(val text: String, val mid: Double, val top: Double, val si
  */
 class Lettering(private val measure: Measure) {
 
-    /** The lines to draw for [letters] on a [width] by [height] page whose bubbles [labels] marks, in drawing order. */
-    fun lines(letters: List<Letter>, labels: IntArray, width: Int, height: Int): List<LetterLine> {
-        val plans = letters.indices.mapNotNull { i -> plan(i, letters, labels, width, height) }
+    /** The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks. */
+    fun lay(letters: List<Letter>, labels: IntArray, width: Int, height: Int): Laid {
+        // A blank answer has nothing to letter, and as a plan it would pull a matching plate's size down to the floor
+        val plans = letters.indices.mapNotNull { i ->
+            if (runs(letters[i].lettering).isEmpty()) null else plan(i, letters, labels, width, height)
+        }
         val shared = plans.map { p -> plans.filter { it === p || alike(p.letter, it.letter) }.minOf { it.fit } }
         val bubbleFits = plans.indices.filter { plans[it].letter.bubble != 0 }.map { shared[it].toDouble() }
         val typical = if (bubbleFits.isEmpty()) {
@@ -38,8 +41,16 @@ class Lettering(private val measure: Measure) {
                 75.0,
             )
         }
-        return plans.indices.flatMap { i -> place(plans[i], shared[i], typical, letters) }
+        val placed = plans.indices.map { i -> plans[i].letter to place(plans[i], shared[i], typical, letters) }
+        val lettered = placed.filter { it.second.isNotEmpty() }.map { it.first }
+        return Laid(placed.flatMap { it.second }, letters.filter { l -> lettered.none { it === l } })
     }
+
+    /**
+     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, a bubble with no shape left
+     * to letter in, or English that fits at no size. Their originals are erased, so the caller decides what they show.
+     */
+    class Laid(val lines: List<LetterLine>, val unlettered: List<Letter>)
 
     /** Where one letter may go, and the largest size that fits there. */
     private class Plan(val letter: Letter, val area: Area, val centreY: Double, val oneLine: Boolean, val fit: Int)
@@ -225,6 +236,9 @@ class Lettering(private val measure: Measure) {
         const val HIT_MIN = 10
         const val HIT_MARGIN = 6
 
+        /** Whitespace to Python, not to Kotlin's [Char.isWhitespace]. */
+        const val NEXT_LINE = ''
+
         /** Two regions of the same role (two name plates, two ages): side by side, same kind, much the same box. */
         fun alike(a: Letter, b: Letter): Boolean {
             val x = a.textBox
@@ -257,7 +271,7 @@ class Lettering(private val measure: Measure) {
             val out = mutableListOf<String>()
             val run = StringBuilder()
             for (c in text) {
-                if (!c.isWhitespace()) {
+                if (!c.isWhitespace() && c != NEXT_LINE) {
                     run.append(c)
                 } else if (run.isNotEmpty()) {
                     out += run.toString()
