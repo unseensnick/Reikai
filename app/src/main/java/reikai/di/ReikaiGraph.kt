@@ -67,6 +67,7 @@ import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.mlkit.MlKitTranslator
+import reikai.translate.page.model.PageModels
 import reikai.util.LauncherIconState
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -103,6 +104,9 @@ interface ReikaiGraph {
     /** Read aloud, which the reader host asks whether a following launch is its own. */
     val readAloudSession: ReadAloudSession
     val translationQueue: TranslationQueue
+
+    /** The manga page models, which their download worker reaches. */
+    val pageModels: PageModels
 
     // The translation settings screen's engine list, its test and Clear translations
     val translationPreferences: TranslationPreferences

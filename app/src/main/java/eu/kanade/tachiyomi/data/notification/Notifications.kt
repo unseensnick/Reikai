@@ -71,6 +71,9 @@ object Notifications {
     // RK: novel translation's background queue, on the common channel
     const val ID_TRANSLATION_PROGRESS = -114
 
+    // RK: the manga page models' download, on the common channel
+    const val ID_PAGE_MODELS_PROGRESS = -115
+
     /**
      * Notification channel and ids used by the downloader.
      */

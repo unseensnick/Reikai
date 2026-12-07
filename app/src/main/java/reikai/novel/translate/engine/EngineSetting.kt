@@ -36,8 +36,6 @@ sealed interface EngineSetting {
         val hidden: Boolean = false,
     ) : EngineSetting
 
-    data class Switch(val preference: Preference<Boolean>, val title: StringResource) : EngineSetting
-
     data class Note(val text: StringResource) : EngineSetting
 
     /** The language models on the device, each deletable. */

@@ -119,6 +119,7 @@ data object SettingsTranslationScreen : SearchableSettings {
     private fun translationGroups(prefs: TranslationPreferences): List<Preference> {
         val context = LocalContext.current
         val engines = remember { context.appGraph.translationEngines }
+        val pageModels = remember { context.appGraph.pageModels }
         // Built off the main thread, since the first build loads the network stack
         val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.offered() } }.value
         val engineId by prefs.engineId().collectAsState()
@@ -212,6 +213,14 @@ data object SettingsTranslationScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_advanced),
                 preferenceItems = listOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.modelsWifiOnly(),
+                        title = stringResource(MR.strings.pref_translation_models_wifi_only),
+                        onValueChanged = {
+                            pageModels.wifiOnlyChanged(it)
+                            true
+                        },
+                    ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.chunkSize(),
                         title = stringResource(MR.strings.pref_translation_chunk_size),
@@ -438,10 +447,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                 },
             )
         }
-        is EngineSetting.Switch -> Preference.PreferenceItem.SwitchPreference(
-            preference = preference,
-            title = stringResource(title),
-        )
         is EngineSetting.Note -> Preference.PreferenceItem.InfoPreference(stringResource(text))
         EngineSetting.LanguageModels -> modelsItem()
     }

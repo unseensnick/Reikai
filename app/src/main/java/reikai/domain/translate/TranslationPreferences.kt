@@ -65,8 +65,8 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Whether the background queue is paused; app state, not a setting. */
     fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
 
-    /** ML Kit fetches a language's model only on Wi-Fi. */
-    fun mlKitWifiOnly() = preferenceStore.getBoolean("translation_mlkit_wifi_only", false)
+    /** Models (ML Kit's language packs, the manga page models) download only on Wi-Fi; the key is ML Kit's. */
+    fun modelsWifiOnly() = preferenceStore.getBoolean("translation_mlkit_wifi_only", false)
 
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
@@ -149,7 +149,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     fun resetToDefaults() {
         listOf(
             translateNovels(), engineId(), backupEngineId(), targetLanguage(), translateTitles(), sourceLanguage(),
-            bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), mlKitWifiOnly(), requestDelayMs(),
+            bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(), requestDelayMs(),
             parallelChapters(), requestTimeoutSeconds(), promptId(),
         ).forEach { it.delete() }
     }

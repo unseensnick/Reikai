@@ -17,7 +17,8 @@ import java.security.MessageDigest
  * model.
  */
 class ModelDownloader(
-    private val client: OkHttpClient,
+    // Asked for only when a file is fetched, so checking what is on the device never builds the network stack
+    private val client: () -> OkHttpClient,
     private val dir: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -41,20 +42,27 @@ class ModelDownloader(
             var done = 0L
             missing.map { model ->
                 val part = File(dir, model.fileName + PART)
-                val matches = try {
-                    download(model, part) {
-                        done += it
-                        progress(done, total)
+                var kept = false
+                try {
+                    val matches = try {
+                        download(model, part) {
+                            done += it
+                            progress(done, total)
+                        }
+                    } catch (e: IOException) {
+                        false
                     }
-                } catch (e: IOException) {
-                    false
+                    kept = matches && part.renameTo(fileOf(model))
+                } finally {
+                    // A cancelled download too, or a part file of up to a hundred megabytes stays behind
+                    if (!kept) part.delete()
                 }
-                (matches && part.renameTo(fileOf(model))).also { if (!it) part.delete() }
+                kept
             }.all { it }
         }
 
     private suspend fun download(model: ModelFile, part: File, read: (Int) -> Unit): Boolean {
-        client.newCall(Request.Builder().url(model.url).build()).execute().use { response ->
+        client().newCall(Request.Builder().url(model.url).build()).execute().use { response ->
             if (!response.isSuccessful) return false
             val digest = MessageDigest.getInstance("SHA-256")
             part.outputStream().use { out ->

@@ -38,7 +38,6 @@ class MlKitEngine(
 
     override fun settings() = listOf(
         EngineSetting.LanguageModels,
-        EngineSetting.Switch(preferences.mlKitWifiOnly(), MR.strings.pref_translation_mlkit_wifi_only),
         EngineSetting.Note(MR.strings.pref_translation_mlkit_note),
     )
 
@@ -62,7 +61,7 @@ class MlKitEngine(
         if (!synchronized(fetching) { fetching.add(language) }) return
         scope.launch {
             try {
-                translator.download(language, preferences.mlKitWifiOnly().get())
+                translator.download(language, preferences.modelsWifiOnly().get())
                 modelsReady.tryEmit(Unit)
             } catch (e: CancellationException) {
                 throw e

@@ -31,7 +31,7 @@ class ModelDownloaderTest {
 
     @Test
     fun `a file whose hash matches is kept under its name`() = runTest {
-        val downloader = ModelDownloader(client, dir, StandardTestDispatcher(testScheduler))
+        val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
 
         val fetched = downloader.fetch(listOf(model))
 
@@ -41,7 +41,7 @@ class ModelDownloaderTest {
     @Test
     fun `a file that does not match its hash is dropped, part file and all`() = runTest {
         served = "something else".toByteArray()
-        val downloader = ModelDownloader(client, dir, StandardTestDispatcher(testScheduler))
+        val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
 
         val fetched = downloader.fetch(listOf(model))
 
@@ -50,7 +50,7 @@ class ModelDownloaderTest {
 
     @Test
     fun `a file already on the device is not fetched again`() = runTest {
-        val downloader = ModelDownloader(client, dir, StandardTestDispatcher(testScheduler))
+        val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
         val _ = downloader.fetch(listOf(model))
 
         val _ = downloader.fetch(listOf(model))
