@@ -32,6 +32,21 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate manga pages not in your language, the manga default beside [translateNovels]; off by default. */
     fun translateMangaPages() = preferenceStore.getBoolean("translation_manga_pages_enabled", false)
 
+    /**
+     * What reads a manga page: [PAGE_READER_PHONE], the free models on the phone; [PAGE_READER_SAME], the text engine
+     * where it reads images; or an engine of its own, [PAGE_READER_AI] or [PAGE_READER_CLAUDE].
+     */
+    fun pageReader() = preferenceStore.getString("translation_page_reader", PAGE_READER_PHONE)
+
+    /** The page reader's own provider preset; its address and key are the preset's, shared with the text engine. */
+    fun pageAiPreset() = preferenceStore.getString("translation_page_ai_preset", "OPENAI")
+
+    /** The page reader's model on [preset]; blank means the preset's own default. */
+    fun pageAiModel(preset: String) = preferenceStore.getString("translation_page_ai_model_$preset", "")
+
+    /** The page reader's Claude model; blank means the engine's default. */
+    fun pageClaudeModel() = preferenceStore.getString("translation_page_claude_model", "")
+
     /** The font a manga page is lettered in: a font the user added, by file name, or blank for Comic Neue Bold. */
     fun letteringFont() = preferenceStore.getString("translation_lettering_font", "")
 
@@ -156,13 +171,18 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         listOf(
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(),
-            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(), letteringFont(),
+            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(), letteringFont(), pageReader(),
         ).forEach { it.delete() }
     }
 
     companion object {
         const val NO_ENGINE = -1L
         const val MLKIT_ENGINE = 100L
+
+        const val PAGE_READER_PHONE = "phone"
+        const val PAGE_READER_SAME = "same"
+        const val PAGE_READER_AI = "ai"
+        const val PAGE_READER_CLAUDE = "claude"
 
         // Every key above starts with one of these; the queue's paused state is app state, not a setting
         private val KEY_PREFIXES = listOf(KEY_PREFIX, Preference.privateKey(KEY_PREFIX))

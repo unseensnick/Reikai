@@ -9,7 +9,6 @@ import reikai.translate.page.erase.Erased
 import reikai.translate.page.erase.PageErase
 import reikai.translate.page.erase.Segmenter
 import reikai.translate.page.fill.PageFill
-import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.free.Lama
 import reikai.translate.page.free.Onnx
 import reikai.translate.page.free.Sam
@@ -21,11 +20,15 @@ import reikai.translate.page.model.PageModel
 import java.io.File
 
 /**
- * Turns a chapter's raw pages into lettered ones with the phone's own models: each page read, its text translated,
- * erased, filled and lettered again. Pages go a few at a time and each model is opened for them and closed before the
- * next, since two of them together outgrow a small phone's memory.
+ * Turns a chapter's raw pages into lettered ones: each page read by what [open] gives, its text translated, erased,
+ * filled and lettered again with the phone's own models. Pages go a few at a time and each model is opened for them
+ * and closed before the next, since two of them together outgrow a small phone's memory.
  */
-internal class PagePipeline(private val fileOf: (PageModel) -> File, private val painter: LetterPainter) {
+internal class PagePipeline(
+    private val fileOf: (PageModel) -> File,
+    private val painter: LetterPainter,
+    private val open: () -> PageReading,
+) {
 
     /**
      * Runs pages 0 until [count]: [page] decodes one, [translate] gives its regions their English, and [done] takes
@@ -39,7 +42,7 @@ internal class PagePipeline(private val fileOf: (PageModel) -> File, private val
     ) {
         for (from in 0 until count step BATCH) {
             val batch = from until minOf(count, from + BATCH)
-            val read = FreePageReader.open(fileOf).use { reader ->
+            val read = open().use { reader ->
                 batch.map { i -> page(i).let { raster -> Triple(i, raster, reader.read(raster)) } }
             }
             val work = read.map { (i, raster, found) -> Work(i, raster, translate(i, found.regions), found.core) }

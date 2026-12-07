@@ -23,6 +23,11 @@ import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationFolder
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.engine.AiEngine
+import reikai.novel.translate.engine.ReadsImages
+import reikai.novel.translate.engine.TranslationEngine
+import reikai.novel.translate.engine.TranslationEngines
+import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModels
@@ -48,6 +53,7 @@ class MangaPageTranslator(
     private val models: PageModels,
     private val preferences: TranslationPreferences,
     private val fonts: NovelFontManager,
+    private val engines: TranslationEngines,
 ) {
 
     sealed interface Plan {
@@ -55,8 +61,9 @@ class MangaPageTranslator(
         data class Skip(val status: TranslationStatus) : Plan
 
         /**
-         * Translated from [from] into [to] by [engine], lettered in [font] (blank for the bundled one); [decision] is
-         * all but a page's own image that decides its pixels.
+         * Translated from [from] into [to] by [engine], read by [reader] (null for the phone's own models, else an
+         * engine that reads images and translates as it reads) and lettered in [font] (blank for the bundled one);
+         * [decision] is all but a page's own image that decides its pixels.
          */
         data class Run(
             val chapter: TranslatedChapter,
@@ -65,6 +72,7 @@ class MangaPageTranslator(
             val engine: String,
             val font: String,
             val decision: String,
+            val reader: TranslationEngine? = null,
         ) : Plan
     }
 
@@ -80,12 +88,16 @@ class MangaPageTranslator(
         val from = titles.languageOf(SourceKey.Manga(manga.source), series)
         val to = planning.target()
         if (ChapterTranslationService.sameLanguage(from, to)) return Plan.Skip(TranslationStatus.Off)
-        // The phone's reader reads Japanese only; a page of a series in another known language is left as it is
-        if (from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
+        val reader = engines.pageReader()
+        if (reader == null && preferences.pageReader().get() != TranslationPreferences.PAGE_READER_PHONE) {
+            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        }
+        // The phone's reader reads Japanese only; an engine that reads images reads any language, and translates it
+        if (reader == null && from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
-        TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
+        if (reader == null) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
         val own = seriesSettings.of(series)
         val prompt = TranslationPlanning.prompt(global, own?.promptId, ownOn = false)
@@ -95,17 +107,16 @@ class MangaPageTranslator(
             it.source + "\u0002" + it.target
         }
         val font = preferences.letteringFont().get()
-        val decision = listOf(
-            PIPELINE_VERSION.toString(),
-            font,
-            spec.engineKey,
-            Hash.sha256(spec.prompt.orEmpty()),
-            engineFrom,
-            to,
-            spec.epoch,
-            Hash.sha256(terms),
-        ).joinToString("\u0000")
-        return Plan.Run(translated, engineFrom, to, selected.engine.name, font, decision)
+        // An engine that reads the pages translates them too, so the text engine, its prompt and the glossary decide
+        // nothing there; the epoch stays, since Translate again renews it
+        val translatedBy = if (reader == null) {
+            listOf(spec.engineKey, Hash.sha256(spec.prompt.orEmpty()), engineFrom, to, spec.epoch, Hash.sha256(terms))
+        } else {
+            listOf(reader.cacheKey, to, spec.epoch)
+        }
+        val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
+        val name = (reader ?: selected.engine).name
+        return Plan.Run(translated, engineFrom, to, name, font, decision, reader)
     }
 
     /** Whether the page models are all on the device. */
@@ -136,13 +147,25 @@ class MangaPageTranslator(
         }
         if (pending.isEmpty()) return@withIOContext
         val statuses = mutableMapOf<Int, TranslationStatus>()
-        PagePipeline(models::fileOf, painter(run.font)).run(
+        val reader = run.reader as? ReadsImages
+        val open = if (reader == null) {
+            { FreePageReader.open(models::fileOf) }
+        } else {
+            { VisionPageReader.open(models::fileOf, reader, PageMode.RAW, AiEngine.languageName(run.to)) }
+        }
+        PagePipeline(models::fileOf, painter(run.font), open).run(
             count = pending.size,
             page = { decode(pending[it].second) },
             translate = { at, regions ->
-                val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
-                statuses[at] = page.status
-                page.regions
+                if (reader != null) {
+                    // Translated as it was read
+                    statuses[at] = TranslationStatus.Translated(run.engine, run.from, run.to)
+                    regions
+                } else {
+                    val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
+                    statuses[at] = page.status
+                    page.regions
+                }
             },
             done = { at, bitmap ->
                 val (index, image) = pending[at]
@@ -193,6 +216,7 @@ class MangaPageTranslator(
         const val PIPELINE_VERSION = 1
 
         private const val JAPANESE = "ja"
+
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90
         private val NOTHING = ByteArray(0)

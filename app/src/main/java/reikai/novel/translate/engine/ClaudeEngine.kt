@@ -15,6 +15,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import tachiyomi.core.common.preference.Preference
 import java.util.Base64
 
 /**
@@ -22,8 +23,12 @@ import java.util.Base64
  * names as [AiEngine], sent as Claude takes them. Raw HTTP on [TranslationHttp] rather than Anthropic's SDK, so its
  * requests are paced, retried and mapped with every other engine's.
  */
-class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPreferences) :
-    NetworkTranslationEngine(http),
+class ClaudeEngine(
+    http: TranslationHttp,
+    private val preferences: TranslationPreferences,
+    // The manga page reader passes its own, to read pages with another model than the one translating text
+    private val modelOf: Preference<String> = preferences.claudeModel(),
+) : NetworkTranslationEngine(http),
     ReadsImages {
 
     override val id = ID
@@ -34,14 +39,14 @@ class ClaudeEngine(http: TranslationHttp, private val preferences: TranslationPr
     override val maxBatchCount = 40
     override val maxBatchChars = 6_000
 
-    private val model get() = preferences.claudeModel().get().ifBlank { DEFAULT_MODEL }
+    private val model get() = modelOf.get().ifBlank { DEFAULT_MODEL }
     override val cacheKey get() = "$id:$model"
 
     override fun isConfigured() = preferences.claudeApiKey().get().isNotBlank()
 
     override fun settings() = listOf(
         EngineSetting.Key(preferences.claudeApiKey()),
-        EngineSetting.Model(preferences.claudeModel(), default = DEFAULT_MODEL, RECOMMENDED),
+        EngineSetting.Model(modelOf, default = DEFAULT_MODEL, RECOMMENDED),
     )
 
     override val listsModels = true

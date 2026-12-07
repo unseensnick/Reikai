@@ -5,6 +5,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.TranslationPreferences
@@ -16,8 +17,10 @@ import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslatedChapter
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationEngine
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import reikai.novel.translate.engine.TranslationEngines
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -40,28 +43,63 @@ class MangaPageTranslatorTest {
         sourceLanguage = "auto",
     )
 
-    @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}: {4}")
+    @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}, read by {4}: {5}")
     @CsvSource(
         nullValues = ["null"],
         value = [
-            "false, true, null, ja, skip",
-            "true, false, null, ja, skip",
-            "true, false, true, ja, ja",
-            "true, true, false, ja, skip",
-            "true, true, null, ja, ja",
+            "false, true, null, ja, phone, skip",
+            "true, false, null, ja, phone, skip",
+            "true, false, true, ja, phone, ja",
+            "true, true, false, ja, phone, skip",
+            "true, true, null, ja, phone, ja",
             // A series of no one language is read as Japanese, the only one the phone's reader reads
-            "true, true, null, auto, ja",
-            "true, true, null, ko, unsupported",
-            "true, true, null, en, skip",
+            "true, true, null, auto, phone, ja",
+            "true, true, null, ko, phone, unsupported",
+            "true, true, null, en, phone, skip",
+            // An engine that reads images reads any language; one picked but not set up reads none
+            "true, true, null, ko, engine, ko",
+            "true, true, null, ja, missing, no engine",
         ],
     )
-    fun `a manga chapter is translated by its switch and its language, from Japanese only`(
+    fun `a manga chapter is translated by its switch, its language and what reads its pages`(
         on: Boolean,
         mangaDefault: Boolean,
         own: Boolean?,
         language: String,
+        reader: String,
         expected: String,
     ) = runTest {
+        val plan = planned(on, mangaDefault, own, language, reader)
+
+        val shown = when (plan) {
+            is MangaPageTranslator.Plan.Run -> plan.from
+            is MangaPageTranslator.Plan.Skip -> when (plan.status) {
+                UNSUPPORTED -> "unsupported"
+                NO_ENGINE -> "no engine"
+                else -> "skip"
+            }
+        }
+        shown shouldBe expected
+    }
+
+    @Test
+    fun `what reads the pages is part of what decides them, so one reader's pages are never shown as another's`() =
+        runTest {
+            val phone = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "phone")
+            val engine = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+
+            val decisions = listOf(phone, engine).map { (it as MangaPageTranslator.Plan.Run).decision }
+
+            decisions.distinct().size shouldBe 2
+        }
+
+    private suspend fun planned(
+        on: Boolean,
+        mangaDefault: Boolean,
+        own: Boolean?,
+        language: String,
+        reader: String,
+    ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns global(on, mangaDefault)
             every { target() } returns "en"
@@ -71,21 +109,24 @@ class MangaPageTranslatorTest {
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns null }
-        val preferences = TranslationPreferences(InMemoryPreferenceStore())
-        val translator =
-            MangaPageTranslator(mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk())
-        val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
-
-        val plan = translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))
-
-        val shown = when (plan) {
-            is MangaPageTranslator.Plan.Run -> plan.from
-            is MangaPageTranslator.Plan.Skip -> if (plan.status == UNSUPPORTED) "unsupported" else "skip"
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        if (reader != "phone") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+        val engines = mockk<TranslationEngines> {
+            every { pageReader() } returns if (reader == "engine") vision else null
         }
-        shown shouldBe expected
+        val translator = MangaPageTranslator(
+            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines,
+        )
+        val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
+        return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))
+    }
+
+    private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
+        every { cacheKey } returns "2:http://pc:1234/v1:qwen3-vl-8b"
     }
 
     private companion object {
         val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
+        val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
     }
 }

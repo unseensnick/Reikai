@@ -21,6 +21,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import java.util.Base64
 import java.util.Locale
@@ -58,8 +59,16 @@ enum class AiPreset(
     CUSTOM("Other", "", "", false),
 }
 
-class AiEngine(http: TranslationHttp, private val preferences: TranslationPreferences) :
-    NetworkTranslationEngine(http),
+/**
+ * An OpenAI-compatible server. [presetOf] and [modelOf] are the text engine's by default; the manga page reader passes
+ * its own, so it can run another model on the same provider, whose address and key stay the preset's.
+ */
+class AiEngine(
+    http: TranslationHttp,
+    private val preferences: TranslationPreferences,
+    private val presetOf: Preference<String> = preferences.aiPreset(),
+    private val modelOf: (preset: String) -> Preference<String> = preferences::aiModel,
+) : NetworkTranslationEngine(http),
     ReadsImages {
 
     override val id = ID
@@ -72,7 +81,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     override val maxBatchCount = 40
     override val maxBatchChars = 6_000
 
-    private val preset get() = AiPreset.entries.firstOrNull { it.name == preferences.aiPreset().get() }
+    private val preset get() = AiPreset.entries.firstOrNull { it.name == presetOf.get() }
         ?: AiPreset.OPENAI
     val model get() = endpoint().model
     override val cacheKey get() = endpoint().let { "$id:${it.baseUrl}:${it.model}" }
@@ -94,7 +103,7 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
         Endpoint(
             preferences.aiBaseUrl(preset.name).get().ifBlank { preset.baseUrl }.trimEnd('/'),
             preferences.aiApiKey(preset.name).get(),
-            preferences.aiModel(preset.name).get().ifBlank { preset.model },
+            modelOf(preset.name).get().ifBlank { preset.model },
         )
     }
 
@@ -135,13 +144,13 @@ class AiEngine(http: TranslationHttp, private val preferences: TranslationPrefer
     // By the preset picked now, so switching provider shows that provider's own address, key and model
     override fun settings() = listOfNotNull(
         EngineSetting.Choice(
-            preferences.aiPreset(),
+            presetOf,
             MR.strings.pref_translation_ai_provider,
             AiPreset.entries.associate { it.name to it.label },
         ),
         EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
         EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
-        EngineSetting.Model(preferences.aiModel(preset.name), default = preset.model, preset.recommended),
+        EngineSetting.Model(modelOf(preset.name), default = preset.model, preset.recommended),
     )
 
     @Serializable

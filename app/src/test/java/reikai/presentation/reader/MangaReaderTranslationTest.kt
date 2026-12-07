@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test
 import reikai.novel.translate.TranslatedChapter
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.engine.TranslationFailure
+import reikai.novel.translate.engine.TranslationResult
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -104,6 +106,27 @@ class MangaReaderTranslationTest {
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
         coVerify(exactly = 0) { translator.stored(any(), any(), any()) }
+        scope.cancel()
+    }
+
+    @Test
+    fun `a batch the engine fails shows the chapter failed, with its reason, and no longer counted`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator(emptyMap()).apply {
+            coEvery { translate(run, any(), any(), any()) } throws
+                TranslationFailure("timeout", TranslationResult.ErrorCode.NETWORK_ERROR)
+        }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+
+        translation.follow(Manga.create(), listOf(chapter(pages = 2)))
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(
+                TranslationStatus.Reason.ENGINE_FAILED,
+                TranslationResult.ErrorCode.NETWORK_ERROR,
+            )
+        translation.progress.value shouldBe emptyMap()
         scope.cancel()
     }
 

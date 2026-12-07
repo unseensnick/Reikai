@@ -3,6 +3,8 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import reikai.translate.page.PageRead
+import reikai.translate.page.PageReading
 import reikai.translate.page.PageRegion
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
@@ -11,9 +13,6 @@ import reikai.translate.page.model.PageModel
 import reikai.translate.page.onPage
 import java.io.File
 import kotlin.coroutines.CoroutineContext
-
-/** A page as the free reader read it: its [regions], untranslated, and where the detector found lettering. */
-class FreeRead(val regions: List<PageRegion>, val core: BooleanArray)
 
 /**
  * Reads a page's original lettering with the phone's own models, no key and no network: the detector finds the
@@ -24,7 +23,7 @@ internal class FreePageReader(
     private val detector: TextDetector,
     private val ocr: MangaOcr,
     private val sessions: List<OrtSession>,
-) : AutoCloseable {
+) : PageReading {
 
     // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a read still running
     private val lock = Any()
@@ -39,7 +38,7 @@ internal class FreePageReader(
      * The page's regions and the detector's [Detection.core], which the erase reads to find lettering; read one page
      * at a time, and a cancelled caller stops at the next crop.
      */
-    suspend fun read(page: Raster): FreeRead {
+    override suspend fun read(page: Raster): PageRead {
         val context = currentCoroutineContext()
         val w = page.width
         val h = page.height
@@ -50,7 +49,7 @@ internal class FreePageReader(
             val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block ->
                 region(block, gray, w, h, context)
             }
-            FreeRead(regions, found.core)
+            PageRead(regions, found.core)
         }
     }
 

@@ -50,10 +50,13 @@ import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.EngineSetting
 import reikai.novel.translate.engine.ListedModel
 import reikai.novel.translate.engine.Readiness
+import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationEngine
+import reikai.novel.translate.engine.TranslationFailure
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
 import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.ImageCheck
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
@@ -147,7 +150,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         visible = novels,
                     ),
                     mangaPagesItem(prefs, visible = manga),
-                    letteringFontItem(prefs, visible = manga && mangaPagesOn),
                     Preference.PreferenceItem.ListPreference(
                         preference = prefs.targetLanguage(),
                         entries = languages,
@@ -187,6 +189,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         subtitle = stringResource(MR.strings.pref_translation_backup_engine_summary),
                     ),
                 ),
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_category_manga_pages),
+                visible = manga && mangaPagesOn,
+                preferenceItems = pageReaderItems(prefs, engine, aiLabel) + letteringFontItem(prefs, visible = true),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_automatic),
@@ -403,6 +410,20 @@ data object SettingsTranslationScreen : SearchableSettings {
         prefs: TranslationPreferences,
         engine: TranslationEngine,
     ): List<Preference.PreferenceItem<out Any, out Any>> {
+        val (settings, watched) = settingItems(prefs, engine)
+        val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
+        return settings + prompts + testItem(prefs, engine, watched)
+    }
+
+    /** [engine]'s own settings, and the key and model ones, whose change is tested at once. */
+    @Composable
+    private fun settingItems(
+        prefs: TranslationPreferences,
+        engine: TranslationEngine,
+    ): Pair<
+        List<Preference.PreferenceItem<out Any, out Any>>,
+        List<tachiyomi.core.common.preference.Preference<String>>,
+        > {
         // An engine's settings can depend on one another, as the AI engine's on its provider
         val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
         val all = remember(engine, changed) { engine.settings() }
@@ -410,7 +431,6 @@ data object SettingsTranslationScreen : SearchableSettings {
             // Picked from the server's own list where the engine can ask for it, else typed
             if (setting is EngineSetting.Model && engine.listsModels) modelPicker(engine, setting) else setting.item()
         }
-        val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
         val watched = all.mapNotNull {
             when (it) {
                 is EngineSetting.Key -> it.preference
@@ -418,7 +438,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 else -> null
             }
         }
-        return settings + prompts + testItem(prefs, engine, watched)
+        return settings to watched
     }
 
     @Composable
@@ -553,24 +573,10 @@ data object SettingsTranslationScreen : SearchableSettings {
         val pageModels = remember { context.appGraph.pageModels }
         var missing by rememberSaveable { mutableStateOf(0L) }
         if (missing > 0) {
-            val dismiss = { missing = 0L }
-            AlertDialog(
-                onDismissRequest = dismiss,
-                title = { Text(stringResource(MR.strings.page_models_ask_title)) },
-                text = {
-                    Text(stringResource(MR.strings.page_models_ask, Formatter.formatShortFileSize(context, missing)))
-                },
-                dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(MR.strings.action_cancel)) } },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            dismiss()
-                            pageModels.download()
-                            prefs.translateMangaPages().set(true)
-                        },
-                    ) { Text(stringResource(MR.strings.action_download)) }
-                },
-            )
+            PageModelsAskDialog(missing, onDismiss = { missing = 0L }) {
+                pageModels.download()
+                prefs.translateMangaPages().set(true)
+            }
         }
         return Preference.PreferenceItem.SwitchPreference(
             preference = prefs.translateMangaPages(),
@@ -583,6 +589,120 @@ data object SettingsTranslationScreen : SearchableSettings {
                 if (needed > 0) missing = needed
                 needed == 0L
             },
+        )
+    }
+
+    /**
+     * What reads manga pages, an engine of its own's settings where one is picked, and a check that the engine
+     * reading them sees images. Back to the phone with manga-ocr missing asks first, as the switch does.
+     */
+    @Composable
+    private fun pageReaderItems(
+        prefs: TranslationPreferences,
+        textEngine: TranslationEngine?,
+        aiLabel: String,
+    ): List<Preference.PreferenceItem<out Any, out Any>> {
+        val context = LocalContext.current
+        val graph = remember { context.appGraph }
+        // Built off the main thread, since the first build loads the network stack
+        val readers = produceState(emptyMap<String, TranslationEngine>()) {
+            value = withIOContext { graph.translationEngines.pageReaders }
+        }.value
+        val choice by prefs.pageReader().collectAsState()
+        var missing by rememberSaveable { mutableStateOf(0L) }
+        if (missing > 0) {
+            PageModelsAskDialog(missing, onDismiss = { missing = 0L }) {
+                prefs.pageReader().set(TranslationPreferences.PAGE_READER_PHONE)
+                graph.pageModels.download()
+            }
+        }
+        val readWith = Preference.PreferenceItem.ListPreference(
+            preference = prefs.pageReader(),
+            entries = mapOf(
+                TranslationPreferences.PAGE_READER_PHONE to stringResource(MR.strings.page_reader_phone),
+                TranslationPreferences.PAGE_READER_SAME to stringResource(MR.strings.page_reader_same),
+                TranslationPreferences.PAGE_READER_AI to aiLabel,
+                TranslationPreferences.PAGE_READER_CLAUDE to CLAUDE,
+            ),
+            title = stringResource(MR.strings.pref_read_pages_with),
+            onValueChanged = { picked ->
+                val needed = if (picked == TranslationPreferences.PAGE_READER_PHONE) {
+                    withIOContext { graph.pageModels.missingBytes(picked) }
+                } else {
+                    0L
+                }
+                if (needed > 0) missing = needed
+                needed == 0L
+            },
+        )
+        val own = readers[choice]
+        val (settings, watched) = own?.let { settingItems(prefs, it) } ?: (emptyList<Item>() to emptyList())
+        val reading = if (choice == TranslationPreferences.PAGE_READER_SAME) textEngine else own
+        return listOf(readWith) + settings + listOfNotNull(reading?.let { imageTestItem(it, watched) })
+    }
+
+    /** Shows [engine] a small picture of text, to tell whether its model reads images before a page is sent. */
+    @Composable
+    private fun imageTestItem(
+        engine: TranslationEngine,
+        watched: List<tachiyomi.core.common.preference.Preference<String>>,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val scope = rememberCoroutineScope()
+        var result by remember(engine) { mutableStateOf<String?>(null) }
+        var running by remember(engine) { mutableStateOf(false) }
+        val testing = stringResource(MR.strings.image_testing)
+        val passed = stringResource(MR.strings.image_test_passed)
+        val noImages = stringResource(MR.strings.image_test_no_images)
+        val missed = stringResource(MR.strings.image_test_missed)
+        val reasons = ErrorCode.entries.associateWith {
+            stringResource(MR.strings.translation_test_failed, engineErrorText(it))
+        }
+
+        fun test() {
+            if (running) return
+            val reads = engine as? ReadsImages
+            if (reads == null) {
+                result = noImages
+                return
+            }
+            running = true
+            result = testing
+            scope.launchIO {
+                val answer = try {
+                    val said = reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT)
+                    if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: TranslationFailure) {
+                    "${reasons.getValue(e.code)}\n${e.message}"
+                } catch (e: Exception) {
+                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${e.message ?: e.javaClass.simpleName}"
+                }
+                withUIContext {
+                    result = answer
+                    running = false
+                }
+            }
+        }
+
+        // A new model is tried at once, so one that cannot see shows here rather than on the first page
+        val values = watched.map { key(it.key()) { it.collectAsState().value } }
+        var seen by remember(engine) { mutableStateOf(values) }
+        LaunchedEffect(values) {
+            if (values != seen) {
+                seen = values
+                if (engine.isConfigured()) test()
+            }
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.pref_image_test),
+            subtitle = result ?: stringResource(MR.strings.pref_image_test_summary),
+            widget = if (running) {
+                { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+            } else {
+                null
+            },
+            onClick = { test() },
         )
     }
 
@@ -678,6 +798,12 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
+    // Claude's own name, the same in every language
+    private const val CLAUDE = "Claude"
+
+    // Enough of a wrong answer to see what the model made of the picture
+    private const val ANSWER_SHOWN = 80
+
     // More than a few at once only queues requests behind the engine's spacing
     private const val MAX_PARALLEL = 4
 
@@ -727,3 +853,25 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
 
 // ML Kit's built-in model, which it cannot delete
 private const val ENGLISH = "en"
+
+/** Asked before the page models download, with how much they take. */
+@Composable
+private fun PageModelsAskDialog(bytes: Long, onDismiss: () -> Unit, onDownload: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.page_models_ask_title)) },
+        text = { Text(stringResource(MR.strings.page_models_ask, Formatter.formatShortFileSize(context, bytes))) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onDownload()
+                },
+            ) { Text(stringResource(MR.strings.action_download)) }
+        },
+    )
+}
+
+private typealias Item = Preference.PreferenceItem<out Any, out Any>

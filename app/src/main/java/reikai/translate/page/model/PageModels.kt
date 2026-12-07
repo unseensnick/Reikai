@@ -24,8 +24,11 @@ class PageModels(
 
     fun fileOf(model: PageModel): File = downloader.fileOf(model)
 
-    /** The bytes still to fetch before every page model is on the device. */
-    fun missingBytes(): Long = downloader.missingBytes(PageModel.entries)
+    /** The bytes still to fetch before every page model the chosen reader needs is on the device. */
+    fun missingBytes(): Long = missingBytes(preferences.pageReader().get())
+
+    /** The bytes still to fetch before every page model [reader] needs is on the device. */
+    fun missingBytes(reader: String): Long = downloader.missingBytes(needed(reader))
 
     /** Fetches the missing models in the background, on Wi-Fi alone while the setting says so. */
     fun download() = PageModelWorker.start(context, wifiOnly = preferences.modelsWifiOnly().get())
@@ -47,9 +50,19 @@ class PageModels(
     }
 
     internal suspend fun fetch(progress: (done: Long, total: Long) -> Unit) =
-        downloader.fetch(PageModel.entries, progress)
+        downloader.fetch(needed(preferences.pageReader().get()), progress)
+
+    // An engine that reads images reads the text itself, so manga-ocr is fetched only for the phone's own reader
+    private fun needed(reader: String): List<PageModel> =
+        if (reader == TranslationPreferences.PAGE_READER_PHONE) {
+            PageModel.entries
+        } else {
+            PageModel.entries - PHONE_READER_ONLY
+        }
 
     private companion object {
         const val DIR = "page-models"
+        val PHONE_READER_ONLY =
+            setOf(PageModel.MANGA_OCR_ENCODER, PageModel.MANGA_OCR_DECODER, PageModel.MANGA_OCR_VOCAB)
     }
 }

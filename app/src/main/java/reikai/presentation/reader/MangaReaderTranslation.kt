@@ -25,6 +25,7 @@ import logcat.LogPriority
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.engine.TranslationFailure
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
@@ -157,12 +158,20 @@ class MangaReaderTranslation(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // One batch that fails leaves its pages as originals; the reader and the next batch go on
+                    // The chapter shows the failure with Retry, which stops its other pages; the next chapter goes on
                     logcat(LogPriority.ERROR, e) { "Page translation failed" }
+                    if (caller.wanted()) {
+                        plans.update { it + (chapterId to failed(e)) }
+                        progress.update { it - chapterId }
+                    }
                 }
             }
         }
     }
+
+    private fun failed(e: Exception) = MangaPageTranslator.Plan.Skip(
+        TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, (e as? TranslationFailure)?.code),
+    )
 
     private fun done(chapterId: Long, index: Int, bytes: ByteArray) {
         if (bytes.isNotEmpty()) {

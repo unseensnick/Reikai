@@ -47,12 +47,15 @@ class TranslationEngines(
     private val gemini = GeminiNanoEngine(nano, scope).takeIf { nano.included }
 
     // Built on first use, since the network stack loads WebView
-    val all: List<TranslationEngine> by lazy {
-        val http = TranslationHttp(
+    private val http by lazy {
+        TranslationHttp(
             network().client,
             { preferences.requestDelayMs().get().milliseconds },
             timeout = { preferences.requestTimeoutSeconds().get().seconds },
         )
+    }
+
+    val all: List<TranslationEngine> by lazy {
         listOfNotNull(
             onDevice,
             gemini,
@@ -65,6 +68,28 @@ class TranslationEngines(
             LibreTranslateEngine(http, preferences),
         )
     }
+
+    /**
+     * The engines a manga page reader of its own runs, by its [TranslationPreferences.pageReader] value: each with
+     * the reader's own model, so pages and text can be read by two models on one provider.
+     */
+    val pageReaders: Map<String, TranslationEngine> by lazy {
+        mapOf(
+            TranslationPreferences.PAGE_READER_AI to
+                AiEngine(http, preferences, preferences.pageAiPreset(), preferences::pageAiModel),
+            TranslationPreferences.PAGE_READER_CLAUDE to ClaudeEngine(http, preferences, preferences.pageClaudeModel()),
+        )
+    }
+
+    /**
+     * The engine that reads manga pages, always one that [ReadsImages]; null for the phone's own models, and for an
+     * engine picked but not set up, which the caller tells apart by [TranslationPreferences.pageReader].
+     */
+    fun pageReader(): TranslationEngine? = when (val picked = preferences.pageReader().get()) {
+        TranslationPreferences.PAGE_READER_PHONE -> null
+        TranslationPreferences.PAGE_READER_SAME -> selected()
+        else -> pageReaders[picked]?.takeIf { it.isConfigured() }
+    }?.takeIf { it is ReadsImages }
 
     /** [all] but the engines this phone cannot run, as the settings offer them. */
     suspend fun offered(): List<TranslationEngine> = all.filter { it.isAvailable() }

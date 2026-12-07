@@ -2328,6 +2328,16 @@
     <string name="page_models_failed">Translation models could not be downloaded</string>
     <string name="page_models_failed_summary">Turn Translate manga pages on again to retry</string>
     <string name="pref_page_models">Page models</string>
+    <string name="pref_category_manga_pages">Manga pages</string>
+    <string name="pref_read_pages_with">Read manga pages with</string>
+    <string name="page_reader_phone">This phone (free)</string>
+    <string name="page_reader_same">Same as text engine</string>
+    <string name="pref_image_test">Test reading a picture</string>
+    <string name="pref_image_test_summary">Shows the model a small picture of text</string>
+    <string name="image_testing">Reading…</string>
+    <string name="image_test_passed">Reads images</string>
+    <string name="image_test_no_images">This engine does not read images</string>
+    <string name="image_test_missed">Did not read the picture: %1$s</string>
     <string name="page_models_delete_title">Delete page models?</string>
     <string name="page_models_delete_summary">Translate manga pages turns off. Turning it on again downloads them.</string>
     <string name="page_models_delete_failed">Some page models could not be deleted</string>
