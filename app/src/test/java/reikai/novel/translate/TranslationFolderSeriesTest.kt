@@ -68,4 +68,19 @@ class TranslationFolderSeriesTest {
         folder.read(manga, "en") shouldBe mapOf("a" to "manga")
         File(root, "manga/1234/Title").listFiles().orEmpty().size shouldBe 1
     }
+
+    @Test
+    fun `a page processed again takes its earlier file's place, and its chapter's delete takes them all`() =
+        runTest {
+            val manga = chapter(EntryId.Manga(1L))
+            folder.writePage(manga, "en", 3, "old", byteArrayOf(1))
+            folder.writePage(manga, "en", 3, "new", byteArrayOf(2))
+            folder.writePage(manga, "en", 4, "new", byteArrayOf(4))
+
+            val kept = listOf(folder.readPage(manga, "en", 3, "old"), folder.readPage(manga, "en", 3, "new"))
+            folder.delete(manga)
+
+            kept.map { it?.toList() } shouldBe listOf(null, listOf<Byte>(2))
+            folder.readPage(manga, "en", 4, "new") shouldBe null
+        }
 }

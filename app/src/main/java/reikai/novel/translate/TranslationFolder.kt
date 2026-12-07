@@ -69,6 +69,45 @@ class TranslationFolder(
         }
     }
 
+    /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]; null when none is kept. */
+    suspend fun readPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+    ): ByteArray? = locked(chapter) {
+        val pages = seriesDir(chapter, make = false)?.findFile(pagesName(chapter, to)) ?: return@locked null
+        try {
+            pages.findFile(pageName(index, key))?.openInputStream()?.use { it.readBytes() }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "A processed page could not be read" }
+            null
+        }
+    }
+
+    /**
+     * Keeps a processed page in its chapter's page folder beside the chapter's text, in place of the page's earlier
+     * file, which a change of engine, prompt or language left behind under another key.
+     */
+    suspend fun writePage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+    ) = locked(chapter) {
+        val pages = seriesDir(chapter, make = true)?.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked
+        val name = pageName(index, key)
+        try {
+            pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
+            pages.listOrNull(context).orEmpty()
+                .filter { it.name?.let { other -> other != name && other.startsWith("$index.") } == true }
+                .forEach { it.delete() }
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
+        }
+    }
+
     override suspend fun clearAll(): Boolean = withIOContext {
         synchronized(dirs) { dirs.clear() }
         synchronized(names) { names.clear() }
@@ -97,6 +136,10 @@ class TranslationFolder(
     }
 
     private fun fileName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to.json"
+
+    private fun pagesName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to$PAGES"
+
+    private fun pageName(index: Int, key: String) = "$index.$key$PAGE"
 
     // Always with the url's hash, whatever the downloads' setting: two chapters of one name share no file
     private fun fileBase(chapter: TranslatedChapter) =
@@ -163,20 +206,22 @@ class TranslationFolder(
         private val json = Json { ignoreUnknownKeys = true }
         private const val SET_ASIDE = ".unreadable"
         private const val MANGA_FOLDER = "manga"
+        private const val PAGES = ".pages"
+        private const val PAGE = ".webp"
 
         /**
-         * Whether [name] is one of the files of the chapter whose names start [base]: its file in a language, or what
-         * a write left beside it (in flight, the copy stepping aside, one set aside unreadable). Another chapter's
-         * name that merely starts the same, `Chapter 1.5` beside `Chapter 1`, is not.
+         * Whether [name] is one of the files of the chapter whose names start [base]: its file in a language, its folder
+         * of processed pages, or what a write left beside its file (in flight, the copy stepping aside, one set aside
+         * unreadable). Another chapter's name that merely starts the same, `Chapter 1.5` beside `Chapter 1`, is not.
          */
         fun isChapterFile(base: String, name: String): Boolean =
             name.startsWith("$base.") && FILE_TAIL.matches(name.substring(base.length))
 
         private val FILE_TAIL =
             Regex(
-                """\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?\.old|${Regex.escape(
+                """\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*(?:\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?\.old|${Regex.escape(
                     SET_ASIDE,
-                )})?""",
+                )})?|${Regex.escape(PAGES)})""",
             )
     }
 }
