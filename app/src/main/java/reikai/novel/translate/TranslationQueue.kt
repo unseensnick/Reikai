@@ -36,6 +36,8 @@ data class TranslationTask(
     val sourceOrder: Long,
     val priority: Int = 0,
     val type: StoredType = StoredType.NOVELS,
+    /** Queued by a tap, which an engine that charges per use translates; any other is held while one would charge. */
+    val asked: Boolean = false,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
     val key: ChapterKey get() = ChapterKey(type, chapterId)
@@ -129,12 +131,28 @@ class TranslationQueue(
         if (start) startJob()
     }
 
-    /** Queues [chapters] of [series] (chapter id to source order), skipping any already queued. Returns how many. */
-    suspend fun enqueue(series: EntryId, chapters: List<Pair<Long, Long>>, priority: Int = 0): Int {
+    /**
+     * Queues [chapters] of [series] (chapter id to source order), skipping any already queued, which an [asked] queuing
+     * marks asked. Returns how many were added.
+     */
+    suspend fun enqueue(
+        series: EntryId,
+        chapters: List<Pair<Long, Long>>,
+        priority: Int = 0,
+        asked: Boolean = false,
+    ): Int {
         val (added, start) = edit {
             val added = chapters.count { (chapterId, sourceOrder) ->
-                val task =
-                    TranslationTask(nextId + 1, series.rawId, chapterId, sourceOrder, priority, series.storedType)
+                val task = TranslationTask(
+                    nextId + 1,
+                    series.rawId,
+                    chapterId,
+                    sourceOrder,
+                    priority,
+                    series.storedType,
+                    asked,
+                )
+                if (asked) tasks[task.key]?.let { tasks[task.key] = it.copy(asked = true) }
                 if (task.key in tasks || running.value.any { it.key == task.key }) return@count false
                 nextId++
                 tasks[task.key] = task

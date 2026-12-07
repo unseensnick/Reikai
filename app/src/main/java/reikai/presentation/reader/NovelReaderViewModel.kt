@@ -119,6 +119,7 @@ import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelPageFetcher
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.isReplaceable
@@ -240,6 +241,9 @@ class NovelReaderViewModel(
     // resolved on first read rather than at construction, which keeps that off the opening thread.
     private val downloadManager: NovelDownloadManager get() = downloadManagerProvider()
 
+    // An engine that charges per use translates only the chapters the reader asks for
+    private val askedChapters = AskedChapters()
+
     /** Session-scoped, so the source cache inside it lives exactly as long as this reading session. */
     private val textLoader = NovelChapterTextLoader(
         context = context,
@@ -354,7 +358,10 @@ class NovelReaderViewModel(
 
     /** The translation line's Retry: the chapter on screen, shown as its original, is translated again.
      *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
-    fun retryTranslation() = reloadChapter(fromSource = false)
+    fun retryTranslation() {
+        askedChapters.ask(currentChapterId)
+        reloadChapter(fromSource = false)
+    }
 
     /** The chapter on screen's source and novel, whose language a selected passage is translated from. */
     fun passageOrigin(): Pair<SourceKey, Long>? =
@@ -476,7 +483,7 @@ class NovelReaderViewModel(
         if (htmlCache.containsKey(edge.chapterId)) {
             viewModelScope.launchIO { rebuildWindow() }
         } else {
-            warmNeighbour(edge.chapterId, mayTranslate = true)
+            warmNeighbour(edge.chapterId, translates = true)
         }
     }
 
@@ -550,6 +557,8 @@ class NovelReaderViewModel(
 
     /** The reader's Show original and its sheet's switch: the chapter is reprocessed once the choice is written. */
     fun setTranslation(on: Boolean?) {
+        // Translate is a tap on this chapter, so an engine that charges translates it without asking again
+        if (on == true) askedChapters.ask(currentChapterId)
         ownTranslation.value = on
         flagWrites.launch {
             withContext(io) { viewerFlags.await().write { setNovelViewerFlags.awaitSetTranslation(it, on) } }
@@ -1231,6 +1240,7 @@ class NovelReaderViewModel(
                     htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
                         row,
                         fromSource,
+                        mayTranslate = askedChapters.mayTranslate(row.id, chapterTranslation.paid),
                         wanted = { request.ticket == openTickets.get() && generation == textGeneration },
                     ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
@@ -1719,7 +1729,7 @@ class NovelReaderViewModel(
      */
     private fun settleNeighbours(around: Neighbours) {
         chapterNeighbours.value = around
-        warmNeighbour(around.next, mayTranslate = true)
+        warmNeighbour(around.next, translates = true)
         // Only the window scrolls backwards into a chapter, and the forward warm above already serves
         // the next-chapter button, so this one is the only warm the setting decides. It pays for an engine
         // only when that costs nothing; the previous button translates it when pressed.
@@ -1738,8 +1748,9 @@ class NovelReaderViewModel(
      * a window the reader can scroll up into has to already hold what is above. One already cached
      * needs nothing, and whoever asked publishes the window it is in.
      */
-    private fun warmNeighbour(chapterId: Long?, mayTranslate: Boolean) {
+    private fun warmNeighbour(chapterId: Long?, translates: Boolean) {
         val id = chapterId ?: return
+        val mayTranslate = translates && askedChapters.mayTranslate(id, chapterTranslation.paid)
         // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
         val held = htmlCache[id]
         if (held != null && !(mayTranslate && held.translation.isReplaceable)) return
@@ -1854,7 +1865,7 @@ class NovelReaderViewModel(
         if (!windowedReading()) return
         // The first is the next chapter, which its own warm translates; the rest pay only when that costs nothing
         forwardReach(chapterNeighbours.value.next).forEachIndexed { i, id ->
-            warmNeighbour(id, mayTranslate = i == 0 || chapterTranslation.readAheadIsFree)
+            warmNeighbour(id, translates = i == 0 || chapterTranslation.readAheadIsFree)
         }
     }
 

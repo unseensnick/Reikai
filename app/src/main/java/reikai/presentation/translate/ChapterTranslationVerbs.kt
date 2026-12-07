@@ -9,23 +9,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import reikai.novel.translate.TranslationActions
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
 /**
  * A details page's Translate, Translate again and Delete translation for the chapters a user picked, for manga and
- * novels alike: a billing engine asks before queuing more than [TranslationActions.ASK_ABOVE], a delete always asks,
- * and each ends in a snackbar. The work runs on [appScope], so leaving the page cannot cut it short.
+ * novels alike: an engine that charges per use asks before queuing any, a delete always asks, and each ends in a
+ * snackbar. The work runs on [appScope], so leaving the page cannot cut it short.
  */
 class ChapterTranslationVerbs<C>(
-    private val actions: TranslationActions,
     private val scope: CoroutineScope,
     private val appScope: CoroutineScope,
     private val snackbar: SnackbarHostState,
     private val context: Context,
     private val clearSelection: () -> Unit,
+    /** The engine that would charge for these chapters, null when none does. */
+    private val billing: () -> String?,
     /** Queues the chapters, deleting their translations first when again; how many were added. */
     private val queue: suspend (chapters: List<C>, again: Boolean) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
@@ -45,9 +45,10 @@ class ChapterTranslationVerbs<C>(
         when {
             chapters.isEmpty() ->
                 scope.launch { snackbar.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue)) }
-            actions.asksFirst(chapters.size) ->
-                asking.value = Ask.Translate(chapters, again, actions.billingEngine.orEmpty())
-            else -> queueNow(chapters, again)
+            else -> when (val engine = billing()) {
+                null -> queueNow(chapters, again)
+                else -> asking.value = Ask.Translate(chapters, again, engine)
+            }
         }
     }
 

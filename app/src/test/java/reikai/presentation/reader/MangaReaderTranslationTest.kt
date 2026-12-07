@@ -110,6 +110,50 @@ class MangaReaderTranslationTest {
     }
 
     @Test
+    fun `an engine that charges draws only kept pages until Translate, then reads the rest`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val paid = run.copy(paid = true)
+        val translator = translator(mapOf(0 to byteArrayOf(5))).apply {
+            coEvery { plan(any(), any()) } returns paid
+            coEvery { stored(paid, any(), any()) } answers { if (secondArg<Int>() == 0) byteArrayOf(5) else null }
+            coEvery { translate(paid, any(), any(), any()) } coAnswers {
+                secondArg<List<Pair<Int, suspend () -> ByteArray>>>().forEach { (index, _) ->
+                    arg<suspend (Int, ByteArray) -> Unit>(3)(index, byteArrayOf(9))
+                }
+            }
+        }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+        val chapter = chapter(pages = 2)
+
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+        val before = translation.statusOf(7).first() to chapter.pages!!.map { translation.image(it) != null }
+        translation.ask(7)
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+
+        before shouldBe (TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED) to listOf(true, false))
+        chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
+        scope.cancel()
+    }
+
+    @Test
+    fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val paid = run.copy(paid = true)
+        val translator = translator(emptyMap()).apply { coEvery { plan(any(), any()) } returns paid }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+        // Online pages load only as the reader nears them, so this one is still queued
+        val chapter = chapter(pages = 1).apply { pages!!.single().status = Page.State.Queue }
+
+        translation.follow(Manga.create(), listOf(chapter))
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        scope.cancel()
+    }
+
+    @Test
     fun `a batch the engine fails shows the chapter failed, with its reason, and no longer counted`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         val translator = translator(emptyMap()).apply {

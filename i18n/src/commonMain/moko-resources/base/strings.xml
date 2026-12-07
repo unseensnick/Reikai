@@ -2389,6 +2389,7 @@
     <string name="export_epub_text_both">Both</string>
     <string name="pref_translate_titles">Translate titles</string>
     <string name="pref_translate_titles_summary">Titles in browse, in your language</string>
+    <string name="translation_free_engines_only">Off while the engine charges per use</string>
     <string name="pref_translate_downloads">Translate downloaded chapters</string>
     <string name="action_translate_details">Translate details</string>
     <string name="translation_failed_details">Couldn\'t translate this page</string>

@@ -14,14 +14,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
@@ -30,6 +31,7 @@ import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 /** A page by its chapter and its place in it. */
@@ -48,6 +50,10 @@ class MangaReaderTranslation(
 ) {
 
     private val plans = MutableStateFlow<Map<Long, MangaPageTranslator.Plan>>(emptyMap())
+    private val asked = AskedChapters()
+
+    // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
+    private val unasked = MutableStateFlow<Set<Long>>(emptySet())
     private val images = ConcurrentHashMap<PageId, ByteArray>()
     private val waiting = Channel<Waiting>(Channel.UNLIMITED)
     private val watching = HashMap<Long, Job>()
@@ -94,6 +100,7 @@ class MangaReaderTranslation(
         while (waiting.tryReceive().isSuccess) Unit
         plans.value = emptyMap()
         progress.value = emptyMap()
+        unasked.value = emptySet()
         val shown = images.keys.toList()
         images.clear()
         shown.forEach { arrived.tryEmit(it) }
@@ -108,13 +115,29 @@ class MangaReaderTranslation(
     }
 
     /** What [chapterId] shows as: translated, or why it is not. */
-    fun statusOf(chapterId: Long): Flow<TranslationStatus> = plans.map { all ->
+    fun statusOf(chapterId: Long): Flow<TranslationStatus> = combine(plans, unasked) { all, waiting ->
         when (val plan = all[chapterId]) {
-            is MangaPageTranslator.Plan.Run -> TranslationStatus.Translated(plan.engine, plan.from, plan.to)
+            is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
+                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+            } else {
+                TranslationStatus.Translated(plan.engine, plan.from, plan.to)
+            }
             is MangaPageTranslator.Plan.Skip -> plan.status
             null -> TranslationStatus.Off
         }
     }.distinctUntilChanged()
+
+    /**
+     * [chapterId] translated on a tap, though its engine charges: planned and read again by the next [follow], and
+     * every other chapter left as it was.
+     */
+    fun ask(chapterId: Long) {
+        asked.ask(chapterId)
+        unasked.update { it - chapterId }
+        watching.remove(chapterId)?.cancel()
+        plans.update { it - chapterId }
+        progress.update { it - chapterId }
+    }
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
         val id = chapter.chapter.id
@@ -124,6 +147,7 @@ class MangaReaderTranslation(
         plans.update { it + (id to plan) }
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
+        if (!asked.mayTranslate(id, plan.paid)) return keptOnly(id, plan, pages)
         progress.update { it + (id to TranslationProgress(0, pages.size)) }
         if (worker?.isActive != true) worker = scope.launch { work() }
         coroutineScope {
@@ -139,6 +163,24 @@ class MangaReaderTranslation(
                 }
             }
         }
+    }
+
+    // The pages already kept, drawn translated; the chapter waits for Translate unless every page turns out kept, as
+    // pages online load only as the reader nears them
+    private suspend fun keptOnly(id: Long, plan: MangaPageTranslator.Plan.Run, pages: List<ReaderPage>) {
+        unasked.update { it + id }
+        val missing = AtomicInteger()
+        coroutineScope {
+            for (page in pages) {
+                launch {
+                    page.statusFlow.first { it == Page.State.Ready }
+                    val read = page.stream ?: return@launch
+                    val kept = withContext(io) { translator.stored(plan, page.index, read().use { it.readBytes() }) }
+                    if (kept == null) missing.incrementAndGet() else done(id, page.index, kept)
+                }
+            }
+        }
+        if (missing.get() == 0) unasked.update { it - id }
     }
 
     // A few pages at a time, so each model is loaded once for them all

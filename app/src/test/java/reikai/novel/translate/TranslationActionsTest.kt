@@ -40,6 +40,7 @@ class TranslationActionsTest {
     }
     private val setFlags = mockk<SetNovelViewerFlags>(relaxed = true)
     private var engine: TranslationEngine? = null
+    private var backup: TranslationEngine? = null
     private val groupChapters = mockk<GetNextNovelChapter>()
 
     private fun actions() = TranslationActions(
@@ -58,6 +59,8 @@ class TranslationActionsTest {
         },
         engines = object : EngineSelection {
             override fun selected() = engine
+
+            override fun backup() = backup
         },
         groupChapters = groupChapters,
         mangas = mockk {
@@ -84,15 +87,24 @@ class TranslationActionsTest {
         dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "", scanlator = null,
     )
 
-    @ParameterizedTest(name = "bills {0}, {1} chapters: asks {2}")
-    @CsvSource("true, 51, true", "true, 50, false", "false, 500, false")
-    fun `only an engine that bills asks first, and only past the limit`(bills: Boolean, count: Int, asks: Boolean) {
+    // A failure falls through to the backup with no tap, so a backup that charges makes Translate ask too
+    @ParameterizedTest(name = "picked charges {0}, backup charges {1}: asks naming {2}")
+    @CsvSource(nullValues = ["null"], value = ["false, false, null", "true, false, Picked", "false, true, Backup"])
+    fun `Translate names the engine that would charge, the picked one or its backup`(
+        picked: Boolean,
+        backedUp: Boolean,
+        named: String?,
+    ) {
         engine = mockk {
-            every { chargesPerUse } returns bills
-            every { name } returns "Engine"
+            every { chargesPerUse } returns picked
+            every { name } returns "Picked"
+        }
+        backup = mockk {
+            every { chargesPerUse } returns backedUp
+            every { name } returns "Backup"
         }
 
-        actions().asksFirst(count) shouldBe asks
+        actions().billingEngine shouldBe named
     }
 
     @Test
@@ -111,7 +123,7 @@ class TranslationActionsTest {
 
         coVerifyOrder {
             service.forget(picked)
-            queue.enqueue(EntryId.Novel(2), listOf(10L to 10L))
+            queue.enqueue(EntryId.Novel(2), listOf(10L to 10L), asked = true)
         }
     }
 
@@ -142,8 +154,8 @@ class TranslationActionsTest {
 
             coVerify(exactly = 1) { setMangaFlags.awaitSetTranslation(any(), true) }
             coVerify { setMangaFlags.awaitSetTranslation(1, true) }
-            coVerify { queue.enqueue(EntryId.Manga(1), listOf(10L to 10L)) }
-            coVerify { queue.enqueue(EntryId.Manga(2), listOf(20L to 20L)) }
+            coVerify { queue.enqueue(EntryId.Manga(1), listOf(10L to 10L), asked = true) }
+            coVerify { queue.enqueue(EntryId.Manga(2), listOf(20L to 20L), asked = true) }
         }
 
     @Test
@@ -154,7 +166,7 @@ class TranslationActionsTest {
 
         coVerifyOrder {
             service.forgetTranslated(listOf(translatedChapter(mangaOn, picked)))
-            queue.enqueue(EntryId.Manga(2), listOf(10L to 10L))
+            queue.enqueue(EntryId.Manga(2), listOf(10L to 10L), asked = true)
         }
     }
 }

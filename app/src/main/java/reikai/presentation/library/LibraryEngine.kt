@@ -768,8 +768,8 @@ class LibraryEngine(
         val entries = selection.value
         val translations = providersFor(contentType).owning(entries).mapNotNull { it.translation }
         if (translations.isEmpty()) return
-        // One engine translates every type, so the first one's answer is all of theirs
-        val billingEngine = translations.first().billingEngine
+        // Any type's engine that charges is named, so a mixed selection never hides what it would spend
+        val billingEngine = translations.firstNotNullOfOrNull { it.billingEngine }
         // Off Main: counting reads every selected series' chapters and what is on the device
         viewModelScope.launchIO {
             val counts = translations.map { it.counts(entries) }

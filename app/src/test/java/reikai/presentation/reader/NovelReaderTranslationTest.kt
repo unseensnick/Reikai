@@ -36,6 +36,7 @@ class NovelReaderTranslationTest {
     private class Scripted(
         override val readAheadIsFree: Boolean = false,
         override val bilingual: Boolean = false,
+        override val paid: Boolean = false,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
         override val isOn = true
@@ -92,6 +93,27 @@ class NovelReaderTranslationTest {
 
         (translation.asked(chapter.id).size to model.chapter.value?.html?.contains("EN")) shouldBe (2 to true)
     }
+
+    @Test
+    fun `an engine that charges translates only the chapter Translate is tapped on, never on open or ahead`() =
+        readerTest { harness ->
+            val translation = Scripted(paid = true) { _, mayTranslate, _ -> if (mayTranslate) translated else notAsked }
+            harness.translation = translation
+            val source = harness.source("src")
+            val novel = harness.novel(source)
+            val chapter = harness.chapter(novel, 1.0)
+            val next = harness.chapter(novel, 2.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+            val opened = model.chapter.value?.translation
+
+            model.retryTranslation()
+            advanceUntilIdle()
+
+            opened shouldBe notAsked
+            translation.asked(chapter.id).last() shouldBe true
+            translation.asked(next.id).none { it } shouldBe true
+        }
 
     /** A seamless crossing moves the reader into a chapter without opening it, so Retry must not reopen the first. */
     @Test

@@ -35,6 +35,7 @@ import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
@@ -140,6 +141,16 @@ data object SettingsTranslationScreen : SearchableSettings {
         val manga = showsContent(ContentType.MANGA)
         val mangaPagesOn by prefs.translateMangaPages().collectAsState()
         val pageReader by prefs.pageReader().collectAsState()
+        // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter
+        // Read off the main thread as any translation setting changes, since the page reader's engine may be built
+        val charges by produceState(false to false, prefs) {
+            prefs.changes().onStart { emit(Unit) }.collect {
+                value = withIOContext { (engines.billingEngine() != null) to engines.mangaPagesCharge() }
+            }
+        }
+        val freeOnly = stringResource(MR.strings.translation_free_engines_only)
+        val titlesNote = freeOnly.takeIf { charges.first }
+        val downloadsNote = freeOnly.takeIf { charges.first || (manga && mangaPagesOn && charges.second) }
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
@@ -202,12 +213,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.translateTitles(),
                         title = stringResource(MR.strings.pref_translate_titles),
-                        subtitle = stringResource(MR.strings.pref_translate_titles_summary),
+                        subtitle = titlesNote ?: stringResource(MR.strings.pref_translate_titles_summary),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.translateDownloads(),
                         title = stringResource(MR.strings.pref_translate_downloads),
-                        subtitle = stringResource(MR.strings.pref_translate_downloads_summary),
+                        subtitle = downloadsNote ?: stringResource(MR.strings.pref_translate_downloads_summary),
                     ),
                 ),
             ),

@@ -42,8 +42,11 @@ class TitleTranslator(
     /** Whether an engine is set up, so a details page's title and description can be translated on request. */
     val hasEngine: Boolean get() = engines.inUse() != null
 
-    /** Whether browse titles are translated: the setting on and an engine set up. */
-    val enabled: Boolean get() = preferences.translateTitles().get() && hasEngine
+    /**
+     * Whether browse titles are translated: the setting on and an engine set up that charges nothing, since browsing
+     * is never a tap asking to spend.
+     */
+    val enabled: Boolean get() = preferences.translateTitles().get() && engines.inUse()?.chargesPerUse == false
 
     /** Emits as the engine or the target language changes, when every title shown is stale. */
     val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }

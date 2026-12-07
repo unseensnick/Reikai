@@ -119,6 +119,7 @@ class MangaPageTranslatorTest {
         val preferences = TranslationPreferences(EmittingPreferenceStore())
         if (reader != "phone") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
         val engines = mockk<TranslationEngines> {
+            every { mangaPagesCharge() } returns false
             every { pageReader() } returns when (reader) {
                 "engine" -> vision
                 "local" -> local

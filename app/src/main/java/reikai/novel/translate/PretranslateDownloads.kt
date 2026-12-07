@@ -28,7 +28,8 @@ class PretranslateDownloads(
 ) : NovelChapterSaved {
 
     override suspend fun saved(novelId: Long, chapterId: Long, sourceOrder: Long) {
-        if (!preferences.translateDownloads().get()) return
+        // An engine that charges per use spends only on a tap, never on a download
+        if (!preferences.translateDownloads().get() || service.paid) return
         // The download goes on to its next chapter while this one is looked up and queued
         scope.launch {
             val novel = novels.getById(novelId) ?: return@launch

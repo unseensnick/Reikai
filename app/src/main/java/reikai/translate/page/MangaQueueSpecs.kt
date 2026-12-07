@@ -13,6 +13,7 @@ import reikai.novel.translate.QueuePlan
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationTask
+import reikai.novel.translate.engine.TranslationEngines
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -29,9 +30,12 @@ class MangaQueueSpecs(
     private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
     private val translator: MangaPageTranslator,
+    private val engines: TranslationEngines,
 ) {
 
     suspend fun planFor(task: TranslationTask): QueuePlan {
+        // Held while an engine charges for a chapter nobody asked for, so a free engine again resumes it
+        if (!task.asked && engines.mangaPagesCharge()) return QueuePlan.Wait
         val chapter = chapters.getChapterById(task.chapterId) ?: return QueuePlan.Done
         val manga = mangas.getMangaById(chapter.mangaId)
         return when (val plan = translator.plan(manga, chapter)) {

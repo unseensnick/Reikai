@@ -1814,12 +1814,12 @@ class MangaViewModel(
 
     /** Translate, Translate again and Delete translation for picked chapters; a merged series shares the switch. */
     val translationVerbs = ChapterTranslationVerbs<Chapter>(
-        translationActions,
         viewModelScope,
         appScope,
         snackbarHostState,
         context,
         { toggleAllSelection(false) },
+        billing = { translationActions.mangaBillingEngine },
         queue = { chapters, again ->
             val members = mergeGroup.relatedIds.asList()
             if (again) {

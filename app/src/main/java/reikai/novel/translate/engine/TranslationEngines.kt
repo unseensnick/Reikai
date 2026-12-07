@@ -29,6 +29,24 @@ interface EngineSelection {
 
     /** Emits when an engine's model lands, so a chapter shown as its original meanwhile is translated. */
     val modelsReady: Flow<Unit> get() = emptyFlow()
+
+    /**
+     * The engine that reads manga pages, always one that [ReadsImages]; null for the phone's own models, and for an
+     * engine picked but not set up, which the caller tells apart by the page reader setting.
+     */
+    fun pageReader(): TranslationEngine? = null
+
+    /**
+     * The engine that would charge for translating text, null when none would: the picked one, or its backup, which a
+     * failure falls through to with no tap, so either charging makes text ask first.
+     */
+    fun billingEngine(): TranslationEngine? = listOfNotNull(selected(), backup()).firstOrNull { it.chargesPerUse }
+
+    /** The engine that would charge for manga pages: the page reader, else what [billingEngine] gives. */
+    fun mangaBillingEngine(): TranslationEngine? = pageReader()?.takeIf { it.chargesPerUse } ?: billingEngine()
+
+    /** Whether translating manga pages may charge, so a page that could cost is always asked for first. */
+    fun mangaPagesCharge(): Boolean = mangaBillingEngine() != null
 }
 
 /** Every translation engine, on one HTTP layer, and the one the settings picked. */
@@ -81,11 +99,7 @@ class TranslationEngines(
         )
     }
 
-    /**
-     * The engine that reads manga pages, always one that [ReadsImages]; null for the phone's own models, and for an
-     * engine picked but not set up, which the caller tells apart by [TranslationPreferences.pageReader].
-     */
-    fun pageReader(): TranslationEngine? = when (val picked = preferences.pageReader().get()) {
+    override fun pageReader(): TranslationEngine? = when (val picked = preferences.pageReader().get()) {
         TranslationPreferences.PAGE_READER_PHONE -> null
         TranslationPreferences.PAGE_READER_SAME -> selected()
         else -> pageReaders[picked]?.takeIf { it.isConfigured() }

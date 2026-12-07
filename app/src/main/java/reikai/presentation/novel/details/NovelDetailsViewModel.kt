@@ -1804,12 +1804,12 @@ class NovelDetailsViewModel(
 
     /** Translate, Translate again and Delete translation for picked chapters; a merged series shares the switch. */
     val translationVerbs = ChapterTranslationVerbs<NovelChapter>(
-        translationActions,
         viewModelScope,
         appScope,
         snackbarHostState,
         context,
         ::clearSelection,
+        billing = { translationActions.billingEngine },
         queue = { chapters, again ->
             val members = mergeGroup.relatedIds.asList()
             if (again) {

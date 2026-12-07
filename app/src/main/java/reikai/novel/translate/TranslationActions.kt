@@ -50,10 +50,10 @@ class TranslationActions(
     private val mangaDownloads: DownloadManager,
 ) {
     /** The engine picked now when it bills for what it translates, which the actions warn about; null otherwise. */
-    val billingEngine: String? get() = engines.selected()?.takeIf { it.chargesPerUse }?.name
+    val billingEngine: String? get() = engines.billingEngine()?.name
 
-    /** Whether queuing [count] chapters is asked about first: a billing engine and more than [ASK_ABOVE]. */
-    fun asksFirst(count: Int): Boolean = billingEngine != null && count > ASK_ABOVE
+    /** The engine that charges for manga pages, the page reader's before the text engine's; null when none does. */
+    val mangaBillingEngine: String? get() = engines.mangaBillingEngine()?.name
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean get() = service.isOn
@@ -93,7 +93,7 @@ class TranslationActions(
             .filter { !service.translates(it.viewerFlags) }
             .forEach { setFlags.awaitSetTranslation(it.id, true) }
         return picked.groupBy { it.novelId }.entries.sumOf { (novelId, own) ->
-            queue.enqueue(EntryId.Novel(novelId), own.map { it.id to it.sourceOrder })
+            queue.enqueue(EntryId.Novel(novelId), own.map { it.id to it.sourceOrder }, asked = true)
         }
     }
 
@@ -120,7 +120,7 @@ class TranslationActions(
             .filter { !TranslationSwitch.translates(it.viewerFlags, default) }
             .forEach { setMangaFlags.awaitSetTranslation(it.id, true) }
         return picked.groupBy { it.mangaId }.entries.sumOf { (mangaId, own) ->
-            queue.enqueue(EntryId.Manga(mangaId), own.map { it.id to it.sourceOrder })
+            queue.enqueue(EntryId.Manga(mangaId), own.map { it.id to it.sourceOrder }, asked = true)
         }
     }
 
@@ -164,9 +164,4 @@ class TranslationActions(
     /** Deletes every translation [novelIds]' chapters have. */
     suspend fun deleteAll(novelIds: Collection<Long>): Boolean =
         delete(chapters.getByNovelIds(novelIds.toList()).values.flatten())
-
-    companion object {
-        /** Past this many chapters, a billing engine asks before it starts. */
-        const val ASK_ABOVE = 50
-    }
 }

@@ -71,6 +71,7 @@ class NovelLibraryAdapter(
         appScope,
         members = { model.state.value.memberIdsFor(it) },
         offered = { translationActions.isOn },
+        billing = { translationActions.billingEngine },
         chapters = { ids -> translationActions.chaptersOf(ids).let { it.downloaded to it.notDownloaded } },
         queue = translationActions::translate,
         deleteAll = translationActions::deleteAll,

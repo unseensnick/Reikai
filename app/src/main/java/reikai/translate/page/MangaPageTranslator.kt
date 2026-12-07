@@ -15,6 +15,7 @@ import reikai.domain.source.SourceKey
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
+import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TitleTranslator
@@ -75,6 +76,8 @@ class MangaPageTranslator(
             val reader: TranslationEngine? = null,
             /** Whether [reader] is led by the phone's detector and only transcribes, for the text engine to translate. */
             val led: Boolean = false,
+            /** Whether reading the pages may charge, when only a chapter asked for is read ([AskedChapters]). */
+            val paid: Boolean = false,
         ) : Plan
     }
 
@@ -127,7 +130,7 @@ class MangaPageTranslator(
         }
         val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
-        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led)
+        return Plan.Run(translated, engineFrom, to, name, font, decision, reader, led, engines.mangaPagesCharge())
     }
 
     /** Whether the page models are all on the device. */

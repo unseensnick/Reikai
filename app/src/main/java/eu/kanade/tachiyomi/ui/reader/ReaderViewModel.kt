@@ -242,6 +242,8 @@ class ReaderViewModel(
 
     fun setPageTranslation(on: Boolean?) {
         val manga = manga ?: return
+        // Translate is a tap on this chapter, so an engine that charges reads it without asking again
+        if (on == true) state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
         appScope.launchIO {
             viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
             val updated = withSeriesViewerFlags(getManga.await(manga.id))
@@ -254,9 +256,9 @@ class ReaderViewModel(
         }
     }
 
-    /** Plans the chapters on hand again, after a failure or a stop. */
+    /** The chapter on screen translated again on a tap: after a failure, or one an engine that charges waits on. */
     fun retryPageTranslation() {
-        pageTranslation.reset()
+        state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
         followPages(state.value)
     }
 

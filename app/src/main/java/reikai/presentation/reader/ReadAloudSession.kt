@@ -468,7 +468,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await())
+                    textLoader.load(row, ownMode.await(), mayTranslate = !chapterTranslation.paid)
                 }.also { prefetched = next }
             }
         }
@@ -483,7 +483,8 @@ class ReadAloudSession(
                 val text = runCatchingCancellable { fetched.await() }.getOrNull()
                 if (text != null && prefetched == chapterId) return text
             }
-            return textLoader.load(row, ownMode.await())
+            // A chapter's stored translation is read; an engine that charges translates nothing not asked for
+            return textLoader.load(row, ownMode.await(), mayTranslate = !chapterTranslation.paid)
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */
