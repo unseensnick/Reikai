@@ -17,6 +17,12 @@ object ShapeOps {
      */
     fun distance(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
         require(maskSize == 3 || maskSize == 5) { "mask size $maskSize" }
+        // One unset pixel round the set ones: no path to a further one is shorter than through it
+        val local = Local.of(mask, width, height, 1) ?: return FloatArray(mask.size)
+        return local.paste(distanceWhole(local.crop(mask), local.win.width, local.win.height, maskSize))
+    }
+
+    private fun distanceWhole(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
         val border = maskSize / 2
         val (a, b, c) = if (maskSize ==
             3
@@ -63,11 +69,35 @@ object ShapeOps {
     }
 
     /** [mask] shrunk by a [k] square, the page's edge counting as set, as OpenCV's `erode` takes it. */
-    fun erode(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray =
-        complement(MaskOps.dilate(complement(mask), width, height, k))
+    fun erode(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
+        val local = Local.of(mask, width, height, k) ?: return BooleanArray(mask.size)
+        return local.paste(
+            complement(MaskOps.dilate(complement(local.crop(mask)), local.win.width, local.win.height, k)),
+        )
+    }
 
-    /** [mask] grown by OpenCV's [k] by [k] `MORPH_ELLIPSE`, one horizontal run per row of the ellipse. */
+    /**
+     * [mask] grown by OpenCV's [k] by [k] `MORPH_ELLIPSE`, worked only round its set pixels: nothing reaches further
+     * than half the kernel from them.
+     */
     fun dilateEllipse(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
+        val local = Local.of(mask, width, height, k / 2) ?: return BooleanArray(mask.size)
+        return local.paste(dilateWhole(local.crop(mask), local.win.width, local.win.height, k))
+    }
+
+    /**
+     * [mask] closed by OpenCV's [k] ellipse: grown, then shrunk with the page's edge counting as set. Worked round its
+     * set pixels, two half kernels out, so the shrink never reaches a cut edge that is not the page's.
+     */
+    fun closeEllipse(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
+        val local = Local.of(mask, width, height, 2 * (k / 2)) ?: return BooleanArray(mask.size)
+        val w = local.win.width
+        val h = local.win.height
+        return local.paste(complement(dilateWhole(complement(dilateWhole(local.crop(mask), w, h, k)), w, h, k)))
+    }
+
+    /** One horizontal run per row of the ellipse, over the whole of [mask]. */
+    private fun dilateWhole(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
         val out = BooleanArray(mask.size)
         val r = k / 2
         val runs = HashMap<Pair<Int, Int>, BooleanArray>()
@@ -87,12 +117,14 @@ object ShapeOps {
         return out
     }
 
-    /** [mask] closed by OpenCV's [k] ellipse: grown, then shrunk with the page's edge counting as set. */
-    fun closeEllipse(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray =
-        complement(dilateEllipse(complement(dilateEllipse(mask, width, height, k)), width, height, k))
-
     /** [mask] with every hole filled: what no 4-connected path of unset pixels joins to the page's edge. */
     fun fillHoles(mask: BooleanArray, width: Int, height: Int): BooleanArray {
+        // One unset pixel round the set ones: everything past it is joined to the page's edge already
+        val local = Local.of(mask, width, height, 1) ?: return BooleanArray(mask.size)
+        return local.paste(fillWhole(local.crop(mask), local.win.width, local.win.height))
+    }
+
+    private fun fillWhole(mask: BooleanArray, width: Int, height: Int): BooleanArray {
         val outside = BooleanArray(mask.size)
         val stack = IntArray(mask.size)
         var size = 0

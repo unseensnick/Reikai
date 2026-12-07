@@ -58,16 +58,13 @@ class PageFill(private val inpainter: Inpainter) {
         fun bubblePaper() {
             val inner = ShapeOps.erode(bubbles, width, height, 5)
             val nearHole = MaskOps.dilate(hole, width, height, 5)
-            val region = boxOf(BooleanArray(width * height) { inner[it] && hole[it] }) ?: return
-            blendInto(region, PAPER_SIGMA, PAPER_REACH, {
-                if (inner[it] &&
-                    !nearHole[it]
-                ) {
-                    1f
-                } else {
-                    0f
+            val candidates = BooleanArray(width * height) { inner[it] && hole[it] }
+            // Bubble by bubble: one box round them all would blur the whole page between them
+            for (part in MaskOps.components(candidates, width, height, eight = true).parts) {
+                blendInto(part.box, PAPER_SIGMA, PAPER_REACH, { if (inner[it] && !nearHole[it]) 1f else 0f }) {
+                    inner[it] && hole[it]
                 }
-            }) { inner[it] && hole[it] }
+            }
         }
 
         /**
@@ -236,23 +233,6 @@ class PageFill(private val inpainter: Inpainter) {
                     box.bottom + by,
                 ),
             )
-
-        private fun boxOf(mask: BooleanArray): Box? {
-            var left = width
-            var top = height
-            var right = -1
-            var bottom = -1
-            for (p in mask.indices) {
-                if (!mask[p]) continue
-                val x = p % width
-                val y = p / width
-                left = minOf(left, x)
-                right = maxOf(right, x)
-                top = minOf(top, y)
-                bottom = maxOf(bottom, y)
-            }
-            return if (right < 0) null else Box(left, top, right + 1, bottom + 1)
-        }
     }
 
     private class Group(var left: Int, var top: Int, var right: Int, var bottom: Int, val labels: MutableSet<Int>)

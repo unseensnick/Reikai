@@ -287,7 +287,7 @@ class PageErase(
             inner[0] = 0
             if (inner.max() > 0) {
                 val best = inner.indices.first { inner[it] == inner.max() }
-                blank = BooleanArray(size) { parts.labels[it] == best }
+                blank = parts.maskOf(best)
             }
         }
         val dist = ShapeOps.distance(blank, width, height, 5)
@@ -342,14 +342,14 @@ class PageErase(
         val reach = MaskOps.components(BooleanArray(size) { m[it] && !walls[it] }, width, height, eight = false)
         val k = reach.labels[point.y * width + point.x]
         if (k == 0) return BooleanArray(size)
-        var part = BooleanArray(size) { reach.labels[it] == k }
+        var part = reach.maskOf(k)
         // A gap where an outline meets a panel border lets the paper run out into the panel: a path a few pixels wide
         // is a leak, cut when that drops a large share and the cut shape still holds the region's own text
         val body = BooleanArray(size) { part[it] || (area[it] && m[it]) }
         val eroded = MaskOps.components(ShapeOps.erode(body, width, height, 7), width, height, eight = false)
         val at = eroded.labels[point.y * width + point.x]
         if (eroded.parts.size > 1 && at != 0) {
-            val core = MaskOps.dilate(BooleanArray(size) { eroded.labels[it] == at }, width, height, 7)
+            val core = MaskOps.dilate(eroded.maskOf(at), width, height, 7)
             val cut = BooleanArray(size) { core[it] && part[it] }
             val filled = filledWithin(cut, m)
             val ownCount = ownText.count { it }
@@ -550,7 +550,7 @@ class PageErase(
         for (i in 1..lines.parts.size) {
             if (inside[i] <= 0.5 * pixels(i)) continue
             val k = maxOf(5, (minOf(line(i).width, line(i).height) * 1.5).toInt())
-            MaskOps.dilate(BooleanArray(size) { lines.labels[it] == i }, width, height, k).forEachIndexed { p, v ->
+            MaskOps.dilate(lines.maskOf(i), width, height, k).forEachIndexed { p, v ->
                 if (v) m[p] = true
             }
         }
@@ -563,15 +563,15 @@ class PageErase(
             touching[it] && standsOut[it]
         }.map { marks.labels[it] }.distinct().sorted()
         for (i in candidates) {
-            if (i == 0 || (0 until size).any { marks.labels[it] == i && area[it] && !m[it] }) continue
-            val out = (0 until size).filter { marks.labels[it] == i && !m[it] }
+            if (i == 0 || marks.pixelsOf(i).any { area[it] && !m[it] }) continue
+            val out = marks.pixelsOf(i).filter { !m[it] }
             if (out.isEmpty() || out.size >= 0.05 * bounds.area) continue
             val ox = out.map { it % width }
             val oy = out.map { it / width }
             if (ox.min() >= bounds.left - 40 && oy.min() >= bounds.top - 40 && ox.max() <= bounds.right + 40 &&
                 oy.max() <= bounds.bottom + 40
             ) {
-                MaskOps.dilate(BooleanArray(size) { marks.labels[it] == i }, width, height, 7)
+                MaskOps.dilate(marks.maskOf(i), width, height, 7)
                     .forEachIndexed { p, v -> if (v) m[p] = true }
             }
         }
@@ -632,7 +632,7 @@ class PageErase(
         for (j in ring) {
             val part = paper.parts[j - 1]
             if (part.pixels <= 3000 || part.pixels >= QUARTER * size) continue
-            val mine = BooleanArray(size) { paper.labels[it] == j }
+            val mine = paper.maskOf(j)
             val dist = ShapeOps.distance(mine, width, height, 5)
             val far = dist.indices.maxBy { dist[it] }
             val shape = sam.cut(
@@ -689,9 +689,9 @@ class PageErase(
             val found = (0 until size).filter { near[it] && core[it] }.map { lines.labels[it] }.distinct().sorted()
             for (i in found) {
                 if (i == 0) continue
-                if ((0 until size).count { lines.labels[it] == i && near[it] && !erase[it] } <= 20) continue
+                if (lines.pixelsOf(i).count { near[it] && !erase[it] } <= 20) continue
                 val k = maxOf(5, (minOf(line(i).width, line(i).height) * 0.35).toInt() or 1)
-                val grown = MaskOps.dilate(BooleanArray(size) { lines.labels[it] == i }, width, height, k)
+                val grown = MaskOps.dilate(lines.maskOf(i), width, height, k)
                 for (p in 0 until size) {
                     if (grown[p] && near[p] && !keepOut[p] && (standsOut[p] || lines.labels[p] == i)) erase[p] = true
                 }

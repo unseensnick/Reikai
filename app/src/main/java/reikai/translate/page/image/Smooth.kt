@@ -18,6 +18,8 @@ object Smooth {
         val across = FloatArray((region.height + 2 * r) * rw)
         for (i in 0 until region.height + 2 * r) {
             val row = reflect(region.top - r + i, height) * width
+            // A row with nothing in reach sums to exactly zero, as the across array already holds
+            if (!anyInReach(plane, row, region, r, width)) continue
             for (x in 0 until rw) {
                 var s = 0f
                 for (j in kernel.indices) s += kernel[j] * plane[row + reflect(region.left + x - r + j, width)]
@@ -34,6 +36,11 @@ object Smooth {
             }
         }
         return out
+    }
+
+    private fun anyInReach(plane: FloatArray, row: Int, region: Box, r: Int, width: Int): Boolean {
+        if (region.left - r < 0 || region.right + r > width) return (0 until width).any { plane[row + it] != 0f }
+        return (region.left - r until region.right + r).any { plane[row + it] != 0f }
     }
 
     /** OpenCV's kernel for a float image: size from [sigma] (four of it each way), weights summed in doubles. */

@@ -26,13 +26,41 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 data class Component(val box: Box, val pixels: Int)
 
 /** A mask's connected parts, each pixel labelled with its part's number from 1, 0 for none. */
-class Components(val labels: IntArray, val parts: List<Component>)
+class Components(val labels: IntArray, val parts: List<Component>) {
+
+    // Each part's pixels in page order, found in one pass, so a rule about one part reads only that part
+    private val pixels: Array<IntArray> by lazy {
+        val lists = Array(parts.size) { IntArray(parts[it].pixels) }
+        val filled = IntArray(parts.size)
+        for (p in labels.indices) {
+            val label = labels[p]
+            if (label != 0) lists[label - 1][filled[label - 1]++] = p
+        }
+        lists
+    }
+
+    /** The page indices of [label]'s pixels in page order; none for 0 or a label past the parts. */
+    fun pixelsOf(label: Int): IntArray = if (label in 1..parts.size) pixels[label - 1] else IntArray(0)
+
+    /** [label]'s pixels as a mask over the whole page. */
+    fun maskOf(label: Int): BooleanArray = BooleanArray(labels.size).also { mask ->
+        pixelsOf(label).forEach {
+            mask[it] =
+                true
+        }
+    }
+}
 
 /** Pixel operations over masks as `BooleanArray`s of a raster's size, row by row. */
 object MaskOps {
 
     /** [mask] grown by a [kw] by [kh] rectangle, centred as OpenCV centres an even kernel. */
     fun dilate(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int = kw): BooleanArray {
+        val local = Local.of(mask, width, height, maxOf(kw, kh)) ?: return BooleanArray(mask.size)
+        return local.paste(dilateWhole(local.crop(mask), local.win.width, local.win.height, kw, kh))
+    }
+
+    private fun dilateWhole(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int): BooleanArray {
         val across = BooleanArray(mask.size)
         val left = kw / 2
         for (y in 0 until height) {
@@ -62,6 +90,20 @@ object MaskOps {
 
     /** The connected parts of [mask], joined through edges alone or through corners too ([eight]). */
     fun components(mask: BooleanArray, width: Int, height: Int, eight: Boolean): Components {
+        // Numbered in the order of their first pixel, which the box's own row-by-row order keeps
+        val local = Local.of(mask, width, height, 0) ?: return Components(IntArray(mask.size), emptyList())
+        val found = componentsWhole(local.crop(mask), local.win.width, local.win.height, eight)
+        val win = local.win
+        return Components(
+            local.paste(found.labels),
+            found.parts.map {
+                val b = it.box
+                Component(Box(b.left + win.left, b.top + win.top, b.right + win.left, b.bottom + win.top), it.pixels)
+            },
+        )
+    }
+
+    private fun componentsWhole(mask: BooleanArray, width: Int, height: Int, eight: Boolean): Components {
         val labels = IntArray(mask.size)
         val parts = mutableListOf<Component>()
         val stack = IntArray(mask.size)
