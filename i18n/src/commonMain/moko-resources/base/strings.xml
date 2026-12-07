@@ -2327,6 +2327,10 @@
     <string name="page_models_downloading">Downloading translation models</string>
     <string name="page_models_failed">Translation models could not be downloaded</string>
     <string name="page_models_failed_summary">Turn Translate manga pages on again to retry</string>
+    <string name="pref_page_models">Page models</string>
+    <string name="page_models_delete_title">Delete page models?</string>
+    <string name="page_models_delete_summary">Translate manga pages turns off. Turning it on again downloads them.</string>
+    <string name="page_models_delete_failed">Some page models could not be deleted</string>
     <string name="page_models_ask_title">Download translation models?</string>
     <string name="page_models_ask">About %1$s, to read and letter pages on this phone. Credits: github.com/unseensnick/reikai-models</string>
     <string name="pref_translate_manga_pages">Translate manga pages</string>

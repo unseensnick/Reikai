@@ -213,6 +213,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         visible = novels,
                     ),
                     clearItem(),
+                    pageModelsItem(visible = manga),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = remember { context.appGraph.taskBannerPreferences }.showTranslating,
                         title = stringResource(MR.strings.pref_show_translating_banner),
@@ -633,6 +634,47 @@ data object SettingsTranslationScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_clear_translations),
             subtitle = stringResource(MR.strings.pref_clear_translations_summary),
             onClick = { confirming = true },
+        )
+    }
+
+    /** The page models' size on the device, with Delete; shown only while some are there. */
+    @Composable
+    private fun pageModelsItem(visible: Boolean): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val graph = remember { context.appGraph }
+        // Bumped after a delete, so the size is read again
+        var deletes by remember { mutableIntStateOf(0) }
+        val bytes = produceState(0L, deletes) { value = withIOContext { graph.pageModels.bytesOnDisk() } }.value
+        var confirming by rememberSaveable { mutableStateOf(false) }
+        val failed = stringResource(MR.strings.page_models_delete_failed)
+        if (confirming) {
+            val dismiss = { confirming = false }
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(stringResource(MR.strings.page_models_delete_title)) },
+                text = { Text(stringResource(MR.strings.page_models_delete_summary)) },
+                dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            dismiss()
+                            graph.appCoroutineScope.launch {
+                                val whole = graph.pageModels.delete()
+                                withUIContext {
+                                    deletes++
+                                    if (!whole) context.toast(failed)
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(MR.strings.action_delete)) }
+                },
+            )
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.pref_page_models),
+            subtitle = Formatter.formatShortFileSize(context, bytes),
+            onClick = { confirming = true },
+            visible = visible && bytes > 0,
         )
     }
 

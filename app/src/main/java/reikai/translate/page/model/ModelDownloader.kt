@@ -27,6 +27,12 @@ class ModelDownloader(
 
     fun has(model: ModelFile) = fileOf(model).length() == model.bytes
 
+    /** The bytes in the models' folder, a download's part file included. */
+    fun bytesOnDisk(): Long = dir.listFiles().orEmpty().sumOf { it.length() }
+
+    /** Deletes every file in the models' folder; false when one could not be deleted. */
+    fun deleteAll(): Boolean = dir.listFiles().orEmpty().map { it.delete() }.all { it }
+
     /** The bytes still to fetch for [models]. */
     fun missingBytes(models: Collection<ModelFile>): Long = models.filterNot(::has).sumOf { it.bytes }
 

@@ -58,6 +58,19 @@ class ModelDownloaderTest {
         requests shouldBe 1
     }
 
+    @Test
+    fun `deleting the models frees their bytes and leaves them to fetch again`() = runTest {
+        val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
+        val _ = downloader.fetch(listOf(model))
+        val held = downloader.bytesOnDisk()
+
+        val deleted = downloader.deleteAll()
+
+        listOf(held, downloader.bytesOnDisk(), downloader.missingBytes(listOf(model))) shouldBe
+            listOf(model.bytes, 0L, model.bytes)
+        deleted shouldBe true
+    }
+
     private data class Model(override val bytes: Long, override val sha256: String) : ModelFile {
         override val fileName = "model.onnx"
         override val url = "https://example.invalid/model.onnx"

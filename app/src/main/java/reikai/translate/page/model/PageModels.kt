@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import reikai.domain.translate.TranslationPreferences
+import tachiyomi.core.common.util.lang.withIOContext
 import java.io.File
 
 /**
@@ -31,6 +32,19 @@ class PageModels(
 
     /** Called as Wi-Fi only changes, so a download waiting for Wi-Fi does not wait on after it is turned off. */
     suspend fun wifiOnlyChanged(wifiOnly: Boolean) = PageModelWorker.requeueIfWaiting(context, wifiOnly)
+
+    /** The bytes the page models take on the device. */
+    fun bytesOnDisk(): Long = downloader.bytesOnDisk()
+
+    /**
+     * Deletes the page models and turns Translate manga pages off, since nothing would fetch them again while it
+     * stayed on. A download under way is stopped first, so it cannot write a model back.
+     */
+    suspend fun delete(): Boolean {
+        preferences.translateMangaPages().set(false)
+        PageModelWorker.stop(context)
+        return withIOContext { downloader.deleteAll() }
+    }
 
     internal suspend fun fetch(progress: (done: Long, total: Long) -> Unit) =
         downloader.fetch(PageModel.entries, progress)
