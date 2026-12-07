@@ -25,9 +25,10 @@ class GlossaryNamesTest {
 
     @Test
     fun `an edit respells every spelling it keeps, adds new ones and deletes the dropped`() {
-        val old = glossaryNames(leon + GlossaryTerm("リオン", "Leon", learned = true, locked = true)).single()
+        val old = glossaryNames(leon + GlossaryTerm("リオン", "Leon", learned = true)).single()
+        val sources = listOf("레온", "リオン", "Rion", "R", "Rion")
 
-        val edit = editName(old, " Lion ", "character", 1, listOf("레온", "リオン", "Rion", "R", "Rion"))
+        val edit = editName(old, " Lion ", "character", 1, sources, locked = setOf("リオン"))
 
         edit.put shouldBe listOf(
             GlossaryTerm("레온", "Lion", "character", uses = 1),

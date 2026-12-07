@@ -2413,18 +2413,25 @@
     <string name="translation_models_note">English is built in. A deleted model downloads again when a chapter needs it.</string>
     <string name="pref_translation_target_all">Translate every series into</string>
     <string name="translation_change_language">Change language</string>
-    <string name="glossary_none">No terms yet. Add a name to keep it spelled one way in every chapter.</string>
-    <string name="glossary_search">Search either spelling</string>
+    <string name="glossary_none">No names yet. Add one to keep it spelled one way in every chapter.</string>
+    <string name="glossary_search">Search any spelling</string>
     <string name="glossary_kind_none">No kind</string>
-    <string name="glossary_learned_from">%1$s, learned</string>
+    <string name="glossary_matches">Matches: %1$s</string>
+    <string name="glossary_learned">%1$s (learned)</string>
+    <string name="glossary_merge_hint">Long-press two names to merge them</string>
+    <string name="glossary_merge_keep">Keep which spelling?</string>
     <string name="glossary_lock">Keep this spelling</string>
     <string name="glossary_unlock">Unlock this spelling</string>
-    <string name="glossary_add">Add term</string>
-    <string name="glossary_edit">Edit term</string>
-    <string name="glossary_source">In the source</string>
+    <string name="glossary_add">Add name</string>
+    <string name="glossary_edit">Edit name</string>
     <string name="glossary_target">Spelled as</string>
     <string name="glossary_kind">Kind</string>
     <string name="glossary_kind_hint">Character, place, family</string>
-    <string name="action_retranslate_novel">Retranslate this novel</string>
+    <string name="glossary_spellings">Spellings it matches</string>
+    <string name="glossary_add_spelling">Add a spelling</string>
+    <string name="glossary_import">Import names</string>
+    <string name="glossary_import_hint">One name a line: Leon = Reon, 레온</string>
+    <string name="glossary_export">Copy names</string>
+    <string name="action_retranslate_series">Retranslate this series</string>
     <string name="retranslate_novel_confirm">Each chapter is translated again as you open it, with the glossary as it is now. An engine that charges will charge again.</string>
 </resources>

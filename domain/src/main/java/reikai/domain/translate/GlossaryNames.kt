@@ -35,15 +35,22 @@ fun glossaryNames(terms: List<GlossaryTerm>): List<GlossaryName> = terms
 data class NameEdit(val put: List<GlossaryTerm>, val delete: List<String>)
 
 /**
- * [old] (null for a new name) saved as [target] with [sources] as its spellings. A spelling another name holds moves
- * here, since an entry is keyed by its source term; one shorter than two characters is dropped, as the swap ignores it.
+ * [old] (null for a new name) saved as [target] with [sources] as its spellings, those in [locked] locked. A spelling
+ * another name holds moves here, since an entry is keyed by its source term; one too short for the swap is dropped.
  */
-fun editName(old: GlossaryName?, target: String, kind: String, uses: Int?, sources: List<String>): NameEdit {
+fun editName(
+    old: GlossaryName?,
+    target: String,
+    kind: String,
+    uses: Int?,
+    sources: List<String>,
+    locked: Set<String>,
+): NameEdit {
     val held = old?.spellings.orEmpty().associateBy { it.source }
     val kept = sources.map { it.trim() }.filter { it.length >= GlossaryTerm.MIN_SOURCE }.distinct()
     val put = kept.map { source ->
         val before = held[source]
-        GlossaryTerm(source, target.trim(), kind.trim(), locked = before?.locked == true, uses = uses).savedOver(before)
+        GlossaryTerm(source, target.trim(), kind.trim(), locked = source in locked, uses = uses).savedOver(before)
     }
     return NameEdit(put, held.keys.filter { it !in kept })
 }

@@ -5,20 +5,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.editName
+import reikai.domain.translate.mergeNames
 import reikai.presentation.ComposeTestHost
 
-/** The glossary screen's search and lock, over a list that applies what the screen asks for. */
+/** The names list's search, edit sheet and merge, over a list that applies what the screen asks for. */
 @RunWith(RobolectricTestRunner::class)
 class GlossaryContentTest {
 
@@ -33,6 +40,7 @@ class GlossaryContentTest {
                         listOf(
                             GlossaryTerm("김민수", "Kim Minsu", kind = "character", learned = true),
                             GlossaryTerm("서울", "Seoul", kind = "place"),
+                            GlossaryTerm("Soul", "Seoul", kind = "place"),
                         ),
                     )
                 }
@@ -40,15 +48,22 @@ class GlossaryContentTest {
                 GlossaryContent(
                     loaded = true,
                     isEmpty = false,
-                    groups = glossaryGroups(terms, query),
+                    groups = nameGroups(terms, query),
                     query = query,
                     onSearch = { query = it },
-                    onSave = { _, _ -> },
-                    onSetLocked = { term, locked ->
-                        terms = terms.map { if (it.source == term.source) it.copy(locked = locked) else it }
+                    onSave = { old, draft ->
+                        val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
+                        terms =
+                            terms.filter { it.source !in edit.delete && edit.put.none { p -> p.source == it.source } } +
+                            edit.put
                     },
                     onDelete = {},
-                    onRetranslate = null,
+                    onMerge = { into, from ->
+                        terms = terms.filter { it.target == into.target } + mergeNames(into, from)
+                    },
+                    onImport = {},
+                    onExport = {},
+                    onRetranslate = {},
                     onClose = {},
                 )
             }
@@ -56,22 +71,37 @@ class GlossaryContentTest {
     }
 
     @Test
-    fun `a search by the source spelling shows only that term`() {
+    fun `a search by another spelling shows only that name, with its spellings`() {
         show()
 
-        compose.onNodeWithText("Search either spelling").performTextInput("서울")
+        compose.onNodeWithText("Search any spelling").performTextInput("Soul")
 
         compose.onAllNodesWithText("Kim Minsu").assertCountEquals(0)
-        compose.onAllNodesWithText("Seoul").assertCountEquals(1)
+        compose.onNodeWithText("Matches: Soul, 서울").assertExists()
     }
 
     @Test
-    fun `locking a learned name keeps it and drops its learned mark`() {
+    fun `keeping a learned spelling in the edit sheet saves it as the user's own`() {
         show()
+        compose.onNodeWithText("Kim Minsu").performClick()
 
         compose.onNodeWithContentDescription("Keep this spelling").performClick()
+        compose.onNodeWithText("Save").performClick()
 
-        compose.onNodeWithContentDescription("Unlock this spelling").assertExists()
-        compose.onNodeWithText("김민수").assertExists()
+        compose.onNodeWithText("Matches: 김민수").assertExists()
+    }
+
+    @Test
+    fun `two names picked by a long press merge into the spelling chosen`() {
+        show()
+        compose.onNodeWithText("Kim Minsu").performTouchInput { longClick() }
+        compose.onNodeWithText("Seoul").performTouchInput { longClick() }
+
+        compose.onNodeWithText("Merge").performClick()
+        compose.onNode(hasText("Seoul") and hasAnyAncestor(isDialog())).performClick()
+
+        compose.onAllNodesWithText("Kim Minsu").assertCountEquals(0)
+        compose.onNodeWithText("Matches: Soul, 김민수 (learned), 서울").assertDoesNotExist()
+        compose.onNodeWithText("Matches: Soul, 김민수, 서울").assertExists()
     }
 }

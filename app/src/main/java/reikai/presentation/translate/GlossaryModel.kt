@@ -22,11 +22,16 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
-import reikai.domain.translate.savedOver
+import reikai.domain.translate.editName
+import reikai.domain.translate.exportNames
+import reikai.domain.translate.glossaryNames
+import reikai.domain.translate.importNames
+import reikai.domain.translate.mergeNames
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.engine.EngineSelection
@@ -46,15 +51,6 @@ class GlossaryModel(
     private val type = entry.storedType
     private val entryId = entry.rawId
 
-    /**
-     * Whether the series' text is translated beyond its titles, which its glossary, prompt, learned names and
-     * Retranslate act on: a novel's chapters. A manga's pages are not yet, so its page offers only its language.
-     */
-    val translatesText: Boolean = when (entry) {
-        is EntryId.Novel -> true
-        is EntryId.Manga -> false
-    }
-
     /** Null until the glossary is first read. */
     val terms: StateFlow<List<GlossaryTerm>?>
         field = MutableStateFlow<List<GlossaryTerm>?>(null)
@@ -62,11 +58,11 @@ class GlossaryModel(
     val query: StateFlow<String>
         field = MutableStateFlow("")
 
-    val groups: StateFlow<List<GlossaryGroup>> = combine(terms.filterNotNull(), query, ::glossaryGroups)
+    val groups: StateFlow<List<NameGroup>> = combine(terms.filterNotNull(), query, ::nameGroups)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
 
-    /** The novel's own prompt and learning, shown only for a novel while an AI engine is picked. */
+    /** The series' own prompt and learning, shown only while an AI engine is picked. */
     val own: StateFlow<OwnTranslation?>
         field = MutableStateFlow<OwnTranslation?>(null)
 
@@ -107,7 +103,7 @@ class GlossaryModel(
     }
 
     private suspend fun reloadOwn() {
-        if (!translatesText || engines.selected()?.takesPrompt != true) return
+        if (engines.selected()?.takesPrompt != true) return
         val prompts = preferences.prompts().get()
         val held = settings.of(entry)
         own.value = OwnTranslation(
@@ -122,22 +118,29 @@ class GlossaryModel(
         this.query.value = query
     }
 
-    /** Saves [term] over [old], or as a new entry. */
-    fun save(old: GlossaryTerm?, term: GlossaryTerm) = write {
-        if (old != null && old.source != term.source) glossary.delete(type, entryId, old.source)
-        glossary.put(type, entryId, term.savedOver(old))
+    /** Saves [draft] over [old], or as a new name. */
+    fun save(old: GlossaryName?, draft: NameDraft) = write {
+        val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
+        edit.delete.forEach { glossary.delete(type, entryId, it) }
+        edit.put.forEach { glossary.put(type, entryId, it) }
     }
 
-    /** A locked learned name is the user's choice, so it is swapped into the text and joins the cache key. */
-    fun setLocked(
-        term: GlossaryTerm,
-        locked: Boolean,
-    ) = write { glossary.put(type, entryId, term.copy(locked = locked)) }
+    fun delete(name: GlossaryName) = write { name.spellings.forEach { glossary.delete(type, entryId, it.source) } }
 
-    fun delete(term: GlossaryTerm) = write { glossary.delete(type, entryId, term.source) }
+    /** Spells every name of [from] as [into]. */
+    fun merge(into: GlossaryName, from: List<GlossaryName>) =
+        write { mergeNames(into, from).forEach { glossary.put(type, entryId, it) } }
+
+    /** Adds the names a text in the export's shape lists. */
+    fun import(text: String) = write {
+        importNames(text, glossary.terms(type, entryId)).forEach { glossary.put(type, entryId, it) }
+    }
+
+    /** The names as text, one a line; empty before the glossary is read. */
+    fun export(): String = terms.value?.let(::exportNames).orEmpty()
 
     fun retranslate() {
-        if (translatesText) appScope.launch { translation.retranslate(entryId) }
+        appScope.launch { translation.retranslate(entry) }
     }
 
     private fun write(block: suspend () -> Unit) {
@@ -174,18 +177,27 @@ data class OwnTranslation(
 /** A series' own source language, null to follow the global [global] one. */
 data class OwnLanguage(val code: String?, val global: String)
 
-/** Entries of one kind; a blank [kind] holds those with none. */
-data class GlossaryGroup(val kind: String, val terms: List<GlossaryTerm>)
+/** A name as the edit sheet holds it: its spellings, those of them locked, and its uses (null for all). */
+data class NameDraft(
+    val target: String,
+    val kind: String,
+    val uses: Int?,
+    val sources: List<String>,
+    val locked: Set<String>,
+)
 
-/**
- * [terms] matching [query] in either spelling, grouped by kind alphabetically with the kindless last, each group by
- * source term.
- */
-fun glossaryGroups(terms: List<GlossaryTerm>, query: String): List<GlossaryGroup> {
+/** Names of one kind; a blank [kind] holds those with none. */
+data class NameGroup(val kind: String, val names: List<GlossaryName>)
+
+/** The names [terms] make that match [query] by any spelling, grouped by kind alphabetically with the kindless last. */
+fun nameGroups(terms: List<GlossaryTerm>, query: String): List<NameGroup> {
     val q = query.trim()
-    return terms
-        .filter { q.isEmpty() || it.source.contains(q, ignoreCase = true) || it.target.contains(q, ignoreCase = true) }
+    return glossaryNames(terms)
+        .filter { name ->
+            q.isEmpty() || name.target.contains(q, ignoreCase = true) ||
+                name.spellings.any { it.source.contains(q, ignoreCase = true) }
+        }
         .groupBy { it.kind.trim().lowercase() }
         .toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it })
-        .map { (kind, inKind) -> GlossaryGroup(kind, inKind.sortedBy { it.source.lowercase() }) }
+        .map { (kind, inKind) -> NameGroup(kind, inKind) }
 }

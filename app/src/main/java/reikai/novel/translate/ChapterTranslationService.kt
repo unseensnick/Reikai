@@ -96,12 +96,12 @@ class ChapterTranslationService(
     }
 
     /**
-     * Gives [novelId] a new epoch, so each of its chapters misses its stored units and is translated again as it is
-     * opened or queued; the open reader redraws through [changes].
+     * Gives [series] a new epoch, so each of its chapters (a manga's pages too, keyed by it) misses what is stored and
+     * is translated again as it is opened or queued; an open novel reader redraws through [changes].
      */
-    suspend fun retranslate(novelId: Long) {
-        settings.renewEpoch(StoredType.NOVELS, novelId)
-        seriesChanged.tryEmit(EntryId.Novel(novelId))
+    suspend fun retranslate(series: EntryId) {
+        settings.renewEpoch(series.storedType, series.rawId)
+        seriesChanged.tryEmit(series)
     }
 
     /**

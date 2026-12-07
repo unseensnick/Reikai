@@ -278,7 +278,7 @@ class ChapterTranslationServiceTest {
     fun `Retranslate sends a novel's stored chapter to the engine again`() = runTest {
         val _ = translate()
 
-        service().retranslate(novel.id)
+        service().retranslate(EntryId.Novel(novel.id))
         val _ = translate()
 
         engine.requests.size shouldBe 2
@@ -399,9 +399,9 @@ class ChapterTranslationServiceTest {
         fun changes() = listOf(
             Change("the target language", 1) { preferences.targetLanguage().set("de") },
             Change("the global prompt", 1) { preferences.promptId().set("mine") },
-            Change("Retranslate", 1) { service.retranslate(1) },
+            Change("Retranslate", 1) { service.retranslate(EntryId.Novel(1)) },
             Change("a glossary term", 1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Retranslate", 0) { service.retranslate(2) },
+            Change("another novel's Retranslate", 0) { service.retranslate(EntryId.Novel(2)) },
             Change("another novel's glossary term", 0) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0) { glossary.put(StoredType.MANGA, 1, term) },
             Change("the novel's own switch", 1) {
