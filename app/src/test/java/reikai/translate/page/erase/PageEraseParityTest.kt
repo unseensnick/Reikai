@@ -5,14 +5,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
-import reikai.translate.page.image.Box
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -74,7 +72,7 @@ class PageEraseParityTest {
                 labels.getSample(it % width, it / width, 0)
         }
         val letters = (Json.parseToJsonElement(File(page, "p.letters.json").readText()) as JsonArray).map {
-            letter(it.jsonObject)
+            rounded(spikeLetter(it.jsonObject))
         }
         val ours = result.letters.map(::rounded)
         val same = differ == 0 && linesDiffer == 0 && labelsDiffer == 0 && letters == ours && asked == queries.size
@@ -84,32 +82,17 @@ class PageEraseParityTest {
             if (same) " same" else ""
     }
 
-    /** A letter from the spike's JSON, its real values rounded so the two languages' last digits cannot differ. */
-    private fun letter(o: JsonObject) = Letter(
-        lettering = o.getValue("english").jsonPrimitive.content,
-        textBox = boxOf(o.getValue("text_box")),
-        centreX = r6(o.getValue("centre").jsonArray[0].jsonPrimitive.double),
-        centreY = r6(o.getValue("centre").jsonArray[1].jsonPrimitive.double),
-        bubble = o.getValue("bubble").jsonPrimitive.int,
-        lobe = o["lobe"]?.jsonPrimitive?.int ?: 0,
-        glyph = r6(o.getValue("glyph").jsonPrimitive.double),
-        ownSize = o["own_size"]?.jsonPrimitive?.boolean == true,
-    )
-
     private fun rounded(l: Letter) = l.copy(centreX = r6(l.centreX), centreY = r6(l.centreY), glyph = r6(l.glyph))
 
     private fun r6(v: Double) = Math.round(v * 1e6) / 1e6
 
     private fun region(o: JsonObject) = EraseRegion(
-        box = boxOf(o.getValue("box")),
+        box = spikeBox(o.getValue("box")),
         original = o["text"]?.jsonPrimitive?.content.orEmpty(),
         lettering = o["english"]?.jsonPrimitive?.content.orEmpty(),
-        letterBox = (o["letter_box"] as? JsonArray)?.let(::boxOf),
+        letterBox = (o["letter_box"] as? JsonArray)?.let(::spikeBox),
         lettered = o["lettered"]?.jsonPrimitive?.boolean == true,
     )
-
-    private fun boxOf(e: kotlinx.serialization.json.JsonElement) =
-        e.jsonArray.map { it.jsonPrimitive.int }.let { Box(it[0], it[1], it[2], it[3]) }
 
     private fun mask(file: File): BooleanArray {
         val raster = ImageIO.read(file).raster
