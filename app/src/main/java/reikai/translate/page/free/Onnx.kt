@@ -1,0 +1,29 @@
+package reikai.translate.page.free
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import java.io.File
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+
+/** ONNX Runtime's one environment, its telemetry switched off before any model opens. */
+internal object Onnx {
+
+    private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
+
+    fun session(model: File): OrtSession = env.createSession(model.path)
+
+    fun floats(values: FloatArray, vararg shape: Long): OnnxTensor =
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape)
+
+    fun longs(values: LongArray, vararg shape: Long): OnnxTensor =
+        OnnxTensor.createTensor(env, LongBuffer.wrap(values), shape)
+
+    /** The run's first output, copied out with its shape, since the result's own buffer closes with it. */
+    fun OrtSession.firstOutput(inputs: Map<String, OnnxTensor>): Pair<FloatArray, LongArray> = run(inputs).use {
+        val tensor = it[0] as OnnxTensor
+        val buffer = tensor.floatBuffer
+        FloatArray(buffer.remaining()).also(buffer::get) to tensor.info.shape
+    }
+}

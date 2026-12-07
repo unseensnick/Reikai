@@ -10,7 +10,7 @@ class TextBlocksTest {
     /** A white page with dark bubble outlines, and the text lines the detector would mark, inked into the page. */
     private class Page(val width: Int = 400, val height: Int = 200, background: Int = 255) {
         val gray = IntArray(width * height) { background }
-        val core = BooleanArray(width * height)
+        val lines = mutableListOf<Box>()
 
         fun wall(left: Int, top: Int, right: Int, bottom: Int) {
             for (y in top until bottom) {
@@ -28,15 +28,13 @@ class TextBlocksTest {
         }
 
         fun line(left: Int, top: Int, right: Int, bottom: Int) {
+            lines += Box(left, top, right, bottom)
             for (y in top until bottom) {
-                for (x in left until right) {
-                    core[y * width + x] = true
-                    gray[y * width + x] = 40
-                }
+                for (x in left until right) gray[y * width + x] = 40
             }
         }
 
-        fun blocks() = TextBlocks.of(gray, core, width, height)
+        fun blocks() = TextBlocks.of(gray, lines, width, height)
     }
 
     @Test
@@ -72,6 +70,28 @@ class TextBlocksTest {
         }
 
         page.blocks().size shouldBe blocks
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "columns of one size, read whole                 | 10,10,20,60;30,10,40,60                     | 3,3,47,67",
+            "columns of two sizes, right one first           | 10,10,20,60;30,10,50,60                     | 19,0,61,71;3,3,27,67",
+            "five rows, top one first                        | 0,0,40,8;0,10,40,18;0,20,40,28;0,30,40,38;0,40,40,48 | 0,0,46,14;0,4,46,24;0,14,46,34;0,24,46,44;0,34,46,54",
+        ],
+    )
+    fun `a block's crops grow each line to its glyphs and cut it up only when one read would go wrong`(
+        case: String,
+        lines: String,
+        crops: String,
+    ) {
+        fun boxes(
+            text: String,
+        ) = text.split(';').map { b -> b.split(',').map { it.trim().toInt() }.let { Box(it[0], it[1], it[2], it[3]) } }
+        val block = TextBlock(Box(0, 0, 0, 0), boxes(lines))
+
+        block.crops(width = 100, height = 100) shouldBe boxes(crops)
     }
 
     @ParameterizedTest(name = "wall between: {0}")

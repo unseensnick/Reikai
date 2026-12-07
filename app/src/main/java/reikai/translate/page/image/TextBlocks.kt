@@ -1,7 +1,44 @@
 package reikai.translate.page.image
 
 /** Text to read as one, a bubble's or a caption's: its box and its own lines' boxes. */
-data class TextBlock(val box: Box, val lines: List<Box>)
+data class TextBlock(val box: Box, val lines: List<Box>) {
+
+    /**
+     * The crops manga-ocr reads, in reading order, each line grown past the detector's core to the whole glyph. Lines
+     * of one size are one crop; lines of different sizes (a title beside a name) or more than four (manga-ocr cuts a
+     * long passage short) go a line at a time.
+     */
+    fun crops(width: Int, height: Int): List<Box> {
+        if (lines.isEmpty()) return emptyList()
+        val vertical = lines.count { it.height > 1.5f * it.width } >= lines.size / 2f
+        // Japanese columns run right to left
+        val grown = (if (vertical) lines.sortedBy { -it.left } else lines.sortedBy { it.top }).map {
+            val pad = (0.35f * minOf(it.width, it.height)).toInt() + 4
+            Box(
+                (it.left - pad).coerceAtLeast(0),
+                (it.top - pad).coerceAtLeast(0),
+                (it.right + pad).coerceAtMost(width),
+                (it.bottom + pad).coerceAtMost(height),
+            )
+        }
+        val sizes = lines.map { minOf(it.width, it.height) }
+        if (lines.size > MAX_LINES_TOGETHER || sizes.max() > 1.4f * sizes.min()) return grown
+        return listOf(
+            Box(
+                grown.minOf {
+                    it.left
+                },
+                grown.minOf { it.top },
+                grown.maxOf { it.right },
+                grown.maxOf { it.bottom },
+            ),
+        )
+    }
+
+    private companion object {
+        const val MAX_LINES_TOGETHER = 4
+    }
+}
 
 /**
  * The text detector's lines grouped into what is read as one. A line goes to the bubble whose paper surrounds it,
@@ -12,10 +49,14 @@ data class TextBlock(val box: Box, val lines: List<Box>)
  */
 object TextBlocks {
 
-    fun of(gray: IntArray, core: BooleanArray, width: Int, height: Int): List<TextBlock> {
-        val lines = MaskOps.components(core, width, height, eight = true).parts.filter { it.pixels > MIN_LINE_PIXELS }
-        val sizes = lines.map { minOf(it.box.width, it.box.height) }.sorted()
-        val glyph = sizes.getOrElse(sizes.size / 2) { DEFAULT_GLYPH }
+    /** The blocks of a page whose grey levels are [gray] and whose detected text [lines] are. */
+    fun of(gray: IntArray, lines: List<Box>, width: Int, height: Int): List<TextBlock> {
+        val sizes = lines.map { minOf(it.width, it.height) }.sorted()
+        val glyph = if (sizes.isEmpty()) DEFAULT_GLYPH else (sizes[(sizes.size - 1) / 2] + sizes[sizes.size / 2]) / 2
+        val core = BooleanArray(width * height)
+        for (line in lines) {
+            for (y in line.top until line.bottom) core.fill(true, y * width + line.left, y * width + line.right)
+        }
         val (inBubbles, owner) = bubbleGroups(gray, core, width, height, glyph)
         val groups = inBubbles + artGroups(gray, core, owner, width, height, glyph)
         val band = height / ROW_BANDS.toFloat()
@@ -90,7 +131,8 @@ object TextBlocks {
         return TextBlock(box, pieces.map { it.box })
     }
 
-    private const val MIN_LINE_PIXELS = 30
+    /** A detected part this small is a speck, not a line. */
+    const val MIN_LINE_PIXELS = 30
     private const val DEFAULT_GLYPH = 20
     private const val ROW_BANDS = 8
     private const val PAPER = 200
