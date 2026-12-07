@@ -5,6 +5,7 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.ShapeOps
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 
 /** How wide [text] is set in the lettering font at [size] px: the platform's text measure, or a recording in tests. */
@@ -52,8 +53,9 @@ class Lettering(private val measure: Measure) {
     }
 
     /**
-     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, or a bubble with no shape
-     * left to letter in. Their originals are erased, so the caller decides what they show.
+     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, a bubble with no shape left
+     * to letter in, or a word wider than the page at the smallest size. Their originals are erased, so the caller
+     * decides what they show.
      */
     class Laid(val lines: List<LetterLine>, val unlettered: List<Letter>)
 
@@ -125,9 +127,13 @@ class Lettering(private val measure: Measure) {
      * the lines centred on it, so most of the lettering stays inside. Rows past the area's ends take its nearest row.
      */
     private fun floor(plan: Plan, page: Page): List<LetterLine> {
-        for (k in 0 until page.width step 2) {
+        // No line is wider than the area's widest row let out by k each side, so the widest word sets where to start
+        val widestWord = words(plan.letter.lettering).maxOf { measure.width(it, SIZE_MIN) }
+        val start = ceil(maxOf(0.0, (widestWord - plan.area.widest) / 2)).toInt().let { it + it % 2 }
+        for (k in start until page.width step 2) {
             val loose = object : Area {
                 override val onArt = plan.area.onArt
+                override val widest = plan.area.widest + 2 * k
                 override fun across(y: Double): Pair<Double, Double>? {
                     for (dy in 0 until page.height) {
                         val span = plan.area.across(y - dy) ?: plan.area.across(y + dy) ?: continue
@@ -180,17 +186,26 @@ class Lettering(private val measure: Measure) {
     /** The span free for a line at a height, null where there is none: a bubble's eroded shape, or a caption's box. */
     private interface Area {
         val onArt: Boolean
+
+        /** The widest span of any row. */
+        val widest: Double
         fun across(y: Double): Pair<Double, Double>?
     }
 
-    /** A mask over the page pixels of [win], one pixel past what it holds so erosion never takes [win]'s edge for the page's. */
+    /**
+     * A mask over the page pixels of [win], one pixel past what it holds, so erosion never takes [win]'s edge for the
+     * page's.
+     */
     private class Shape(val win: Box, val mask: BooleanArray) {
         fun has(x: Int, y: Int) =
             x >= win.left && x < win.right && y >= win.top && y < win.bottom &&
                 mask[(y - win.top) * win.width + x - win.left]
     }
 
-    /** The bubble's shape, split with any other region in it: stacked lines straight across, a joined bubble's lobes by nearest text. */
+    /**
+     * The bubble's shape, split with any other region in it: stacked lines straight across, a joined bubble's lobes by
+     * nearest text.
+     */
     private fun splitShape(i: Int, letters: List<Letter>, page: Page): Shape? {
         val l = letters[i]
         val own = boxOf(page.labels, page.width, page.height) { it == l.bubble } ?: return null
@@ -219,9 +234,15 @@ class Lettering(private val measure: Measure) {
             minOf(page.height, box.bottom + r),
         )
         val shade = ShapeOps.percentile(
-            shape.mask.indices.filter { shape.mask[it] }.map { k ->
-                page.gray[(shape.win.top + k / shape.win.width) * page.width + shape.win.left + k % shape.win.width]
-            }.toIntArray(),
+            IntArray(shape.mask.count { it }).also { values ->
+                var n = 0
+                for (k in shape.mask.indices) {
+                    if (shape.mask[k]) {
+                        val x = shape.win.left + k % shape.win.width
+                        values[n++] = page.gray[(shape.win.top + k / shape.win.width) * page.width + x]
+                    }
+                }
+            },
             50.0,
         )
         fun inNear(k: Int) = page.gray[(near.top + k / near.width) * page.width + near.left + k % near.width]
@@ -258,11 +279,20 @@ class Lettering(private val measure: Measure) {
 
     /** The margin a bubble keeps from its edge: 8% of its shape's smaller side, at least 3 px; null for no shape. */
     private fun margin(shape: Shape): Int? {
-        val set = shape.mask.indices.filter { shape.mask[it] }
-        if (set.isEmpty()) return null
-        val xs = set.map { it % shape.win.width }
-        val ys = set.map { it / shape.win.width }
-        return maxOf(3, (0.08 * minOf(xs.max() - xs.min(), ys.max() - ys.min())).toInt())
+        val w = shape.win.width
+        var left = Int.MAX_VALUE
+        var right = -1
+        var top = Int.MAX_VALUE
+        var bottom = -1
+        for (k in shape.mask.indices) {
+            if (!shape.mask[k]) continue
+            left = minOf(left, k % w)
+            right = maxOf(right, k % w)
+            top = minOf(top, k / w)
+            bottom = maxOf(bottom, k / w)
+        }
+        if (right < 0) return null
+        return maxOf(3, (0.08 * minOf(right - left, bottom - top)).toInt())
     }
 
     /** [shape] shrunk from its edge by [steps] px: each row's span, and its middle height. */
@@ -271,13 +301,21 @@ class Lettering(private val measure: Measure) {
         val mask = shape.mask
         val eroded = ShapeOps.erode(mask, win.width, win.height, 2 * steps + 1)
         val rows = Array(win.height) { y ->
-            val set = (0 until win.width).filter { eroded[y * win.width + it] }
-            if (set.isEmpty()) null else (win.left + set.first()).toDouble() to (win.left + set.last()).toDouble()
+            val row = y * win.width
+            var first = -1
+            var last = -1
+            for (x in 0 until win.width) {
+                if (!eroded[row + x]) continue
+                if (first < 0) first = x
+                last = x
+            }
+            if (first < 0) null else (win.left + first).toDouble() to (win.left + last).toDouble()
         }
         val filled = rows.indices.filter { rows[it] != null }
         if (filled.isEmpty()) return null
         val area = object : Area {
             override val onArt = false
+            override val widest = filled.maxOf { rows[it]!!.second - rows[it]!!.first }
             override fun across(y: Double): Pair<Double, Double>? {
                 val row = y.toInt()
                 if (row < 0 || row >= page.height) return null
@@ -306,7 +344,10 @@ class Lettering(private val measure: Measure) {
         return hypot(x - l.centreX, y - l.centreY) <= hypot(x - o.centreX, y - o.centreY)
     }
 
-    /** A caption on art: its original's box, a tall column taking some of its height as width, a tenth over each end. */
+    /**
+     * A caption on art: its original's box, a tall column taking some of its height as width, a tenth past
+     * each end.
+     */
     private fun captionArea(box: Box): Pair<Area, Double> {
         val mid = (box.left + box.right) / 2.0
         val half = maxOf(box.width.toDouble(), 0.6 * box.height) / 2
@@ -314,6 +355,7 @@ class Lettering(private val measure: Measure) {
         val to = box.bottom + 0.1 * box.height
         val area = object : Area {
             override val onArt = true
+            override val widest = 2 * half
             override fun across(y: Double) = if (y in from..to) (mid - half) to (mid + half) else null
         }
         return area to (box.top + box.bottom) / 2.0
@@ -380,7 +422,7 @@ class Lettering(private val measure: Measure) {
             return out
         }
 
-        /** [text] cut at whitespace as Python's `str.split()` cuts it, since a regex's whitespace class is ASCII on the JVM. */
+        /** [text] cut at whitespace as Python's `str.split()` cuts it; a regex's class for it is ASCII on the JVM. */
         fun runs(text: String): List<String> {
             val out = mutableListOf<String>()
             val run = StringBuilder()
