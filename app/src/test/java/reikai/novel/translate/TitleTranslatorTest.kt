@@ -1,5 +1,6 @@
 package reikai.novel.translate
 
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
@@ -42,6 +44,7 @@ class TitleTranslatorTest {
         val requests = mutableListOf<List<String>>()
         var readiness = Readiness.READY
         var fail = false
+        var echoes = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
         override suspend fun readiness(from: String, to: String) = readiness
@@ -50,7 +53,9 @@ class TitleTranslatorTest {
             requests += request.texts
             gate?.await()
             if (fail) return TranslationResult.Error("down")
-            return TranslationResult.Success(request.texts.map { "${request.to.uppercase()} $it" })
+            return TranslationResult.Success(
+                request.texts.map { if (it in echoes) it else "${request.to.uppercase()} $it" },
+            )
         }
     }
 
@@ -79,6 +84,7 @@ class TitleTranslatorTest {
         mockk(),
         mockk(),
         SeriesTranslationSettings(settings),
+        EchoedAnswers { null },
     )
 
     @BeforeEach
@@ -110,6 +116,19 @@ class TitleTranslatorTest {
         watching.cancel()
 
         (changes == 1) shouldBe stale
+    }
+
+    @ParameterizedTest(name = "cached before: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a title handed back untranslated is not shown and is asked again`(cachedBefore: Boolean) = runTest {
+        if (cachedBefore) {
+            cache.rows[listOf("title", engine.cacheKey, "ko", "en", Hash.sha256("나")).joinToString("|")] = "나"
+        }
+        engine.echoes = setOf("나")
+
+        val shown = translator.translate(listOf("가", "나"), "ko")
+
+        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
     }
 
     @Test
@@ -292,5 +311,6 @@ class TitleTranslatorTest {
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
         SeriesTranslationSettings(settings),
+        EchoedAnswers { null },
     )
 }

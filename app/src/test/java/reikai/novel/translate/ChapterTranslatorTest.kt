@@ -50,6 +50,7 @@ class ChapterTranslatorTest {
         var failure = TranslationResult.ErrorCode.UNKNOWN
         var dropTags = false
         var blanks = emptySet<String>()
+        var echoes = emptySet<String>()
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
         val listed = mutableListOf<List<Pair<String, String>>>()
@@ -69,6 +70,7 @@ class ChapterTranslatorTest {
                 request.texts.map {
                     when {
                         it in blanks -> ""
+                        it in echoes -> it
                         dropTags -> "EN " + TranslationSegments.plainOf(it)
                         else -> "EN $it"
                     }
@@ -115,7 +117,7 @@ class ChapterTranslatorTest {
 
     private val storage = TranslationStorage(cache, files)
 
-    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary)
+    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
 
     private val always = TranslationCaller(canTranslate = true) { true }
 
@@ -221,6 +223,22 @@ class ChapterTranslatorTest {
             first.shouldBeInstanceOf<Original>().reason shouldBe ChapterTranslationResult.Reason.INCOMPLETE
             engine.requests shouldBe listOf(listOf("다"))
             retried.shouldBeInstanceOf<Translated>()
+        }
+
+    @ParameterizedTest(name = "stored before: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a paragraph handed back untranslated counts as unanswered and is asked again`(storedBefore: Boolean) =
+        runTest {
+            if (storedBefore) {
+                listOf("가", "나", "라").forEach { cache.rows[ChapterTranslator.unitKey(spec(), it)] = "EN $it" }
+                cache.rows[ChapterTranslator.unitKey(spec(), "다")] = "다"
+            }
+            engine.echoes = setOf("다")
+
+            val result = translator().translate(spec(), always)
+
+            (result.shouldBeInstanceOf<Original>().reason to engine.requests.flatten().count { it == "다" }) shouldBe
+                (ChapterTranslationResult.Reason.INCOMPLETE to 1)
         }
 
     @Test

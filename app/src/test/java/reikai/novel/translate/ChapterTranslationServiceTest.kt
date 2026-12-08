@@ -137,7 +137,14 @@ class ChapterTranslationServiceTest {
         override fun backup() = backup
     }
 
-    private fun TestScope.service() = ChapterTranslator(this, storage, glossary).let { translator ->
+    private fun TestScope.service() = ChapterTranslator(
+        this,
+        storage,
+        glossary,
+        EchoedAnswers {
+            null
+        },
+    ).let { translator ->
         service(translator)
     }
 

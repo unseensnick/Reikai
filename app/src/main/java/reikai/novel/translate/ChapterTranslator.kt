@@ -148,6 +148,7 @@ class ChapterTranslator(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
+    private val echoes: EchoedAnswers,
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
@@ -237,7 +238,7 @@ class ChapterTranslator(
                 }
                 val session = storage.session()
                 val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()))
-                val answered = request.send()
+                val answered = request.send()?.let { echoes.dropFrom(it, spec.from, spec.to) }
                     ?: return ChapterTranslationResult.Original(
                         ChapterTranslationResult.Reason.ENGINE_FAILED,
                         stored.byText(),
@@ -298,7 +299,9 @@ class ChapterTranslator(
                 emptyMap()
             }
             if (fromFile.isNotEmpty()) session.put(fromFile)
-            (cached + fromFile).forEach { (key, translation) -> found[byKey.getValue(key)] = translation }
+            // One stored before echoes were caught reads as unanswered, so the line is asked again
+            val byText = (cached + fromFile).mapKeys { (key, _) -> byKey.getValue(key) }
+            found += echoes.dropFrom(byText, spec.from, spec.to)
         }
 
         /** A unit answered whole, or through its fallback with every piece there. */

@@ -138,7 +138,14 @@ class TranslationQueueTest {
         TranslationQueue(
             specs.apply {
                 translator =
-                    ChapterTranslator(scope, TranslationStorage(cache, Folder()), FakeGlossaryRepository())
+                    ChapterTranslator(
+                        scope,
+                        TranslationStorage(cache, Folder()),
+                        FakeGlossaryRepository(),
+                        EchoedAnswers {
+                            null
+                        },
+                    )
             },
             saved,
             paused,

@@ -38,6 +38,7 @@ class TitleTranslator(
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
     private val seriesSettings: SeriesTranslationSettings,
+    private val echoes: EchoedAnswers,
 ) {
     /** Whether an engine is set up, so a details page's title and description can be translated on request. */
     val hasEngine: Boolean get() = engines.inUse() != null
@@ -90,12 +91,17 @@ class TitleTranslator(
         }
         val session = storage.session()
         val stored = session.get(keys.values)
-        val found = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
+        // One cached before echoes were caught reads as unanswered, so the title is asked again
+        val found = echoes.dropFrom(
+            wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap(),
+            from,
+            to,
+        )
         val missing = wanted.filter { it !in found }
         if (missing.isEmpty()) return found
         val result = engine.translate(TranslationRequest(missing, from, to)) as? TranslationResult.Success
             ?: return found
-        val answered = missing.zip(result.texts).toMap()
+        val answered = echoes.dropFrom(missing.zip(result.texts).toMap(), from, to)
         session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
         return found + answered
     }

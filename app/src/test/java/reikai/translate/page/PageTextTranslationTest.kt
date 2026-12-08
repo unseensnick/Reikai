@@ -13,6 +13,7 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.translate.ChapterTranslator
+import reikai.novel.translate.EchoedAnswers
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TranslatedChapter
 import reikai.novel.translate.TranslationFiles
@@ -81,7 +82,7 @@ class PageTextTranslationTest {
             glossary,
         ),
         SeriesTranslationSettings(settings),
-        ChapterTranslator(this, TranslationStorage(Cache(), Folder()), glossary),
+        ChapterTranslator(this, TranslationStorage(Cache(), Folder()), glossary, EchoedAnswers { null }),
     )
 
     private fun region(text: String) = PageRegion(PageBox(0f, 0f, 1f, 1f), text, lettering = "", letterBox = null)
