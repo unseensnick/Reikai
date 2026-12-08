@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationProgress
@@ -138,6 +139,32 @@ class NovelReaderTranslationTest {
 
         (model.chapter.value?.chapterId to translation.asked(second.id).size) shouldBe (second.id to 2)
     }
+
+    /** The chapter before is warmed without paying, so scrolling up into it reaches its original. */
+    @ParameterizedTest(name = "paid {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a chapter crossed into as its original is translated where it is, unless an engine charges`(paid: Boolean) =
+        readerTest { harness ->
+            harness.novelPreferences.readerSeamlessChapters().set(true)
+            val translation = Scripted(paid = paid) { _, mayTranslate, _ -> if (mayTranslate) translated else notAsked }
+            harness.translation = translation
+            val source = harness.source("src")
+            val novel = harness.novel(source)
+            val previous = harness.chapter(novel, 1.0)
+            val opened = harness.chapter(novel, 2.0)
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            model.rendererLanded(model.window.value.generation)
+            // Scrolled up out of the opened chapter, which settles where it opened
+            model.reportProgress(opened.id, ChapterProgress.Percent.ofWhole(0))
+            model.readerMoved()
+            model.reportProgress(previous.id, ChapterProgress.Percent.ofWhole(90))
+            model.reportVisibleChapter(previous.id)
+            advanceUntilIdle()
+
+            model.chapter.value?.chapterId shouldBe previous.id
+            model.chapter.value?.translation shouldBe if (paid) notAsked else translated
+        }
 
     @Test
     fun `a neighbour shown as its original is warmed once, not again and again`() = readerTest { harness ->

@@ -16,9 +16,27 @@ object NovelWindowDiff {
         data class Prepend(override val chapterId: Long) : Step
     }
 
-    /** Prepends come nearest-first, since each goes on top of the last. */
-    fun plan(rendered: List<Long>, wanted: List<Long>): List<Step> =
-        rendered.filterNot { it in wanted }.map(Step::Evict) +
-            wanted.takeLastWhile { it !in rendered }.map(Step::Append) +
-            wanted.takeWhile { it !in rendered }.reversed().map(Step::Prepend)
+    /**
+     * Prepends come nearest-first, since each goes on top of the last. A [changed] chapter is drawn again, with
+     * every chapter between it and the window's edge, since the renderer only adds at an edge; [anchor], the
+     * chapter being read, never is, as redrawing it would lose the reader's place.
+     */
+    fun plan(
+        rendered: List<Long>,
+        wanted: List<Long>,
+        anchor: Long? = null,
+        changed: Set<Long> = emptySet(),
+    ): List<Step> {
+        val at = rendered.indexOf(anchor)
+        val kept = if (at < 0) {
+            rendered
+        } else {
+            val after = rendered.indices.firstOrNull { it > at && rendered[it] in changed } ?: rendered.size
+            val before = rendered.indices.lastOrNull { it < at && rendered[it] in changed } ?: -1
+            rendered.subList(before + 1, after)
+        }
+        return rendered.filterNot { it in kept && it in wanted }.map(Step::Evict) +
+            wanted.takeLastWhile { it !in kept }.map(Step::Append) +
+            wanted.takeWhile { it !in kept }.reversed().map(Step::Prepend)
+    }
 }

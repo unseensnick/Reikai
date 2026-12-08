@@ -2,6 +2,9 @@ package reikai.presentation.reader.text
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.presentation.reader.text.NovelWindowDiff.Step
 
 class NovelWindowDiffTest {
@@ -27,5 +30,33 @@ class NovelWindowDiffTest {
     @Test
     fun `a window that already matches needs nothing`() {
         NovelWindowDiff.plan(rendered = listOf(1L, 2L), wanted = listOf(1L, 2L)) shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changes")
+    fun `a changed chapter is drawn again from the window's edge, never the one being read`(
+        case: String,
+        changed: Set<Long>,
+        steps: List<Step>,
+    ) {
+        NovelWindowDiff.plan(
+            rendered = listOf(1L, 2L, 3L, 4L),
+            wanted = listOf(1L, 2L, 3L, 4L),
+            anchor = 2L,
+            changed = changed,
+        ) shouldBe steps
+    }
+
+    companion object {
+        @JvmStatic
+        fun changes() = listOf(
+            Arguments.of(
+                "one below, with the one after it",
+                setOf(3L),
+                listOf(Step.Evict(3L), Step.Evict(4L), Step.Append(3L), Step.Append(4L)),
+            ),
+            Arguments.of("one above", setOf(1L), listOf(Step.Evict(1L), Step.Prepend(1L))),
+            Arguments.of("the one being read", setOf(2L), emptyList<Step>()),
+        )
     }
 }

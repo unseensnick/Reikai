@@ -561,6 +561,8 @@ class NovelReaderProvider(
         // the open that invalidated it.
         val window = viewport.window
         var rendered = emptyList<Long>()
+        // What each held chapter's translation was when drawn, so one translated since is drawn again.
+        var drawnTranslation = emptyMap<Long, TranslationStatus>()
         // Starts unseen, so an Activity rebuilt around a live session renders its window again, at
         // where the reader is rather than where the chapter was opened (landingOf).
         var renderedGeneration = -1
@@ -582,10 +584,14 @@ class NovelReaderProvider(
                     viewModel.rendererLanded(state.generation)
                     viewModel.readAloud.onRendererLanded()
                     rendered = listOf(anchor.chapterId)
+                    drawnTranslation = mapOf(anchor.chapterId to anchor.translation)
                 }
                 val wanted = state.chapters.map { it.chapterId }
                 val byId = state.chapters.associateBy { it.chapterId }
-                NovelWindowDiff.plan(rendered, wanted).forEach { step ->
+                val changed = rendered.filterTo(HashSet()) { id ->
+                    byId[id]?.let { it.translation != drawnTranslation[id] } == true
+                }
+                NovelWindowDiff.plan(rendered, wanted, state.anchorId, changed).forEach { step ->
                     when (step) {
                         is NovelWindowDiff.Step.Evict -> window.evict(step.chapterId)
                         is NovelWindowDiff.Step.Append -> window.append(byId.getValue(step.chapterId))
@@ -593,6 +599,11 @@ class NovelReaderProvider(
                     }
                 }
                 rendered = wanted
+                // The anchor keeps what it was drawn with, since the diff never draws it again.
+                drawnTranslation = state.chapters.associate { chapter ->
+                    val id = chapter.chapterId
+                    id to if (id == state.anchorId) drawnTranslation[id] ?: chapter.translation else chapter.translation
+                }
                 // After the verbs, since the chapter being read aloud may be one they just added.
                 viewModel.readAloud.onWindowChanged()
                 // After the verbs, so an edge is never marked failed on a window that is one append

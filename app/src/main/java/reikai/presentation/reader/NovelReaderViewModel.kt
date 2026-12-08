@@ -1180,6 +1180,12 @@ class NovelReaderViewModel(
         keepPlace(target, progress.value)
         settleNeighbours(around)
         window.value = recentred
+        // Warmed as its original because it was not the next chapter; once it may be translated it opens again
+        // where the reader is, as Retry does. A model still downloading reloads every chapter when it lands.
+        val reason = (arriving.translation as? TranslationStatus.Original)?.reason
+        if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.paid)) {
+            reloadChapter(fromSource = false)
+        }
         return passed
     }
 
@@ -1974,3 +1980,6 @@ private const val SAVED_VIEW = "novel_reader_view"
 /** Chapters held in the forward-prefetch cache. Small: it exists to make one step instant, not to
  *  keep a session's reading in memory. */
 private const val MAX_CACHED_CHAPTERS = 5
+
+/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, or nobody wanted it. */
+private val REOPENED_ON_ARRIVAL = setOf(TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.STOPPED)
