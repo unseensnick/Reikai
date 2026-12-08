@@ -455,6 +455,16 @@ class ChapterTranslationServiceTest {
         folder.finished shouldBe emptyMap()
     }
 
+    @ParameterizedTest(name = "names apart {0}, named \"{1}\"")
+    @CsvSource("false, Chapter", "true, Chapter", "true, ' Chapter  '")
+    fun `a chapter that opens with its own heading sends the heading last`(apart: Boolean, name: String) = runTest {
+        preferences.translateChapterNames().set(apart)
+
+        service().translate(chapter.copy(name = name), html("<h1>Chapter</h1><p>가</p><p>나</p>"), true) { true }
+
+        engine.requests.first() shouldBe listOf("가", "나", "Chapter")
+    }
+
     @Test
     fun `the chapter's name is translated with its text`() = runTest {
         translate().title shouldBe "EN Chapter"

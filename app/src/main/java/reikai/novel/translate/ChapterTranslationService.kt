@@ -294,13 +294,16 @@ class ChapterTranslationService(
         TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
+        // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it
+        val heading = TranslationSegments.lineOf(chapter.name)
+        val (headings, body) = segments.texts.partition { it == heading }
         val spec = planning.spec(
             global = global,
             selected = selected,
             chapter = translatedChapter(novel, chapter),
             // The chapter's name rides along as one more unit, so the reader can show it translated, unless it goes in a
             // request of its own; a rewrite keeps it, as only the chapter's own prompt improves it
-            units = (segments.texts + listOfNotNull(chapter.name.takeUnless { names.isOn && !rewrite }))
+            units = (body + headings + listOfNotNull(chapter.name.takeUnless { names.isOn && !rewrite }))
                 .filter { it.isNotBlank() }.distinct(),
             from = from,
             to = to,

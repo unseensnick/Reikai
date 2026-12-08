@@ -97,6 +97,9 @@ class TranslationSegments private constructor(
             return TranslationSegments(runs.flatMap(Run::pieces).distinct(), runs, doc.body())
         }
 
+        /** [text] as a segment's text is written: each run of whitespace one space, the ends trimmed. */
+        fun lineOf(text: String): String = text.replace(space, " ").trim()
+
         /** Whether [answer] answers [text] at all: a blank answer to words would erase them and stay cached. */
         fun answers(text: String, answer: String): Boolean = answer.isNotBlank() || !letter.containsMatchIn(text)
 
@@ -351,7 +354,7 @@ class TranslationSegments private constructor(
             val tags = mutableListOf<Element>()
             val text = StringBuilder().also { out ->
                 (wrapper?.childNodes() ?: nodes).forEach { it.tagged(out, tags) }
-            }.toString().replace(space, " ").trim()
+            }.toString().let(::lineOf)
             val original = nodes.joinToString("") { it.outerHtml() }
             var pieces: List<String> = emptyList()
 
