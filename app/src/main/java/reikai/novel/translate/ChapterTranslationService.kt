@@ -313,6 +313,9 @@ class ChapterTranslationService(
 
     override val paid get() = engines.billingEngine() != null
 
+    /** The engine that would charge for a chapter, null when none does. */
+    val billingEngine: String? get() = engines.billingEngine()?.name
+
     override val bilingual get() = preferences.bilingual().get()
 
     override val bilingualChanges: Flow<Unit> = preferences.bilingual().changes().drop(1).map {}

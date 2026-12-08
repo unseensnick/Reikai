@@ -1752,9 +1752,46 @@ class NovelDetailsViewModel(
      */
     fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) {
         dismissDialog()
+        // The picker is modal, so the engine billing now is the one the ask named.
+        val asked = translationActions.billingEngine.takeIf { mode != EpubTextMode.ORIGINAL }
         appScope.launchIO {
-            NovelEpubExportWorker.start(context, listOf(novelId), target, toFolder = false, includePictures, run, mode)
+            NovelEpubExportWorker.start(
+                context,
+                listOf(novelId),
+                target,
+                toFolder = false,
+                includePictures,
+                run,
+                mode,
+                asked,
+            )
         }
+    }
+
+    /** A translated export an engine that bills would pay for, waiting on the user's yes. */
+    data class ExportAsk(
+        val includePictures: Boolean,
+        val run: EpubRun?,
+        val mode: EpubTextMode,
+        val count: Int,
+        val engine: String,
+    )
+
+    val exportAsk: StateFlow<ExportAsk?>
+        field = MutableStateFlow<ExportAsk?>(null)
+
+    /** True when exporting [run] in [mode] must be asked about first, which [exportAsk] then holds. */
+    fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode): Boolean {
+        val engine = translationActions.billingEngine.takeIf { mode != EpubTextMode.ORIGINAL } ?: return false
+        val count = run?.let { exportCounted.indexOf(it.lastId) - exportCounted.indexOf(it.firstId) + 1 }
+            ?: exportCounted.size
+        dismissDialog()
+        exportAsk.value = ExportAsk(includePictures, run, mode, count, engine)
+        return true
+    }
+
+    fun dismissExportAsk() {
+        exportAsk.value = null
     }
 
     /**

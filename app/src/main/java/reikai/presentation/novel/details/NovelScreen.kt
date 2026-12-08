@@ -73,6 +73,7 @@ import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.ChapterTranslationDialogs
+import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.translatesDetails
 import reikai.presentation.translate.translationIsOn
 
@@ -220,7 +221,23 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             val run = viewModel.exportRun(from, to)
             // A range past what the dialog counted is never widened to every chapter.
             if (from >= 1 && run == null) return@NovelDetailsDialogs
-            exportEpub(pictures, run, mode, epubFileName(s.novel.title))
+            if (!viewModel.askBeforeExport(
+                    pictures,
+                    run,
+                    mode,
+                )
+            ) {
+                exportEpub(pictures, run, mode, epubFileName(s.novel.title))
+            }
+        }
+        val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
+        exportAsk?.let { ask ->
+            TranslateAskDialog(
+                count = ask.count,
+                engine = ask.engine,
+                onConfirm = { exportEpub(ask.includePictures, ask.run, ask.mode, epubFileName(s.novel.title)) },
+                onDismissRequest = viewModel::dismissExportAsk,
+            )
         }
         ChapterTranslationDialogs(viewModel.translationVerbs)
     }

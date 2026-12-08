@@ -247,7 +247,13 @@ class NovelEpubExportWorker(
                     val raw =
                         downloadedTexts.storedText(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
                     val stored = downloadedTexts.htmlOf(raw, chapter)
-                    if (mode == EpubTextMode.ORIGINAL) stored else translated(chapter, raw, stored, pinnedTarget)
+                    if (mode ==
+                        EpubTextMode.ORIGINAL
+                    ) {
+                        stored
+                    } else {
+                        translated(chapter, raw, stored, pinnedTarget)
+                    }
                 }
             },
         )
@@ -272,9 +278,16 @@ class NovelEpubExportWorker(
      * when it was not, counted as untranslated unless it needed no translation. Exported chapters are translated in
      * order, for names to be learned.
      */
-    private suspend fun translated(chapter: NovelChapter, raw: String, stored: String, target: String): String {
+    private suspend fun translated(
+        chapter: NovelChapter,
+        raw: String,
+        stored: String,
+        target: String,
+    ): String {
         val prepared = preparedChapters.of(chapter, raw)
-        val result = translation.translateInto(target, chapter, prepared, mayTranslate = true) { !isStopped }
+        // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
+        val mayPay = exportMayPay(translation.billingEngine, inputData.getString(KEY_ASKED))
+        val result = translation.translateInto(target, chapter, prepared, mayTranslate = mayPay) { !isStopped }
         return when (result.status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
                 TranslationSegments.withOriginals(result.content.text, result.originals)
@@ -316,11 +329,12 @@ class NovelEpubExportWorker(
         private const val KEY_FIRST_ID = "first_id"
         private const val KEY_LAST_ID = "last_id"
         private const val KEY_MODE = "mode"
+        private const val KEY_ASKED = "asked"
         private const val NO_RUN = -1L
 
         /**
          * Exports [novelIds] to [target]: a file for one novel, a folder ([toFolder]) for several. [run] picks a run of
-         * the chapters on the device, null exporting them all.
+         * the chapters on the device, null exporting them all. [asked] is the billing engine the user said yes to.
          */
         fun start(
             context: Context,
@@ -330,6 +344,7 @@ class NovelEpubExportWorker(
             includePictures: Boolean,
             run: EpubRun? = null,
             mode: EpubTextMode = EpubTextMode.ORIGINAL,
+            asked: String? = null,
         ) {
             val request = OneTimeWorkRequestBuilder<NovelEpubExportWorker>()
                 .addTag(WORK_NAME)
@@ -345,6 +360,7 @@ class NovelEpubExportWorker(
                         KEY_FIRST_ID to (run?.firstId ?: NO_RUN),
                         KEY_LAST_ID to (run?.lastId ?: NO_RUN),
                         KEY_MODE to mode.ordinal,
+                        KEY_ASKED to asked,
                     ),
                 )
                 .build()
