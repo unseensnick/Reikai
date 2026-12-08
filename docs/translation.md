@@ -45,11 +45,11 @@ Measured on a Samsung Galaxy A22 5G, the slowest phone Reikai is tested on: five
 | ML Kit | 31 s | On the phone, offline |
 | Qwen3-VL 4B | 40 s | |
 | Qwen3-VL 8B (Q4_K_M) | 80 s | |
-| Qwen3-VL 32B (Q4_K_M) | 108 to 114 s | Two runs |
+| Qwen3-VL 32B (Q4_K_M) | 108 to 114 s | 68 s with **Chapters translated at once** at 3 |
 | Qwen3.6 35B-A3B | 284 s | Reasons before it answers, writing about eight times as much as the translation itself |
 | Gemma 4 E4B | Did not finish | One or two of the five chapters failed: its answers came back in the wrong shape |
 
-These are speeds, not a judgement of how well each one translates. A chapter an engine fails stays in its original until you open or queue it again.
+A 32K context instead of 16K changed nothing. Almost all of the time is the model writing: for the 32B model, 103 of its 112 seconds were spent waiting on answers. These are speeds, not a judgement of how well each one translates. A chapter an engine fails stays in its original until you open or queue it again.
 
 ### An AI model on your PC
 
@@ -59,7 +59,7 @@ LM Studio and Ollama run models on your own computer, so nothing leaves your hom
 2. In Reikai, set **Engine** to **AI model (OpenAI-compatible)**, **Provider** to **Other**, and **Server address** to your PC's address, for example `http://192.168.1.20:1234/v1`.
 3. Pick the **Model** from the list, which Reikai reads from the server.
 
-Load the model with a context of at least 16K, so a request and its answer fit. If chapters fail with a network error, see [Troubleshooting](#troubleshooting).
+Load the model with a context of at least 16K, so a request and its answer fit. LM Studio answers several requests at once, so raising **Chapters translated at once**, under **Advanced**, to 3 makes the background queue faster: the 32B model above went from 112 to 68 seconds. If chapters fail with a network error, see [Troubleshooting](#troubleshooting).
 
 ## Reading a translated chapter
 
