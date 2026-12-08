@@ -28,6 +28,7 @@ To change or understand a feature, this is every doc that covers it: the user do
 | Light novels | [about.md](about.md) | [browse-and-sources.md](dev/subsystems/browse-and-sources.md), [ln-plugin-host.md](dev/subsystems/ln-plugin-host.md) |
 | Manga reader | [guides/reader-settings.md](guides/reader-settings.md), [faq/reader.md](faq/reader.md) | [reader.md](dev/subsystems/reader.md) |
 | Novel reader | [novel-reader.md](novel-reader.md), [guides/novel-reader-settings.md](guides/novel-reader-settings.md) | [reader.md](dev/subsystems/reader.md), [novel-reader-rendering.md](dev/subsystems/novel-reader-rendering.md) |
+| Translation | [translation.md](translation.md) | [translation.md](dev/subsystems/translation.md) |
 | Updates, History and Recents | [recents.md](recents.md) | [recents.md](dev/subsystems/recents.md) |
 | Downloads | [faq/downloads.md](faq/downloads.md) | [downloads.md](dev/subsystems/downloads.md) |
 | Migration | [guides/source-migration.md](guides/source-migration.md) | [migrate.md](dev/subsystems/migrate.md) |

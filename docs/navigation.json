@@ -25,6 +25,7 @@
   "library": { "name": "Library", "icon": "library", "under": "settings" },
   "manga-reader": { "name": "Manga reader", "icon": "reader", "under": "settings" },
   "novel-reader": { "name": "Novel reader", "icon": "reader", "under": "settings" },
+  "translation": { "name": "Translation", "under": "settings" },
   "downloads": { "name": "Downloads", "icon": "download", "under": "settings" },
   "tracking": { "name": "Tracking", "icon": "tracking", "under": "settings" },
   "browse": { "name": "Browse and sources", "icon": "browse", "under": "settings" },
