@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -237,6 +238,8 @@ fun GlossaryContent(
             },
         )
     }
+    // Offers answered elsewhere close the review, so a later offer does not open it unasked
+    LaunchedEffect(characterOffers.isEmpty()) { if (characterOffers.isEmpty()) reviewingCharacters = false }
     if (reviewingCharacters && characterOffers.isNotEmpty()) {
         CharacterOffersDialog(
             offered = characterOffers,
