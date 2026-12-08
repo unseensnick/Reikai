@@ -54,18 +54,33 @@ class ChapterTranslationServiceTest {
         override val tags = TagHandling.AS_WRITTEN
         var fail = false
         val requests = mutableListOf<List<String>>()
+        val learning = mutableListOf<Boolean>()
         val prompts = mutableListOf<String?>()
         override var takesPrompt = true
         var stop: () -> Unit = {}
+
+        // As a model did on a device: a title beside its text kept as it was while names are asked for
+        var keepsTitlesWhileLearning = false
         var ready = Readiness.READY
         override suspend fun readiness(from: String, to: String) = ready
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            learning += request.learnNames
             prompts += request.prompt
             stop()
             if (fail) return TranslationResult.Error("down")
-            return TranslationResult.Success(request.texts.map { "EN $it" })
+            return TranslationResult.Success(
+                request.texts.map {
+                    if (keepsTitlesWhileLearning && request.learnNames &&
+                        it == "Chapter"
+                    ) {
+                        it
+                    } else {
+                        "EN $it"
+                    }
+                },
+            )
         }
     }
 
@@ -123,10 +138,14 @@ class ChapterTranslationServiceTest {
         override fun backup() = backup
     }
 
-    private fun TestScope.service() = ChapterTranslationService(
+    private fun TestScope.service() = ChapterTranslator(this, storage, glossary).let { translator ->
+        service(translator)
+    }
+
+    private fun TestScope.service(translator: ChapterTranslator) = ChapterTranslationService(
         preferences,
         engines,
-        ChapterTranslator(this, storage, glossary),
+        translator,
         storage,
         mockk {
             coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
@@ -143,6 +162,12 @@ class ChapterTranslationServiceTest {
         glossary,
         { identifiedAs },
         TranslationPlanning(preferences, engines, glossary),
+        ChapterNameTranslation(
+            preferences,
+            TranslationPlanning(preferences, engines, glossary),
+            SeriesTranslationSettings(settings),
+            translator,
+        ),
         backgroundScope,
     )
 
@@ -393,8 +418,46 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `Translate chapter names separately asks again for a name a model kept beside its text`() = runTest {
+        engine.keepsTitlesWhileLearning = true
+        val kept = translate().title
+
+        preferences.translateChapterNames().set(true)
+
+        (kept to translate().title) shouldBe (null to "EN Chapter")
+    }
+
+    @Test
+    fun `a rewrite keeps the chapter's name in its own request, Translate chapter names separately or not`() = runTest {
+        preferences.translateChapterNames().set(true)
+        sourceLanguage = "en"
+        settings.setFixEnglish(StoredType.NOVELS, novel.id, true)
+
+        val title = translate(html("<p>He go home.</p>")).title
+
+        (title to engine.requests) shouldBe ("EN Chapter" to listOf(listOf("He go home.", "Chapter")))
+    }
+
+    @Test
     fun `the chapter's name is translated with its text`() = runTest {
         translate().title shouldBe "EN Chapter"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nameRequests")
+    fun `a chapter's name goes with its text, or with Translate chapter names on alone, asking for no names`(
+        names: NameRequests,
+    ) = runTest {
+        preferences.translateChapterNames().set(names.apart)
+
+        val title = translate().title
+
+        (engine.requests to engine.learning) shouldBe (names.requests to names.learning)
+        (title to folder.finished) shouldBe ("EN Chapter" to mapOf(chapter.id to "EN Chapter"))
+    }
+
+    class NameRequests(val apart: Boolean, val requests: List<List<String>>, val learning: List<Boolean>) {
+        override fun toString() = if (apart) "names apart" else "names with the text"
     }
 
     @ParameterizedTest(name = "engine fails {0}")
@@ -433,6 +496,12 @@ class ChapterTranslationServiceTest {
 
     companion object {
         private val term = GlossaryTerm("레온", "Leon")
+
+        @JvmStatic
+        fun nameRequests() = listOf(
+            NameRequests(false, listOf(listOf("가", "나", "Chapter")), listOf(true)),
+            NameRequests(true, listOf(listOf("가", "나"), listOf("Chapter")), listOf(true, false)),
+        )
 
         @JvmStatic
         fun changes() = listOf(

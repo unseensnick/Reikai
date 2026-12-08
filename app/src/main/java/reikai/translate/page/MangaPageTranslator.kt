@@ -22,6 +22,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
 import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.ChapterJobSpec
+import reikai.novel.translate.ChapterNameTranslation
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.GlossarySwap
 import reikai.novel.translate.SeriesTranslationSettings
@@ -65,6 +66,7 @@ class MangaPageTranslator(
     private val fonts: NovelFontManager,
     private val engines: TranslationEngines,
     private val storage: TranslationStorage,
+    private val names: ChapterNameTranslation,
     private val glossary: GlossaryRepository,
 ) {
 
@@ -217,7 +219,7 @@ class MangaPageTranslator(
     ) {
         if (run.mode != PageMode.RAW) return
         val mayPay = caller.canTranslate && (asked || !engines.mangaPagesCharge())
-        session.finish(run.chapter, run.to, pageText.name(run.chapter, run.from, run.to, mayPay, caller.wanted))
+        session.finish(run.chapter, run.to, names.translate(run.chapter, run.from, run.to, mayPay, caller.wanted))
     }
 
     /** What a chapter's pages are kept through, taken before they start. */

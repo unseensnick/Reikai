@@ -66,6 +66,7 @@ class ChapterTranslationService(
     private val glossary: GlossaryRepository,
     private val chapterLanguage: ChapterLanguage,
     private val planning: TranslationPlanning,
+    private val names: ChapterNameTranslation,
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
@@ -229,12 +230,22 @@ class ChapterTranslationService(
     suspend fun run(plan: Planned.Job, caller: TranslationCaller): ChapterTranslationResult {
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
-        val result = translator.translate(plan.spec, caller)
+        val result = translator.translate(plan.spec, caller).withName(plan, caller)
         if (result is ChapterTranslationResult.Translated && !plan.rewrite) {
             session.finish(plan.spec.chapter, plan.spec.to, shownName(result, plan.spec.chapter.chapterName))
         }
         return result
     }
+
+    // With Translate chapter names on, the name of a chapter translated whole, from its own request
+    private suspend fun ChapterTranslationResult.withName(plan: Planned.Job, caller: TranslationCaller) =
+        if (!names.isOn || this !is ChapterTranslationResult.Translated || plan.rewrite) {
+            this
+        } else {
+            val chapter = plan.spec.chapter
+            names.translate(chapter, plan.spec.from, plan.spec.to, caller.canTranslate, caller.wanted)
+                ?.let { copy(translations = translations + (chapter.chapterName to it)) } ?: this
+        }
 
     private fun shownName(result: ChapterTranslationResult, name: String) =
         result.translations[name]?.takeIf { it.isNotBlank() && it != name }
@@ -287,8 +298,10 @@ class ChapterTranslationService(
             global = global,
             selected = selected,
             chapter = translatedChapter(novel, chapter),
-            // The chapter's name rides along as one more unit, so the reader can show it translated
-            units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
+            // The chapter's name rides along as one more unit, so the reader can show it translated, unless it goes in a
+            // request of its own; a rewrite keeps it, as only the chapter's own prompt improves it
+            units = (segments.texts + listOfNotNull(chapter.name.takeUnless { names.isOn && !rewrite }))
+                .filter { it.isNotBlank() }.distinct(),
             from = from,
             to = to,
             own = novelSettings,

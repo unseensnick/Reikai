@@ -216,6 +216,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         subtitle = titlesNote ?: stringResource(MR.strings.pref_translate_titles_summary),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.translateChapterNames(),
+                        title = stringResource(MR.strings.pref_translate_chapter_names),
+                        subtitle = stringResource(MR.strings.pref_translate_chapter_names_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.translateDownloads(),
                         title = stringResource(MR.strings.pref_translate_downloads),
                         subtitle = downloadsNote ?: stringResource(MR.strings.pref_translate_downloads_summary),

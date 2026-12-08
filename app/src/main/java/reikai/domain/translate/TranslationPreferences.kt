@@ -74,6 +74,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Translate titles in browse and a details page's title and description, for display only. */
     fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)
 
+    /** Each chapter's name translated in a request of its own, with no names asked for, as some models keep a title
+     *  that sits beside its text. */
+    fun translateChapterNames() = preferenceStore.getBoolean("translation_chapter_names", false)
+
     /** The language novels are translated from, [ChapterTranslationService.AUTO] to read it from the source. */
     fun sourceLanguage() = preferenceStore.getString("translation_source_language", "auto")
 
@@ -183,9 +187,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     fun resetToDefaults() {
         listOf(
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
-            sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(), translateDownloads(), modelsWifiOnly(),
-            requestDelayMs(), parallelChapters(), requestTimeoutSeconds(), promptId(), letteringFont(), pageReader(),
-            pageBubbles(),
+            translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
+            translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
+            promptId(), letteringFont(), pageReader(), pageBubbles(),
         ).forEach { it.delete() }
     }
 

@@ -2403,6 +2403,8 @@
     <string name="export_epub_text_both">Both</string>
     <string name="pref_translate_titles">Translate titles</string>
     <string name="pref_translate_titles_summary">Titles in browse, in your language</string>
+    <string name="pref_translate_chapter_names">Translate chapter names separately</string>
+    <string name="pref_translate_chapter_names_summary">One more request per chapter, for models that leave them untranslated</string>
     <string name="translation_free_engines_only">Off while the engine charges per use</string>
     <string name="pref_translate_downloads">Translate downloaded chapters</string>
     <string name="action_translate_details">Translate details</string>

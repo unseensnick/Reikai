@@ -5,7 +5,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.TranslationPrompt
-import reikai.novel.translate.ChapterTranslationResult
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.ChapterTranslator
 import reikai.novel.translate.SeriesTranslationSettings
@@ -65,27 +64,6 @@ class PageTextTranslation(
         val own = seriesSettings.of(chapter.series)
         val global = planning.global()
         return job(global, own, chapter, regions, PageRegion::lettering, to, to, prompt, true, mayTranslate, wanted)
-    }
-
-    /** [chapter]'s name translated from [from] into [to] as far as [mayTranslate] allows, while [wanted]; null when not. */
-    suspend fun name(
-        chapter: TranslatedChapter,
-        from: String,
-        to: String,
-        mayTranslate: Boolean,
-        wanted: () -> Boolean,
-    ): String? {
-        val global = planning.global()
-        val selected = global.engine ?: return null
-        val name = chapter.chapterName
-        if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
-        if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
-        val own = seriesSettings.of(chapter.series)
-        val prompt = TranslationPlanning.prompt(global, own?.promptId)
-        val spec = planning.spec(global, selected, chapter, listOf(name), from, to, own, prompt, false)
-        val result = translator.translate(spec, TranslationCaller(mayTranslate, wanted))
-        return (result as? ChapterTranslationResult.Translated)?.translations?.get(name)
-            ?.takeIf { it.isNotBlank() && it != name }
     }
 
     private suspend fun job(

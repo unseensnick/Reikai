@@ -17,6 +17,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.translate.ChapterJobSpec
+import reikai.novel.translate.ChapterNameTranslation
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslatedChapter
@@ -155,8 +156,8 @@ class MangaPageTranslatorTest {
     ) = runTest {
         val names = mutableListOf<String?>()
         val mayPay = mutableListOf<Boolean>()
-        val pageText = mockk<PageTextTranslation> {
-            coEvery { name(any(), any(), any(), any(), any()) } answers {
+        val chapterNames = mockk<ChapterNameTranslation> {
+            coEvery { translate(any(), any(), any(), any(), any()) } answers {
                 mayPay += arg<Boolean>(3)
                 "Name"
             }
@@ -166,8 +167,8 @@ class MangaPageTranslatorTest {
         }
         val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns charges }
         val translator = MangaPageTranslator(
-            mockk(), mockk(), mockk(), mockk(), pageText, mockk(), mockk(), mockk(), mockk(), engines, mockk(),
-            glossary,
+            mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), engines, mockk(),
+            chapterNames, glossary,
         )
         val run = MangaPageTranslator.Plan.Run(
             TranslatedChapter(EntryId.Manga(1), 3, "2", "T", "C", "/c"),
@@ -215,7 +216,7 @@ class MangaPageTranslatorTest {
         }
         val translator = MangaPageTranslator(
             mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines, mockk(),
-            glossary,
+            mockk(), glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))
