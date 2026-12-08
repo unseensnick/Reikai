@@ -19,7 +19,6 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Translation
 
-- **Trim ONNX Runtime to the page models' operators** `[M]` - deferred: no reference app trims it, a self-built runtime needs hosting, and a model needing a new operator would break it; revisit if APK size draws complaints. [Plan](docs/dev/plans/translation-rework.md).
 - **Translation UX review** `[M]` - once the rework's manga pages are built, walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
 
 ### Anime
