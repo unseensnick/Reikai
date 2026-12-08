@@ -68,11 +68,9 @@ fun SearchResultSection(
                 key = { it.key },
                 toUi = { result ->
                     val ui = result.content.collectAsState().value.ui
-                    ui.copy(
-                        title = shownTitle(result.key, ui.title, titles) { key, title ->
-                            onTitleShown(row.key, key, title)
-                        },
-                    )
+                    val title =
+                        shownTitle(result.key, ui.title, titles) { key, shown -> onTitleShown(row.key, key, shown) }
+                    if (title == ui.title) ui else ui.copy(title = title)
                 },
                 gestures = gestures,
                 isSelected = { it.key in selectedKeys },

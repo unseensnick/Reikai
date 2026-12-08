@@ -58,7 +58,7 @@ class BrowseTitlesModel(
         if (shown[key]?.title == title) return
         shown[key] = Shown(source, title)
         tries -= key
-        titles.update { it - key }
+        titles.update { if (key in it) it - key else it }
         ask()
     }
 
