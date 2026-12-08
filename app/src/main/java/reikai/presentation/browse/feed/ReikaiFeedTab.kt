@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import reikai.presentation.browse.rememberEntryGestures
 import reikai.presentation.browse.rememberMixedBulkSelection
 import reikai.presentation.browse.startAdd
 import reikai.presentation.details.rememberDetailsOpener
+import reikai.presentation.translate.BrowseTitlesModel
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.i18n.stringResource
@@ -139,6 +141,8 @@ private fun FeedContent(
 ) {
     val navigator = LocalNavigator.current
     val opener = rememberDetailsOpener()
+    val titlesModel = metroViewModel<BrowseTitlesModel>()
+    val titles by titlesModel.titles.collectAsState()
 
     // Held by hand rather than derived from the rows: the rows only turn to loading a frame after the
     // gesture ends, by which time the indicator has already retracted. Cleared once they settle, with
@@ -202,6 +206,8 @@ private fun FeedContent(
                         // while selecting the heading does nothing.
                         onLongClickSource = { model.confirmRemove(entry) }.takeIf { !selection.selectionMode },
                         gestures = gestures,
+                        titles = titles,
+                        onTitleShown = titlesModel::shown,
                     )
                 }
             }

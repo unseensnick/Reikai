@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import reikai.presentation.components.showsBothTypes
 import reikai.presentation.details.detailsRoute
 import reikai.presentation.details.rememberDetailsOpener
 import reikai.presentation.novel.globalsearch.NovelGlobalSearchViewModel
+import reikai.presentation.translate.BrowseTitlesModel
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -88,6 +90,8 @@ fun EntryGlobalSearchScreen(
         create(providers, searchQuery, scopedContentType, filter)
     }
     val state by engine.state.collectAsStateWithLifecycle()
+    val titlesModel = metroViewModel<BrowseTitlesModel>()
+    val titles by titlesModel.titles.collectAsState()
 
     val selection = rememberMixedBulkSelection()
     BackHandler(enabled = selection.selectionMode) { selection.clear() }
@@ -204,6 +208,8 @@ fun EntryGlobalSearchScreen(
                     selectedKeys = selection.selectedKeys,
                     onClickSource = { navigator.push(EntryCatalogueRoute(row.key, state.query)) },
                     gestures = gestures,
+                    titles = titles,
+                    onTitleShown = titlesModel::shown,
                 )
             }
         }

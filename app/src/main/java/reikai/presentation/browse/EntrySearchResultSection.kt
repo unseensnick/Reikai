@@ -9,7 +9,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
+import reikai.domain.source.SourceKey
 import reikai.presentation.browse.catalogue.EntryBrowseRow
+import reikai.presentation.browse.catalogue.shownTitle
 import reikai.presentation.browse.components.formatLabel
 import reikai.presentation.browse.components.sourceDetail
 import reikai.presentation.browse.globalsearch.BrowseSearchRow
@@ -37,6 +39,9 @@ fun SearchResultSection(
     /** Whether the list holds novel sources of more than one packaging, so this heading names its own. */
     showsFormat: Boolean = false,
     onLongClickSource: (() -> Unit)? = null,
+    /** Titles translated for display, by result key, and the report of a result coming on screen. */
+    titles: Map<String, String> = emptyMap(),
+    onTitleShown: (source: SourceKey, key: String, title: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -61,7 +66,14 @@ fun SearchResultSection(
             is EntrySearchState.Success -> EntrySearchCardRow(
                 entries = result.entries,
                 key = { it.key },
-                toUi = { it.content.collectAsState().value.ui },
+                toUi = { result ->
+                    val ui = result.content.collectAsState().value.ui
+                    ui.copy(
+                        title = shownTitle(result.key, ui.title, titles) { key, title ->
+                            onTitleShown(row.key, key, title)
+                        },
+                    )
+                },
                 gestures = gestures,
                 isSelected = { it.key in selectedKeys },
             )

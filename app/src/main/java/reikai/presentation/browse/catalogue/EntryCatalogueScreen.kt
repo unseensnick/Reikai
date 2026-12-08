@@ -305,7 +305,9 @@ private fun Catalogue(
     val navigator = LocalNavigator.current
     val setAssistUrl = LocalAssistUrl.current
     val opener = rememberDetailsOpener()
-    val titlesModel = assistedMetroViewModel<BrowseTitlesModel, BrowseTitlesModel.Factory> { create(sourceKey) }
+    val titlesModel = metroViewModel<BrowseTitlesModel>()
+    val onTitleShown =
+        remember(titlesModel, sourceKey) { { key: String, title: String -> titlesModel.shown(sourceKey, key, title) } }
     val titles by titlesModel.titles.collectAsState()
     val state by behavior.state.collectAsState()
     val rows = behavior.rows.collectAsLazyPagingItems()
@@ -458,7 +460,7 @@ private fun Catalogue(
             localSource = localSource,
             gestures = gestures,
             titles = titles,
-            onTitleShown = titlesModel::shown,
+            onTitleShown = onTitleShown,
         )
     }
 

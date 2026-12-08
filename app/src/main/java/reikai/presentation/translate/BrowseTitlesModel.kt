@@ -3,12 +3,10 @@ package reikai.presentation.translate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.Assisted
-import dev.zacsweers.metro.AssistedFactory
-import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
-import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,14 +18,16 @@ import reikai.novel.translate.TitleTranslator
 import tachiyomi.core.common.util.lang.withIOContext
 
 /**
- * The titles a per-source browse grid shows, translated for display: rows report their title as they come on screen,
- * and those reported within a moment go out as one batch, so a page costs one request. A row left unanswered goes
+ * The titles a browse screen shows, translated for display: rows report their title and source as they come on
+ * screen, and those reported within a moment go out as one batch per source language, one request at a time, so a
+ * page of a per-source grid costs one request and a global search no burst. A row left unanswered goes
  * in the next batch too, once, so a passing failure costs one retry and a title the engine always fails is not paid
  * for on every page; a language model landing or a new target language asks for every unanswered row again.
  */
-@AssistedInject
+@Inject
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class BrowseTitlesModel(
-    @Assisted private val source: SourceKey,
     private val translator: TitleTranslator,
 ) : ViewModel() {
 
@@ -36,7 +36,7 @@ class BrowseTitlesModel(
         field = MutableStateFlow(emptyMap())
 
     // Touched only on Main, where rows report and the batches run
-    private val shown = mutableMapOf<String, String>()
+    private val shown = mutableMapOf<String, Shown>()
     private val tries = mutableMapOf<String, Int>()
     private var asking = false
     private var settingsChanges = 0
@@ -53,10 +53,10 @@ class BrowseTitlesModel(
         viewModelScope.launch { translator.modelsReady.collect { askAgain() } }
     }
 
-    /** A row came on screen with [title], or its title changed while it was. */
-    fun shown(key: String, title: String) {
-        if (shown[key] == title) return
-        shown[key] = title
+    /** A row of [source] came on screen with [title], or its title changed while it was. */
+    fun shown(source: SourceKey, key: String, title: String) {
+        if (shown[key]?.title == title) return
+        shown[key] = Shown(source, title)
         tries -= key
         titles.update { it - key }
         ask()
@@ -84,24 +84,22 @@ class BrowseTitlesModel(
                 if (rows.isEmpty()) continue
                 rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
                 val asked = settingsChanges
-                val answers = withIOContext { translator.translate(rows.values, translator.languageOf(source)) }
-                // Asked under the settings before, so its answers would stay in that language or engine's
-                if (asked != settingsChanges) continue
-                // Only to a row still showing the title asked about; one renamed meanwhile is asked again
-                titles.update {
-                    it + rows.filter { (key, title) -> shown[key] == title }
-                        .mapNotNull { (key, title) -> answers[title]?.let { key to it } }
+                val byLanguage = withIOContext { rows.entries.groupBy { translator.languageOf(it.value.source) } }
+                for ((from, group) in byLanguage) {
+                    val answers = withIOContext { translator.translate(group.map { it.value.title }, from) }
+                    // Asked under the settings before, so its answers would stay in that language or engine's
+                    if (asked != settingsChanges) break
+                    // Only to a row still showing the title asked about; one renamed meanwhile is asked again
+                    titles.update {
+                        it + group.filter { (key, row) -> shown[key] == row }
+                            .mapNotNull { (key, row) -> answers[row.title]?.let { key to it } }
+                    }
                 }
             }
         }
     }
 
-    @AssistedFactory
-    @ManualViewModelAssistedFactoryKey
-    @ContributesIntoMap(AppScope::class)
-    interface Factory : ManualViewModelAssistedFactory {
-        fun create(source: SourceKey): BrowseTitlesModel
-    }
+    private data class Shown(val source: SourceKey, val title: String)
 
     private companion object {
         // Long enough for a page of rows to come on screen together
