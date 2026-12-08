@@ -6,6 +6,7 @@ package reikai.novel.translate.engine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -203,13 +204,48 @@ Also add "names" to the object: the proper names the strings contain (characters
                 translations?.let { CONTEXT_TRANSLATED + it.joinToString("\n") }.orEmpty()
         }
 
-        /** The JSON object a model answered with: a reasoning block and anything around the outermost braces dropped. */
+        /**
+         * The JSON object a model answered with: a reasoning block and anything around the outermost braces dropped.
+         * An answer in several objects one after another, as some models give the names after the translations, is
+         * read as one, the first of each key kept.
+         */
         fun answerObject(answerText: String): JsonObject {
             val text = answerText.replace(thinking, "")
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
             require(start in 0..<end) { "No JSON object in the answer" }
-            return engineJson.parseToJsonElement(text.substring(start, end + 1)).jsonObject
+            val whole = text.substring(start, end + 1)
+            return runCatching { engineJson.parseToJsonElement(whole).jsonObject }.getOrElse { error ->
+                val parts = objectsIn(whole).map {
+                    runCatching { engineJson.parseToJsonElement(it).jsonObject }.getOrNull()
+                }
+                if (parts.size < 2 || null in parts) throw error
+                val merged = LinkedHashMap<String, JsonElement>()
+                parts.filterNotNull().forEach { part ->
+                    part.forEach { (key, value) -> merged.putIfAbsent(key, value) }
+                }
+                JsonObject(merged)
+            }
+        }
+
+        // The top-level {...} spans of text, in order, braces inside strings ignored
+        private fun objectsIn(text: String): List<String> {
+            val spans = mutableListOf<String>()
+            var depth = 0
+            var from = 0
+            var inString = false
+            var escaped = false
+            text.forEachIndexed { i, c ->
+                when {
+                    escaped -> escaped = false
+                    inString && c == '\\' -> escaped = true
+                    c == '"' -> inString = !inString
+                    inString -> Unit
+                    c == '{' -> if (depth++ == 0) from = i
+                    c == '}' && depth > 0 -> if (--depth == 0) spans += text.substring(from, i + 1)
+                }
+            }
+            return spans
         }
 
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
