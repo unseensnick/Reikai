@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading (waits for a model release carrying PP-OCRv5's recogniser). Check on a device the export ask with a paid engine, titles in search and the Feed from a non-English source, Show original in WebView mode, read aloud in another language and a queued chapter held while ML Kit downloads its model, and find why a page once stayed in its original under a Translated line (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
+- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading (waits for a model release carrying PP-OCRv5's recogniser). Check translated titles in the Feed on a device, and find why a page once stayed in its original under a Translated line (seen once in WebView mode, not reproduced; a redraw asked for while a load runs is dropped) (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later
