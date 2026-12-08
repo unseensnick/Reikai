@@ -164,6 +164,7 @@ class TranslationPlanning(
                     -> TranslationStatus.Reason.STOPPED
                     ChapterTranslationResult.Reason.ENGINE_FAILED -> TranslationStatus.Reason.ENGINE_FAILED
                     ChapterTranslationResult.Reason.NOT_ASKED -> TranslationStatus.Reason.NOT_ASKED
+                    ChapterTranslationResult.Reason.INCOMPLETE -> TranslationStatus.Reason.INCOMPLETE
                 },
                 result.error,
             )
@@ -171,7 +172,7 @@ class TranslationPlanning(
 
         /** Whether what [result] found is shown: all of it once answered, or what is stored where nobody may pay. */
         fun shows(result: ChapterTranslationResult) = result is ChapterTranslationResult.Translated ||
-            (result as ChapterTranslationResult.Original).reason == ChapterTranslationResult.Reason.NOT_ASKED
+            (result as ChapterTranslationResult.Original).reason in SHOWN_ORIGINAL
 
         // A chapter with no epoch of its own keys its units by the series' alone, as they were written before forget
         private fun epochOf(own: EntryTranslationSettings?, chapterUrl: String): String {
@@ -181,3 +182,7 @@ class TranslationPlanning(
         }
     }
 }
+
+// Shown with what is stored: what may not be paid for, and what the engine left partly unanswered
+private val SHOWN_ORIGINAL =
+    setOf(ChapterTranslationResult.Reason.NOT_ASKED, ChapterTranslationResult.Reason.INCOMPLETE)

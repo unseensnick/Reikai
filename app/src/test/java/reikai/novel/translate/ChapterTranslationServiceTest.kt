@@ -61,6 +61,7 @@ class ChapterTranslationServiceTest {
 
         // As a model did on a device: a title beside its text kept as it was while names are asked for
         var keepsTitlesWhileLearning = false
+        var blanks = emptySet<String>()
         var ready = Readiness.READY
         override suspend fun readiness(from: String, to: String) = ready
 
@@ -72,12 +73,10 @@ class ChapterTranslationServiceTest {
             if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(
                 request.texts.map {
-                    if (keepsTitlesWhileLearning && request.learnNames &&
-                        it == "Chapter"
-                    ) {
-                        it
-                    } else {
-                        "EN $it"
+                    when {
+                        it in blanks -> ""
+                        keepsTitlesWhileLearning && request.learnNames && it == "Chapter" -> it
+                        else -> "EN $it"
                     }
                 },
             )
@@ -436,6 +435,17 @@ class ChapterTranslationServiceTest {
         val title = translate(html("<p>He go home.</p>")).title
 
         (title to engine.requests) shouldBe ("EN Chapter" to listOf(listOf("He go home.", "Chapter")))
+    }
+
+    @Test
+    fun `a chapter the engine left a paragraph of blank shows the rest translated, said not to be whole`() = runTest {
+        engine.blanks = setOf("나")
+
+        val result = translate()
+
+        result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
+        result.content.text shouldContain "EN 가"
+        folder.finished shouldBe emptyMap()
     }
 
     @Test

@@ -86,6 +86,8 @@ fun ReaderTranslationLine(
                 }
             } to
                 (MR.strings.action_retry to onRetry)
+            Reason.INCOMPLETE -> stringResource(MR.strings.translation_incomplete) to
+                (MR.strings.action_retry to onRetry)
             Reason.NO_ENGINE -> stringResource(MR.strings.translation_no_engine) to null
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null
             Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to

@@ -49,6 +49,7 @@ class TranslationQueueTest {
         var onRequest: (Int) -> Unit = {}
         var fail = false
         var failure = TranslationResult.ErrorCode.UNKNOWN
+        var blanks = emptySet<String>()
         private var inFlight = 0
         var mostAtOnce = 0
         var gate: CompletableDeferred<Unit>? = null
@@ -62,7 +63,7 @@ class TranslationQueueTest {
             yield()
             inFlight--
             if (fail) return TranslationResult.Error("down", failure)
-            return TranslationResult.Success(request.texts.map { "EN $it" })
+            return TranslationResult.Success(request.texts.map { if (it in blanks) "" else "EN $it" })
         }
     }
 
@@ -96,6 +97,7 @@ class TranslationQueueTest {
         var heldFor = emptySet<Long>()
         var pages: suspend (TranslationCaller) -> PagesOutcome = { PagesOutcome.Done }
         var charging = false
+        var unitWord = ""
         override fun settingsVersion(task: TranslationTask) = version
         override fun charges(task: TranslationTask) = charging
         override suspend fun planFor(task: TranslationTask) = when {
@@ -113,7 +115,7 @@ class TranslationQueueTest {
                 "Chapter ${task.chapterId}",
                 "/${task.chapterId}",
             ),
-            units = (1..4).map { "${task.chapterId}-$it" },
+            units = (1..4).map { "$unitWord${task.chapterId}-$it" },
             engine = engine,
             engineKey = engine.cacheKey,
             from = "ko",
@@ -372,6 +374,19 @@ class TranslationQueueTest {
         ran shouldBe runs
         queue.failed.value.map { it.failure } shouldBe
             listOf(error?.let { QueueFailure.Engine(it) } ?: QueueFailure.PagesMissing)
+    }
+
+    @Test
+    fun `a chapter the engine left partly unanswered stays listed as failed`() = runTest {
+        specs.unitWord = "line "
+        engine.blanks = setOf("line 10-2")
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+
+        queue.run()
+
+        queue.failed.value.map { it.failure } shouldBe
+            listOf(QueueFailure.Engine(TranslationResult.ErrorCode.BAD_ANSWER))
     }
 
     @Test

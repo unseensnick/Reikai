@@ -49,6 +49,7 @@ class ChapterTranslatorTest {
         var fail = false
         var failure = TranslationResult.ErrorCode.UNKNOWN
         var dropTags = false
+        var blanks = emptySet<String>()
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
         val listed = mutableListOf<List<Pair<String, String>>>()
@@ -65,7 +66,13 @@ class ChapterTranslatorTest {
             gate?.await()
             if (fail) return TranslationResult.Error("down", failure)
             return TranslationResult.Success(
-                request.texts.map { if (dropTags) "EN " + TranslationSegments.plainOf(it) else "EN $it" },
+                request.texts.map {
+                    when {
+                        it in blanks -> ""
+                        dropTags -> "EN " + TranslationSegments.plainOf(it)
+                        else -> "EN $it"
+                    }
+                },
                 names = if (request.learnNames) names else emptyList(),
             )
         }
@@ -199,6 +206,48 @@ class ChapterTranslatorTest {
         val result = translator().translate(spec(), always)
 
         result.shouldBeInstanceOf<Original>().error shouldBe TranslationResult.ErrorCode.API_KEY_INVALID
+    }
+
+    @Test
+    fun `a chapter the engine left a paragraph of blank is shown as it is, and its retry sends only that one`() =
+        runTest {
+            engine.blanks = setOf("다")
+            val first = translator().translate(spec(), always)
+            engine.blanks = emptySet()
+            engine.requests.clear()
+
+            val retried = translator().translate(spec(), always)
+
+            first.shouldBeInstanceOf<Original>().reason shouldBe ChapterTranslationResult.Reason.INCOMPLETE
+            engine.requests shouldBe listOf(listOf("다"))
+            retried.shouldBeInstanceOf<Translated>()
+        }
+
+    @Test
+    fun `a chapter left partly unanswered is not handed to the backup engine`() = runTest {
+        val backup = FakeEngine(name = "Backup")
+        engine.blanks = setOf("다")
+
+        val result = translator().translate(spec().copy(backup = spec(engine = backup)), always)
+
+        result.shouldBeInstanceOf<Original>().reason shouldBe ChapterTranslationResult.Reason.INCOMPLETE
+        backup.requests.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a paragraph with no letters, never sent to an engine without tags, leaves a chapter whole`() =
+        runTest {
+            val plain = FakeEngine(tags = TagHandling.NONE)
+
+            translator().translate(spec(listOf("가", "……"), engine = plain), always).shouldBeInstanceOf<Translated>()
+        }
+
+    @Test
+    fun `a chapter whose name alone came back blank is still translated`() = runTest {
+        val units = listOf("가", "나", chapter.chapterName)
+        engine.blanks = setOf(chapter.chapterName)
+
+        translator().translate(spec(units), always).shouldBeInstanceOf<Translated>()
     }
 
     @Test

@@ -45,6 +45,9 @@ sealed interface TranslationStatus {
 
         /** The engine cannot translate between these two languages. */
         UNSUPPORTED_LANGUAGE,
+
+        /** The engine left some paragraphs unanswered; the rest are shown translated. */
+        INCOMPLETE,
     }
 }
 

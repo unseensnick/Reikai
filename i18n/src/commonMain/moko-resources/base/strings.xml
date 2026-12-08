@@ -2308,6 +2308,7 @@
     <string name="translation_ask_paid">%1$s charges for every chapter it translates</string>
     <string name="translation_library_fetch">These chapters are fetched from the source as they are translated</string>
     <string name="translation_library_fetch_paid">These chapters are fetched from the source, and %1$s charges for every one, so a whole novel can cost a lot</string>
+    <string name="translation_incomplete">Some paragraphs weren't translated</string>
     <string name="translation_failed_because">Couldn't translate this chapter: %1$s</string>
     <string name="translation_test_failed">Didn't work: %1$s</string>
     <string name="translation_error_unknown">the engine refused the request</string>

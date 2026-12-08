@@ -365,8 +365,11 @@ class TranslationQueue(
                 return
             }
             if (result !is Original) break
-            if (result.reason == Reason.ENGINE_FAILED) {
-                if (failedWith(QueueFailure.Engine(result.error ?: ErrorCode.UNKNOWN))) continue
+            if (result.reason == Reason.ENGINE_FAILED || result.reason == Reason.INCOMPLETE) {
+                // A chapter left partly unanswered failed the same way an unreadable answer does
+                val code =
+                    result.error ?: if (result.reason == Reason.INCOMPLETE) ErrorCode.BAD_ANSWER else ErrorCode.UNKNOWN
+                if (failedWith(QueueFailure.Engine(code))) continue
                 return
             }
             // Answered under settings changed meanwhile and not stored: planned again under the new ones

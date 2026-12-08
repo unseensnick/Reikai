@@ -131,7 +131,8 @@ sealed interface ChapterTranslationResult {
     ) : ChapterTranslationResult
 
     /** [SETTINGS_CHANGED]: the engine's settings changed while a chunk was out, so the chapter is planned again. */
-    enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED, SETTINGS_CHANGED }
+    // INCOMPLETE: the engine left some units unanswered; the rest are shown, and asked again only those are sent
+    enum class Reason { STOPPED, ENGINE_FAILED, NOT_ASKED, SETTINGS_CHANGED, INCOMPLETE }
 }
 
 /**
@@ -188,14 +189,11 @@ class ChapterTranslator(
 
     private suspend fun translateOne(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
         if (!caller.canTranslate) {
-            val stored = Stored(spec).also { it.load() }.byText()
-            // The chapter's name is left out: a chapter stored before names were translated is still whole
-            val whole = spec.units.filter { it != spec.chapter.chapterName }
-                .all { it in stored || plainCovered(it, stored) }
-            return if (whole) {
-                ChapterTranslationResult.Translated(stored, spec.engine.name)
+            val stored = Stored(spec).also { it.load() }
+            return if (stored.whole()) {
+                ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
             } else {
-                ChapterTranslationResult.Original(ChapterTranslationResult.Reason.NOT_ASKED, stored)
+                ChapterTranslationResult.Original(ChapterTranslationResult.Reason.NOT_ASKED, stored.byText())
             }
         }
         val job = synchronized(jobs) {
@@ -263,6 +261,11 @@ class ChapterTranslator(
                 done += chunk.size
                 report(spec, done)
             }
+            // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
+            // finished translation, and never handed to the backup engine, which would send the whole chapter again
+            if (!stored.whole()) {
+                return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.INCOMPLETE, stored.byText())
+            }
             return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
         } finally {
             progress.update { it - spec.chapter.key }
@@ -305,6 +308,13 @@ class ChapterTranslator(
         }
 
         fun add(answers: Map<String, String>) = found.putAll(answers)
+
+        /**
+         * Every unit answered, a unit with no letters, which an engine without tags is never sent, counting as one. The
+         * chapter's name is left out, as one stored before names were translated is whole.
+         */
+        fun whole(): Boolean =
+            spec.units.filter { it != spec.chapter.chapterName }.all { has(it) || it.none(Char::isLetter) }
 
         /**
          * The units just before [unit] in reading order, sent or stored, each with its translation where there is a
