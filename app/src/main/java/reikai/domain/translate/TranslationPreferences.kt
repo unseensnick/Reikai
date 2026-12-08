@@ -89,6 +89,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Queue each downloaded chapter of a novel set to translate, so it opens translated. */
     fun translateDownloads() = preferenceStore.getBoolean("translation_downloads", false)
 
+    /** Learned characters turned down for a character sheet, as `type:entry:name`; app state, not a setting. */
+    fun characterOffersDismissed() =
+        preferenceStore.getStringSet(Preference.appStateKey("translation_character_offers_dismissed"), emptySet())
+
     /** Whether the background queue is paused; app state, not a setting. */
     fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
 

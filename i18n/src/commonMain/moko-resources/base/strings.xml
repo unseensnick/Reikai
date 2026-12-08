@@ -2280,6 +2280,9 @@
     <string name="spell_as_new">New name</string>
     <string name="glossary_looks_like">%1$s looks like %2$s</string>
     <string name="glossary_keep_apart">Keep apart</string>
+    <string name="glossary_character_offers_title">Add to character sheet</string>
+    <string name="glossary_character_offers_note">Unticked names are not offered again</string>
+    <string name="action_review">Review</string>
     <string name="reader_translating_progress">Translating, %1$d of %2$d paragraphs</string>
     <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>

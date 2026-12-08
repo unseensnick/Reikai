@@ -1,6 +1,8 @@
 package reikai.domain.translate
 
 import reikai.domain.chapter.editDistance
+import reikai.domain.character.CharacterText
+import reikai.domain.character.characterNameKey
 import kotlin.math.abs
 
 /** The uses a glossary name applies to, as the bits of [GlossaryTerm.uses]; null there applies it to all. */
@@ -109,6 +111,28 @@ fun mergeProposals(terms: List<GlossaryTerm>): List<MergeProposal> {
             ?.let { MergeProposal(learned, it.first) }
     }
 }
+
+/**
+ * Each name only an AI engine learned as a character that [sheet] does not hold yet, by its name or another name, nor
+ * one the user turned down ([dismissed], by spelling), to offer to the series' character sheet.
+ */
+fun characterOffers(terms: List<GlossaryTerm>, sheet: List<CharacterText>, dismissed: Set<String>): List<GlossaryName> {
+    val held = sheet.flatMap { listOf(it.name) + it.aliases.lines() }.map(::characterNameKey).filterTo(HashSet()) {
+        it.isNotEmpty()
+    }
+    return glossaryNames(terms).filter { name ->
+        name.kind.equals(CHARACTER_KIND, ignoreCase = true) &&
+            name.spellings.none { it.isUsers } &&
+            name.target !in dismissed &&
+            (listOf(name.target) + name.spellings.map { it.source }).none { characterNameKey(it) in held }
+    }
+}
+
+/** [this] as a character sheet entry: its spelling, with each spelling it matches as another name. */
+fun GlossaryName.asCharacter() = CharacterText(target, spellings.joinToString("\n") { it.source }, "")
+
+/** The kind an AI engine gives a person's name (`AiEngine`'s contract). */
+const val CHARACTER_KIND = "character"
 
 /** A line a name per name, `Leon = Reon, Lion, レオン`, the target spelling first. */
 fun exportNames(terms: List<GlossaryTerm>): String =

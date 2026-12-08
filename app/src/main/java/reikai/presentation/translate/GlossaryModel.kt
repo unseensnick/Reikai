@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.GlossaryName
@@ -30,6 +31,8 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MergeProposal
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.domain.translate.asCharacter
+import reikai.domain.translate.characterOffers
 import reikai.domain.translate.editName
 import reikai.domain.translate.exportNames
 import reikai.domain.translate.glossaryNames
@@ -39,6 +42,7 @@ import reikai.domain.translate.mergeProposals
 import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.engine.EngineSelection
+import tachiyomi.core.common.preference.plusAssign
 
 /** One entry's glossary, grouped and searched. Writes go on [appScope], so leaving the page never cuts one off. */
 @AssistedInject
@@ -49,6 +53,7 @@ class GlossaryModel(
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
     private val settings: SeriesTranslationSettings,
+    private val characters: CharacterRepository,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -70,6 +75,25 @@ class GlossaryModel(
     val proposals: StateFlow<List<MergeProposal>> = terms.filterNotNull().map(::mergeProposals)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
+
+    /** Characters an AI engine learned that the series' character sheet does not hold, offered to it. */
+    val characterOffers: StateFlow<List<GlossaryName>> = combine(
+        terms.filterNotNull(),
+        characters.sheet(type, entryId),
+        preferences.characterOffersDismissed().changes(),
+    ) { terms, sheet, dismissed ->
+        val ours = dismissedPrefix
+        characterOffers(
+            terms,
+            sheet.characters.map { it.text },
+            dismissed.mapNotNullTo(HashSet()) { it.takeIf { key -> key.startsWith(ours) }?.removePrefix(ours) },
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
+
+    // Dismissals are kept in one set for every series, so each carries its series
+    private val dismissedPrefix get() = "${type.name}:$entryId:"
 
     /** The series' own prompt and learning, shown only while an AI engine is picked. */
     val own: StateFlow<OwnTranslation?>
@@ -162,6 +186,15 @@ class GlossaryModel(
     /** A proposed learned name kept apart: locked, so it is the user's and never proposed again. */
     fun keepApart(name: GlossaryName) =
         write { name.spellings.forEach { glossary.put(type, entryId, it.copy(locked = true)) } }
+
+    /** Adds [add] to the character sheet and turns the rest of [offered] down, so none is offered again. */
+    fun answerCharacterOffers(offered: List<GlossaryName>, add: List<GlossaryName>) {
+        appScope.launch {
+            add.forEach { characters.insert(type, entryId, it.asCharacter()) }
+            preferences.characterOffersDismissed() +=
+                offered.filterNot { it in add }.map { dismissedPrefix + it.target }
+        }
+    }
 
     /** Adds the names a text in the export's shape lists. */
     fun import(text: String) = write {

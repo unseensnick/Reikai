@@ -57,6 +57,7 @@ import reikai.domain.translate.MergeProposal
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.util.selectedBackground
@@ -73,6 +74,7 @@ fun GlossaryScreen(entry: EntryId) {
     val terms by model.terms.collectAsState()
     val groups by model.groups.collectAsState()
     val proposals by model.proposals.collectAsState()
+    val characterOffers by model.characterOffers.collectAsState()
     val query by model.query.collectAsState()
     val own by model.own.collectAsState()
     val ownLanguage by model.ownLanguage.collectAsState()
@@ -104,6 +106,8 @@ fun GlossaryScreen(entry: EntryId) {
             onClose = navigator::pop,
             proposals = proposals,
             onKeepApart = model::keepApart,
+            characterOffers = characterOffers,
+            onAnswerCharacterOffers = model::answerCharacterOffers,
         )
     }
 }
@@ -127,12 +131,16 @@ fun GlossaryContent(
     /** Learned names that look like the user's own, each offered as a merge above the names. */
     proposals: List<MergeProposal> = emptyList(),
     onKeepApart: (GlossaryName) -> Unit = {},
+    /** Characters an AI engine learned that the character sheet does not hold, offered to it in one review. */
+    characterOffers: List<GlossaryName> = emptyList(),
+    onAnswerCharacterOffers: (offered: List<GlossaryName>, add: List<GlossaryName>) -> Unit = { _, _ -> },
 ) {
     // The name being edited, its old self null for a new one; null with no dialog open
     var editing by remember { mutableStateOf<Pair<GlossaryName?, GlossaryName>?>(null) }
     var confirmingRetranslate by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var merging by rememberSaveable { mutableStateOf(false) }
+    var reviewingCharacters by rememberSaveable { mutableStateOf(false) }
     // Picked names by their spelling, so a reload keeps the pick
     var picked by remember { mutableStateOf(listOf<String>()) }
     val names = groups.flatMap { it.names }
@@ -183,6 +191,8 @@ fun GlossaryContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 NameList(
+                    characterOffers = characterOffers.size,
+                    onReviewCharacters = { reviewingCharacters = true },
                     proposals = proposals,
                     onMergeProposal = { onMerge(it.into, listOf(it.from)) },
                     onKeepApart = onKeepApart,
@@ -227,6 +237,16 @@ fun GlossaryContent(
             },
         )
     }
+    if (reviewingCharacters && characterOffers.isNotEmpty()) {
+        CharacterOffersDialog(
+            offered = characterOffers,
+            onDismiss = { reviewingCharacters = false },
+            onAnswer = { add ->
+                onAnswerCharacterOffers(characterOffers, add)
+                reviewingCharacters = false
+            },
+        )
+    }
     if (importing) {
         ImportDialog(
             onDismiss = { importing = false },
@@ -262,6 +282,8 @@ private fun List<String>.toggled(target: String) = if (target in this) this - ta
 
 @Composable
 private fun NameList(
+    characterOffers: Int,
+    onReviewCharacters: () -> Unit,
     proposals: List<MergeProposal>,
     onMergeProposal: (MergeProposal) -> Unit,
     onKeepApart: (GlossaryName) -> Unit,
@@ -273,6 +295,20 @@ private fun NameList(
 ) {
     val otherKind = stringResource(MR.strings.glossary_kind_none)
     LazyColumn(Modifier.fillMaxSize().imePadding()) {
+        if (characterOffers > 0) {
+            item(key = "character-offers", contentType = "proposal") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        pluralStringResource(MR.plurals.glossary_character_offers, characterOffers, characterOffers),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onReviewCharacters) { Text(stringResource(MR.strings.action_review)) }
+                }
+            }
+        }
         items(proposals, key = { "proposal:${it.from.target}" }, contentType = { "proposal" }) { proposal ->
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -653,4 +689,41 @@ private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
             onDismiss = { picking = false },
         )
     }
+}
+
+/** Each offered character with a box, ticked; Add puts the ticked ones on the sheet and turns the rest down. */
+@Composable
+private fun CharacterOffersDialog(
+    offered: List<GlossaryName>,
+    onDismiss: () -> Unit,
+    onAnswer: (add: List<GlossaryName>) -> Unit,
+) {
+    var unticked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.glossary_character_offers_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                offered.forEach { name ->
+                    LabeledCheckbox(
+                        label = name.target,
+                        checked = name.target !in unticked,
+                        onCheckedChange = { unticked = unticked.toggled(name.target) },
+                    )
+                }
+                Text(
+                    stringResource(MR.strings.glossary_character_offers_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = { onAnswer(offered.filterNot { it.target in unticked }) }) {
+                Text(stringResource(MR.strings.action_add))
+            }
+        },
+    )
 }

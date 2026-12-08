@@ -325,6 +325,10 @@
         <item quantity="one">%d chapter queued for translation</item>
         <item quantity="other">%d chapters queued for translation</item>
     </plurals>
+    <plurals name="glossary_character_offers">
+        <item quantity="one">%d learned character is not on the character sheet</item>
+        <item quantity="other">%d learned characters are not on the character sheet</item>
+    </plurals>
     <plurals name="translation_ask_title">
         <item quantity="one">Translate %d chapter?</item>
         <item quantity="other">Translate %d chapters?</item>

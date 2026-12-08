@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.character.CharacterText
 
 class GlossaryNamesTest {
 
@@ -148,5 +149,27 @@ class GlossaryNamesTest {
         )
 
         mergeProposals(terms).map { it.into.target }.singleOrNull().orEmpty() shouldBe into
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "learned and not on the sheet, Mira, character, false, Mira",
+        "on the sheet as another name, Myra, character, false, ''",
+        "on the sheet by an original spelling, Lina, character, false, ''",
+        "a place, Mira, place, false, ''",
+        "the user's own, Mira, character, true, ''",
+        "turned down before, Rhea, character, false, ''",
+    )
+    fun `a learned character not on the sheet nor turned down is offered to it`(
+        case: String,
+        target: String,
+        kind: String,
+        locked: Boolean,
+        offered: String,
+    ) {
+        val terms = listOf(GlossaryTerm(if (target == "Lina") "리나" else "미라", target, kind, learned = true, locked))
+        val sheet = listOf(CharacterText("Leon", "MYRA\n리나", ""))
+
+        characterOffers(terms, sheet, dismissed = setOf("Rhea")).singleOrNull()?.target.orEmpty() shouldBe offered
     }
 }
