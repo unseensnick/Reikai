@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading (waits for a model release carrying PP-OCRv5's recogniser). [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
+- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading, whose PP-OCRv5 recogniser is in the `models-4` release. [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later
@@ -15,11 +15,15 @@ Backlog, grouped by area. Unordered within an area.
 
 ### UI & design
 
-- **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; it starts by seeding tokens in `DESIGN.md`. [Doc](docs/dev/subsystems/content-layer.md).
+- **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; `DESIGN.md` holds a seed, and its tokens are captured once there is code to take them from. [Doc](docs/dev/subsystems/content-layer.md).
+
+### Local files
+
+- **Local volumes: the open choices** `[S]` - a menu on each volume chip or its actions kept in ⋮, collapsing a volume, what a combined series' leftover `details.json` and `ComicInfo.xml` become (carried over, set aside or kept), and whether deleting every volume takes the series out of the library. [Doc](docs/dev/subsystems/local-novels.md).
 
 ### Translation
 
-- **Translation UX review** `[M]` - once the rework's manga pages are built, walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
+- **Translation UX review** `[M]` - walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
 
 ### Anime
 
