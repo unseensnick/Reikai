@@ -52,7 +52,8 @@ interface TranslationQueueStore {
 
 /** What the runner does with a task under the settings now. */
 sealed interface QueuePlan {
-    class Translate(val spec: ChapterJobSpec) : QueuePlan
+    /** A novel chapter, which [run] translates through its job. */
+    class Translate(val run: suspend (TranslationCaller) -> ChapterTranslationResult) : QueuePlan
 
     /** A manga chapter's pages, which [run] translates; true once every page is done, false when it stopped short. */
     class Pages(val run: suspend (TranslationCaller) -> Boolean) : QueuePlan
@@ -80,7 +81,6 @@ interface ChapterSpecs {
  * queue; [run] is the foreground job's body and returns once no task is runnable and none is in progress.
  */
 class TranslationQueue(
-    private val translator: ChapterTranslator,
     private val specs: ChapterSpecs,
     private val store: TranslationQueueStore,
     private val pausedFlag: MutableStateFlow<Boolean>,
@@ -256,8 +256,8 @@ class TranslationQueue(
                 !pausedFlag.value && queued.value.any { it.key == task.key } && specs.settingsVersion(task) == settings
             }
             val result = try {
-                val spec = when (val plan = specs.planFor(task)) {
-                    is QueuePlan.Translate -> plan.spec
+                val translate = when (val plan = specs.planFor(task)) {
+                    is QueuePlan.Translate -> plan.run
                     is QueuePlan.Pages -> {
                         if (plan.run(caller)) break
                         // Stopped short: kept at its place for a resume, or planned again under changed settings
@@ -271,7 +271,7 @@ class TranslationQueue(
                         return
                     }
                 }
-                translator.translate(spec, caller)
+                translate(caller)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

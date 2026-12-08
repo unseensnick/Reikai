@@ -15,6 +15,8 @@ import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.getMainSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.chapter.ChapterNumberHint
 import reikai.domain.entry.EntryId
@@ -32,6 +34,7 @@ import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.progressWhileUnread
 import reikai.presentation.selection.EntrySelection
+import reikai.translate.page.translatedChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -52,14 +55,22 @@ class MangaEntryAdapter(
     override val duplicateMarking: DuplicateMarking,
     override val volumePicking: VolumePicking,
     tagAliases: Flow<TagAliases>,
+    finished: FinishedOf = { flowOf(emptyMap()) },
 ) : EntryDetailsBehavior {
 
     private val duplicatesMemo = DuplicateMarksMemo<Chapter>()
 
     private val volumeInputs = DetailsVolumeInputs(volumePicking, StoredType.MANGA)
 
+    // Each chapter under its own member of a merged series, where its translations are kept
+    private val translated = model.state.map { state ->
+        val loaded = state as? MangaViewModel.State.Success ?: return@map emptyList()
+        val owners = loaded.chapterOwners()
+        loaded.chapters.mapNotNull { item -> owners[item.chapter.mangaId]?.let { translatedChapter(it, item.chapter) } }
+    }
+
     override val state: StateFlow<EntryDetailsScreenState> =
-        model.neutralDetailsState(model.state, duplicateMarking.marks, volumeInputs, tagAliases) {
+        model.neutralDetailsState(model.state, duplicateMarking.marks, volumeInputs, tagAliases, finished(translated)) {
                 state,
                 marks,
                 aliases,

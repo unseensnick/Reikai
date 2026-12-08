@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Translation: the rest** `[L]` - titles in global search and the Feed, translated chapter names and a finished-translation mark in the details chapter list, Show original in the text-selection menu, the in-place redraw of an untranslated chapter a seamless cross reaches, an ask before a paid engine translates an export, a learned character offered to the character sheet, the recogniser vote that checks a vision model's reading (waits for a model release carrying PP-OCRv5's recogniser), and the user docs' translation page. Also check on a device a ten-chapter Korean novel, read aloud in another language and a queued chapter held while ML Kit downloads its model (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
+- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading (waits for a model release carrying PP-OCRv5's recogniser) and the user docs' translation page. Check on a device the export ask, the seamless redraw, Show original in both modes, titles in search and the Feed, character offers and the details list's translated chapters, plus a ten-chapter Korean novel, read aloud in another language and a queued chapter held while ML Kit downloads its model (unseensnick/Reikai#107, unseensnick/Reikai#86). [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later

@@ -927,7 +927,7 @@ private fun LazyListScope.entryChapterItems(
                         if (chapter.id in state.chapters.hiddenChapterIds) HIDDEN_CHAPTER_ALPHA else 1f,
                     ),
                     title = chapterRowTitle(
-                        chapter.name,
+                        chapter.translatedName?.takeIf { it.isNotBlank() } ?: chapter.name,
                         chapter.chapterNumber,
                         state.showChapterNumberOnly,
                         titleWords,
@@ -968,6 +968,7 @@ private fun LazyListScope.entryChapterItems(
                     } else {
                         null
                     },
+                    translated = chapter.translatedName != null,
                 )
             }
         }

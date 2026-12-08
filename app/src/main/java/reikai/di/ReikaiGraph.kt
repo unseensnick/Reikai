@@ -49,6 +49,7 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
+import reikai.novel.translate.FinishedChapters
 import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationStorage
@@ -154,6 +155,7 @@ interface ReikaiGraph {
     val restoreReportStore: RestoreReportStore // the Data settings' last-report row
     val chapterCopyMarks: ChapterCopyMarkRepository
     val volumePicking: VolumePicking
+    val finishedChapters: FinishedChapters // both details lists' translated marks
     val launcherIconState: LauncherIconState // the app header and the icon picker read it
 
     val pagePreviewCache: PagePreviewCache

@@ -44,7 +44,7 @@ class MangaQueueSpecs(
             is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
                 QueuePlan.Wait
             } else {
-                QueuePlan.Pages { caller -> translateDownloaded(plan, task.chapterId, caller) }
+                QueuePlan.Pages { caller -> translateDownloaded(plan, task, caller) }
             }
         }
     }
@@ -52,10 +52,11 @@ class MangaQueueSpecs(
     // Whether the chapter was done; false when it stopped short of its last page
     private suspend fun translateDownloaded(
         plan: MangaPageTranslator.Plan.Run,
-        chapterId: Long,
+        task: TranslationTask,
         caller: TranslationCaller,
     ): Boolean {
-        val chapter = chapters.getChapterById(chapterId) ?: return true
+        val session = translator.session()
+        val chapter = chapters.getChapterById(task.chapterId) ?: return true
         val manga = mangas.getMangaById(chapter.mangaId)
         val source = sources.getOrStub(manga.source)
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
@@ -81,7 +82,10 @@ class MangaQueueSpecs(
                     stream().use { it.readBytes() }
                 }
             }
-            translator.translate(plan, pages, caller) { _, _ -> }
+            // Each page kept, done now or before; one the engine did not answer is not
+            var kept = 0
+            translator.translate(plan, pages, caller) { _, _ -> kept++ }
+            if (pages.isNotEmpty() && kept == pages.size) translator.finished(plan, session, caller, task.asked)
         } finally {
             loader.recycle()
         }

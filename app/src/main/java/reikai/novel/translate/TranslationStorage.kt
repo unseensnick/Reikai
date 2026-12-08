@@ -39,6 +39,14 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
      */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean = chapters.map { files.delete(it) }.all { it }
 
+    /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
+    suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
+
+    /** Forgets which of [series]' chapters were translated whole, so each is marked again once translated again. */
+    suspend fun dropFinished(series: TranslatedSeries) = files.dropFinished(series)
+
+    val finishedChanges get() = files.finishedChanges
+
     inner class Session internal constructor(private val since: Int) {
         suspend fun get(keys: Collection<String>) = cache.get(keys)
 
@@ -48,6 +56,9 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) =
             write { files.write(chapter, to, entries) }
+
+        suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) =
+            write { files.finish(chapter, to, name) }
 
         private suspend fun write(block: suspend () -> Unit) = writing.withLock { if (generation == since) block() }
     }

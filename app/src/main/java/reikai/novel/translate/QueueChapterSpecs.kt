@@ -28,7 +28,7 @@ class QueueChapterSpecs(
         if (!service.isOn || (!task.asked && service.paid)) return QueuePlan.Wait
         val chapter = chapters.getById(task.chapterId) ?: return QueuePlan.Done
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
-            is ChapterTranslationService.Planned.Job -> QueuePlan.Translate(planned.spec)
+            is ChapterTranslationService.Planned.Job -> QueuePlan.Translate { caller -> service.run(planned, caller) }
             is ChapterTranslationService.Planned.Skip ->
                 if (planned.status == DOWNLOADING) QueuePlan.Wait else QueuePlan.Done
         }

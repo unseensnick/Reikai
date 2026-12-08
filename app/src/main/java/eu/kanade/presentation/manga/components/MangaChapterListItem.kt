@@ -36,6 +36,7 @@ import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.FileDownloadOff
 import mihon.icons.materialsymbols.rounded.RemoveDone
+import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.Circle
 import reikai.presentation.components.subtitlePart
@@ -68,6 +69,7 @@ fun MangaChapterListItem(
     modifier: Modifier = Modifier,
     downloadIndicatorShown: Boolean = true, // RK
     onNumberHintClick: (() -> Unit)? = null, // RK: draws the out-of-line number marker
+    translated: Boolean = false, // RK: the chapter is translated whole into the reading language
 ) {
     val start = getSwipeAction(
         action = chapterSwipeStartAction,
@@ -131,6 +133,15 @@ fun MangaChapterListItem(
                         )
                     }
                     // RK --> before the title, since a long title ellipsizes whatever follows it
+                    if (translated) {
+                        Icon(
+                            imageVector = MaterialSymbols.Rounded.Translate,
+                            contentDescription = stringResource(MR.strings.translated),
+                            modifier = Modifier
+                                .sizeIn(maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp }),
+                            tint = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                     if (onNumberHintClick != null) ChapterNumberHintMarker(textHeight, onNumberHintClick)
                     // RK <--
                     Text(

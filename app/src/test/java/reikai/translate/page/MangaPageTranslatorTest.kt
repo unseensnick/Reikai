@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
@@ -19,8 +20,10 @@ import reikai.novel.translate.ChapterJobSpec
 import reikai.novel.translate.SeriesTranslationSettings
 import reikai.novel.translate.TitleTranslator
 import reikai.novel.translate.TranslatedChapter
+import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.TranslationStorage
 import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationEngines
@@ -134,8 +137,55 @@ class MangaPageTranslatorTest {
         on.decision shouldNotBe off.decision
     }
 
-    private val glossary = FakeGlossaryRepository()
+    @ParameterizedTest(name = "{0}, may pay {1}, asked {2}, charges {3}: recorded {4}, name may pay {5}")
+    @CsvSource(
+        "RAW, true, false, false, true, true",
+        "RAW, true, false, true, true, false",
+        "RAW, true, true, true, true, true",
+        "RAW, false, true, false, true, false",
+        "OVERLAID, true, true, false, false, false",
+    )
+    fun `a chapter kept whole is recorded, its name paid for only when asked or nothing charges, a cleaned one not`(
+        mode: PageMode,
+        canTranslate: Boolean,
+        asked: Boolean,
+        charges: Boolean,
+        recorded: Boolean,
+        nameMayPay: Boolean,
+    ) = runTest {
+        val names = mutableListOf<String?>()
+        val mayPay = mutableListOf<Boolean>()
+        val pageText = mockk<PageTextTranslation> {
+            coEvery { name(any(), any(), any(), any(), any()) } answers {
+                mayPay += arg<Boolean>(3)
+                "Name"
+            }
+        }
+        val session = mockk<TranslationStorage.Session> {
+            coEvery { finish(any(), any(), any()) } answers { names += thirdArg<String?>() }
+        }
+        val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns charges }
+        val translator = MangaPageTranslator(
+            mockk(), mockk(), mockk(), mockk(), pageText, mockk(), mockk(), mockk(), mockk(), engines, mockk(),
+            glossary,
+        )
+        val run = MangaPageTranslator.Plan.Run(
+            TranslatedChapter(EntryId.Manga(1), 3, "2", "T", "C", "/c"),
+            "ja",
+            "en",
+            "Engine",
+            "",
+            "decision",
+            mode = mode,
+        )
 
+        translator.finished(run, session, TranslationCaller(canTranslate) { true }, asked)
+
+        names shouldBe listOfNotNull("Name".takeIf { recorded })
+        mayPay shouldBe listOfNotNull(nameMayPay.takeIf { recorded })
+    }
+
+    private val glossary = FakeGlossaryRepository()
     private suspend fun planned(
         on: Boolean,
         mangaDefault: Boolean,
@@ -164,7 +214,8 @@ class MangaPageTranslatorTest {
             }
         }
         val translator = MangaPageTranslator(
-            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines, glossary,
+            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines, mockk(),
+            glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))

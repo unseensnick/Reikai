@@ -18,7 +18,10 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.novel.translate.TranslatedChapter
+import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.TranslationFailure
@@ -52,6 +55,8 @@ class MangaReaderTranslationTest {
     private fun translator(kept: Map<Int, ByteArray>, modelsReady: Boolean = true) = mockk<MangaPageTranslator> {
         coEvery { plan(any(), any()) } returns run
         every { modelsReady() } returns modelsReady
+        coEvery { finished(any(), any(), any(), any()) } returns Unit
+        every { session() } returns mockk()
         coEvery { stored(run, any(), any()) } answers { kept[secondArg()] }
         coEvery { translate(run, any(), any(), any()) } coAnswers {
             val pages = secondArg<List<Pair<Int, suspend () -> ByteArray>>>()
@@ -92,6 +97,38 @@ class MangaReaderTranslationTest {
         val shown = chapter.pages!!.map { page -> translation.image(page)?.toList() }
         shown shouldBe (0 until 3).map { listOf<Byte>(9, it.toByte()) }
         translation.progress.value shouldBe mapOf(7L to TranslationProgress(3, 3))
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "engine charges {0}, {1} of 2 pages drawn: {2}")
+    @CsvSource("false, 2, true", "false, 1, ''", "true, 2, false", "true, 1, ''")
+    fun `a chapter drawn translated whole is recorded once, its name read only as far as it was asked`(
+        paid: Boolean,
+        drawn: Int,
+        recordedAs: String,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val planned = run.copy(paid = paid)
+        val recorded = mutableListOf<Boolean>()
+        // Unasked under a charging engine, so only the pages already kept are drawn; otherwise the engine draws them
+        val translator = translator(emptyMap()).apply {
+            coEvery { plan(any(), any()) } returns planned
+            coEvery { stored(planned, any(), any()) } answers
+                { byteArrayOf(5).takeIf { paid && secondArg<Int>() < drawn } }
+            coEvery { translate(planned, any(), any(), any()) } coAnswers {
+                val done = arg<suspend (Int, ByteArray) -> Unit>(3)
+                secondArg<List<Pair<Int, suspend () -> ByteArray>>>().filter { it.first < drawn }
+                    .forEach { (index, _) -> done(index, byteArrayOf(9)) }
+            }
+            coEvery { finished(planned, any(), any(), any()) } answers
+                { recorded += thirdArg<TranslationCaller>().canTranslate }
+        }
+        val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        recorded shouldBe listOfNotNull(recordedAs.toBooleanStrictOrNull())
         scope.cancel()
     }
 

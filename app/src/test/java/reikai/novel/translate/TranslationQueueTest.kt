@@ -87,6 +87,7 @@ class TranslationQueueTest {
     }
 
     private inner class Specs : ChapterSpecs {
+        lateinit var translator: ChapterTranslator
         var target = "en"
         var version = 0L
         var waiting = false
@@ -96,7 +97,7 @@ class TranslationQueueTest {
         override suspend fun planFor(task: TranslationTask) = when {
             waiting || task.chapterId in heldFor -> QueuePlan.Wait
             task.series is EntryId.Manga -> QueuePlan.Pages(pages)
-            else -> QueuePlan.Translate(specFor(task))
+            else -> QueuePlan.Translate { caller -> translator.translate(specFor(task), caller) }
         }
 
         fun specFor(task: TranslationTask) = ChapterJobSpec(
@@ -129,8 +130,10 @@ class TranslationQueueTest {
 
     private fun queue(scope: CoroutineScope) =
         TranslationQueue(
-            ChapterTranslator(scope, TranslationStorage(cache, Folder()), FakeGlossaryRepository()),
-            specs,
+            specs.apply {
+                translator =
+                    ChapterTranslator(scope, TranslationStorage(cache, Folder()), FakeGlossaryRepository())
+            },
             saved,
             paused,
             scope,

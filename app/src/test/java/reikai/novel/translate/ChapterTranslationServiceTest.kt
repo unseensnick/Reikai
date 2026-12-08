@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
@@ -37,6 +38,8 @@ import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationRequest
 import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.recents.EmittingPreferenceStore
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Instant
 
 /** Whether a chapter is translated, from which language, and what the reader is shown. */
@@ -75,6 +78,14 @@ class ChapterTranslationServiceTest {
 
     private class Folder : TranslationFiles {
         val deleted = mutableListOf<Long>()
+        val finished = mutableMapOf<Long, String?>()
+        val dropped = mutableListOf<TranslatedSeries>()
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+            finished[chapter.chapterId] = name
+        }
+        override suspend fun dropFinished(series: TranslatedSeries) {
+            dropped += series
+        }
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
         override suspend fun delete(chapter: TranslatedChapter): Boolean {
@@ -118,8 +129,12 @@ class ChapterTranslationServiceTest {
         ChapterTranslator(this, storage, glossary),
         storage,
         mockk {
-            coEvery { getById(1) } answers { novel }
+            coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
             coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
+        },
+        mockk<MangaRepository> {
+            coEvery { getMangaByIds(listOf(5L)) } returns
+                listOf(Manga.create().copy(id = 5, source = 3, title = "Manga"))
         },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
@@ -290,6 +305,14 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         engine.requests.size shouldBe 2
+        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "Novel"))
+    }
+
+    @Test
+    fun `Retranslate on a manga forgets which of its chapters were finished`() = runTest {
+        service().retranslate(EntryId.Manga(5))
+
+        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "Manga"))
     }
 
     @Test
@@ -373,6 +396,16 @@ class ChapterTranslationServiceTest {
     fun `the chapter's name is translated with its text`() = runTest {
         translate().title shouldBe "EN Chapter"
     }
+
+    @ParameterizedTest(name = "engine fails {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a chapter translated whole is marked finished with its name, one the engine failed is not`(fails: Boolean) =
+        runTest {
+            engine.fail = fails
+            val _ = translate()
+
+            folder.finished shouldBe if (fails) emptyMap() else mapOf(chapter.id to "EN Chapter")
+        }
 
     @Test
     fun `a manga's own glossary term moves that manga's settings version`() = runTest {

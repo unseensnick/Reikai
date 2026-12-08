@@ -38,6 +38,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.novel.translate.NovelChapterTranslation.Translation
 import reikai.novel.translate.engine.EngineSelection
+import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -57,6 +58,7 @@ class ChapterTranslationService(
     private val translator: ChapterTranslator,
     private val storage: TranslationStorage,
     private val novels: NovelRepository,
+    private val mangas: MangaRepository,
     private val sources: NovelSourceManager,
     private val localLanguages: LocalNovelLanguageRepository,
     private val settings: EntryTranslationSettingsRepository,
@@ -101,11 +103,19 @@ class ChapterTranslationService(
 
     /**
      * Gives [series] a new epoch, so each of its chapters (a manga's pages too, keyed by it) misses what is stored and
-     * is translated again as it is opened or queued; an open novel reader redraws through [changes].
+     * is translated again as it is opened or queued; an open novel reader redraws through [changes]. Its chapters lose
+     * their finished mark until each is translated again.
      */
     suspend fun retranslate(series: EntryId) {
         settings.renewEpoch(series.storedType, series.rawId)
         seriesChanged.tryEmit(series)
+        val owner = when (series) {
+            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries(series, it.source, it.title) }
+            is EntryId.Manga -> mangas.getMangaByIds(listOf(series.rawId)).firstOrNull()?.let {
+                TranslatedSeries(series, it.source.toString(), it.title)
+            }
+        }
+        if (owner != null) storage.dropFinished(owner)
     }
 
     /**
@@ -118,7 +128,7 @@ class ChapterTranslationService(
         val owners = novels.getByIds(chapters.map { it.novelId }.distinct()).associateBy { it.id }
         return forgetTranslated(
             chapters.mapNotNull { chapter ->
-                owners[chapter.novelId]?.let { translated(it, chapter) }
+                owners[chapter.novelId]?.let { translatedChapter(it, chapter) }
             },
         )
     }
@@ -197,12 +207,12 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = translator.translate(plan.spec, TranslationCaller(mayTranslate, wanted))
+        val result = run(plan, TranslationCaller(mayTranslate, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
         val rebuilt = plan.segments.rebuild(result.translations, plan.spec.to)
-        val title = result.translations[chapter.name]?.takeIf { it.isNotBlank() && it != chapter.name }
+        val title = shownName(result, chapter.name)
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
             GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
@@ -211,6 +221,23 @@ class ChapterTranslationService(
         }
         return Translation(NovelChapterContent(html, isPlainText = false), status, rebuilt.originals, title)
     }
+
+    /**
+     * [plan]'s chapter through its job, the reader's and the queue's alike, recorded as translated whole for the
+     * details list once answered whole; a rewrite was already in the reading language, so it is not.
+     */
+    suspend fun run(plan: Planned.Job, caller: TranslationCaller): ChapterTranslationResult {
+        // Taken before the work, so a Clear translations during it drops the record with the rest
+        val session = storage.session()
+        val result = translator.translate(plan.spec, caller)
+        if (result is ChapterTranslationResult.Translated && !plan.rewrite) {
+            session.finish(plan.spec.chapter, plan.spec.to, shownName(result, plan.spec.chapter.chapterName))
+        }
+        return result
+    }
+
+    private fun shownName(result: ChapterTranslationResult, name: String) =
+        result.translations[name]?.takeIf { it.isNotBlank() && it != name }
 
     /** What translating [chapter] would join, or why it is not translated. */
     sealed interface Planned {
@@ -259,7 +286,7 @@ class ChapterTranslationService(
         val spec = planning.spec(
             global = global,
             selected = selected,
-            chapter = translated(novel, chapter),
+            chapter = translatedChapter(novel, chapter),
             // The chapter's name rides along as one more unit, so the reader can show it translated
             units = (segments.texts + chapter.name).filter { it.isNotBlank() }.distinct(),
             from = from,
@@ -290,9 +317,6 @@ class ChapterTranslationService(
 
     private suspend fun shownNames(chapter: NovelChapter) = glossary.terms(StoredType.NOVELS, chapter.novelId)
         .filter { it.isUsers && it.appliesTo(GlossaryUses.SHOWN) }
-
-    private fun translated(novel: Novel, chapter: NovelChapter) =
-        TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)
 
     private suspend fun identified(html: String): String? =
         chapterLanguage.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf {
@@ -347,3 +371,7 @@ class ChapterTranslationService(
             from != AUTO && from.substringBefore('-').equals(to.substringBefore('-'), ignoreCase = true)
     }
 }
+
+/** Where [chapter]'s translations are kept and which job is theirs. */
+fun translatedChapter(novel: Novel, chapter: NovelChapter) =
+    TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)

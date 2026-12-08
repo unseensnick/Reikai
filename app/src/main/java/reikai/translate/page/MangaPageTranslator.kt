@@ -32,6 +32,7 @@ import reikai.novel.translate.TranslationFolder
 import reikai.novel.translate.TranslationPlanning
 import reikai.novel.translate.TranslationSegments
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.TranslationStorage
 import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationEngine
@@ -63,6 +64,7 @@ class MangaPageTranslator(
     private val preferences: TranslationPreferences,
     private val fonts: NovelFontManager,
     private val engines: TranslationEngines,
+    private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
 ) {
 
@@ -200,6 +202,26 @@ class MangaPageTranslator(
     /** Page [index]'s kept file for [image] under [run]: its bytes, empty for a page left as it was, or null. */
     suspend fun stored(run: Plan.Run, index: Int, image: ByteArray): ByteArray? =
         folder.readPage(run.chapter, run.to, index, keyOf(run, image))
+
+    /**
+     * Records [run]'s chapter as translated whole, for the details list, once every page is kept, through [session]
+     * taken before its pages, so a Clear translations meanwhile drops it. Its name is translated as far as [caller]
+     * allows, and only while no engine charges unless [asked], since the engine is read again here. A cleaned chapter
+     * was already in the reading language, so is not recorded.
+     */
+    suspend fun finished(
+        run: Plan.Run,
+        session: TranslationStorage.Session,
+        caller: TranslationCaller,
+        asked: Boolean,
+    ) {
+        if (run.mode != PageMode.RAW) return
+        val mayPay = caller.canTranslate && (asked || !engines.mangaPagesCharge())
+        session.finish(run.chapter, run.to, pageText.name(run.chapter, run.from, run.to, mayPay, caller.wanted))
+    }
+
+    /** What a chapter's pages are kept through, taken before they start. */
+    fun session(): TranslationStorage.Session = storage.session()
 
     /**
      * Translates [pages] (each page's index and its original image bytes) that are not kept yet, keeping each as it

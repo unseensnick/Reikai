@@ -8,8 +8,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,7 +42,12 @@ data class TranslatedChapter(
     val chapterUrl: String,
 ) {
     val key: ChapterKey get() = ChapterKey(series.storedType, chapterId)
+
+    val owner: TranslatedSeries get() = TranslatedSeries(series, source, seriesTitle)
 }
+
+/** A series as the storage folder finds its translations: by its source and title, which survive a reinstall. */
+data class TranslatedSeries(val series: EntryId, val source: String, val seriesTitle: String)
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
@@ -55,6 +62,18 @@ interface TranslationFiles {
 
     /** Deletes [chapter]'s stored translations in every language; false when some could not be deleted. */
     suspend fun delete(chapter: TranslatedChapter): Boolean = true
+
+    /** Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. */
+    suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = Unit
+
+    /** Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none. */
+    suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()
+
+    /** Forgets which of [series]' chapters were translated whole, in every language. */
+    suspend fun dropFinished(series: TranslatedSeries) = Unit
+
+    /** Fires when a record of chapters translated whole changes. */
+    val finishedChanges: Flow<Unit> get() = emptyFlow()
 }
 
 /** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */

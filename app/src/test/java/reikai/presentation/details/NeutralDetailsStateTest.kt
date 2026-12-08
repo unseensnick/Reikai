@@ -7,6 +7,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -53,7 +54,7 @@ class NeutralDetailsStateTest {
     /** The mapping walks every chapter row, and asking for the state happens on Main, in composition. */
     @Test
     fun `a first open starts from Loading rather than mapping the model on the spot`() {
-        model.neutralDetailsState(source, duplicates, noVolumes, noTagAliases()) { value, _, _ ->
+        model.neutralDetailsState(source, duplicates, noVolumes, noTagAliases(), flowOf(emptyMap())) { value, _, _ ->
             mappedOnTheSpot(value)
         }.value shouldBe
             EntryDetailsScreenState.Loading
@@ -69,7 +70,11 @@ class NeutralDetailsStateTest {
 
     @Test
     fun `the mapper stops when the last collector leaves`() = runTest {
-        val state = model.neutralDetailsState(source, duplicates, noVolumes, noTagAliases()) { value, _, _ ->
+        val state = model.neutralDetailsState(source, duplicates, noVolumes, noTagAliases(), flowOf(emptyMap())) {
+                value,
+                _,
+                _,
+            ->
             neutral(value)
         }
         val collector = backgroundScope.launch { state.collect {} }
@@ -92,7 +97,13 @@ class NeutralDetailsStateTest {
             ),
             duplicates = DuplicateMarks(copies = copies.associateWith { copies }, marks = emptyMap()),
         )
-        val state = model.neutralDetailsState(MutableStateFlow(rows), duplicates, noVolumes, noTagAliases()) {
+        val state = model.neutralDetailsState(
+            MutableStateFlow(rows),
+            duplicates,
+            noVolumes,
+            noTagAliases(),
+            flowOf(emptyMap()),
+        ) {
                 value,
                 _,
                 _,
@@ -109,6 +120,32 @@ class NeutralDetailsStateTest {
         } as EntryDetailsScreenState.Loaded
 
         shown.volumeViews.items.orEmpty().map { (it as EntryChapterListItem.Chapter).id } shouldBe copies
+        collector.cancel()
+    }
+
+    @Test
+    fun `the rows of chapters translated whole carry their name translated, blank for one with none`() = runTest {
+        val rows = loadedDetails(
+            items = listOf(
+                detailsChapter(1L, "One", 1.0),
+                detailsChapter(2L, "Two", 2.0),
+                detailsChapter(3L, "Three", 3.0),
+            ),
+        )
+        val finished = flowOf(mapOf(1L to "Uno", 2L to ""))
+        val state = model.neutralDetailsState(MutableStateFlow(rows), duplicates, noVolumes, noTagAliases(), finished) {
+                value,
+                _,
+                _,
+            ->
+            value
+        }
+        val collector = backgroundScope.launch { state.collect {} }
+
+        val shown = state.first { it is EntryDetailsScreenState.Loaded } as EntryDetailsScreenState.Loaded
+
+        shown.chapters.items.map { (it as EntryChapterListItem.Chapter).translatedName } shouldBe
+            listOf("Uno", "", null)
         collector.cancel()
     }
 

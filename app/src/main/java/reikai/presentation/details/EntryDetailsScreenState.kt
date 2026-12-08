@@ -168,6 +168,9 @@ sealed interface EntryChapterListItem {
         val numberHinted: Boolean,
         /** The volume of a local series split into volumes; null elsewhere. */
         val volume: ChapterVolume? = null,
+        /** Its name translated once the chapter is translated whole into the reading language, blank when its name
+         *  was not; null while it is not. */
+        val translatedName: String? = null,
     ) : EntryChapterListItem, ChapterMarks
 
     @Immutable

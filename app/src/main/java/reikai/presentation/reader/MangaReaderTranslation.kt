@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +27,7 @@ import reikai.novel.translate.AskedChapters
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationProgress
 import reikai.novel.translate.TranslationStatus
+import reikai.novel.translate.TranslationStorage
 import reikai.novel.translate.engine.TranslationFailure
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.PageMode
@@ -60,6 +62,9 @@ class MangaReaderTranslation(
     private val watching = HashMap<Long, Job>()
     private var worker: Job? = null
 
+    // Each chapter's storage session, taken before its pages, until it is recorded as translated whole
+    private val sessions = ConcurrentHashMap<Long, TranslationStorage.Session>()
+
     /** A page whose translation is drawn now, or whose original is again. */
     val arrived: Flow<PageId>
         field = MutableSharedFlow<PageId>(extraBufferCapacity = ARRIVALS)
@@ -89,6 +94,7 @@ class MangaReaderTranslation(
             plans.update { it - gone }
             progress.update { it - gone }
             images.keys.removeAll { it.chapterId in gone }
+            sessions.keys.removeAll(gone)
         }
         for (chapter in chapters) {
             val id = chapter.chapter.id
@@ -105,6 +111,7 @@ class MangaReaderTranslation(
         plans.value = emptyMap()
         progress.value = emptyMap()
         unasked.value = emptySet()
+        sessions.clear()
         val shown = images.keys.toList()
         images.clear()
         shown.forEach { arrived.tryEmit(it) }
@@ -148,13 +155,15 @@ class MangaReaderTranslation(
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
         val id = chapter.chapter.id
+        val session = translator.session()
         val planned = translator.plan(manga, chapter.chapter)
         // Shown as waiting on a download, so opening the chapter again once the models are in tries again
         val plan = if (planned is MangaPageTranslator.Plan.Run && !translator.modelsReady()) MODELS_MISSING else planned
         plans.update { it + (id to plan) }
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
-        if (!asked.mayTranslate(id, plan.paid)) return keptOnly(id, plan, pages)
+        if (!asked.mayTranslate(id, plan.paid)) return keptOnly(id, plan, pages, session)
+        sessions[id] = session
         progress.update { it + (id to TranslationProgress(0, pages.size)) }
         if (worker?.isActive != true) worker = scope.launch { work() }
         coroutineScope {
@@ -174,20 +183,31 @@ class MangaReaderTranslation(
 
     // The pages already kept, drawn translated; the chapter waits for Translate unless every page turns out kept, as
     // pages online load only as the reader nears them
-    private suspend fun keptOnly(id: Long, plan: MangaPageTranslator.Plan.Run, pages: List<ReaderPage>) {
+    private suspend fun keptOnly(
+        id: Long,
+        plan: MangaPageTranslator.Plan.Run,
+        pages: List<ReaderPage>,
+        session: TranslationStorage.Session,
+    ) {
         unasked.update { it + id }
         val missing = AtomicInteger()
         coroutineScope {
             for (page in pages) {
                 launch {
                     page.statusFlow.first { it == Page.State.Ready }
-                    val read = page.stream ?: return@launch
-                    val kept = withContext(io) { translator.stored(plan, page.index, read().use { it.readBytes() }) }
+                    val read = page.stream
+                    val kept = read?.let {
+                        withContext(io) { translator.stored(plan, page.index, it().use { s -> s.readBytes() }) }
+                    }
                     if (kept == null) missing.incrementAndGet() else done(id, page.index, kept)
                 }
             }
         }
-        if (missing.get() == 0) unasked.update { it - id }
+        if (missing.get() == 0) {
+            unasked.update { it - id }
+            // Kept whole, though not asked for: its name only as stored
+            if (pages.isNotEmpty()) translator.finished(plan, session, TranslationCaller(false) { true }, asked = false)
+        }
     }
 
     // A few pages at a time, so each model is loaded once for them all
@@ -227,10 +247,15 @@ class MangaReaderTranslation(
             images[PageId(chapterId, index)] = bytes
             arrived.tryEmit(PageId(chapterId, index))
         }
-        progress.update { all ->
-            val now = all[chapterId] ?: return@update all
+        val now = progress.updateAndGet { all ->
+            val now = all[chapterId] ?: return@updateAndGet all
             all + (chapterId to now.copy(done = (now.done + 1).coerceAtMost(now.total)))
-        }
+        }[chapterId]
+        val run = plans.value[chapterId] as? MangaPageTranslator.Plan.Run
+        if (run == null || now == null || now.done != now.total) return
+        val session = sessions.remove(chapterId) ?: return
+        val caller = TranslationCaller(canTranslate = true) { scope.isActive && plans.value[chapterId] == run }
+        scope.launch { translator.finished(run, session, caller, asked.mayTranslate(chapterId, paid = true)) }
     }
 
     private companion object {

@@ -34,14 +34,17 @@ class TranslationFolderSeriesTest {
     @AfterEach
     fun restoreStatics() = unstubUniFileStatics()
 
-    private val folder by lazy {
+    private val folder by lazy { newFolder() }
+
+    // A fresh one reads only what is on disk
+    private fun newFolder(): TranslationFolder {
         val libraryPreferences = LibraryPreferences(EmittingPreferenceStore())
         val storage = mockk<StorageManager> {
             every { getTranslationsDirectory() } returns UniFile.fromFile(root)
             every { getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
             every { changes } returns MutableSharedFlow()
         }
-        TranslationFolder(
+        return TranslationFolder(
             context = mockk(),
             storageManager = storage,
             provider = NovelDownloadProvider(
@@ -83,4 +86,46 @@ class TranslationFolderSeriesTest {
             kept.map { it?.toList() } shouldBe listOf(null, listOf<Byte>(2))
             folder.readPage(manga, "en", 4, "new") shouldBe null
         }
+
+    @Test
+    fun `a finished chapter keeps its translated name until its translation is deleted`() = runTest {
+        val one = chapter(EntryId.Novel(1L))
+        val two = one.copy(chapterId = 8L, chapterName = "Chapter 2", chapterUrl = "/c/2")
+        folder.finish(one, "en", "One")
+        folder.finish(one, "en", null)
+        folder.finish(two, "en", null)
+        val before = folder.finished(listOf(one, two), "en")
+
+        folder.delete(one)
+
+        before shouldBe mapOf(7L to "One", 8L to "")
+        folder.finished(listOf(one, two), "en") shouldBe mapOf(8L to "")
+    }
+
+    @Test
+    fun `finished chapters are read back from disk by language, until the series' marks are dropped`() = runTest {
+        val one = chapter(EntryId.Manga(1L))
+        folder.finish(one, "en", "One")
+        val reopened = newFolder()
+        val read = listOf(reopened.finished(listOf(one), "en"), reopened.finished(listOf(one), "de"))
+
+        reopened.dropFinished(one.owner)
+
+        read shouldBe listOf(mapOf(7L to "One"), emptyMap())
+        newFolder().finished(listOf(one), "en") shouldBe emptyMap()
+    }
+
+    @Test
+    fun `Clear translations takes every record, one already read included`() = runTest {
+        val one = chapter(EntryId.Novel(1L))
+        val two = one.copy(chapterId = 8L, chapterName = "Chapter 2", chapterUrl = "/c/2")
+        folder.finish(one, "en", "One")
+        val before = folder.finished(listOf(one, two), "en")
+
+        folder.clearAll()
+        // Its folder made again by the next chapter to finish
+        folder.finish(two, "en", "Two")
+
+        (before to folder.finished(listOf(one, two), "en")) shouldBe (mapOf(7L to "One") to mapOf(8L to "Two"))
+    }
 }

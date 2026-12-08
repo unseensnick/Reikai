@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import reikai.data.novel.expectedNextUpdate
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryId
@@ -19,6 +21,7 @@ import reikai.domain.merge.coverFallbacks
 import reikai.domain.novel.NovelChapterListEntry
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
+import reikai.novel.translate.translatedChapter
 import reikai.presentation.components.DownloadProgress
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.components.chapterSubtitle
@@ -67,14 +70,22 @@ class NovelEntryAdapter(
     override val duplicateMarking: DuplicateMarking,
     override val volumePicking: VolumePicking,
     tagAliases: Flow<TagAliases>,
+    finished: FinishedOf = { flowOf(emptyMap()) },
 ) : EntryDetailsBehavior {
 
     private val duplicatesMemo = DuplicateMarksMemo<NovelChapter>()
 
     private val volumeInputs = DetailsVolumeInputs(volumePicking, StoredType.NOVELS)
 
+    // Each chapter under its own member of a merged series, where its translations are kept
+    private val translated = model.state.map { state ->
+        val loaded = state as? NovelDetailsState.Loaded ?: return@map emptyList()
+        val owners = (loaded.groupNovels + loaded.novel).associateBy { it.id }
+        loaded.chapters.mapNotNull { chapter -> owners[chapter.novelId]?.let { translatedChapter(it, chapter) } }
+    }
+
     override val state: StateFlow<EntryDetailsScreenState> =
-        model.neutralDetailsState(model.state, duplicateMarking.marks, volumeInputs, tagAliases) {
+        model.neutralDetailsState(model.state, duplicateMarking.marks, volumeInputs, tagAliases, finished(translated)) {
                 state,
                 marks,
                 aliases,

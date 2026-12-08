@@ -117,7 +117,14 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 graph.novelPreferences.readerSkipDuplicateChapters(),
             )
             val aliases = graph.reikaiLibraryPreferences.tagAliasesFlow()
-            NovelEntryAdapter(viewModel, coverViewModelFactory, duplicates, graph.volumePicking, aliases)
+            NovelEntryAdapter(
+                viewModel,
+                coverViewModelFactory,
+                duplicates,
+                graph.volumePicking,
+                aliases,
+                graph.finishedChapters::of,
+            )
         }
     }
     val settings = remember(viewModel) { viewModel.detailsSettings(context.appGraph) }

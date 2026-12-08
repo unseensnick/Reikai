@@ -26,7 +26,8 @@ import tachiyomi.domain.track.model.Track
 
 /**
  * [source], [duplicates] and the user's [tagAliases] (which no model state carries) mapped to the neutral state
- * with its volume views from [volumes], off the main thread since every chapter row is mapped. Never seeded by
+ * with its volume views from [volumes] and the chapters translated whole from [finished], off the main thread since
+ * every chapter row is mapped. Never seeded by
  * mapping, which ran the whole list on Main in composition, so a first open shows Loading; a re-entry (rotation,
  * a screen popped back to) reads the same adapter ([keptForScreen]) and renders its last state at once.
  * WhileSubscribed, so the mapper stops while the screen is gone.
@@ -36,9 +37,12 @@ internal fun <S, D> ViewModel.neutralDetailsState(
     duplicates: StateFlow<D>,
     volumes: DetailsVolumeInputs,
     tagAliases: Flow<TagAliases>,
+    finished: Flow<Map<Long, String>>,
     toNeutral: (S, D, TagAliases) -> EntryDetailsScreenState,
 ): StateFlow<EntryDetailsScreenState> =
-    combine(source, duplicates, volumes.values, tagAliases) { s, d, v, a -> toNeutral(s, d, a).withVolumeViews(v) }
+    combine(source, duplicates, volumes.values, tagAliases, finished) { s, d, v, a, f ->
+        toNeutral(s, d, a).withVolumeViews(v).withFinished(f)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), EntryDetailsScreenState.Loading)
 

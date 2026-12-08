@@ -40,7 +40,6 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.novel.translate.ChapterLanguage
 import reikai.novel.translate.ChapterSpecs
-import reikai.novel.translate.ChapterTranslator
 import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationJob
 import reikai.novel.translate.TranslationQueue
@@ -77,7 +76,6 @@ object ReikaiBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun providesTranslationQueue(
-        translator: ChapterTranslator,
         specs: ChapterSpecs,
         store: TranslationQueueStore,
         preferences: TranslationPreferences,
@@ -88,7 +86,6 @@ object ReikaiBindings {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
         val queue = TranslationQueue(
-            translator,
             specs,
             store,
             paused,

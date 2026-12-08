@@ -112,7 +112,14 @@ fun MangaScreen(
                 graph.readerPreferences.skipDupe,
             )
             val aliases = graph.reikaiLibraryPreferences.tagAliasesFlow()
-            MangaEntryAdapter(viewModel, coverViewModelFactory, duplicates, graph.volumePicking, aliases)
+            MangaEntryAdapter(
+                viewModel,
+                coverViewModelFactory,
+                duplicates,
+                graph.volumePicking,
+                aliases,
+                graph.finishedChapters::of,
+            )
         }
     }
     val settings = remember(viewModel) { viewModel.detailsSettings(context.appGraph) }
