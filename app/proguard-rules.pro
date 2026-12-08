@@ -98,6 +98,9 @@
 # RK: ML Kit builds its component registrars by reflection from names in the manifest, so R8's full mode drops their
 #     constructors and the registry comes up empty: ML Kit translation and language identification then fail
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+# RK: ONNX Runtime's native code finds its Java classes, constructors and fields by name over JNI, so R8 renaming
+#     or dropping any of them aborts the process the first time a page model runs
+-keep class ai.onnxruntime.** { *; }
 
 # KotlinX Datetime
 -keep,allowoptimization class kotlinx.datetime.** { public protected *; }
