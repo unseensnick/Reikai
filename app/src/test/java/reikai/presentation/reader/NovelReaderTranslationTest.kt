@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -164,6 +165,40 @@ class NovelReaderTranslationTest {
 
             model.chapter.value?.chapterId shouldBe previous.id
             model.chapter.value?.translation shouldBe if (paid) notAsked else translated
+        }
+
+    @Test
+    fun `scrolling on before a chapter's translation lands keeps the reader where they scrolled to`() =
+        readerTest { harness ->
+            harness.novelPreferences.readerSeamlessChapters().set(true)
+            val source = harness.source("src")
+            val novel = harness.novel(source)
+            val previous = harness.chapter(novel, 1.0)
+            val opened = harness.chapter(novel, 2.0)
+            // The chapter before is warmed without paying, and its translation holds until the test lets it land
+            val reopening = CompletableDeferred<Unit>()
+            harness.translation = Scripted { id, mayTranslate, _ ->
+                when {
+                    !mayTranslate -> notAsked
+                    id == previous.id -> translated.also { reopening.await() }
+                    else -> translated
+                }
+            }
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            model.rendererLanded(model.window.value.generation)
+            model.reportProgress(opened.id, ChapterProgress.Percent.ofWhole(0))
+            model.readerMoved()
+            model.reportProgress(previous.id, ChapterProgress.Percent.ofWhole(90))
+            model.reportVisibleChapter(previous.id)
+            advanceUntilIdle()
+
+            model.reportVisibleChapter(opened.id)
+            advanceUntilIdle()
+            reopening.complete(Unit)
+            advanceUntilIdle()
+
+            model.chapter.value?.chapterId shouldBe opened.id
         }
 
     @Test

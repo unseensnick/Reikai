@@ -436,18 +436,24 @@ class NovelReaderViewModel(
     fun withdrawLoad(chapterId: Long) {
         viewModelScope.launchIO {
             lane.withLock {
-                val request = takeOpenRequest(chapterId) ?: return@withLock
-                pendingChapterId = currentChapterId
-                skipMark = null
-                finishedMark = null
+                val request = withdrawOpen(chapterId) ?: return@withLock
                 if (request.departure == Departure.ReadAloud) {
                     readAloudSession.stop()
                     resolveReadingOrder(around = currentChapterId)
                 }
-                setOpening(false)
-                loadState.value = ReaderLoadState.Idle
             }
         }
+    }
+
+    /** Withdraws the open loading [chapterId], with the lane held; null when none is. */
+    private fun withdrawOpen(chapterId: Long): OpenRequest? {
+        val request = takeOpenRequest(chapterId) ?: return null
+        pendingChapterId = currentChapterId
+        skipMark = null
+        finishedMark = null
+        setOpening(false)
+        loadState.value = ReaderLoadState.Idle
+        return request
     }
 
     /** The chapter a step is opening to the chapter it left, which the skip setting marks once whichever load
@@ -456,19 +462,22 @@ class NovelReaderViewModel(
 
     /**
      * The chapter on screen opened again where the reader is, as a chapter-text setting reloads it, with
-     * its cached text dropped. [fromSource] skips a downloaded copy and the pictures cached of it. A load
-     * already running is left alone.
+     * its cached text dropped unless [keepCached], which redraws a translation that landed after it was drawn.
+     * [fromSource] skips a downloaded copy and the pictures cached of it. A load already running is left alone.
      */
-    fun reloadChapter(fromSource: Boolean) {
+    fun reloadChapter(fromSource: Boolean, keepCached: Boolean = false) {
         viewModelScope.launchIO {
             val id = lane.withLock {
                 if (loadState.value is ReaderLoadState.Loading) return@launchIO
                 currentChapterId.also { pendingChapterId = it }
             }
-            htmlCache.remove(id)
+            if (!keepCached) htmlCache.remove(id)
             load(fromSource = fromSource)
         }
     }
+
+    /** The chapter the renderer last named at the top of the screen, which a redraw must leave where it is. */
+    internal fun chapterOnScreen(): Long? = visibleReport?.second
 
     /**
      * The reader asking again for the chapter whose failure is drawn at that edge of the window, which
@@ -1170,7 +1179,10 @@ class NovelReaderViewModel(
         progressSlot.discardIf { it in passed }
         flushProgress()
         updateHistory()
+        val departed = currentChapterId
         currentChapterId = target
+        // An open of the chapter scrolled out of, such as its translation reopening it, would pull the reader back
+        val _ = withdrawOpen(departed)
         currentNovelId = owner
         startReadSession()
         this.bookmarked.value = bookmarked

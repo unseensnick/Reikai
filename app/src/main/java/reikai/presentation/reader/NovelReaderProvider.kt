@@ -563,6 +563,7 @@ class NovelReaderProvider(
         var rendered = emptyList<Long>()
         // What each held chapter's translation was when drawn, so one translated since is drawn again.
         var drawnTranslation = emptyMap<Long, TranslationStatus>()
+        var redrawAskedIn = -1
         // Starts unseen, so an Activity rebuilt around a live session renders its window again, at
         // where the reader is rather than where the chapter was opened (landingOf).
         var renderedGeneration = -1
@@ -588,21 +589,33 @@ class NovelReaderProvider(
                 }
                 val wanted = state.chapters.map { it.chapterId }
                 val byId = state.chapters.associateBy { it.chapterId }
+                // Not the chapter holding the screen's top line, which neither renderer can keep across an evict
+                val onScreen = viewModel.chapterOnScreen()
                 val changed = rendered.filterTo(HashSet()) { id ->
-                    byId[id]?.let { it.translation != drawnTranslation[id] } == true
+                    id != onScreen && byId[id]?.let { it.translation != drawnTranslation[id] } == true
                 }
+                val drawn = HashSet<Long>()
                 NovelWindowDiff.plan(rendered, wanted, state.anchorId, changed).forEach { step ->
                     when (step) {
                         is NovelWindowDiff.Step.Evict -> window.evict(step.chapterId)
                         is NovelWindowDiff.Step.Append -> window.append(byId.getValue(step.chapterId))
                         is NovelWindowDiff.Step.Prepend -> window.prepend(byId.getValue(step.chapterId))
                     }
+                    if (step !is NovelWindowDiff.Step.Evict) drawn += step.chapterId
                 }
                 rendered = wanted
-                // The anchor keeps what it was drawn with, since the diff never draws it again.
                 drawnTranslation = state.chapters.associate { chapter ->
                     val id = chapter.chapterId
-                    id to if (id == state.anchorId) drawnTranslation[id] ?: chapter.translation else chapter.translation
+                    id to if (id in drawn) chapter.translation else drawnTranslation[id] ?: chapter.translation
+                }
+                // The chapter being read, crossed into after its translation landed, opens again from its cache
+                // where the reader is, once a generation, as the diff never draws it again.
+                val anchor = byId[state.anchorId]
+                if (anchor != null && anchor.translation != drawnTranslation[anchor.chapterId] &&
+                    redrawAskedIn != state.generation
+                ) {
+                    redrawAskedIn = state.generation
+                    viewModel.reloadChapter(fromSource = false, keepCached = true)
                 }
                 // After the verbs, since the chapter being read aloud may be one they just added.
                 viewModel.readAloud.onWindowChanged()
