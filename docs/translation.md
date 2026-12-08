@@ -43,11 +43,11 @@ Measured on a Samsung Galaxy A22 5G, the slowest phone Reikai is tested on: five
 |---|---|---|
 | Google Translate (free) | 22 s | |
 | ML Kit | 31 s | On the phone, offline |
-| Qwen3-VL 4B | 40 s | |
-| Qwen3-VL 8B (Q4_K_M) | 80 s | |
-| Qwen3-VL 32B (Q4_K_M) | 108 to 114 s | 68 s with **Chapters translated at once** at 3 |
+| Qwen3-VL 4B | 40 to 47 s | |
+| Qwen3-VL 8B (Q4_K_M) | 47 s | |
+| Qwen3-VL 32B (Q4_K_M) | 108 to 118 s | 68 s with **Chapters translated at once** at 3 |
 | Qwen3.6 35B-A3B | 284 s | Reasons before it answers, writing about eight times as much as the translation itself |
-| Gemma 4 E4B | Did not finish | One or two of the five chapters failed: its answers came back in the wrong shape |
+| Gemma 4 E4B | 251 s | Often writes far more than the translation needs |
 
 A 32K context instead of 16K changed nothing. Almost all of the time is the model writing: for the 32B model, 103 of its 112 seconds were spent waiting on answers. These are speeds, not a judgement of how well each one translates. A chapter an engine fails is listed in the **Translation queue** with the reason, to retry.
 

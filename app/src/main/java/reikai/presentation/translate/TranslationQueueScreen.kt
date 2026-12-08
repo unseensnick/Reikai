@@ -281,6 +281,6 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) ->
 
 @Composable
 private fun failureText(failure: QueueFailure): String = when (failure) {
-    is QueueFailure.Engine -> engineErrorText(failure.code)
+    is QueueFailure.Engine -> stringResource(MR.strings.translation_queue_failed_because, engineErrorText(failure.code))
     QueueFailure.PagesMissing -> stringResource(MR.strings.translation_queue_pages_missing)
 }
