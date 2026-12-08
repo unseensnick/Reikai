@@ -48,10 +48,14 @@ class TitleTranslator(
      */
     val enabled: Boolean get() = preferences.translateTitles().get() && engines.inUse()?.chargesPerUse == false
 
-    /** Emits as the engine or the target language changes, when every title shown is stale. */
+    /** Emits as the engine, the target language or Translate titles changes, when every title shown is stale. */
     val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
         // Off Main: the first read builds the engines
-        .map { withIOContext { engines.inUse()?.cacheKey to preferences.targetOrDevice() } }
+        .map {
+            withIOContext {
+                Triple(engines.inUse()?.cacheKey, preferences.targetOrDevice(), preferences.translateTitles().get())
+            }
+        }
         .distinctUntilChanged().drop(1).map { }
 
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */

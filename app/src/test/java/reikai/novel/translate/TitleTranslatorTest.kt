@@ -90,7 +90,7 @@ class TitleTranslatorTest {
     fun tearDown() = resetVirtualDispatchers()
 
     @ParameterizedTest(name = "{0}: stale {1}")
-    @CsvSource("target language, true", "engine set up, true", "request delay, false")
+    @CsvSource("target language, true", "engine set up, true", "titles switched off, true", "request delay, false")
     fun `titles shown go stale when a setting that decides them changes`(change: String, stale: Boolean) = runTest {
         val titles = translator
         var changes = 0
@@ -103,6 +103,7 @@ class TitleTranslatorTest {
                 engineSetUp = false
                 preferences.deepLApiKey().set("")
             }
+            "titles switched off" -> preferences.translateTitles().set(false)
             else -> preferences.requestDelayMs().set(2_000)
         }
         runCurrent()
