@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.novel.translate.ChapterKey
+import reikai.novel.translate.QueueFailure
 import reikai.novel.translate.TranslationTask
 import reikai.presentation.ComposeTestHost
 
@@ -84,7 +85,38 @@ class TranslationQueueScreenTest {
         removed shouldBe one
     }
 
-    private fun show(state: TranslationQueueState, onRemove: (ChapterKey) -> Unit = {}) = compose.setContent {
-        ComposeTestHost { TranslationQueueContent(state, onRemove, {}, {}, {}, {}) }
+    @Test
+    fun `a chapter that failed says why, and its Retry tries that chapter again`() {
+        var retried: ChapterKey? = null
+        val failed = ChapterKey(StoredType.NOVELS, 11)
+        show(
+            TranslationQueueState(
+                listOf(
+                    WaitingSeries(
+                        EntryId.Novel(1),
+                        "A",
+                        listOf(
+                            WaitingChapter(failed, "One", false, QueueFailure.PagesMissing),
+                            WaitingChapter(ChapterKey(StoredType.NOVELS, 12), "Two", false),
+                        ),
+                    ),
+                ),
+                hasFailed = true,
+            ),
+            onRetry = { retried = it },
+        )
+
+        compose.onAllNodesWithContentDescription("Retry")[0].performClick()
+
+        compose.onNodeWithText("Some pages were not translated").assertExists()
+        retried shouldBe failed
+    }
+
+    private fun show(
+        state: TranslationQueueState,
+        onRemove: (ChapterKey) -> Unit = {},
+        onRetry: (ChapterKey?) -> Unit = {},
+    ) = compose.setContent {
+        ComposeTestHost { TranslationQueueContent(state, onRemove, onRetry, {}, {}, {}, {}) }
     }
 }

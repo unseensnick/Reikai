@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import reikai.data.local.pageLoader
+import reikai.novel.translate.PagesOutcome
 import reikai.novel.translate.QueuePlan
 import reikai.novel.translate.TranslationCaller
 import reikai.novel.translate.TranslationStatus
@@ -49,14 +50,16 @@ class MangaQueueSpecs(
         }
     }
 
-    // Whether the chapter was done; false when it stopped short of its last page
+    /** Whether translating a manga chapter's pages now would be charged for. */
+    fun charges(): Boolean = engines.mangaPagesCharge()
+
     private suspend fun translateDownloaded(
         plan: MangaPageTranslator.Plan.Run,
         task: TranslationTask,
         caller: TranslationCaller,
-    ): Boolean {
+    ): PagesOutcome {
         val session = translator.session()
-        val chapter = chapters.getChapterById(task.chapterId) ?: return true
+        val chapter = chapters.getChapterById(task.chapterId) ?: return PagesOutcome.Done
         val manga = mangas.getMangaById(chapter.mangaId)
         val source = sources.getOrStub(manga.source)
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
@@ -72,7 +75,7 @@ class MangaQueueSpecs(
             downloaded ->
                 DownloadPageLoader(context, ReaderChapter(chapter), manga, source, downloadManager, downloadProvider)
             source is LocalSource -> source.pageLoader(context, chapter)
-            else -> return true
+            else -> return PagesOutcome.Done
         }
         try {
             val pages = loader.getPages().map { page ->
@@ -84,12 +87,15 @@ class MangaQueueSpecs(
             }
             // Each page kept, done now or before; one the engine did not answer is not
             var kept = 0
-            translator.translate(plan, pages, caller) { _, _ -> kept++ }
-            if (pages.isNotEmpty() && kept == pages.size) translator.finished(plan, session, caller, task.asked)
+            val error = translator.translate(plan, pages, caller) { _, _ -> kept++ }
+            if (!caller.wanted()) return PagesOutcome.Stopped
+            // A page the engine left unanswered is not kept, so the chapter is not whole
+            if (kept < pages.size) return PagesOutcome.Failed(error)
+            if (pages.isNotEmpty()) translator.finished(plan, session, caller, task.asked)
         } finally {
             loader.recycle()
         }
-        return caller.wanted()
+        return PagesOutcome.Done
     }
 
     private companion object {

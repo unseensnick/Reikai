@@ -21,6 +21,9 @@ class QueueChapterSpecs(
 
     override fun settingsVersion(task: TranslationTask): Long = service.settingsVersion(task.series)
 
+    override fun charges(task: TranslationTask): Boolean =
+        if (task.series is EntryId.Manga) manga.charges() else service.paid
+
     override suspend fun planFor(task: TranslationTask): QueuePlan {
         if (task.series is EntryId.Manga) return manga.planFor(task)
         // Held rather than dropped while translation is off, or while the engine charges for a chapter nobody asked

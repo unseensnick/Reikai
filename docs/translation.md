@@ -49,7 +49,7 @@ Measured on a Samsung Galaxy A22 5G, the slowest phone Reikai is tested on: five
 | Qwen3.6 35B-A3B | 284 s | Reasons before it answers, writing about eight times as much as the translation itself |
 | Gemma 4 E4B | Did not finish | One or two of the five chapters failed: its answers came back in the wrong shape |
 
-A 32K context instead of 16K changed nothing. Almost all of the time is the model writing: for the 32B model, 103 of its 112 seconds were spent waiting on answers. These are speeds, not a judgement of how well each one translates. A chapter an engine fails stays in its original until you open or queue it again.
+A 32K context instead of 16K changed nothing. Almost all of the time is the model writing: for the 32B model, 103 of its 112 seconds were spent waiting on answers. These are speeds, not a judgement of how well each one translates. A chapter an engine fails is listed in the **Translation queue** with the reason, to retry.
 
 ### An AI model on your PC
 
@@ -76,7 +76,7 @@ Chapters ahead of the one you are reading are translated in advance, so the next
 
 From a manga's or novel's details page, select chapters and use the ⋮ menu: **Translate** queues them, **Translate again** deletes their translation and queues them again, and **Delete translation** removes it. From the library, select series and choose **Translate** to queue their downloaded chapters.
 
-Queued chapters are translated in the background, and a banner shows how far it has got. **Translation queue** in the settings lists what is waiting. With **Translate downloaded chapters** on, every chapter you download for a translated series is queued too.
+Queued chapters are translated in the background, and a banner shows how far it has got. **Translation queue** in the settings lists what is waiting. A chapter that could not be translated stays there with the reason and a **Retry** button, and a notification says how many failed once the queue finishes; with an engine that does not charge, a network fault is tried once more on its own first. With **Translate downloaded chapters** on, every chapter you download for a translated series is queued too.
 
 A chapter translated into your language shows a translation icon in the details list, with its translated name.
 

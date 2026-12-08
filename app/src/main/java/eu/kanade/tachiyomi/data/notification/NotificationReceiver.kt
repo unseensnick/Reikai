@@ -107,6 +107,11 @@ class NotificationReceiver : BroadcastReceiver() {
             ACTION_RESUME_NOVEL_DOWNLOADS -> novelDownloadManager().startDownloads()
             // RK: cancel the background novel library update
             ACTION_CANCEL_NOVEL_LIBRARY_UPDATE -> launchAsync { NovelUpdateWorker.stop(context) }
+            // RK: try again the chapters the translation queue could not translate
+            ACTION_RETRY_TRANSLATIONS -> {
+                context.cancelNotification(Notifications.ID_TRANSLATION_FAILED)
+                launchAsync { context.appGraph.translationQueue.retry() }
+            }
             // Mark updated manga chapters as read
             ACTION_MARK_AS_READ -> {
                 val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
@@ -280,6 +285,9 @@ class NotificationReceiver : BroadcastReceiver() {
         // RK: pause and resume the novel chapter downloader
         private const val ACTION_PAUSE_NOVEL_DOWNLOADS = "$ID.$NAME.PAUSE_NOVEL_DOWNLOADS"
         private const val ACTION_RESUME_NOVEL_DOWNLOADS = "$ID.$NAME.RESUME_NOVEL_DOWNLOADS"
+
+        // RK: retry the chapters the translation queue could not translate
+        private const val ACTION_RETRY_TRANSLATIONS = "$ID.$NAME.RETRY_TRANSLATIONS"
 
         // RK: cancel the background novel library update
         private const val ACTION_CANCEL_NOVEL_LIBRARY_UPDATE = "$ID.$NAME.CANCEL_NOVEL_LIBRARY_UPDATE"
@@ -610,6 +618,11 @@ class NotificationReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
+        // RK <--
+
+        // RK --> retry the translation queue's failed chapters
+        internal fun retryTranslationsPendingBroadcast(context: Context): PendingIntent =
+            novelDownloaderPendingBroadcast(context, ACTION_RETRY_TRANSLATIONS)
         // RK <--
 
         // RK --> cancel the background novel library update

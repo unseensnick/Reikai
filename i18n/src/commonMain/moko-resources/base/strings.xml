@@ -2268,6 +2268,7 @@
     <string name="translation_queue_nothing">Nothing waiting to be translated</string>
     <string name="translation_queue_none_waiting">Nothing waiting</string>
     <string name="translation_queue_now">Translating now</string>
+    <string name="translation_queue_pages_missing">Some pages were not translated</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_polished">Improved by %1$s</string>
     <string name="translation_as_written">In your language</string>

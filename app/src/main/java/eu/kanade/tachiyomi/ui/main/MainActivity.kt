@@ -147,6 +147,7 @@ import reikai.presentation.local.importFiles
 import reikai.presentation.local.importedFiles
 import reikai.presentation.navigation.retainAppResultEventBus
 import reikai.presentation.reader.readEntryId // RK
+import reikai.presentation.translate.TranslationQueueRoute
 import reikai.util.isHandedOver
 import reikai.util.isLauncherIntent
 import reikai.util.toOwnTask
@@ -651,6 +652,11 @@ open class MainActivity : BaseActivity() { // RK
                     ?.let { name -> ContentType.entries.firstOrNull { it.name == name } }
                     ?: ContentType.ALL
                 navigator.replaceAll(UpdateErrorsRoute(contentType))
+                null
+            }
+            // RK: open the translation queue from the notification about chapters it could not translate
+            Constants.SHORTCUT_TRANSLATION_QUEUE -> {
+                navigator.replaceAll(TranslationQueueRoute)
                 null
             }
             Constants.SHORTCUT_UPDATES -> TabEvent.Updates

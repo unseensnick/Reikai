@@ -9,6 +9,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -22,8 +23,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
+import reikai.data.notification.mainActivityPendingIntent
 import reikai.data.task.AppTask
 import reikai.data.work.runIsOver
+import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -54,9 +57,12 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
                 val counted = launch {
                     var done = 0
                     var before = emptySet<ChapterKey>()
-                    queue.queued.collect { now ->
+                    combine(queue.queued, queue.failed) { now, failed ->
+                        now to failed.mapTo(HashSet()) { it.key }
+                    }.collect { (now, failed) ->
                         val keys = now.mapTo(HashSet()) { it.key }
-                        done += (before - keys).size
+                        // A chapter that failed left the queue without being done
+                        done += (before - keys - failed).size
                         before = keys
                         tasks.report(AppTask.TRANSLATION, done, done + keys.size)
                     }
@@ -66,6 +72,9 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
                 } finally {
                     counted.cancel()
                 }
+                // Asked once a run ends, never retried unasked on an engine that charges
+                val failedNow = queue.failedInLastRun()
+                if (failedNow > 0) context.notify(Notifications.ID_TRANSLATION_FAILED, failed(failedNow))
             }
         } finally {
             updates.cancel()
@@ -75,6 +84,18 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
         }
         Result.success()
     }
+
+    private fun failed(count: Int) = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
+        setContentTitle(context.pluralStringResource(MR.plurals.translation_queue_failed, count, count))
+        setSmallIcon(android.R.drawable.stat_notify_error)
+        setAutoCancel(true)
+        setContentIntent(mainActivityPendingIntent(context, Constants.SHORTCUT_TRANSLATION_QUEUE))
+        addAction(
+            0,
+            context.stringResource(MR.strings.action_retry),
+            NotificationReceiver.retryTranslationsPendingBroadcast(context),
+        )
+    }.build()
 
     private fun progress(left: Int) = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
         setContentTitle(context.stringResource(MR.strings.translation_queue_running))

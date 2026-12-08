@@ -38,6 +38,7 @@ import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.ReadsImages
 import reikai.novel.translate.engine.TranslationEngine
 import reikai.novel.translate.engine.TranslationEngines
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
@@ -228,23 +229,25 @@ class MangaPageTranslator(
     /**
      * Translates [pages] (each page's index and its original image bytes) that are not kept yet, keeping each as it
      * is done and handing it to [done]: its bytes, or empty for one with nothing to change. A page whose text the
-     * engine did not answer is handed nothing and kept nothing, so it is tried again.
+     * engine did not answer is handed nothing and kept nothing, so it is tried again. Returns why the first such page
+     * failed, when the engine said.
      */
     suspend fun translate(
         run: Plan.Run,
         pages: List<Pair<Int, suspend () -> ByteArray>>,
         caller: TranslationCaller,
         done: suspend (Int, ByteArray) -> Unit,
-    ) = withIOContext {
+    ): ErrorCode? = withIOContext {
         val pending = mutableListOf<Pair<Int, ByteArray>>()
         for ((index, page) in pages) {
             currentCoroutineContext().ensureActive()
-            if (!caller.wanted()) return@withIOContext
+            if (!caller.wanted()) return@withIOContext null
             val image = page()
             val kept = stored(run, index, image)
             if (kept != null) done(index, kept) else pending += index to image
         }
-        if (pending.isEmpty()) return@withIOContext
+        if (pending.isEmpty()) return@withIOContext null
+        var firstError: ErrorCode? = null
         val statuses = mutableMapOf<Int, TranslationStatus>()
         val reader = run.reader as? ReadsImages
         val open: () -> PageReading = when {
@@ -277,7 +280,10 @@ class MangaPageTranslator(
                 val answered = statuses[at] is TranslationStatus.Translated ||
                     statuses[at] is TranslationStatus.Polished ||
                     statuses[at] == TranslationStatus.Off
-                if (bitmap == null && !answered) return@run
+                if (bitmap == null && !answered) {
+                    firstError = firstError ?: (statuses[at] as? TranslationStatus.Original)?.error
+                    return@run
+                }
                 // A rewrite that did not land leaves the English as read, which kept would never be improved
                 val improved = statuses[at] is TranslationStatus.Polished || statuses[at] == TranslationStatus.Off
                 if (run.rewrite != null && !improved) return@run
@@ -285,6 +291,7 @@ class MangaPageTranslator(
                 done(index, bytes)
             },
         )
+        firstError
     }
 
     private fun respelled(regions: List<PageRegion>, run: Plan.Run): List<PageRegion> {

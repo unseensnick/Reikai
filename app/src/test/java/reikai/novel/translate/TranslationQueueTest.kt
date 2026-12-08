@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelRepository
@@ -47,6 +48,7 @@ class TranslationQueueTest {
         val requests = mutableListOf<List<String>>()
         var onRequest: (Int) -> Unit = {}
         var fail = false
+        var failure = TranslationResult.ErrorCode.UNKNOWN
         private var inFlight = 0
         var mostAtOnce = 0
         var gate: CompletableDeferred<Unit>? = null
@@ -59,7 +61,7 @@ class TranslationQueueTest {
             gate?.await()
             yield()
             inFlight--
-            if (fail) return TranslationResult.Error("down")
+            if (fail) return TranslationResult.Error("down", failure)
             return TranslationResult.Success(request.texts.map { "EN $it" })
         }
     }
@@ -92,8 +94,10 @@ class TranslationQueueTest {
         var version = 0L
         var waiting = false
         var heldFor = emptySet<Long>()
-        var pages: suspend (TranslationCaller) -> Boolean = { true }
+        var pages: suspend (TranslationCaller) -> PagesOutcome = { PagesOutcome.Done }
+        var charging = false
         override fun settingsVersion(task: TranslationTask) = version
+        override fun charges(task: TranslationTask) = charging
         override suspend fun planFor(task: TranslationTask) = when {
             waiting || task.chapterId in heldFor -> QueuePlan.Wait
             task.series is EntryId.Manga -> QueuePlan.Pages(pages)
@@ -257,7 +261,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         specs.pages = {
             if (pause) queue.pause()
-            !pause
+            if (pause) PagesOutcome.Stopped else PagesOutcome.Done
         }
 
         queue.run()
@@ -301,16 +305,92 @@ class TranslationQueueTest {
         engine.requests.size shouldBe 1
     }
 
+    enum class TryAgain(val ask: suspend (TranslationQueue) -> Unit) {
+        RETRY({ it.retry() }),
+        QUEUED_AGAIN({ it.enqueue(EntryId.Novel(1), listOf(10L to 1L)) }),
+    }
+
+    @ParameterizedTest(name = "tried again by {0}")
+    @EnumSource(TryAgain::class)
+    fun `a chapter that failed stays listed with why, and is tried again only when asked`(how: TryAgain) = runTest {
+        engine.fail = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        runCurrent()
+        val kept = queue.failed.value.map { it.failure } to saved.tasks.map { it.failure }
+        val stillQueued = queue.queued.value.size
+        queue.run()
+
+        engine.fail = false
+        how.ask(queue)
+        queue.run()
+
+        val failedOnce = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)
+        kept.first shouldBe listOf(failedOnce)
+        kept.second shouldBe listOf(failedOnce)
+        stillQueued shouldBe 0
+        engine.requests.size shouldBe 3
+        queue.failed.value.shouldBeEmpty()
+    }
+
+    @ParameterizedTest(name = "{0}, engine charges {1}: {2} requests")
+    @CsvSource("NETWORK_ERROR, false, 2", "NETWORK_ERROR, true, 1", "BAD_ANSWER, false, 1")
+    fun `only a network fault on an engine that does not charge is tried once more on its own`(
+        code: TranslationResult.ErrorCode,
+        charging: Boolean,
+        requests: Int,
+    ) = runTest {
+        engine.fail = true
+        engine.failure = code
+        specs.charging = charging
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+
+        queue.run()
+
+        engine.requests.size shouldBe requests
+        queue.failed.value.size shouldBe 1
+    }
+
+    @ParameterizedTest(name = "engine said {0}: {1} runs")
+    @CsvSource(", 1", "NETWORK_ERROR, 2")
+    fun `a manga chapter with pages left untranslated stays failed, for the engine's reason where it gave one`(
+        error: TranslationResult.ErrorCode?,
+        runs: Int,
+    ) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        var ran = 0
+        specs.pages = {
+            ran++
+            PagesOutcome.Failed(error)
+        }
+
+        queue.run()
+
+        ran shouldBe runs
+        queue.failed.value.map { it.failure } shouldBe
+            listOf(error?.let { QueueFailure.Engine(it) } ?: QueueFailure.PagesMissing)
+    }
+
     @Test
-    fun `a chapter that failed is not queued again`() = runTest {
+    fun `a failure saved under a code this version does not know reads as unknown`() {
+        QueueFailure.Engine("GONE_SINCE").code shouldBe TranslationResult.ErrorCode.UNKNOWN
+    }
+
+    @Test
+    fun `a run counts only the chapters that failed during it, not ones saved failed before it`() = runTest {
+        saved.tasks = listOf(
+            TranslationTask(1, 1, 9, 0, failure = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)),
+        )
         engine.fail = true
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.run()
-        runCurrent()
 
-        (engine.requests.size to saved.tasks) shouldBe (1 to emptyList())
+        queue.failedInLastRun() shouldBe 1
     }
 
     @Test

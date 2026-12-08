@@ -313,6 +313,10 @@
         <item quantity="one">Paused, %d chapter waiting</item>
         <item quantity="other">Paused, %d chapters waiting</item>
     </plurals>
+    <plurals name="translation_queue_failed">
+        <item quantity="one">%d chapter could not be translated</item>
+        <item quantity="other">%d chapters could not be translated</item>
+    </plurals>
     <plurals name="translation_queue_left">
         <item quantity="one">%d chapter left</item>
         <item quantity="other">%d chapters left</item>

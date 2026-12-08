@@ -62,6 +62,7 @@ class MangaReaderTranslationTest {
             val pages = secondArg<List<Pair<Int, suspend () -> ByteArray>>>()
             val done = arg<suspend (Int, ByteArray) -> Unit>(3)
             pages.forEach { (index, _) -> done(index, byteArrayOf(9, index.toByte())) }
+            null
         }
     }
 
@@ -119,6 +120,7 @@ class MangaReaderTranslationTest {
                 val done = arg<suspend (Int, ByteArray) -> Unit>(3)
                 secondArg<List<Pair<Int, suspend () -> ByteArray>>>().filter { it.first < drawn }
                     .forEach { (index, _) -> done(index, byteArrayOf(9)) }
+                null
             }
             coEvery { finished(planned, any(), any(), any()) } answers
                 { recorded += thirdArg<TranslationCaller>().canTranslate }
@@ -157,6 +159,7 @@ class MangaReaderTranslationTest {
                 secondArg<List<Pair<Int, suspend () -> ByteArray>>>().forEach { (index, _) ->
                     arg<suspend (Int, ByteArray) -> Unit>(3)(index, byteArrayOf(9))
                 }
+                null
             }
         }
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))
@@ -242,6 +245,7 @@ class MangaReaderTranslationTest {
             coEvery { translate(run, any(), any(), any()) } coAnswers {
                 gate.await()
                 arg<suspend (Int, ByteArray) -> Unit>(3)(0, byteArrayOf(9))
+                null
             }
         }
         val translation = MangaReaderTranslation(scope, translator, StandardTestDispatcher(testScheduler))

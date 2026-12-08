@@ -46,11 +46,13 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Refresh
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.novel.translate.ChapterKey
+import reikai.novel.translate.QueueFailure
 import reikai.novel.translate.TranslationQueue
 import reikai.novel.translate.TranslationTask
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -64,13 +66,22 @@ import tachiyomi.presentation.core.screens.EmptyScreen
 data object TranslationQueueRoute : NavKey
 
 @Immutable
-data class WaitingChapter(val key: ChapterKey, val name: String, val translatingNow: Boolean)
+data class WaitingChapter(
+    val key: ChapterKey,
+    val name: String,
+    val translatingNow: Boolean,
+    val failure: QueueFailure? = null,
+)
 
 @Immutable
 data class WaitingSeries(val series: EntryId, val title: String, val chapters: List<WaitingChapter>)
 
 @Immutable
-data class TranslationQueueState(val series: List<WaitingSeries> = emptyList(), val paused: Boolean = false)
+data class TranslationQueueState(
+    val series: List<WaitingSeries> = emptyList(),
+    val paused: Boolean = false,
+    val hasFailed: Boolean = false,
+)
 
 @Inject
 @ViewModelKey
@@ -86,10 +97,9 @@ class TranslationQueueScreenModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TranslationQueueState> =
-        combine(queue.queued, queue.running, queue.paused) { queued, running, paused ->
-            Triple(queued, running, paused)
-        }.mapLatest { (queued, running, paused) ->
-            TranslationQueueState(rows(running.toList() + queued, running.mapTo(HashSet()) { it.key }), paused)
+        combine(queue.queued, queue.running, queue.paused, queue.failed) { queued, running, paused, failed ->
+            val rows = rows(running.toList() + queued + failed, running.mapTo(HashSet()) { it.key })
+            TranslationQueueState(rows, paused, hasFailed = failed.isNotEmpty())
         }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
             .flowOn(Dispatchers.Default)
@@ -102,6 +112,11 @@ class TranslationQueueScreenModel(
 
     fun remove(chapter: ChapterKey) {
         appScope.launch { queue.dequeue(listOf(chapter)) }
+    }
+
+    /** Tries [chapter] again, every failed chapter when null. */
+    fun retry(chapter: ChapterKey?) {
+        appScope.launch { queue.retry(chapter?.let(::listOf)) }
     }
 
     fun pause() = queue.pause()
@@ -153,7 +168,9 @@ internal fun waitingSeries(
     WaitingSeries(
         series,
         titles[series].orEmpty(),
-        own.sortedBy { it.sourceOrder }.map { WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now) },
+        own.sortedBy { it.sourceOrder }.map {
+            WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now, it.failure)
+        },
     )
 }
 
@@ -166,6 +183,7 @@ fun TranslationQueueScreen() {
         TranslationQueueContent(
             state = state,
             onRemove = model::remove,
+            onRetry = model::retry,
             onPause = model::pause,
             onResume = model::resume,
             onClear = model::clear,
@@ -178,6 +196,7 @@ fun TranslationQueueScreen() {
 fun TranslationQueueContent(
     state: TranslationQueueState,
     onRemove: (ChapterKey) -> Unit,
+    onRetry: (ChapterKey?) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onClear: () -> Unit,
@@ -188,6 +207,9 @@ fun TranslationQueueContent(
             title = stringResource(MR.strings.pref_translation_queue),
             navigateUp = onClose,
             actions = {
+                if (state.hasFailed) {
+                    TextButton(onClick = { onRetry(null) }) { Text(stringResource(MR.strings.action_retry)) }
+                }
                 if (state.series.isNotEmpty()) {
                     if (state.paused) {
                         TextButton(onClick = onResume) { Text(stringResource(MR.strings.action_resume)) }
@@ -215,7 +237,7 @@ fun TranslationQueueContent(
                 items(series.chapters, key = {
                     "${it.key.type}-${it.key.chapterId}"
                 }, contentType = { "chapter" }) { chapter ->
-                    WaitingChapterRow(chapter, onRemove)
+                    WaitingChapterRow(chapter, onRemove, onRetry)
                 }
             }
         }
@@ -223,7 +245,7 @@ fun TranslationQueueContent(
 }
 
 @Composable
-private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) -> Unit) {
+private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) -> Unit, onRetry: (ChapterKey?) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -237,10 +259,28 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) ->
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            chapter.failure?.let { failure ->
+                Text(
+                    failureText(failure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        if (chapter.failure != null) {
+            IconButton(onClick = { onRetry(chapter.key) }) {
+                Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(MR.strings.action_retry))
+            }
         }
         // One translating now stops at its next chunk, as it does when the queue is cleared
         IconButton(onClick = { onRemove(chapter.key) }) {
             Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(MR.strings.action_remove))
         }
     }
+}
+
+@Composable
+private fun failureText(failure: QueueFailure): String = when (failure) {
+    is QueueFailure.Engine -> engineErrorText(failure.code)
+    QueueFailure.PagesMissing -> stringResource(MR.strings.translation_queue_pages_missing)
 }

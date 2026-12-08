@@ -70,6 +70,7 @@ object Notifications {
 
     // RK: novel translation's background queue, on the common channel
     const val ID_TRANSLATION_PROGRESS = -114
+    const val ID_TRANSLATION_FAILED = -117 // RK: chapters the queue could not translate
 
     // RK: the manga page models' download and its failure, on the common channel
     const val ID_PAGE_MODELS_PROGRESS = -115

@@ -24,6 +24,8 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.novel.translate.ChapterTranslationResult.Original
 import reikai.novel.translate.ChapterTranslationResult.Reason
+import reikai.novel.translate.engine.TranslationFailure
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.util.system.logcat
 
 /** A chapter waiting to be translated: the series it belongs to and its place in that series' reading order. */
@@ -38,9 +40,39 @@ data class TranslationTask(
     val type: StoredType = StoredType.NOVELS,
     /** Queued by a tap, which an engine that charges per use translates; any other is held while one would charge. */
     val asked: Boolean = false,
+    /** Why the chapter could not be translated; it stays listed, and is skipped until it is retried or queued again. */
+    val failure: QueueFailure? = null,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
     val key: ChapterKey get() = ChapterKey(type, chapterId)
+}
+
+/** Why a queued chapter could not be translated. */
+@Serializable
+sealed interface QueueFailure {
+    /** The engine failed. Saved by name, so a code a later version drops reads as unknown rather than losing the queue. */
+    @Serializable
+    @SerialName("engine")
+    data class Engine(@SerialName("code") val name: String) : QueueFailure {
+        constructor(code: ErrorCode) : this(code.name)
+
+        val code: ErrorCode get() = ErrorCode.entries.firstOrNull { it.name == name } ?: ErrorCode.UNKNOWN
+    }
+
+    /** A manga chapter came back with some of its pages not translated. */
+    @Serializable
+    @SerialName("pages")
+    data object PagesMissing : QueueFailure
+}
+
+/** How a manga chapter's pages ended in the queue. */
+sealed interface PagesOutcome {
+    data object Done : PagesOutcome
+
+    data object Stopped : PagesOutcome
+
+    /** Some pages were left unanswered, the first for [error] when the engine said. */
+    data class Failed(val error: ErrorCode?) : PagesOutcome
 }
 
 /** Where the queue is kept across restarts. */
@@ -55,8 +87,8 @@ sealed interface QueuePlan {
     /** A novel chapter, which [run] translates through its job. */
     class Translate(val run: suspend (TranslationCaller) -> ChapterTranslationResult) : QueuePlan
 
-    /** A manga chapter's pages, which [run] translates; true once every page is done, false when it stopped short. */
-    class Pages(val run: suspend (TranslationCaller) -> Boolean) : QueuePlan
+    /** A manga chapter's pages, which [run] translates. */
+    class Pages(val run: suspend (TranslationCaller) -> PagesOutcome) : QueuePlan
 
     /** Nothing to translate: the novel is not translated, or the chapter is in the target language already. */
     data object Done : QueuePlan
@@ -71,6 +103,9 @@ interface ChapterSpecs {
 
     /** Counts every change to a setting that decides [task]'s answers; a running chapter compares it per chunk. */
     fun settingsVersion(task: TranslationTask): Long
+
+    /** Whether translating [task] now would be charged for, which rules out trying it again unasked. */
+    fun charges(task: TranslationTask): Boolean
 }
 
 /**
@@ -105,7 +140,12 @@ class TranslationQueue(
     private var unsaved: List<TranslationTask>? = null
     private var saver: Job? = null
 
+    /** The chapters still to translate, a failed one not among them. */
     val queued: StateFlow<List<TranslationTask>>
+        field = MutableStateFlow(emptyList())
+
+    /** The chapters that could not be translated, each kept until it is retried or removed. */
+    val failed: StateFlow<List<TranslationTask>>
         field = MutableStateFlow(emptyList())
 
     // Bumped by a wake or a resume, which free a chapter without changing what is queued or running
@@ -117,6 +157,12 @@ class TranslationQueue(
 
     val paused: StateFlow<Boolean> get() = pausedFlag
 
+    // Under [lock]: chapters that failed since the current run began, which its end tells the user about
+    private var newFailures = 0
+
+    /** How many chapters failed during the last [run], however many were already failed when it began. */
+    suspend fun failedInLastRun(): Int = lock.withLock { newFailures }
+
     /** The saved queue, read and shown, for a screen that opens before anything has touched the queue. */
     suspend fun restore() = edit { }
 
@@ -126,7 +172,7 @@ class TranslationQueue(
         val start = lock.withLock {
             load()
             waiting.clear()
-            (tasks.isNotEmpty() && !pausedFlag.value && !runDue).also { if (it) runDue = true }
+            (tasks.values.any { it.failure == null } && !pausedFlag.value && !runDue).also { if (it) runDue = true }
         }
         if (start) startJob()
     }
@@ -153,6 +199,12 @@ class TranslationQueue(
                     asked,
                 )
                 if (asked) tasks[task.key]?.let { tasks[task.key] = it.copy(asked = true) }
+                // Queued again, a failed chapter is tried again
+                val failedBefore = tasks[task.key]?.takeIf { it.failure != null }
+                if (failedBefore != null) {
+                    tasks[task.key] = failedBefore.copy(failure = null)
+                    return@count true
+                }
                 if (task.key in tasks || running.value.any { it.key == task.key }) return@count false
                 nextId++
                 tasks[task.key] = task
@@ -168,6 +220,17 @@ class TranslationQueue(
 
     suspend fun clear() = edit { tasks.clear() }
 
+    /** Tries [chapters] again if they failed, every failed one when null, starting a job if none runs. */
+    suspend fun retry(chapters: Collection<ChapterKey>? = null) {
+        val start = edit {
+            tasks.values.filter { it.failure != null && (chapters == null || it.key in chapters) }
+                .forEach { tasks[it.key] = it.copy(failure = null) }
+            (tasks.values.any { it.failure == null } && !pausedFlag.value && !runDue).also { if (it) runDue = true }
+        }
+        pokes.update { it + 1 }
+        if (start) startJob()
+    }
+
     fun pause() {
         pausedFlag.value = true
     }
@@ -177,7 +240,7 @@ class TranslationQueue(
         pokes.update { it + 1 }
         if (lock.withLock {
                 load()
-                (tasks.isNotEmpty() && !runDue).also { if (it) runDue = true }
+                (tasks.values.any { it.failure == null } && !runDue).also { if (it) runDue = true }
             }
         ) {
             startJob()
@@ -200,6 +263,7 @@ class TranslationQueue(
      */
     suspend fun run() {
         if (!runner.tryLock()) return
+        lock.withLock { newFailures = 0 }
         try {
             coroutineScope {
                 while (true) {
@@ -250,6 +314,21 @@ class TranslationQueue(
     private class Step(val task: TranslationTask?, val over: Boolean, val seen: Seen)
 
     private suspend fun translate(task: TranslationTask) {
+        var retried = false
+
+        // Kept with why, unless it is worth one more try: a network fault on an engine that does not charge
+        suspend fun failedWith(failure: QueueFailure): Boolean {
+            val again = !retried && failure is QueueFailure.Engine && failure.code in RETRIED && !specs.charges(task)
+            if (again) {
+                retried = true
+            } else {
+                edit {
+                    tasks[task.key]?.let { tasks[task.key] = it.copy(failure = failure) }
+                    newFailures++
+                }
+            }
+            return again
+        }
         while (true) {
             val settings = specs.settingsVersion(task)
             val caller = TranslationCaller(canTranslate = true) {
@@ -258,12 +337,18 @@ class TranslationQueue(
             val result = try {
                 val translate = when (val plan = specs.planFor(task)) {
                     is QueuePlan.Translate -> plan.run
-                    is QueuePlan.Pages -> {
-                        if (plan.run(caller)) break
+                    is QueuePlan.Pages -> when (val outcome = plan.run(caller)) {
+                        PagesOutcome.Done -> break
+                        is PagesOutcome.Failed -> {
+                            val failure = outcome.error?.let { QueueFailure.Engine(it) } ?: QueueFailure.PagesMissing
+                            if (failedWith(failure)) continue else return
+                        }
                         // Stopped short: kept at its place for a resume, or planned again under changed settings
-                        if (pausedFlag.value) return
-                        if (specs.settingsVersion(task) != settings) continue
-                        break
+                        PagesOutcome.Stopped -> {
+                            if (pausedFlag.value) return
+                            if (specs.settingsVersion(task) != settings) continue
+                            break
+                        }
                     }
                     QueuePlan.Done -> break
                     QueuePlan.Wait -> {
@@ -275,11 +360,15 @@ class TranslationQueue(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // A failed chapter is not queued again; it is tried again when it is next downloaded, opened or queued
                 logcat(LogPriority.ERROR, e) { "Translating chapter ${task.chapterId} in the background failed" }
-                break
+                if (failedWith(QueueFailure.Engine((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN))) continue
+                return
             }
             if (result !is Original) break
+            if (result.reason == Reason.ENGINE_FAILED) {
+                if (failedWith(QueueFailure.Engine(result.error ?: ErrorCode.UNKNOWN))) continue
+                return
+            }
             // Answered under settings changed meanwhile and not stored: planned again under the new ones
             if (result.reason == Reason.SETTINGS_CHANGED) continue
             if (result.reason != Reason.STOPPED) break
@@ -293,7 +382,9 @@ class TranslationQueue(
     /** The highest priority, then the series queued first, then reading order. */
     private fun next(): TranslationTask? {
         if (pausedFlag.value) return null
-        val runnable = tasks.filterKeys { key -> key !in waiting && running.value.none { it.key == key } }
+        val runnable = tasks.filter { (key, task) ->
+            task.failure == null && key !in waiting && running.value.none { it.key == key }
+        }
         val firstOfSeries = runnable.values.groupBy { it.series }.mapValues { (_, it) -> it.minOf { task -> task.id } }
         return runnable.values.minWithOrNull(
             compareByDescending<TranslationTask> { it.priority }
@@ -308,7 +399,8 @@ class TranslationQueue(
         val before = tasks.values.toList()
         block().also {
             val now = tasks.values.sortedBy { it.id }
-            queued.value = now
+            queued.value = now.filter { it.failure == null }
+            failed.value = now.filter { it.failure != null }
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
             if (now != before.sortedBy { it.id }) {
                 unsaved = now
@@ -334,5 +426,10 @@ class TranslationQueue(
         store.load().forEach { tasks[it.key] = it }
         nextId = tasks.values.maxOfOrNull { it.id } ?: 0L
         loaded = true
+    }
+
+    private companion object {
+        // Faults that may pass on their own; any other would fail the same way again
+        val RETRIED = setOf(ErrorCode.NETWORK_ERROR, ErrorCode.SERVICE_UNAVAILABLE)
     }
 }
