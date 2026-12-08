@@ -51,8 +51,9 @@ class NovelViewportCallbacks(
      * loads. [chapterTitle] is the chapter the picture is in, which a window spanning chapters need not have current.
      */
     val onPictureOpened: (model: Any, chapterTitle: String?) -> Unit = { _, _ -> },
-    /** A long press on a translated stretch: [index] is its `data-rk-src`, in chapter [chapterId]. */
-    val onOriginalAsked: (chapterId: Long, index: Int) -> Unit = { _, _ -> },
+    /** A long press on a translated stretch, or Show original on a selection: [indices] are the `data-rk-src` of the
+     *  stretches, in chapter [chapterId]. */
+    val onOriginalAsked: (chapterId: Long, indices: List<Int>) -> Unit = { _, _ -> },
     /** Translate on selected text, with the text; null hides the item, as while no engine is set up. */
     val onTranslateAsked: ((text: String) -> Unit)? = null,
     /** Spell as on selected text, with the text; null hides the item, as while translation is off. */

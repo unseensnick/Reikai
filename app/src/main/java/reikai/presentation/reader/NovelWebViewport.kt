@@ -223,7 +223,13 @@ class NovelWebViewport(
     /** Set when the renderer dies, after which the WebView takes nothing but destroy(). */
     private var rendererGone = false
 
-    internal val webView = ChapterWebView(context, callbacks.onTranslateAsked, callbacks.onSpellAsked).apply {
+    internal val webView = ChapterWebView(
+        context,
+        callbacks.onTranslateAsked,
+        callbacks.onSpellAsked,
+        // Only a chapter translated has stretches to show, and only while translation is on
+        showsOriginal = callbacks.onTranslateAsked != null,
+    ).apply {
         setDefaultSettings()
         context.applyWebContentsDebugging(devTools)
         if (devTools) {

@@ -419,10 +419,10 @@ class NovelReaderProvider(
                 val picture = ReaderDialog.Picture(model, name, viewModel.pictureFolder(), viewModel::setPictureAsCover)
                 host.engine.openDialog(picture)
             },
-            onOriginalAsked = { chapterId, index ->
-                val original = viewModel.window.value.chapters.firstOrNull { it.chapterId == chapterId }
-                    ?.originals?.getOrNull(index)
-                if (original != null) host.engine.openDialog(ReaderDialog.TranslationOriginal(original))
+            onOriginalAsked = { chapterId, indices ->
+                val originals = viewModel.window.value.chapters.firstOrNull { it.chapterId == chapterId }?.originals
+                val shown = indices.mapNotNull { originals?.getOrNull(it) }
+                if (shown.isNotEmpty()) host.engine.openDialog(ReaderDialog.TranslationOriginal(shown))
             },
             onTranslateAsked = { text: String ->
                 viewModel.passageOrigin()?.let { (source, novelId) ->

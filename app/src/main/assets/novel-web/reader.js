@@ -1121,6 +1121,24 @@
       (chapter && chapter.getAttribute(CHAPTER_ID_ATTR)) || '');
   }
 
+  /* Opens the originals of the translated stretches the selection touches, in the chapter it starts in; false when
+     it touches none. */
+  function openSelectedOriginals() {
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
+    var range = selection.getRangeAt(0);
+    var marks = Array.prototype.filter.call(document.querySelectorAll('[data-rk-src]'), function (mark) {
+      return range.intersectsNode(mark) && mark.closest(CHAPTER_SELECTOR);
+    });
+    if (!marks.length) return false;
+    var chapter = marks[0].closest(CHAPTER_SELECTOR);
+    var indices = marks
+      .filter(function (mark) { return mark.closest(CHAPTER_SELECTOR) === chapter; })
+      .map(function (mark) { return mark.getAttribute('data-rk-src'); });
+    bridge().onOriginalAsked(DOCUMENT_TOKEN, indices.join(','), chapter.getAttribute(CHAPTER_ID_ATTR) || '');
+    return true;
+  }
+
   function installGestures() {
     // `multi`: the touch has had a second finger down, so it is neither a tap nor a swipe (ChapterSwipe.kt).
     var startX = 0, startY = 0, startAt = 0, moved = false, multi = false;
@@ -1591,6 +1609,7 @@
     readAloud: readAloud,
     paged: paged,
     addSourceCss: addSourceCss,
+    openSelectedOriginals: openSelectedOriginals,
     /* Called after any insert, so the next frame measures the shape the reader is actually in. */
     refresh: function () {
       rebuildBoundaries();

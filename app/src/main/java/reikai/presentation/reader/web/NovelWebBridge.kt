@@ -32,8 +32,9 @@ class NovelWebBridge(
     private val onPagedPicturesLanded: (chapterId: Long) -> Unit,
     /** The reader asked to see the picture at [src], in chapter [chapterId], full screen (NovelPictureGesture). */
     private val onPictureOpened: (src: String, chapterId: Long?) -> Unit,
-    /** A long press on the translated stretch marked `data-rk-src` [index], in chapter [chapterId]. */
-    private val onOriginalAsked: (chapterId: Long, index: Int) -> Unit,
+    /** A long press on, or a selection of, the translated stretches marked `data-rk-src` [indices], in chapter
+     *  [chapterId]. */
+    private val onOriginalAsked: (chapterId: Long, indices: List<Int>) -> Unit,
     /** The one call that is not gated: it is what tells the host which token is the page's. */
     private val onReady: (documentToken: String) -> Unit,
 ) {
@@ -94,9 +95,10 @@ class NovelWebBridge(
         fromReader(documentToken) { onPictureOpened.invoke(src, chapterId.toLongOrNull()) }
 
     @JavascriptInterface
-    fun onOriginalAsked(documentToken: String, index: String, chapterId: String) {
+    fun onOriginalAsked(documentToken: String, indices: String, chapterId: String) {
         val id = chapterId.toLongOrNull() ?: return
-        val at = index.toIntOrNull() ?: return
+        // Comma-separated, a selection naming each stretch it touches
+        val at = indices.split(',').mapNotNull { it.trim().toIntOrNull() }.ifEmpty { return }
         fromReader(documentToken) { onOriginalAsked.invoke(id, at) }
     }
 

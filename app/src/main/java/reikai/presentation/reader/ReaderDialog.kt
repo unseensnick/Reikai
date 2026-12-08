@@ -64,8 +64,9 @@ sealed interface ReaderDialog {
     /** The character sheet of [entry], the series whose chapter is open (a merged series' member). */
     data class CharacterSheet(val entry: EntryId) : ReaderDialog
 
-    /** The original of a translated stretch, as its markup, which a long press on the stretch asked for. */
-    data class TranslationOriginal(val markup: String) : ReaderDialog
+    /** The originals of translated stretches, as their markup, which a long press or Show original on a selection
+     *  asked for. */
+    data class TranslationOriginal(val markups: List<String>) : ReaderDialog
 
     /** A passage the reader selected, translated from the language of [novelId] and its [source] on request. */
     data class TranslatePassage(val text: String, val source: SourceKey, val novelId: Long) : ReaderDialog

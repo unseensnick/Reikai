@@ -154,10 +154,10 @@ private fun ImproveRow(label: String, value: Boolean?, onPick: (Boolean?) -> Uni
     }
 }
 
-/** A translated stretch's original, as plain text, selectable so it can be copied. */
+/** Translated stretches' originals, as plain text a paragraph each, selectable so they can be copied. */
 @Composable
-fun ReaderOriginalDialog(markup: String, onDismissRequest: () -> Unit) {
-    val text = remember(markup) { Jsoup.parse(markup).text() }
+fun ReaderOriginalDialog(markups: List<String>, onDismissRequest: () -> Unit) {
+    val text = remember(markups) { markups.joinToString("\n\n") { Jsoup.parse(it).text() } }
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(MR.strings.translation_original)) },

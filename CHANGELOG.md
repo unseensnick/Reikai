@@ -387,7 +387,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Settings -> Translation -> Read manga pages with lets an AI model that sees images, through your own key or LM Studio on your PC, read manga pages.** It can use its own model beside the text engine's, and a cloud model reads pages in any language.
 - **A scanlation in your language that left the original text under its English can be cleaned by an AI model, once you set the series to Translate.** It needs Read manga pages with set to a model that finds the bubbles itself.
 - **A line under the reader's top bar says what a chapter was translated from, with Show original, and each manga or novel can be set to Translate or Show original in the reader settings' Translation tab.**
-- **Long press a translated paragraph in the novel reader to see its original.**
+- **Long press a translated paragraph in the novel reader to see its original, or with Select text by long press on, select it and tap Show original.**
 - **With Select text by long press on, the novel reader's text menu has Translate, which shows the selected text in your language, even in a chapter that is not translated.**
 - **Settings -> Translation -> Translate from sets the language novels, and manga and novel titles and descriptions, are translated from, and a manga's or novel's Translation page (details ⋮ -> Translation) can set its own.** Detect, the default, reads it from the source as before.
 - **Settings -> Translation -> Show original with translation puts each original paragraph, smaller, above its translation in the novel reader.** The reader's Translation tab has it too, and read aloud speaks only the translation.

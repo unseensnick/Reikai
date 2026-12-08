@@ -332,7 +332,7 @@ class NovelTextViewport(
                     if (textSelectable) recycler.findFocus()?.clearFocus()
                     callbacks.onPictureOpened(picture.first, picture.second)
                 } else if (original != null) {
-                    callbacks.onOriginalAsked(original.first, original.second)
+                    callbacks.onOriginalAsked(original.first, listOf(original.second))
                 }
             }
         },
@@ -2138,7 +2138,13 @@ class NovelTextViewport(
             NovelTextStyle.apply(this, settings, context, fontManager)
             setTextIsSelectable(textSelectable)
             customSelectionActionModeCallback =
-                ChapterTextSelection(this, callbacks.onTranslateAsked, callbacks.onSpellAsked)
+                ChapterTextSelection(
+                    this,
+                    callbacks.onTranslateAsked,
+                    callbacks.onSpellAsked,
+                    callbacks.onOriginalAsked,
+                    chapterOf = { view -> slots.firstOrNull { view in it.block.chunkViews }?.chapter?.chapterId },
+                )
             // Selectable text has one tap owner, the watcher, so a click listener here would double
             // every tap: the Editor swallows a click on the text but not one past its last line.
             // Without selection the click is the owner instead, because LinkOnlyMovementMethod

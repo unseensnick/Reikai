@@ -771,7 +771,7 @@ class ReaderActivity : BaseActivity() {
                 }
                 // RK -->
                 is ReaderDialog.Picture -> ReaderPictureDialog(dialog, onDismissRequest)
-                is ReaderDialog.TranslationOriginal -> ReaderOriginalDialog(dialog.markup, onDismissRequest)
+                is ReaderDialog.TranslationOriginal -> ReaderOriginalDialog(dialog.markups, onDismissRequest)
                 is ReaderDialog.TranslatePassage -> PassageTranslationDialog(
                     dialog.source,
                     dialog.novelId,

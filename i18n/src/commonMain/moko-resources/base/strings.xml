@@ -2283,6 +2283,7 @@
     <string name="reader_translating_progress">Translating, %1$d of %2$d paragraphs</string>
     <string name="translation_original">Original</string>
     <string name="translation_show_original">Show original</string>
+    <string name="translation_nothing_translated_selected">Nothing translated is selected</string>
     <string name="translation_translate">Translate</string>
     <string name="translation_failed">Couldn't translate this chapter</string>
     <string name="action_translate_downloaded">Translate downloaded</string>
