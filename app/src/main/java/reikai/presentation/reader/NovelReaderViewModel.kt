@@ -453,6 +453,9 @@ class NovelReaderViewModel(
         finishedMark = null
         setOpening(false)
         loadState.value = ReaderLoadState.Idle
+        reloadOwed.also { reloadOwed = null }?.takeIf { it.chapterId == currentChapterId }?.let {
+            reloadChapter(it.fromSource, it.keepCached)
+        }
         return request
     }
 
@@ -463,12 +466,16 @@ class NovelReaderViewModel(
     /**
      * The chapter on screen opened again where the reader is, as a chapter-text setting reloads it, with
      * its cached text dropped unless [keepCached], which redraws a translation that landed after it was drawn.
-     * [fromSource] skips a downloaded copy and the pictures cached of it. A load already running is left alone.
+     * [fromSource] skips a downloaded copy and the pictures cached of it. A load already running is left alone,
+     * and a reload asked meanwhile runs if that load is withdrawn, since the reader then stays where it was.
      */
     fun reloadChapter(fromSource: Boolean, keepCached: Boolean = false) {
         viewModelScope.launchIO {
             val id = lane.withLock {
-                if (loadState.value is ReaderLoadState.Loading) return@launchIO
+                if (loadState.value is ReaderLoadState.Loading) {
+                    reloadOwed = OwedReload(currentChapterId, fromSource, keepCached).mergedWith(reloadOwed)
+                    return@launchIO
+                }
                 currentChapterId.also { pendingChapterId = it }
             }
             if (!keepCached) htmlCache.remove(id)
@@ -862,6 +869,11 @@ class NovelReaderViewModel(
      *  because a load that fails leaves the reader showing what it had. */
     @Volatile
     private var pendingChapterId: Long = openingChapterId
+
+    /** A reload turned away while another load ran, which [withdrawOpen] runs. Committing draws the window
+     *  anew and a failure leaves its dialog to answer, so both drop it. */
+    @Volatile
+    private var reloadOwed: OwedReload? = null
 
     /** Every chapter this session can reach, in reading order, duplicates and hidden ones already gone. */
     @Volatile
@@ -1327,6 +1339,7 @@ class NovelReaderViewModel(
                         markReadOnSkip(left)
                     }
                     failedRequest = null
+                    reloadOwed = null
                     endOpen(request)
                 }
                 loadState.value = ReaderLoadState.Idle
@@ -1338,6 +1351,7 @@ class NovelReaderViewModel(
                 logcat(LogPriority.ERROR, e) { "Failed to load novel chapter ${request.target}" }
                 // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
                 failedRequest = request
+                reloadOwed = null
                 endOpen(request)
                 loadState.value = ReaderLoadState.Failed(
                     with(context) { e.loadFailureMessage },
@@ -1995,3 +2009,14 @@ private const val MAX_CACHED_CHAPTERS = 5
 
 /** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, or nobody wanted it. */
 private val REOPENED_ON_ARRIVAL = setOf(TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.STOPPED)
+
+/** A reload [NovelReaderViewModel.reloadChapter] turned away. Two for one chapter keep the most either asked:
+ *  a fetch from the source, and the cache dropped. */
+private data class OwedReload(val chapterId: Long, val fromSource: Boolean, val keepCached: Boolean) {
+    fun mergedWith(earlier: OwedReload?): OwedReload =
+        if (earlier?.chapterId != chapterId) {
+            this
+        } else {
+            copy(fromSource = fromSource || earlier.fromSource, keepCached = keepCached && earlier.keepCached)
+        }
+}

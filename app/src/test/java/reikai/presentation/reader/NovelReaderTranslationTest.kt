@@ -337,4 +337,51 @@ class NovelReaderTranslationTest {
             listOf(owner, sibling).map { NovelTranslation.ofFlags(harness.viewerFlagsOf(it)) } shouldBe
                 listOf(false, false)
         }
+
+    @Test
+    fun `a redraw asked while another open loads runs once that open is withdrawn`() = readerTest { harness ->
+        val source = harness.source("src")
+        val novel = harness.novel(source)
+        val first = harness.chapter(novel, 1.0)
+        val second = harness.chapter(novel, 2.0)
+        source.holding[second.url] = CompletableDeferred()
+        val model = harness.open(novel, first.id)
+        advanceUntilIdle()
+        val drawn = model.window.value.generation
+        val _ = model.nextChapter()
+        advanceUntilIdle()
+
+        model.reloadChapter(fromSource = false, keepCached = true)
+        advanceUntilIdle()
+        model.withdrawLoad(second.id)
+        advanceUntilIdle()
+
+        ((model.window.value.generation != drawn) to model.chapter.value?.chapterId) shouldBe (true to first.id)
+    }
+
+    @ParameterizedTest(name = "a redraw asked after it: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `Retry tapped while another open loads lands once that open is withdrawn`(redrawAfter: Boolean) =
+        readerTest { harness ->
+            val translation = Scripted { _, _, asked -> if (asked == 1) failed else translated }
+            harness.translation = translation
+            val source = harness.source("src")
+            val novel = harness.novel(source)
+            val first = harness.chapter(novel, 1.0)
+            val second = harness.chapter(novel, 2.0)
+            source.holding[second.url] = CompletableDeferred()
+            val model = harness.open(novel, first.id)
+            advanceUntilIdle()
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+
+            model.retryTranslation()
+            advanceUntilIdle()
+            if (redrawAfter) model.reloadChapter(fromSource = false, keepCached = true)
+            advanceUntilIdle()
+            model.withdrawLoad(second.id)
+            advanceUntilIdle()
+
+            (translation.asked(first.id).size to model.chapter.value?.html?.contains("EN")) shouldBe (2 to true)
+        }
 }

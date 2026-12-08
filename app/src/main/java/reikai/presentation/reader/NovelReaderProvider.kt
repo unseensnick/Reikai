@@ -563,7 +563,7 @@ class NovelReaderProvider(
         var rendered = emptyList<Long>()
         // What each held chapter's translation was when drawn, so one translated since is drawn again.
         var drawnTranslation = emptyMap<Long, TranslationStatus>()
-        var redrawAskedIn = -1
+        var redrawAsked: Pair<Int, Long>? = null
         // Starts unseen, so an Activity rebuilt around a live session renders its window again, at
         // where the reader is rather than where the chapter was opened (landingOf).
         var renderedGeneration = -1
@@ -609,12 +609,12 @@ class NovelReaderProvider(
                     id to if (id in drawn) chapter.translation else drawnTranslation[id] ?: chapter.translation
                 }
                 // The chapter being read, crossed into after its translation landed, opens again from its cache
-                // where the reader is, once a generation, as the diff never draws it again.
+                // where the reader is, once a generation per chapter, as the diff never draws it again.
                 val anchor = byId[state.anchorId]
                 if (anchor != null && anchor.translation != drawnTranslation[anchor.chapterId] &&
-                    redrawAskedIn != state.generation
+                    redrawAsked != (state.generation to anchor.chapterId)
                 ) {
-                    redrawAskedIn = state.generation
+                    redrawAsked = state.generation to anchor.chapterId
                     viewModel.reloadChapter(fromSource = false, keepCached = true)
                 }
                 // After the verbs, since the chapter being read aloud may be one they just added.
