@@ -102,6 +102,11 @@ class MangaPageTranslator(
             val names: List<GlossaryTerm> = emptyList(),
             /** Improve English's rewrite of a cleaned page's English, by the text engine; null to letter it as read. */
             val rewrite: TranslationPrompt? = null,
+            /**
+             * Whether Check readings runs: an engine reader on a raw page, with its models here. Not in [decision]:
+             * a page read before keeps its reading, so turning it on never reads, or pays for, a kept page again.
+             */
+            val checks: Boolean = false,
         ) : Plan
     }
 
@@ -179,6 +184,7 @@ class MangaPageTranslator(
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
+        val checks = reader != null && !cleans && preferences.pageCheckReadings().get() && models.checksReady()
         return Plan.Run(
             translated,
             engineFrom,
@@ -192,6 +198,7 @@ class MangaPageTranslator(
             mode,
             names,
             rewrite,
+            checks,
         )
     }
 
@@ -252,8 +259,10 @@ class MangaPageTranslator(
         val reader = run.reader as? ReadsImages
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
-            run.led -> { -> LedPageReader.open(models::fileOf, reader) }
-            else -> { -> VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to)) }
+            run.led -> { -> LedPageReader.open(models::fileOf, reader, run.checks) }
+            else -> { ->
+                VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
+            }
         }
         PagePipeline(models::fileOf, painter(run.font), open, raw = run.mode == PageMode.RAW).run(
             count = pending.size,

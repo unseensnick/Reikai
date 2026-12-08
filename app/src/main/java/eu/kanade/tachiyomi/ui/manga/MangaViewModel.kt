@@ -1819,7 +1819,7 @@ class MangaViewModel(
         snackbarHostState,
         context,
         { toggleAllSelection(false) },
-        billing = { translationActions.mangaBillingEngine },
+        billing = { translationActions.mangaBilling },
         queue = { chapters, again ->
             val members = mergeGroup.relatedIds.asList()
             if (again) {

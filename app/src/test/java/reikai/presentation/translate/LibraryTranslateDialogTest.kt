@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.novel.translate.Billing
 import reikai.presentation.ComposeTestHost
 
 /** The library's Translate: downloaded chapters unless the box is ticked, with a warning that names what it costs. */
@@ -25,7 +26,7 @@ class LibraryTranslateDialogTest {
                 LibraryTranslateDialog(
                     downloaded = 3,
                     more = 40,
-                    engine = "Claude",
+                    billing = Billing("Claude"),
                     onConfirm = { confirmed += it },
                     onDismissRequest = {},
                 )
@@ -40,5 +41,24 @@ class LibraryTranslateDialogTest {
         compose.onNodeWithText("Translate").performClick()
 
         confirmed shouldBe listOf(true)
+    }
+
+    @Test
+    fun `a manga page reader that charges with Check page readings on says rereads cost a request each`() {
+        compose.setContent {
+            ComposeTestHost {
+                LibraryTranslateDialog(
+                    downloaded = 3,
+                    more = 0,
+                    billing = Billing("Claude", rereads = true),
+                    onConfirm = {},
+                    onDismissRequest = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(
+            "Check page readings may read some speech bubbles again, one more paid request each",
+        ).assertExists()
     }
 }

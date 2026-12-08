@@ -22,6 +22,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.translate.engine.ReadsImages
+import reikai.novel.translate.engine.TranslationEngine
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.page.model.PageModels
@@ -33,7 +35,10 @@ class SettingsMangaPagesTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val models = mockk<PageModels>(relaxed = true) { every { missingBytes() } returns 390_000_000L }
+    private val models = mockk<PageModels>(relaxed = true) {
+        every { missingBytes() } returns 390_000_000L
+        every { checkMissingBytes() } returns 133_000_000L
+    }
 
     private class Graphed(base: Context, models: PageModels) :
         ContextWrapper(base),
@@ -70,5 +75,78 @@ class SettingsMangaPagesTest {
 
         (answered to preferences.translateMangaPages().get()) shouldBe (false to true)
         verify { models.download() }
+    }
+
+    @Test
+    fun `Check page readings on a page reader that charges says each reread is a paid request`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        var item: Preference.PreferenceItem.SwitchPreference? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides Graphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    item = SettingsTranslationScreen.checkReadingsItem(
+                        preferences,
+                        reading = mockk<TranslationEngine>(moreInterfaces = arrayOf(ReadsImages::class)) {
+                            every { chargesPerUse } returns true
+                        },
+                        visible = true,
+                    ) as Preference.PreferenceItem.SwitchPreference
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        item!!.subtitle shouldBe
+            "Checks the reader's text on this phone. Each bubble read again is one more paid request"
+    }
+
+    @Test
+    fun `Check page readings left on without its models says pages go unchecked`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { pageCheckReadings().set(true) }
+        var item: Preference.PreferenceItem.SwitchPreference? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides Graphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    item = SettingsTranslationScreen.checkReadingsItem(preferences, reading = null, visible = true)
+                        as Preference.PreferenceItem.SwitchPreference
+                }
+            }
+        }
+
+        compose.waitUntil { item?.subtitle?.startsWith("Its models") == true }
+        item!!.subtitle shouldBe
+            "Its models aren't on this phone, so pages go unchecked. Turn it off and on to download them"
+    }
+
+    @Test
+    fun `switching Check page readings on with its models missing asks first, and Download turns it on`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        var item: Preference.PreferenceItem.SwitchPreference? = null
+        var turnOn: () -> Unit = {}
+        var answered: Boolean? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides Graphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    item = SettingsTranslationScreen.checkReadingsItem(preferences, reading = null, visible = true)
+                        as Preference.PreferenceItem.SwitchPreference
+                    val scope = rememberCoroutineScope()
+                    turnOn = { scope.launch { answered = item!!.onValueChanged(true) } }
+                }
+            }
+        }
+
+        turnOn()
+        compose.waitUntil { answered != null }
+        compose.onNodeWithText("Download").performClick()
+        compose.waitForIdle()
+
+        (answered to preferences.pageCheckReadings().get()) shouldBe (false to true)
+        verify { models.downloadChecks() }
     }
 }

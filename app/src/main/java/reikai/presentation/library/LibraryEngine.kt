@@ -769,12 +769,14 @@ class LibraryEngine(
         val translations = providersFor(contentType).owning(entries).mapNotNull { it.translation }
         if (translations.isEmpty()) return
         // Any type's engine that charges is named, so a mixed selection never hides what it would spend
-        val billingEngine = translations.firstNotNullOfOrNull { it.billingEngine }
+        val billing = translations.mapNotNull { it.billing }.let { paid ->
+            paid.firstOrNull()?.copy(rereads = paid.any { it.rereads })
+        }
         // Off Main: counting reads every selected series' chapters and what is on the device
         viewModelScope.launchIO {
             val counts = translations.map { it.counts(entries) }
                 .reduce { a, b -> TranslateCounts(a.downloaded + b.downloaded, a.notDownloaded + b.notDownloaded) }
-            mutableDialog.value = LibraryDialog.Translate(entries, counts, billingEngine)
+            mutableDialog.value = LibraryDialog.Translate(entries, counts, billing)
         }
     }
 

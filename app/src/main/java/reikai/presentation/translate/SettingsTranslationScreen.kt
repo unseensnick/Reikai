@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
@@ -672,7 +673,54 @@ data object SettingsTranslationScreen : SearchableSettings {
         val own = readers[choice]
         val (settings, watched) = own?.let { settingItems(prefs, it) } ?: (emptyList<Item>() to emptyList())
         val reading = if (choice == TranslationPreferences.PAGE_READER_SAME) textEngine else own
-        return listOf(readWith) + settings + listOfNotNull(reading?.let { imageTestItem(it, watched) })
+        return listOf(readWith) + settings + listOfNotNull(reading?.let { imageTestItem(it, watched) }) +
+            checkReadingsItem(prefs, reading, visible = choice != TranslationPreferences.PAGE_READER_PHONE)
+    }
+
+    /**
+     * Check page readings, for an engine reader: asks before fetching its models, which no page waits on, and says
+     * plainly when the [reading] engine charges that a bubble read again is one more paid request.
+     */
+    @Composable
+    internal fun checkReadingsItem(
+        prefs: TranslationPreferences,
+        reading: TranslationEngine?,
+        visible: Boolean,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
+        val pageModels = remember { context.appGraph.pageModels }
+        var missing by rememberSaveable { mutableStateOf(0L) }
+        if (missing > 0) {
+            PageModelsAskDialog(missing, MR.strings.page_check_ask, onDismiss = { missing = 0L }) {
+                // On first, so the download it queues fetches the check's models too
+                prefs.pageCheckReadings().set(true)
+                pageModels.downloadChecks()
+            }
+        }
+        val on by prefs.pageCheckReadings().collectAsState()
+        // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently
+        val unfetched = produceState(0L, on) {
+            value = if (on) withIOContext { pageModels.checkMissingBytes() } else 0L
+        }.value
+        // As the ask dialogs judge it: only an engine that reads images reads a bubble again
+        val paid = (reading as? ReadsImages) != null && reading.chargesPerUse
+        return Preference.PreferenceItem.SwitchPreference(
+            preference = prefs.pageCheckReadings(),
+            title = stringResource(MR.strings.pref_page_check_readings),
+            subtitle = stringResource(
+                when {
+                    unfetched > 0 -> MR.strings.pref_page_check_readings_unfetched
+                    paid -> MR.strings.pref_page_check_readings_paid
+                    else -> MR.strings.pref_page_check_readings_summary
+                },
+            ),
+            visible = visible,
+            onValueChanged = { turnOn ->
+                val needed = if (turnOn) withIOContext { pageModels.checkMissingBytes() } else 0L
+                if (needed > 0) missing = needed
+                needed == 0L
+            },
+        )
     }
 
     /** Shows [engine] a small picture of text, to tell whether its model reads images before a page is sent. */
@@ -888,14 +936,19 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
 // ML Kit's built-in model, which it cannot delete
 private const val ENGLISH = "en"
 
-/** Asked before the page models download, with how much they take. */
+/** Asked before the page models download, with how much they take, said by [text]. */
 @Composable
-private fun PageModelsAskDialog(bytes: Long, onDismiss: () -> Unit, onDownload: () -> Unit) {
+private fun PageModelsAskDialog(
+    bytes: Long,
+    text: StringResource = MR.strings.page_models_ask,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.strings.page_models_ask_title)) },
-        text = { Text(stringResource(MR.strings.page_models_ask, Formatter.formatShortFileSize(context, bytes))) },
+        text = { Text(stringResource(text, Formatter.formatShortFileSize(context, bytes))) },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
         confirmButton = {
             TextButton(

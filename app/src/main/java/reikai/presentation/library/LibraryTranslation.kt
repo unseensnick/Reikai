@@ -1,6 +1,7 @@
 package reikai.presentation.library
 
 import reikai.domain.entry.EntryId
+import reikai.novel.translate.Billing
 
 /** How many of the selection's chapters are downloaded and how many are not, for the Translate dialog. */
 data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)
@@ -10,8 +11,8 @@ data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)
  * Each verb takes the entries to act on and expands a merged series to its members itself.
  */
 interface LibraryTranslation {
-    /** The engine picked now when it bills for what it translates, null for a free one or none. */
-    val billingEngine: String?
+    /** What bills for what it translates now, null for a free engine or none. */
+    val billing: Billing?
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean

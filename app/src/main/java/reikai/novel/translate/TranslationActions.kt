@@ -52,8 +52,13 @@ class TranslationActions(
     /** The engine picked now when it bills for what it translates, which the actions warn about; null otherwise. */
     val billingEngine: String? get() = engines.billingEngine()?.name
 
-    /** The engine that charges for manga pages, the page reader's before the text engine's; null when none does. */
-    val mangaBillingEngine: String? get() = engines.mangaBillingEngine()?.name
+    /**
+     * What charges for manga pages, the page reader before the text engine, and whether Check page readings may
+     * read some bubbles again on it, a request each; null when nothing charges.
+     */
+    val mangaBilling: Billing? get() = engines.mangaBillingEngine()?.let {
+        Billing(it.name, rereads = preferences.pageCheckReadings().get() && engines.pageReader()?.chargesPerUse == true)
+    }
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean get() = service.isOn
@@ -165,3 +170,6 @@ class TranslationActions(
     suspend fun deleteAll(novelIds: Collection<Long>): Boolean =
         delete(chapters.getByNovelIds(novelIds.toList()).values.flatten())
 }
+
+/** The [engine] that charges for a translation, and whether Check page readings may add requests of its own on it. */
+data class Billing(val engine: String, val rereads: Boolean = false)

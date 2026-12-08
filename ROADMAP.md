@@ -6,7 +6,6 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Translation: the rest** `[L]` - the recogniser vote that checks a vision model's reading, whose PP-OCRv5 recogniser is in the `models-4` release. [Doc](docs/dev/subsystems/translation.md), [Plan](docs/dev/plans/translation-rework.md).
 - **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
 
 ## Later

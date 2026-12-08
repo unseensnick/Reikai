@@ -2306,6 +2306,7 @@
     <string name="translation_delete_failed">Couldn't delete every translation</string>
     <string name="translation_delete_summary">Each is translated again when you open it</string>
     <string name="translation_ask_paid">%1$s charges for every chapter it translates</string>
+    <string name="translation_ask_rereads">Check page readings may read some speech bubbles again, one more paid request each</string>
     <string name="translation_library_fetch">These chapters are fetched from the source as they are translated</string>
     <string name="translation_library_fetch_paid">These chapters are fetched from the source, and %1$s charges for every one, so a whole novel can cost a lot</string>
     <string name="translation_incomplete">Some paragraphs weren't translated</string>
@@ -2364,6 +2365,11 @@
     <string name="page_models_delete_failed">Some page models could not be deleted</string>
     <string name="page_models_ask_title">Download translation models?</string>
     <string name="page_models_ask">About %1$s, to read and letter pages on this phone. Credits: github.com/unseensnick/reikai-models</string>
+    <string name="page_check_ask">About %1$s, to read speech bubbles again on this phone. Credits: github.com/unseensnick/reikai-models</string>
+    <string name="pref_page_check_readings">Check page readings</string>
+    <string name="pref_page_check_readings_summary">Checks the reader's text on this phone</string>
+    <string name="pref_page_check_readings_paid">Checks the reader's text on this phone. Each bubble read again is one more paid request</string>
+    <string name="pref_page_check_readings_unfetched">Its models aren't on this phone, so pages go unchecked. Turn it off and on to download them</string>
     <string name="pref_translate_manga_pages">Translate manga pages</string>
     <string name="pref_translate_manga_pages_summary">Japanese pages, read on this phone</string>
     <string name="pref_lettering_font">Lettering font</string>

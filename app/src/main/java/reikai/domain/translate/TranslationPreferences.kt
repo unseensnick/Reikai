@@ -50,6 +50,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
      */
     fun pageBubbles() = preferenceStore.getString("translation_page_bubbles", BUBBLES_AUTO)
 
+    /**
+     * Check readings: an engine reader's transcription of each region set against the phone's two recognisers, and
+     * read again where both doubt it. Off by default, since it fetches about 135 MB and a re-read can cost.
+     */
+    fun pageCheckReadings() = preferenceStore.getBoolean("translation_page_check_readings", false)
+
     /** The page reader's Claude model; blank means the engine's default. */
     fun pageClaudeModel() = preferenceStore.getString("translation_page_claude_model", "")
 
@@ -189,7 +195,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), letteringFont(), pageReader(), pageBubbles(),
+            promptId(), letteringFont(), pageReader(), pageBubbles(), pageCheckReadings(),
         ).forEach { it.delete() }
     }
 

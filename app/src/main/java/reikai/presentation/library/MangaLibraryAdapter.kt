@@ -70,7 +70,7 @@ class MangaLibraryAdapter(
         members = { model.state.value.memberIdsFor(it) },
         // While Translate manga pages is on, since that fetches the page models a chapter needs
         offered = { translationActions.translatesMangaPages },
-        billing = { translationActions.mangaBillingEngine },
+        billed = { translationActions.mangaBilling },
         // Only chapters on the device: the queue reads a manga chapter's pages from there
         chapters = { ids -> translationActions.mangaChaptersOnDevice(ids) to emptyList() },
         queue = translationActions::translateManga,

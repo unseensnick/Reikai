@@ -45,6 +45,7 @@ import reikai.novel.export.EpubTextMode
 import reikai.novel.export.epubFileName
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSettings
+import reikai.novel.translate.Billing
 import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
@@ -241,7 +242,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
         exportAsk?.let { ask ->
             TranslateAskDialog(
                 count = ask.count,
-                engine = ask.engine,
+                billing = Billing(ask.engine),
                 onConfirm = { exportEpub(ask.includePictures, ask.run, ask.mode, epubFileName(s.novel.title)) },
                 onDismissRequest = viewModel::dismissExportAsk,
             )

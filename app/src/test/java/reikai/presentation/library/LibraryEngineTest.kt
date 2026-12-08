@@ -44,6 +44,7 @@ import reikai.domain.library.HideSeries
 import reikai.domain.library.ManualOrderPosition
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.EntryMergeManager
+import reikai.novel.translate.Billing
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.mockIoDispatcher
@@ -704,9 +705,30 @@ class LibraryEngineTest {
         }
     }
 
-    private fun translationCounting(answer: TranslateCounts) = mockk<LibraryTranslation>(relaxed = true) {
-        coEvery { counts(any()) } returns answer
+    @Test
+    fun `Translate over a mixed selection keeps any type's notice that rereads cost a request`() = runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            every { manga.translation } returns translationCounting(TranslateCounts(1, 0), Billing("Picked"))
+            every { novel.translation } returns
+                translationCounting(TranslateCounts(1, 0), Billing("Reader", rereads = true))
+            engine.toggleSelection(bucket, m1)
+            engine.toggleSelection(bucket, n1)
+
+            engine.openTranslateDialog(ContentType.ALL)
+            advanceUntilIdle()
+
+            (engine.dialog.value as LibraryDialog.Translate).billing?.rereads shouldBe true
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
     }
+
+    private fun translationCounting(answer: TranslateCounts, billed: Billing? = null) =
+        mockk<LibraryTranslation>(relaxed = true) {
+            coEvery { counts(any()) } returns answer
+            every { billing } returns billed
+        }
 
     @Test
     fun `entries of different content types sharing a row id stay distinct`() {

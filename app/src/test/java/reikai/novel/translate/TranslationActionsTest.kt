@@ -41,6 +41,8 @@ class TranslationActionsTest {
     private val setFlags = mockk<SetNovelViewerFlags>(relaxed = true)
     private var engine: TranslationEngine? = null
     private var backup: TranslationEngine? = null
+    private var pageReader: TranslationEngine? = null
+    private val preferences = TranslationPreferences(EmittingPreferenceStore())
     private val groupChapters = mockk<GetNextNovelChapter>()
 
     private fun actions() = TranslationActions(
@@ -61,6 +63,8 @@ class TranslationActionsTest {
             override fun selected() = engine
 
             override fun backup() = backup
+
+            override fun pageReader() = pageReader
         },
         groupChapters = groupChapters,
         mangas = mockk {
@@ -68,7 +72,7 @@ class TranslationActionsTest {
                 { listOf(mangaOff, mangaOn).filter { it.id in firstArg<List<Long>>() } }
         },
         setMangaFlags = setMangaFlags,
-        preferences = TranslationPreferences(EmittingPreferenceStore()),
+        preferences = preferences,
         mangaChapters = mockk(),
         mergedChapters = mockk(),
         mangaDownloads = mockk(),
@@ -105,6 +109,27 @@ class TranslationActionsTest {
         }
 
         actions().billingEngine shouldBe named
+    }
+
+    @ParameterizedTest(name = "check readings {0}, reader charges {1}: {2}, rereads {3}")
+    @CsvSource("false, true, Reader, false", "true, true, Reader, true", "true, false, Picked, false")
+    fun `a manga translate names what charges, and says when Check page readings may add requests`(
+        checks: Boolean,
+        readerCharges: Boolean,
+        named: String,
+        rereads: Boolean,
+    ) {
+        preferences.pageCheckReadings().set(checks)
+        engine = mockk {
+            every { chargesPerUse } returns true
+            every { name } returns "Picked"
+        }
+        pageReader = mockk {
+            every { chargesPerUse } returns readerCharges
+            every { name } returns "Reader"
+        }
+
+        actions().mangaBilling shouldBe Billing(named, rereads)
     }
 
     @Test

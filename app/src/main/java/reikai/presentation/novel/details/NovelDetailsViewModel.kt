@@ -158,6 +158,7 @@ import reikai.novel.install.unreachable
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.Billing
 import reikai.novel.translate.NovelChapterTranslation
 import reikai.novel.translate.TranslationActions
 import reikai.presentation.browse.AddFavoriteResult
@@ -1846,7 +1847,7 @@ class NovelDetailsViewModel(
         snackbarHostState,
         context,
         ::clearSelection,
-        billing = { translationActions.billingEngine },
+        billing = { translationActions.billingEngine?.let(::Billing) },
         queue = { chapters, again ->
             val members = mergeGroup.relatedIds.asList()
             if (again) {

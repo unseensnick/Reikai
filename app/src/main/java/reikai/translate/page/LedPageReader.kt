@@ -18,33 +18,50 @@ import kotlin.math.min
  * the neighbouring text and an unboxed crop had a model transcribe that too. The regions come back untranslated, for
  * the text engine. A small local model reads a page this way far better than it finds the bubbles itself.
  */
-internal class LedPageReader(private val session: OrtSession, private val engine: ReadsImages) : PageReading {
+internal class LedPageReader(
+    private val session: OrtSession,
+    private val engine: ReadsImages,
+    /** Check readings, or null while it is off. */
+    private val readingCheck: ReadingCheck? = null,
+) : PageReading {
     private val detector = TextDetector(session)
 
     // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a detection still running
     private val lock = Any()
     private var closed = false
 
-    override fun close() = synchronized(lock) {
-        closed = true
-        session.close()
+    override fun close() {
+        synchronized(lock) {
+            closed = true
+            session.close()
+        }
+        readingCheck?.close()
     }
 
     override suspend fun read(page: Raster): PageRead {
         val w = page.width
         val h = page.height
+        val gray = page.gray()
         val (found, blocks) = synchronized(lock) {
             check(!closed) { "The page models were closed" }
             val found = detector.detect(page)
-            found to TextBlocks.of(page.gray(), found.lines, w, h)
+            found to TextBlocks.of(gray, found.lines, w, h)
         }
         val image = RasterPageImage(page)
+        var checked = 0
+        var doubted = 0
         val regions = blocks.mapNotNull { block ->
             val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT).trim()
             // A drawing or English the detector took for text reads as nothing, or as no Japanese
             if (!JAPANESE_TEXT.containsMatchIn(text)) return@mapNotNull null
-            PageRegion(block.box.onPage(w, h), original = text.replace("\n", ""), lettering = "", letterBox = null)
+            val read = text.replace("\n", "")
+            val doubts = readingCheck?.doubts(page, gray, block.lines, block.box, read)
+            if (doubts != null) checked++
+            if (doubts == true) doubted++
+            val original = if (doubts == true) ReadingCheck.transcribe(engine, image, block.box) ?: read else read
+            PageRegion(block.box.onPage(w, h), original = original, lettering = "", letterBox = null)
         }
+        if (readingCheck != null) ReadingCheck.logged(checked, doubted)
         return PageRead(regions, found.core)
     }
 
@@ -76,7 +93,10 @@ internal class LedPageReader(private val session: OrtSession, private val engine
         private const val OUTLINE_GAP = 6
         private const val CROP_SIDE = 768
 
-        fun open(fileOf: (PageModel) -> File, engine: ReadsImages) =
-            LedPageReader(Onnx.session(fileOf(PageModel.TEXT_DETECTOR)), engine)
+        fun open(fileOf: (PageModel) -> File, engine: ReadsImages, checks: Boolean) = LedPageReader(
+            Onnx.session(fileOf(PageModel.TEXT_DETECTOR)),
+            engine,
+            ReadingCheck.openIf(checks, fileOf),
+        )
     }
 }

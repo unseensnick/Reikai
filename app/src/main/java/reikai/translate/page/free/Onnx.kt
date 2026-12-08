@@ -14,6 +14,20 @@ internal object Onnx {
 
     fun session(model: File): OrtSession = env.createSession(model.path)
 
+    /**
+     * [build] handed a way to open sessions and the list of those it opened, which it keeps to close later; if it
+     * throws, every session it opened is closed before the error goes on.
+     */
+    inline fun <T> opening(build: (open: (File) -> OrtSession, opened: List<OrtSession>) -> T): T {
+        val opened = mutableListOf<OrtSession>()
+        try {
+            return build({ session(it).also(opened::add) }, opened)
+        } catch (e: Exception) {
+            opened.forEach(OrtSession::close)
+            throw e
+        }
+    }
+
     fun floats(values: FloatArray, vararg shape: Long): OnnxTensor =
         OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape)
 

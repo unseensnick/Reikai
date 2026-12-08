@@ -4,6 +4,7 @@ import reikai.data.local.CombinableSeries
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
+import reikai.novel.translate.Billing
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.domain.category.model.Category
 
@@ -40,7 +41,7 @@ sealed interface LibraryDialog {
     data class Translate(
         val entries: Set<EntryId>,
         val counts: TranslateCounts,
-        val billingEngine: String?,
+        val billing: Billing?,
     ) : LibraryDialog
 
     /**

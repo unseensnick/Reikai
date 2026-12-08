@@ -27,6 +27,7 @@ import reikai.domain.merge.groupedSourceIdsOf
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.track.toUiTrack
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.translate.Billing
 import reikai.novel.translate.TranslationActions
 import reikai.presentation.library.novels.NovelLibraryViewModel
 import tachiyomi.domain.category.model.Category
@@ -71,7 +72,7 @@ class NovelLibraryAdapter(
         appScope,
         members = { model.state.value.memberIdsFor(it) },
         offered = { translationActions.isOn },
-        billing = { translationActions.billingEngine },
+        billed = { translationActions.billingEngine?.let(::Billing) },
         chapters = { ids -> translationActions.chaptersOf(ids).let { it.downloaded to it.notDownloaded } },
         queue = translationActions::translate,
         deleteAll = translationActions::deleteAll,

@@ -3,6 +3,7 @@ package reikai.translate.page.model
 private const val MODELS_1 = "models-1"
 private const val MODELS_2 = "models-2"
 private const val MODELS_3 = "models-3"
+private const val MODELS_4 = "models-4"
 
 /** A file fetched and checked by [ModelDownloader]. */
 interface ModelFile {
@@ -89,6 +90,22 @@ enum class PageModel(
         208_244_411,
         "d88053fe8a1b412f67af091dd84bfd02dd7a0750d153f5d9aad55a84662472d5",
         MODELS_3,
+    ),
+
+    /** PaddleOCR's PP-OCRv5 mobile text recogniser (Apache-2.0): one line of lettering read, for Check readings. */
+    TEXT_RECOGNISER(
+        "ppocrv5_rec.onnx",
+        16_534_782,
+        "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
+        MODELS_4,
+    ),
+
+    /** The recogniser's characters, one a line, by output class less the blank before them. */
+    TEXT_RECOGNISER_CHARACTERS(
+        "ppocrv5_rec_dict.txt",
+        74_012,
+        "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
+        MODELS_4,
     ),
     ;
 

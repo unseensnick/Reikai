@@ -12,18 +12,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import reikai.novel.translate.Billing
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
-/** Asked before an [engine] that bills queues [count] chapters, so a large bill never starts unseen. */
+/** Asked before an engine that bills queues [count] chapters, so a large bill never starts unseen. */
 @Composable
-fun TranslateAskDialog(count: Int, engine: String, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+fun TranslateAskDialog(count: Int, billing: Billing, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(pluralStringResource(MR.plurals.translation_ask_title, count, count)) },
-        text = { Text(stringResource(MR.strings.translation_ask_paid, engine)) },
+        text = { PaidNotice(billing) },
         confirmButton = {
             TextButton(onClick = {
                 onDismissRequest()
@@ -50,15 +51,24 @@ fun DeleteTranslationsDialog(count: Int, onConfirm: () -> Unit, onDismissRequest
     )
 }
 
+/** What [billing] charges for, and the requests Check page readings may add on it, when it may. */
+@Composable
+private fun PaidNotice(billing: Billing) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(MR.strings.translation_ask_paid, billing.engine))
+        if (billing.rereads) Text(stringResource(MR.strings.translation_ask_rereads))
+    }
+}
+
 /**
  * The library's Translate: the selected novels' [downloaded] chapters, or with the box ticked also the [more] that
- * are not, which are fetched from the source; the warning names a billing [engine], null for a free one.
+ * are not, which are fetched from the source; the warning names what bills ([billing]), null for a free engine.
  */
 @Composable
 fun LibraryTranslateDialog(
     downloaded: Int,
     more: Int,
-    engine: String?,
+    billing: Billing?,
     onConfirm: (all: Boolean) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
@@ -79,18 +89,24 @@ fun LibraryTranslateDialog(
                 }
                 if (all) {
                     Text(
-                        if (engine == null) {
+                        if (billing == null) {
                             stringResource(MR.strings.translation_library_fetch)
                         } else {
-                            stringResource(MR.strings.translation_library_fetch_paid, engine)
+                            stringResource(MR.strings.translation_library_fetch_paid, billing.engine)
                         },
-                        color = MaterialTheme.colorScheme.error.takeIf { engine != null }
+                        color = MaterialTheme.colorScheme.error.takeIf { billing != null }
                             ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                } else if (engine != null) {
+                } else if (billing != null) {
                     Text(
-                        stringResource(MR.strings.translation_ask_paid, engine),
+                        stringResource(MR.strings.translation_ask_paid, billing.engine),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (billing?.rereads == true) {
+                    Text(
+                        stringResource(MR.strings.translation_ask_rereads),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

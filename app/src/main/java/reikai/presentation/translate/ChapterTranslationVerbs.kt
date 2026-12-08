@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import reikai.novel.translate.Billing
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -24,15 +25,15 @@ class ChapterTranslationVerbs<C>(
     private val snackbar: SnackbarHostState,
     private val context: Context,
     private val clearSelection: () -> Unit,
-    /** The engine that would charge for these chapters, null when none does. */
-    private val billing: () -> String?,
+    /** What would charge for these chapters, null when nothing does. */
+    private val billing: () -> Billing?,
     /** Queues the chapters, deleting their translations first when again; how many were added. */
     private val queue: suspend (chapters: List<C>, again: Boolean) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
     private val forget: suspend (chapters: List<C>) -> Boolean,
 ) {
     sealed interface Ask<C> {
-        data class Translate<C>(val chapters: List<C>, val again: Boolean, val engine: String) : Ask<C>
+        data class Translate<C>(val chapters: List<C>, val again: Boolean, val billing: Billing) : Ask<C>
         data class Delete<C>(val chapters: List<C>) : Ask<C>
     }
 
@@ -45,9 +46,9 @@ class ChapterTranslationVerbs<C>(
         when {
             chapters.isEmpty() ->
                 scope.launch { snackbar.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue)) }
-            else -> when (val engine = billing()) {
+            else -> when (val paid = billing()) {
                 null -> queueNow(chapters, again)
-                else -> asking.value = Ask.Translate(chapters, again, engine)
+                else -> asking.value = Ask.Translate(chapters, again, paid)
             }
         }
     }
@@ -100,7 +101,7 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
     when (val shown = ask) {
         is ChapterTranslationVerbs.Ask.Translate -> TranslateAskDialog(
             count = shown.chapters.size,
-            engine = shown.engine,
+            billing = shown.billing,
             onConfirm = { verbs.confirm(shown) },
             onDismissRequest = verbs::dismiss,
         )

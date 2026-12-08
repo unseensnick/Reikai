@@ -790,7 +790,7 @@ fun LibraryTab() {
         is LibraryDialog.Translate -> LibraryTranslateDialog(
             downloaded = dialog.counts.downloaded,
             more = dialog.counts.notDownloaded,
-            engine = dialog.billingEngine,
+            billing = dialog.billing,
             onConfirm = { all ->
                 engine.translateEntries(dialog.entries, all)
                 engine.clearSelection()

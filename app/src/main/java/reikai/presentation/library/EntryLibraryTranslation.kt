@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
+import reikai.novel.translate.Billing
 import reikai.novel.translate.TranslationActions
 
 /**
@@ -17,8 +18,8 @@ class EntryLibraryTranslation<C>(
     /** Every member of the merged series these rows stand for. */
     private val members: (ids: List<Long>) -> List<Long>,
     private val offered: () -> Boolean,
-    /** The engine that would charge for these chapters, null when none does. */
-    private val billing: () -> String?,
+    /** What would charge for these chapters, null when nothing does. */
+    private val billed: () -> Billing?,
     /** The series' chapters on the device, then the rest. */
     private val chapters: suspend (ids: List<Long>) -> Pair<List<C>, List<C>>,
     private val queue: suspend (picked: List<C>, members: List<Long>) -> Int,
@@ -26,7 +27,7 @@ class EntryLibraryTranslation<C>(
 ) : LibraryTranslation {
     private fun ownIds(entries: Set<EntryId>) = entries.filter { it.contentType == type }.map { it.rawId }
 
-    override val billingEngine get() = billing()
+    override val billing get() = billed()
     override val isOn get() = offered()
     override val translates get() = actions.hasEngine
 

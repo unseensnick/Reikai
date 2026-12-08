@@ -1,0 +1,91 @@
+package reikai.translate.page
+
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.novel.translate.engine.BoxStyle
+import reikai.novel.translate.engine.ReadsImages
+import reikai.novel.translate.engine.TranslationFailure
+import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.image.Box
+
+class ReadingCheckTest {
+
+    /** Answers every question with [answer]; null is a request that failed. */
+    private class Engine(private val answer: String?) : ReadsImages {
+        override val boxes = BoxStyle.PIXELS
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+            answer ?: throw TranslationFailure("HTTP 429", ErrorCode.RATE_LIMITED)
+    }
+
+    private object Page : PageImage {
+        override val width = 400
+        override val height = 400
+
+        override fun whole(maxSide: Int, maxPixels: Int) = EncodedImage(ByteArray(0), width, height)
+
+        override fun part(left: Int, top: Int, right: Int, bottom: Int, longSide: Int, outlines: List<Box>) =
+            EncodedImage(ByteArray(0), longSide, longSide)
+    }
+
+    private fun region(top: Float, original: String, lettering: String) =
+        PageRegion(PageBox(0.1f, top, 0.3f, top + 0.1f), original, lettering, letterBox = null)
+
+    @Test
+    fun `only a doubted translated region takes its re-read, and one the re-read misses keeps its own`() =
+        runTest {
+            val doubted = region(0.1f, "サイファー", "Cipher")
+            val missed = region(0.3f, "ちがう", "Wrong")
+            val trusted = region(0.5f, "海へ", "To the sea")
+            val untranslated = region(0.7f, "ゴゴゴ", "")
+            val reread = mutableListOf<Int>()
+
+            val checked = ReadingCheck.checkedRegions(
+                listOf(doubted, missed, trusted, untranslated),
+                Page.width,
+                Page.height,
+                doubts = { _, text -> text != "海へ" },
+            ) { box ->
+                reread += box.top
+                if (box.top == 40) "サーファー" to "Surfer" else null
+            }
+
+            checked shouldBe
+                listOf(doubted.copy(original = "サーファー", lettering = "Surfer"), missed, trusted, untranslated)
+            reread shouldBe listOf(40, 120)
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "an answer with Japanese and its English | {\"original\": \"サーファー\", \"translation\": \"Surfer\"} | サーファー=Surfer",
+            "an answer with no Japanese | {\"original\": \"Surfer\", \"translation\": \"Surfer\"} | ''",
+            "an answer with no English | {\"original\": \"サーファー\", \"translation\": \"\"} | ''",
+            "an answer that is not JSON | I cannot read this | ''",
+            "a request that fails | | ''",
+        ],
+    )
+    fun `a re-read keeps the first reading unless it answers Japanese and its English`(
+        case: String,
+        answer: String?,
+        read: String?,
+    ) = runTest {
+        val again = ReadingCheck.retranslate(Engine(answer), Page, Box(40, 40, 120, 80), "English")
+
+        again?.let { (original, english) -> "$original=$english" }.orEmpty() shouldBe read.orEmpty()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a reading of Japanese across lines, 'サー\nファー', サーファー",
+        "a reading with no Japanese, Surfer, ''",
+    )
+    fun `a transcription re-read counts only when it reads Japanese`(case: String, answer: String, read: String?) =
+        runTest {
+            ReadingCheck.transcribe(Engine(answer), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe read.orEmpty()
+        }
+}

@@ -65,18 +65,8 @@ internal class FreePageReader(
 
     companion object {
         /** The reader over the model files [fileOf] gives, about 120 MB held until it is closed. */
-        fun open(fileOf: (PageModel) -> File): FreePageReader {
-            val opened = mutableListOf<OrtSession>()
-            try {
-                val detector = Onnx.session(fileOf(PageModel.TEXT_DETECTOR)).also(opened::add)
-                val encoder = Onnx.session(fileOf(PageModel.MANGA_OCR_ENCODER)).also(opened::add)
-                val decoder = Onnx.session(fileOf(PageModel.MANGA_OCR_DECODER)).also(opened::add)
-                val vocab = fileOf(PageModel.MANGA_OCR_VOCAB).readLines()
-                return FreePageReader(TextDetector(detector), MangaOcr(encoder, decoder, vocab), opened)
-            } catch (e: Exception) {
-                opened.forEach(OrtSession::close)
-                throw e
-            }
+        fun open(fileOf: (PageModel) -> File): FreePageReader = Onnx.opening { open, opened ->
+            FreePageReader(TextDetector(open(fileOf(PageModel.TEXT_DETECTOR))), MangaOcr.open(open, fileOf), opened)
         }
     }
 }

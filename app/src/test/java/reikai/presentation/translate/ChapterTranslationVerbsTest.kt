@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.novel.translate.Billing
 
 /** Translate on chosen chapters: an engine that charges asks first however few they are, a free one queues them. */
 class ChapterTranslationVerbsTest {
@@ -28,7 +29,7 @@ class ChapterTranslationVerbsTest {
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { billing },
+            billing = { billing?.let(::Billing) },
             queue = { chapters, _ ->
                 queued += chapters
                 chapters.size

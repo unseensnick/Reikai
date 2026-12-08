@@ -92,6 +92,13 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
         /** Starts the download, or leaves one already queued or running as it is. */
         fun start(context: Context, wifiOnly: Boolean) = enqueue(context, wifiOnly, ExistingWorkPolicy.KEEP)
 
+        /**
+         * A download queued behind any already running, since that one chose its files when it began and may lack a
+         * set asked for since; it fetches only what is still missing when its turn comes.
+         */
+        fun startAfter(context: Context, wifiOnly: Boolean) =
+            enqueue(context, wifiOnly, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
         /** Cancels the download and waits for it to end, so it writes nothing after this returns. */
         suspend fun stop(context: Context) {
             context.workManager.cancelUniqueWork(TAG)

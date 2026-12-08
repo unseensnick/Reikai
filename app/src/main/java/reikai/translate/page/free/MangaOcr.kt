@@ -4,6 +4,8 @@ import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.firstOutput
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.resample
+import reikai.translate.page.model.PageModel
+import java.io.File
 
 /**
  * manga-ocr (Apache-2.0), which reads Japanese lettering from a crop: the encoder once, then the decoder a token at a
@@ -38,6 +40,13 @@ internal class MangaOcr(
 
     companion object {
         const val SIZE = 224
+
+        /** manga-ocr over the model files [fileOf] gives, its sessions opened through [open]. */
+        fun open(open: (File) -> OrtSession, fileOf: (PageModel) -> File) = MangaOcr(
+            open(fileOf(PageModel.MANGA_OCR_ENCODER)),
+            open(fileOf(PageModel.MANGA_OCR_DECODER)),
+            fileOf(PageModel.MANGA_OCR_VOCAB).readLines(),
+        )
         private const val START = 2
         private const val END = 3
 
