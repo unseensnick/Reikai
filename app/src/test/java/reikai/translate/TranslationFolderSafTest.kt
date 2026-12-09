@@ -12,7 +12,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
-import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.FakeSafProvider
 import reikai.storage.FakeSafProvider.ChildListingFault
 import tachiyomi.domain.storage.service.StorageManager
@@ -30,11 +29,7 @@ class TranslationFolderSafTest {
     private fun folder(): TranslationFolder {
         val root = FakeSafProvider.picked(context, tmp.root.resolve("translations").apply { mkdirs() })
         val storage = mockk<StorageManager> { every { getTranslationsDirectory() } returns root }
-        val provider = mockk<NovelDownloadProvider> {
-            every { novelDirName(any<String>()) } returns "T"
-            every { chapterFileName(any(), any(), any()) } returns "C.html"
-        }
-        return TranslationFolder(context, storage, provider)
+        return TranslationFolder(context, storage)
     }
 
     @Test

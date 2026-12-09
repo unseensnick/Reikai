@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.lang.Hash
+import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.Mutex
@@ -14,12 +16,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
-import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
-import reikai.novel.download.NovelDownloadProvider
-import reikai.novel.download.sourceFoldersById
 import reikai.storage.IN_FLIGHT_SUFFIX
-import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
 import reikai.storage.replace
@@ -28,9 +26,10 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.storage.service.StorageManager
 
 /**
- * Translated chapters in the storage folder's `translations`, laid out as novel downloads are (the source's folder,
- * then the series', by [NovelDownloadProvider]'s names; a manga's under `manga`, by source id), one file per chapter
- * and target language holding its units by cache key, beside one record per language of the chapters translated whole.
+ * Translated chapters in the storage folder's `translations`, under the content type, the source and the series'
+ * address there (hashed, so a title the source changes keeps its folder), one file per chapter and target language
+ * named by the chapter's address, holding its units by cache key, beside one record per language of the chapters
+ * translated whole.
  * A write merges into its file and lands whole (`replace`), under a lock per series folder every writer shares. Each
  * series folder's file names are listed once and kept, once a listing is trusted.
  */
@@ -40,10 +39,8 @@ import tachiyomi.domain.storage.service.StorageManager
 class TranslationFolder(
     private val context: Context,
     private val storageManager: StorageManager,
-    private val provider: NovelDownloadProvider,
 ) : TranslationFiles {
 
-    // By folder, not series: two novels of one title from one source share a folder and its record of finished chapters
     private val locks = mutableMapOf<String, Mutex>()
     private val names = mutableMapOf<String, MutableSet<String>>()
 
@@ -163,10 +160,7 @@ class TranslationFolder(
         whole
     }
 
-    /**
-     * By the chapter's own file names, and the folder is left even when emptied: two novels of one title from one
-     * source share it, and a folder's delete takes whatever the other holds. Its mark goes from every record.
-     */
+    /** By the chapter's own file names, and its mark goes from every record. */
     override suspend fun delete(chapter: TranslatedChapter): Boolean = locked(chapter.owner) {
         val dir = seriesDir(chapter.owner, make = false) ?: return@locked true
         val base = fileBase(chapter)
@@ -187,11 +181,7 @@ class TranslationFolder(
     }
 
     private fun lockKey(series: TranslatedSeries) =
-        listOf(
-            series.series.storedType,
-            series.source,
-            provider.novelDirName(series.seriesTitle),
-        ).joinToString("\u0000")
+        listOf(series.series.storedType, series.source, series.seriesUrl).joinToString("\u0000")
 
     private fun recordKey(dir: UniFile, to: String) = "${dir.uri}\u0000$to"
 
@@ -241,35 +231,24 @@ class TranslationFolder(
 
     private fun pageName(index: Int, key: String) = "$index.$key$PAGE"
 
-    // Always with the url's hash, whatever the downloads' setting: two chapters of one name share no file
-    private fun fileBase(chapter: TranslatedChapter) =
-        provider.chapterFileName(chapter.chapterName, chapter.chapterUrl, enableChapterNameHash = true)
-            .removeSuffix(".html")
+    // By the chapter's address, which a rename at the source leaves alone
+    private fun fileBase(chapter: TranslatedChapter) = hashed(chapter.chapterUrl)
 
-    // Folders found, by root and then source and title, kept so a lookup lists the root once per run
+    // Folders found, by root and then type, source and address, kept so a lookup lists each level once per run
     private val dirs = mutableMapOf<String, UniFile>()
 
     private fun seriesDir(owner: TranslatedSeries, make: Boolean): UniFile? {
         val root = storageManager.getTranslationsDirectory() ?: return null
-        val title = provider.novelDirName(owner.seriesTitle)
-        val key = listOf(root.uri, owner.series.storedType, owner.source, title).joinToString("\u0000")
+        val path = listOf(
+            owner.series.storedType.name.lowercase(),
+            DiskUtil.buildValidFilename(owner.source),
+            hashed(owner.seriesUrl),
+        )
+        val key = (listOf(root.uri.toString()) + path).joinToString("\u0000")
         synchronized(dirs) { dirs[key] }?.takeIf { it.exists() }?.let { return it }
-        val sourceDir = when (owner.series) {
-            is EntryId.Novel -> {
-                val listed = root.listOrNull(context) ?: return null
-                sourceFoldersById(listed)[provider.sourceFolderKey(owner.source)]
-                    ?: if (make) root.findOrMakeFolder(context, provider.sourceDirName(owner.source)) else null
-            }
-            // A manga's under a folder of their own, by source id, so no novel source's folder can share their name
-            is EntryId.Manga -> {
-                val mangas =
-                    root.findFile(MANGA_FOLDER) ?: if (make) root.findOrMakeFolder(context, MANGA_FOLDER) else null
-                mangas?.findFile(owner.source)
-                    ?: if (make) mangas?.findOrMakeFolder(context, owner.source) else null
-            }
+        val dir = path.fold<String, UniFile?>(root) { parent, name ->
+            parent?.findFile(name) ?: if (make) parent?.findOrMakeFolder(context, name) else null
         }
-        val dir =
-            sourceDir?.findFolderRecovering(title) ?: if (make) sourceDir?.findOrMakeFolder(context, title) else null
         if (dir != null) synchronized(dirs) { dirs[key] = dir }
         return dir
     }
@@ -311,13 +290,15 @@ class TranslationFolder(
     internal companion object {
         private val json = Json { ignoreUnknownKeys = true }
         private const val SET_ASIDE = ".unreadable"
-        private const val MANGA_FOLDER = "manga"
+        private const val HASH_LENGTH = 16
         private const val PAGES = ".pages"
         private const val PAGE = ".webp"
 
-        // Never a chapter's file: a chapter's name always ends in its url's hash
+        // Never a chapter's file, which is named by a hash
         private const val FINISHED = "finished."
         private const val JSON = ".json"
+
+        private fun hashed(address: String) = Hash.sha256(address).take(HASH_LENGTH)
 
         private fun finishedName(to: String) = "$FINISHED$to$JSON"
 

@@ -421,7 +421,7 @@ class ChapterTranslatorTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "novel", "text"])
+    @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "series", "type", "text"])
     fun `a unit's cache key misses on each part that decides its answer`(part: String) {
         val base = spec().copy(terms = listOf(GlossaryTerm("가", "A")))
         val changed = when (part) {
@@ -431,28 +431,13 @@ class ChapterTranslatorTest {
             "to" -> base.copy(to = "de")
             "epoch" -> base.copy(epoch = "renewed")
             "user term" -> base.copy(terms = listOf(GlossaryTerm("가", "Ga")))
-            "novel" -> base.copy(chapter = base.chapter.copy(seriesTitle = "Another novel"))
+            "series" -> base.copy(chapter = base.chapter.copy(seriesUrl = "/another-novel"))
+            "type" -> base.copy(chapter = base.chapter.copy(series = EntryId.Manga(1)))
             else -> base
         }
         val text = if (part == "text") "가나" else "가"
 
         ChapterTranslator.unitKey(changed, text) shouldNotBe ChapterTranslator.unitKey(base, "가")
-    }
-
-    @Test
-    fun `a novel's unit keeps the cache key it was stored under before manga, which a manga's does not share`() {
-        val novel = spec()
-        val before = Hash.sha256(
-            listOf(
-                "src", "Novel", novel.engineKey, Hash.sha256(novel.prompt.orEmpty()),
-                TranslationSegments.VERSION.toString(), novel.from, novel.to, Hash.sha256("가"),
-                GlossarySwap.keyPart("가", novel.terms), novel.epoch,
-            ).joinToString(" "),
-        )
-        val manga = novel.copy(chapter = novel.chapter.copy(series = EntryId.Manga(1)))
-
-        ChapterTranslator.unitKey(novel, "가") shouldBe before
-        ChapterTranslator.unitKey(manga, "가") shouldNotBe before
     }
 
     @Test

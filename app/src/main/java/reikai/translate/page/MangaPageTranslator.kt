@@ -365,7 +365,7 @@ fun translatedChapter(manga: Manga, chapter: Chapter) =
         EntryId.Manga(manga.id),
         chapter.id,
         manga.source.toString(),
-        manga.title,
+        manga.url,
         chapter.name,
         chapter.url,
     )

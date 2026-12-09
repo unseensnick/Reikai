@@ -1,7 +1,6 @@
 package reikai.translate
 
 import com.hippo.unifile.UniFile
-import eu.kanade.tachiyomi.data.download.DownloadProvider
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -12,17 +11,12 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import reikai.domain.entry.EntryId
-import reikai.domain.novel.NovelPreferences
-import reikai.novel.download.NovelDownloadProvider
-import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
-import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 
-/** Translations on a real disk, where a novel and a manga can share a source id string and a title. */
+/** Translations on a real disk, where a novel and a manga can share a source id string and an address. */
 class TranslationFolderSeriesTest {
 
     @TempDir
@@ -38,26 +32,14 @@ class TranslationFolderSeriesTest {
 
     // A fresh one reads only what is on disk
     private fun newFolder(): TranslationFolder {
-        val libraryPreferences = LibraryPreferences(EmittingPreferenceStore())
         val storage = mockk<StorageManager> {
             every { getTranslationsDirectory() } returns UniFile.fromFile(root)
-            every { getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
             every { changes } returns MutableSharedFlow()
         }
-        return TranslationFolder(
-            context = mockk(),
-            storageManager = storage,
-            provider = NovelDownloadProvider(
-                context = mockk(),
-                storageManager = storage,
-                downloadProvider = DownloadProvider(mockk(), mockk(), libraryPreferences),
-                libraryPreferences = libraryPreferences,
-                novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-            ),
-        )
+        return TranslationFolder(context = mockk(), storageManager = storage)
     }
 
-    private fun chapter(series: EntryId) = TranslatedChapter(series, 7L, "1234", "Title", "Chapter 1", "/c/1")
+    private fun chapter(series: EntryId) = TranslatedChapter(series, 7L, "1234", "/series", "Chapter 1", "/c/1")
 
     @Test
     fun `a manga's translations are kept apart from a novel's of the same source and title`() = runTest {
@@ -69,7 +51,7 @@ class TranslationFolderSeriesTest {
 
         folder.read(novel, "en") shouldBe mapOf("a" to "novel")
         folder.read(manga, "en") shouldBe mapOf("a" to "manga")
-        File(root, "manga/1234/Title").listFiles().orEmpty().size shouldBe 1
+        File(root, "manga/1234").listFiles().orEmpty().single().listFiles().orEmpty().size shouldBe 1
     }
 
     @Test
@@ -100,6 +82,17 @@ class TranslationFolderSeriesTest {
 
         before shouldBe mapOf(7L to "One", 8L to "")
         folder.finished(listOf(one, two), "en") shouldBe mapOf(8L to "")
+    }
+
+    @Test
+    fun `a chapter its source renamed keeps its translation and its finished mark`() = runTest {
+        val before = chapter(EntryId.Novel(1L))
+        folder.write(before, "en", mapOf("a" to "A"))
+        folder.finish(before, "en", "One")
+        val renamed = before.copy(chapterName = "Chapter 1: The Gate")
+
+        newFolder().read(renamed, "en") shouldBe mapOf("a" to "A")
+        newFolder().finished(listOf(renamed), "en") shouldBe mapOf(7L to "One")
     }
 
     @Test

@@ -159,7 +159,7 @@ class ChapterTranslationServiceTest {
         },
         mockk<MangaRepository> {
             coEvery { getMangaByIds(listOf(5L)) } returns
-                listOf(Manga.create().copy(id = 5, source = 3, title = "Manga"))
+                listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
         },
         mockk { coEvery { langOf("src") } answers { sourceLanguage } },
         mockk(),
@@ -336,14 +336,14 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         engine.requests.size shouldBe 2
-        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "Novel"))
+        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n"))
     }
 
     @Test
     fun `Retranslate on a manga forgets which of its chapters were finished`() = runTest {
         service().retranslate(EntryId.Manga(5))
 
-        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "Manga"))
+        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "/m"))
     }
 
     @Test

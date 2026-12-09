@@ -37,17 +37,20 @@ data class TranslatedChapter(
     val series: EntryId,
     val chapterId: Long,
     val source: String,
-    val seriesTitle: String,
+    val seriesUrl: String,
     val chapterName: String,
     val chapterUrl: String,
 ) {
     val key: ChapterKey get() = ChapterKey(series.storedType, chapterId)
 
-    val owner: TranslatedSeries get() = TranslatedSeries(series, source, seriesTitle)
+    val owner: TranslatedSeries get() = TranslatedSeries(series, source, seriesUrl)
 }
 
-/** A series as the storage folder finds its translations: by its source and title, which survive a reinstall. */
-data class TranslatedSeries(val series: EntryId, val source: String, val seriesTitle: String)
+/**
+ * A series as the storage folder finds its translations: by its source and its address there, which survive a
+ * reinstall and a title the source changes.
+ */
+data class TranslatedSeries(val series: EntryId, val source: String, val seriesUrl: String)
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
@@ -416,19 +419,17 @@ class ChapterTranslator(
 
         private const val MAX_NAMES = 20
 
-        private const val MANGA_KEY = "manga"
-
         /**
          * A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. The
-         * series, by what survives a reinstall (its source and title, as the storage folder names it), since its
-         * learned names reach the prompt and stay out of the key, so another series' answers would carry them. A
-         * manga's key is marked as one; a novel's has no mark, so every key stored before manga is still found.
+         * series, by what survives a reinstall (its source and address, as the storage folder finds it), since its
+         * learned names reach the prompt and stay out of the key, so another series' answers would carry them, and
+         * its content type, since a manga and a novel can share a source id and an address.
          */
         fun unitKey(spec: ChapterJobSpec, text: String): String = Hash.sha256(
             listOfNotNull(
-                MANGA_KEY.takeIf { spec.chapter.series is EntryId.Manga },
+                spec.chapter.series.storedType.name,
                 spec.chapter.source,
-                spec.chapter.seriesTitle,
+                spec.chapter.seriesUrl,
                 spec.engineKey,
                 Hash.sha256(spec.prompt.orEmpty()),
                 TranslationSegments.VERSION.toString(),

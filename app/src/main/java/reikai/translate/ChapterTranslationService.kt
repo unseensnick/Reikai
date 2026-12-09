@@ -111,9 +111,9 @@ class ChapterTranslationService(
         settings.renewEpoch(series.storedType, series.rawId)
         seriesChanged.tryEmit(series)
         val owner = when (series) {
-            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries(series, it.source, it.title) }
+            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries(series, it.source, it.url) }
             is EntryId.Manga -> mangas.getMangaByIds(listOf(series.rawId)).firstOrNull()?.let {
-                TranslatedSeries(series, it.source.toString(), it.title)
+                TranslatedSeries(series, it.source.toString(), it.url)
             }
         }
         if (owner != null) storage.dropFinished(owner)
@@ -390,4 +390,4 @@ class ChapterTranslationService(
 
 /** Where [chapter]'s translations are kept and which job is theirs. */
 fun translatedChapter(novel: Novel, chapter: NovelChapter) =
-    TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.title, chapter.name, chapter.url)
+    TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.url, chapter.name, chapter.url)
