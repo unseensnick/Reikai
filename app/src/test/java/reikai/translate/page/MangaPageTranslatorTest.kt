@@ -52,6 +52,14 @@ class MangaPageTranslatorTest {
         improveEnglish = improve,
     )
 
+    @ParameterizedTest(name = "read by {0}: {1}")
+    @CsvSource("engine, auto", "phone, ja")
+    fun `a series of no one language is named only when the phone read it`(reader: String, shown: String) = runTest {
+        val plan = planned(true, true, null, "auto", reader) as MangaPageTranslator.Plan.Run
+
+        plan.shownFrom shouldBe shown
+    }
+
     @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}, read by {4}: {5}")
     @CsvSource(
         nullValues = ["null"],

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jsoup.Jsoup
 import reikai.domain.translate.ImproveEnglish
+import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.TranslationStatus.Reason
 import reikai.presentation.translate.TranslationLanguageDialog
@@ -57,11 +58,16 @@ fun ReaderTranslationLine(
     }
     val improve = improveEnglish?.let { { improving = true } }
     val (text, action) = when (status) {
-        is TranslationStatus.Translated -> stringResource(
-            MR.strings.translation_line_translated,
-            Locale.forLanguageTag(status.from).getDisplayLanguage(Locale.getDefault()).ifBlank { status.from },
-            status.engine,
-        ) to (MR.strings.translation_show_original to onShowOriginal)
+        // A reader that read whatever language the page held names no language
+        is TranslationStatus.Translated -> if (status.from == ChapterTranslationService.AUTO) {
+            stringResource(MR.strings.translation_line_translated_by, status.engine)
+        } else {
+            stringResource(
+                MR.strings.translation_line_translated,
+                Locale.forLanguageTag(status.from).getDisplayLanguage(Locale.getDefault()).ifBlank { status.from },
+                status.engine,
+            )
+        } to (MR.strings.translation_show_original to onShowOriginal)
         is TranslationStatus.Polished -> stringResource(MR.strings.translation_line_polished, status.engine) to
             (MR.strings.translation_show_original to onShowOriginal)
         // Already in the reading language, which an AI engine could improve

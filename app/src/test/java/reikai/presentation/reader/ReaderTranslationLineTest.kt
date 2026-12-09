@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.ImproveEnglish
+import reikai.novel.translate.ChapterTranslationService
 import reikai.novel.translate.TranslationStatus
 import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.ComposeTestHost
@@ -46,6 +47,25 @@ class ReaderTranslationLineTest {
         compose.onNodeWithText("German").performClick()
 
         picked shouldBe listOf("de")
+    }
+
+    @Test
+    fun `a page read in whatever language it held names only the engine`() {
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Translated("Qwen", ChapterTranslationService.AUTO, "en"),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Translated by Qwen").assertExists()
     }
 
     @Test

@@ -134,7 +134,7 @@ class MangaReaderTranslation(
                 // A scanlation cleaned of its leftover original text, its English kept
                 TranslationStatus.Polished(plan.engine)
             } else {
-                TranslationStatus.Translated(plan.engine, plan.from, plan.to)
+                TranslationStatus.Translated(plan.engine, plan.shownFrom, plan.to)
             }
             is MangaPageTranslator.Plan.Skip -> plan.status
             null -> TranslationStatus.Off

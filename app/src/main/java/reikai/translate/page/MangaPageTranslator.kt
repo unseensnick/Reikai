@@ -107,6 +107,8 @@ class MangaPageTranslator(
              * a page read before keeps its reading, so turning it on never reads, or pays for, a kept page again.
              */
             val checks: Boolean = false,
+            /** The language the reader line names: [from], or auto when a whole-page reader read whatever was there. */
+            val shownFrom: String = from,
         ) : Plan
     }
 
@@ -199,6 +201,7 @@ class MangaPageTranslator(
             names,
             rewrite,
             checks,
+            if (readsWhole && from == ChapterTranslationService.AUTO) from else engineFrom,
         )
     }
 
@@ -270,7 +273,7 @@ class MangaPageTranslator(
             translate = { at, regions ->
                 if (reader != null && !run.led) {
                     // Translated as it was read
-                    statuses[at] = TranslationStatus.Translated(run.engine, run.from, run.to)
+                    statuses[at] = TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
                     val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
                     val rewrite = run.rewrite ?: return@run read
                     val page = pageText.rewrite(run.chapter, read, run.to, rewrite, caller.canTranslate, caller.wanted)

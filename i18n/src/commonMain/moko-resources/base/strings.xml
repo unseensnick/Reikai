@@ -2271,6 +2271,7 @@
     <string name="translation_queue_pages_missing">Some pages were not translated</string>
     <string name="translation_queue_failed_because">Couldn't translate: %1$s</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
+    <string name="translation_line_translated_by">Translated by %1$s</string>
     <string name="translation_line_polished">Improved by %1$s</string>
     <string name="translation_as_written">In your language</string>
     <string name="improve_language">Improve %1$s</string>
