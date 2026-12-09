@@ -158,9 +158,6 @@ import reikai.novel.install.unreachable
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
-import reikai.novel.translate.Billing
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationActions
 import reikai.presentation.browse.AddFavoriteResult
 import reikai.presentation.browse.DuplicatePrompt
 import reikai.presentation.details.AddToLibraryOffer
@@ -191,6 +188,9 @@ import reikai.presentation.novel.selectChaptersForDownloadAction
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
+import reikai.translate.Billing
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationActions
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource

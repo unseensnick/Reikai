@@ -21,18 +21,18 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
-import reikai.novel.translate.engine.AiEngine
-import reikai.novel.translate.engine.ClaudeEngine
-import reikai.novel.translate.engine.CustomHttpEngine
-import reikai.novel.translate.engine.DeepLEngine
-import reikai.novel.translate.engine.GoogleCloudEngine
-import reikai.novel.translate.engine.GoogleFreeEngine
-import reikai.novel.translate.engine.LibreTranslateEngine
-import reikai.novel.translate.engine.MlKitEngine
-import reikai.novel.translate.engine.TranslationEngine
-import reikai.novel.translate.engine.TranslationHttp
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.AiEngine
+import reikai.translate.engine.ClaudeEngine
+import reikai.translate.engine.CustomHttpEngine
+import reikai.translate.engine.DeepLEngine
+import reikai.translate.engine.GoogleCloudEngine
+import reikai.translate.engine.GoogleFreeEngine
+import reikai.translate.engine.LibreTranslateEngine
+import reikai.translate.engine.MlKitEngine
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationHttp
 import kotlin.time.Duration
 
 /** Settings > Translation shows the picked engine's own settings, then a test. */

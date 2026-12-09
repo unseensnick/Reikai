@@ -1,7 +1,7 @@
 package reikai.presentation.library
 
 import reikai.domain.entry.EntryId
-import reikai.novel.translate.Billing
+import reikai.translate.Billing
 
 /** How many of the selection's chapters are downloaded and how many are not, for the Translate dialog. */
 data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)

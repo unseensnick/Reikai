@@ -27,9 +27,9 @@ import reikai.domain.merge.groupedSourceIdsOf
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.track.toUiTrack
 import reikai.novel.source.NovelSourceManager
-import reikai.novel.translate.Billing
-import reikai.novel.translate.TranslationActions
 import reikai.presentation.library.novels.NovelLibraryViewModel
+import reikai.translate.Billing
+import reikai.translate.TranslationActions
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.repository.CategoryRepository
 import tachiyomi.domain.library.service.LibraryPreferences

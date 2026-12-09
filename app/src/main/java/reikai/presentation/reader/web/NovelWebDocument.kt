@@ -7,7 +7,6 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.appColorScheme
 import org.json.JSONObject
-import reikai.novel.translate.TranslationSegments
 import reikai.presentation.components.toHexRgb
 import reikai.presentation.reader.FrameScroller
 import reikai.presentation.reader.NovelReaderSettings
@@ -21,6 +20,7 @@ import reikai.presentation.reader.text.MIN_PAGE_FIT_SCALE
 import reikai.presentation.reader.text.NovelChapterSeamView
 import reikai.presentation.reader.text.NovelPictureGesture
 import reikai.presentation.reader.text.PAGE_SWIPE_MIN_DP
+import reikai.translate.TranslationSegments
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import java.util.Locale

@@ -21,12 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jsoup.Jsoup
 import reikai.domain.translate.ImproveEnglish
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.TranslationStatus
-import reikai.novel.translate.TranslationStatus.Reason
 import reikai.presentation.translate.TranslationLanguageDialog
 import reikai.presentation.translate.engineErrorText
 import reikai.presentation.translate.readingLanguageName
+import reikai.translate.ChapterTranslationService
+import reikai.translate.TranslationStatus
+import reikai.translate.TranslationStatus.Reason
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale

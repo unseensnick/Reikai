@@ -44,9 +44,9 @@ import reikai.domain.library.HideSeries
 import reikai.domain.library.ManualOrderPosition
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.EntryMergeManager
-import reikai.novel.translate.Billing
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.Billing
 import reikai.util.mockIoDispatcher
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource

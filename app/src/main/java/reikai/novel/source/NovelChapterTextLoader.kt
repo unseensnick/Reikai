@@ -17,9 +17,9 @@ import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.describing
 import reikai.novel.local.LocalNovelSource
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationSegments
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationSegments
+import reikai.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR

@@ -1,6 +1,6 @@
 package reikai.presentation.reader
 
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.TranslationStatus
 
 /** A paragraph of a chapter, counted as [ReadAloudSurface.paragraphs] counts them. */
 data class ReadAloudPosition(val chapterId: Long, val paragraph: Int)

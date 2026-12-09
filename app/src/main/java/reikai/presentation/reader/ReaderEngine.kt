@@ -55,7 +55,7 @@ import reikai.domain.readinglog.PaceUnit
 import reikai.domain.readinglog.ReadingPace
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.readinglog.learnPace
-import reikai.novel.translate.TranslationProgress
+import reikai.translate.TranslationProgress
 import tachiyomi.core.common.util.lang.withIOContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource

@@ -4,8 +4,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
-import reikai.novel.translate.Billing
-import reikai.novel.translate.TranslationActions
+import reikai.translate.Billing
+import reikai.translate.TranslationActions
 
 /**
  * The library's Translate over one content type's chapters, for manga and novels alike. A merged series' members

@@ -22,8 +22,8 @@ import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.novel.tts.TtsUtteranceSplitter
 import reikai.domain.novel.tts.TtsVoice
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationStatus
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 

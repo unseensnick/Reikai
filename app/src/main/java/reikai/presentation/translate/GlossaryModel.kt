@@ -39,9 +39,9 @@ import reikai.domain.translate.glossaryNames
 import reikai.domain.translate.importNames
 import reikai.domain.translate.mergeNames
 import reikai.domain.translate.mergeProposals
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.SeriesTranslationSettings
-import reikai.novel.translate.engine.EngineSelection
+import reikai.translate.ChapterTranslationService
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.engine.EngineSelection
 import tachiyomi.core.common.preference.plusAssign
 
 /** One entry's glossary, grouped and searched. Writes go on [appScope], so leaving the page never cuts one off. */

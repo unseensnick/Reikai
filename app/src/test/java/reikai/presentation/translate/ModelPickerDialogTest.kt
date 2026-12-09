@@ -11,8 +11,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import reikai.novel.translate.engine.ListedModel
 import reikai.presentation.ComposeTestHost
+import reikai.translate.engine.ListedModel
 
 /** The model picker: what it offers from the server's list and what a pick or a typed name sets. */
 @RunWith(RobolectricTestRunner::class)

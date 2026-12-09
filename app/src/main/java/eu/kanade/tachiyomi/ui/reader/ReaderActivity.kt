@@ -125,7 +125,6 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress // RK
 import reikai.navigation.ReaderReturn // RK
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.character.ReaderCharacterSheet
 import reikai.presentation.components.copyPictureToClipboard
 import reikai.presentation.details.linkedDetailsIntent // RK
@@ -179,6 +178,7 @@ import reikai.presentation.reader.text.hasTravelled
 import reikai.presentation.reader.translationProgressText
 import reikai.presentation.translate.PassageTranslationDialog
 import reikai.presentation.translate.SpellAsDialog
+import reikai.translate.TranslationStatus
 import reikai.util.MainActivityTarget
 import reikai.util.runCatchingCancellable // RK
 import tachiyomi.core.common.i18n.stringResource

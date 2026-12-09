@@ -1,7 +1,7 @@
 package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
-import reikai.novel.translate.engine.ReadsImages
+import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Onnx
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Box

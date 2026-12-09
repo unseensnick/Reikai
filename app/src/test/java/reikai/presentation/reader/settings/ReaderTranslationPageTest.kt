@@ -11,9 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.ImproveEnglish
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ReaderTranslation
+import reikai.translate.TranslationStatus
 
 /** The reader sheet's Translation tab sets this series' own switch and shows the language translated into. */
 @RunWith(RobolectricTestRunner::class)

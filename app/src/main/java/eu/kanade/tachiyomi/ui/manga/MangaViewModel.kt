@@ -155,7 +155,6 @@ import reikai.domain.track.autobind.AutoBindTrackers
 import reikai.domain.track.autobind.TrackingButtonState
 import reikai.domain.track.autobind.offerTrackers
 import reikai.domain.track.autobind.trackingButtonState
-import reikai.novel.translate.TranslationActions
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.DuplicatePrompt
 import reikai.presentation.browse.MangaLibraryAdder
@@ -190,6 +189,7 @@ import reikai.presentation.library.sourceKeyQuery
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
+import reikai.translate.TranslationActions
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState

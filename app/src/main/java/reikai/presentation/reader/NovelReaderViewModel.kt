@@ -122,10 +122,6 @@ import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelPageFetcher
 import reikai.novel.source.NovelSourceManager
-import reikai.novel.translate.AskedChapters
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationStatus
-import reikai.novel.translate.isReplaceable
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.savedPictureFolder
@@ -136,6 +132,10 @@ import reikai.presentation.reader.text.NovelLeaveRule
 import reikai.presentation.reader.text.NovelOpenLanding
 import reikai.presentation.reader.text.NovelResume
 import reikai.presentation.reader.text.NovelWindowReach
+import reikai.translate.AskedChapters
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationStatus
+import reikai.translate.isReplaceable
 import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.i18n.stringResource

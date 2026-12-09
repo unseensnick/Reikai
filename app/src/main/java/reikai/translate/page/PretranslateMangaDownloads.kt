@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.onEach
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
-import reikai.novel.translate.TranslationQueue
-import reikai.novel.translate.engine.TranslationEngines
+import reikai.translate.TranslationQueue
+import reikai.translate.engine.TranslationEngines
 
 /**
  * Pre-translation on download for manga: a chapter downloaded for a manga set to translate joins the background

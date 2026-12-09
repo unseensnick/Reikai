@@ -5,8 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonPrimitive
 import logcat.LogPriority
 import logcat.logcat
-import reikai.novel.translate.engine.AiEngine
-import reikai.novel.translate.engine.ReadsImages
+import reikai.translate.engine.AiEngine
+import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.Onnx
 import reikai.translate.page.free.TextRecogniser

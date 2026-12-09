@@ -44,8 +44,8 @@ The details list marks a chapter translated whole into the target language, with
 
 ## Key files
 
-- `reikai/novel/translate/`: `TranslationSegments`, `ChapterTranslator` (with `ChapterKey`), `ChapterTranslationService`, `TranslationPlanning`, `SeriesTranslationSettings`, `NovelChapterTranslation`, `GlossarySwap`, `TranslationStorage`, `TranslationFolder`, `TranslationQueue`, `TranslationJob`, `PreparedChapters`, `PretranslateDownloads`, `TitleTranslator`.
-- `reikai/novel/translate/engine/`: `TranslationEngine`, `NetworkTranslationEngine`, `TranslationHttp`, `AiEngine`, `DeepLEngine`, `GoogleCloudEngine`, `LibreTranslateEngine`, `ClaudeEngine`, `GoogleFreeEngine`, `CustomHttpEngine`, `GeminiNanoEngine`, `MlKitEngine`, `TranslationEngines`, `TagMarkup`.
+- `reikai/translate/`: `TranslationSegments`, `ChapterTranslator` (with `ChapterKey`), `ChapterTranslationService`, `TranslationPlanning`, `SeriesTranslationSettings`, `NovelChapterTranslation`, `GlossarySwap`, `TranslationStorage`, `TranslationFolder`, `TranslationQueue`, `TranslationJob`, `PreparedChapters`, `PretranslateDownloads`, `TitleTranslator`.
+- `reikai/translate/engine/`: `TranslationEngine`, `NetworkTranslationEngine`, `TranslationHttp`, `AiEngine`, `DeepLEngine`, `GoogleCloudEngine`, `LibreTranslateEngine`, `ClaudeEngine`, `GoogleFreeEngine`, `CustomHttpEngine`, `GeminiNanoEngine`, `MlKitEngine`, `TranslationEngines`, `TagMarkup`.
 - `translate-mlkit/`: `MlKitTranslator` in an `mlkit` and a `noop` source set, picked by `Config.includeMlKit`.
 - `reikai/domain/translate/`: `TranslationPreferences`, `TranslationPrompt`, `TranslationStores.kt` (the repositories and `carryGlossary`), `GlossaryNames.kt` (names, edits, merges, import and export).
 - `data/src/main/sqldelight/tachiyomi/data/translation.sq`, `reikai/data/translate/TranslationRepositoriesImpl.kt`.

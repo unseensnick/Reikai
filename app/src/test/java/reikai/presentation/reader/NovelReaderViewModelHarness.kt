@@ -112,10 +112,10 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.testChapterCache
 import reikai.novel.source.testChapterTextCache
-import reikai.novel.translate.NovelChapterTranslation
 import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.NovelChapterTranslation
 import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database

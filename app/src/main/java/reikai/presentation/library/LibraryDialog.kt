@@ -4,7 +4,7 @@ import reikai.data.local.CombinableSeries
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
-import reikai.novel.translate.Billing
+import reikai.translate.Billing
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.domain.category.model.Category
 

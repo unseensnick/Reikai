@@ -8,8 +8,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import reikai.novel.translate.Billing
 import reikai.presentation.ComposeTestHost
+import reikai.translate.Billing
 
 /** The library's Translate: downloaded chapters unless the box is ticked, with a warning that names what it costs. */
 @RunWith(RobolectricTestRunner::class)

@@ -12,20 +12,20 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
-import reikai.novel.translate.ChapterTranslator
-import reikai.novel.translate.EchoedAnswers
-import reikai.novel.translate.SeriesTranslationSettings
-import reikai.novel.translate.TranslatedChapter
-import reikai.novel.translate.TranslationFiles
-import reikai.novel.translate.TranslationPlanning
-import reikai.novel.translate.TranslationStorage
-import reikai.novel.translate.engine.EngineSelection
-import reikai.novel.translate.engine.Readiness
-import reikai.novel.translate.engine.TagHandling
-import reikai.novel.translate.engine.TranslationEngine
-import reikai.novel.translate.engine.TranslationRequest
-import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.ChapterTranslator
+import reikai.translate.EchoedAnswers
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationFiles
+import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.Readiness
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
 
 /** A manga page's lettering through the chapter jobs novels use. */
 class PageTextTranslationTest {

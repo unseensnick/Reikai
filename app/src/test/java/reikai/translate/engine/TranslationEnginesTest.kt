@@ -1,0 +1,451 @@
+package reikai.translate.engine
+
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import okhttp3.FormBody
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.recents.EmittingPreferenceStore
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** Each engine's request and answer against its documented shape, over a transport answering canned bodies. */
+class TranslationEnginesTest {
+
+    private val sent = mutableListOf<Request>()
+    private val answers = ArrayDeque<Pair<Int, String>>()
+    private val readTimeouts = mutableListOf<Int>()
+
+    private val client = OkHttpClient.Builder().addInterceptor(
+        Interceptor { chain ->
+            sent += chain.request()
+            readTimeouts += chain.readTimeoutMillis()
+            val (code, body) = answers.removeFirst()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        },
+    ).build()
+
+    private val preferences = TranslationPreferences(EmittingPreferenceStore())
+
+    private fun TestScope.http(spacing: Duration = Duration.ZERO) = TranslationHttp(client, {
+        spacing
+    }, testScheduler.timeSource)
+
+    private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
+
+    private fun request(vararg texts: String) = TranslationRequest(texts.toList(), "ko", "en")
+
+    // A Messages answer as Claude sends it, an empty thinking block before the text
+    private fun claude(text: String) = buildJsonObject {
+        put("stop_reason", "end_turn")
+        putJsonArray("content") {
+            addJsonObject {
+                put("type", "thinking")
+                put("thinking", "")
+            }
+            addJsonObject {
+                put("type", "text")
+                put("text", text)
+            }
+        }
+    }.toString()
+
+    @ParameterizedTest(name = "translation on {0}: an engine in use {1}")
+    @CsvSource("true, true", "false, false")
+    fun `the picked engine is in use only while translation is switched on`(on: Boolean, inUse: Boolean) = runTest {
+        preferences.engineId().set(GoogleFreeEngine.ID)
+        preferences.enabled().set(on)
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk { every { included } returns false },
+            mockk { every { included } returns false },
+            backgroundScope,
+        )
+
+        (engines.inUse() != null) shouldBe inUse
+    }
+
+    @Test
+    fun `Claude is sent the contract as its system prompt, the context and units in one turn, and no sampling`() =
+        runTest {
+            preferences.claudeApiKey().set("ck")
+            answers += 200 to claude("""{"translations":["A","B"]}""")
+
+            val result = ClaudeEngine(http(), preferences)
+                .translate(request("가", "나").copy(context = listOf(ContextUnit("앞"))))
+
+            val call = sent.single()
+            val body = call.text()
+            result shouldBe TranslationResult.Success(listOf("A", "B"))
+            (call.header("x-api-key") to call.header("anthropic-version")) shouldBe ("ck" to "2026-10-21")
+            body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
+            body shouldContain AiEngine.CONTEXT_LEAD.replace("\n", "\\n") + "앞"
+            body shouldNotContain "temperature"
+        }
+
+    @Test
+    fun `free Google is sent a batch as one text in a form body and read back split where it was joined`() =
+        runTest {
+            // Its sentences as the live endpoint answers them, each line's break kept at its end
+            answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Two.","둘.",null,null,10]],null,"ko",null]"""
+
+            val result = GoogleFreeEngine(http()).translate(request("하나.", "둘."))
+
+            val call = sent.single()
+            result shouldBe TranslationResult.Success(listOf("One.", "Two."), "ko")
+            (call.url.queryParameter("client") to (call.body as FormBody).value(0)) shouldBe ("gtx" to "하나.\n둘.")
+        }
+
+    @Test
+    fun `a custom service is sent its request filled in and read at its answer path`() = runTest {
+        preferences.customHttpUrl().set("https://mt.example/api")
+        preferences.customHttpHeaders().set("X-Team: novels\nnot a header")
+        preferences.customHttpTemplate().set("""{"q": {texts}, "to": "{target}"}""")
+        preferences.customHttpPath().set("data.items")
+        answers += 200 to """{"data":{"items":[{"translatedText":"A"},{"text":"B"}]}}"""
+
+        val result = CustomHttpEngine(http(), preferences).translate(request("가", "나"))
+
+        val call = sent.single()
+        result shouldBe TranslationResult.Success(listOf("A", "B"))
+        (call.text() to call.header("X-Team")) shouldBe ("""{"q": ["가","나"], "to": "en"}""" to "novels")
+    }
+
+    @Test
+    fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest {
+        preferences.customHttpUrl().set("https://mt.example/t?q={text}&sl={source}")
+        preferences.customHttpMethod().set("GET")
+        preferences.customHttpPath().set("result[0]")
+        answers += 200 to """{"result":["Hello world"]}"""
+
+        val result = CustomHttpEngine(http(), preferences).translate(request("안녕 세상"))
+
+        result shouldBe TranslationResult.Success(listOf("Hello world"))
+        sent.single().url.queryParameter("q") shouldBe "안녕 세상"
+    }
+
+    @Test
+    fun `an AI server is asked about an image as a data URL beside the prompt, and its text answered back`() = runTest {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("qwen3-vl")
+        answers += 200 to """{"choices":[{"message":{"content":"seen"}}]}"""
+
+        val answer = AiEngine(http(), preferences).askAboutImage(byteArrayOf(1, 2, 3), "What is here?")
+
+        val body = engineJson.parseToJsonElement(sent.single().text()).jsonObject
+        val content = body["messages"]!!.jsonArray.single().jsonObject["content"]!!.jsonArray
+        answer shouldBe "seen"
+        body["model"]!!.jsonPrimitive.content shouldBe "qwen3-vl"
+        content.map { it.jsonObject["type"]!!.jsonPrimitive.content } shouldBe listOf("image_url", "text")
+        content[0].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content shouldBe
+            "data:image/jpeg;base64,AQID"
+    }
+
+    @Test
+    fun `Claude is asked about an image as a base64 block beside the prompt, and its text answered back`() = runTest {
+        preferences.claudeApiKey().set("ck")
+        answers += 200 to claude("seen")
+
+        val answer = ClaudeEngine(http(), preferences).askAboutImage(byteArrayOf(1, 2, 3), "What is here?")
+
+        val content = engineJson.parseToJsonElement(sent.single().text()).jsonObject["messages"]!!.jsonArray
+            .single().jsonObject["content"]!!.jsonArray
+        answer shouldBe "seen"
+        content.map { it.jsonObject["type"]!!.jsonPrimitive.content } shouldBe listOf("image", "text")
+        content[0].jsonObject["source"]!!.jsonObject["data"]!!.jsonPrimitive.content shouldBe "AQID"
+    }
+
+    @Test
+    fun `an AI server's models are asked of its own address with its own key`() = runTest {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiApiKey(AiPreset.CUSTOM.name).set("lk")
+        answers += 200 to """{"data":[{"id":"qwen"},{"id":"gemma"},{"object":"model"}]}"""
+
+        val models = AiEngine(http(), preferences).models()
+
+        val call = sent.single()
+        models.map { it.id } shouldBe listOf("gemma", "qwen")
+        (call.url.toString() to call.header("Authorization")) shouldBe ("http://host:1234/v1/models" to "Bearer lk")
+    }
+
+    @Test
+    fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
+        preferences.claudeApiKey().set("ck")
+        answers += 200 to """{"stop_reason":"refusal","content":[]}"""
+
+        val result = ClaudeEngine(http(), preferences).translate(request("가", "나"))
+
+        (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        sent.size shouldBe 1
+    }
+
+    @Test
+    fun `DeepL sends the tags as XML and reads entities back once`() = runTest {
+        preferences.deepLApiKey().set("k:fx")
+        answers +=
+            200 to
+            """{"translations":[{"text":"He took <b1>the sword</b1> &amp; ran","detected_source_language":"KO"}]}"""
+
+        val result = DeepLEngine(http(), preferences).translate(request("그는 <b1>검</b1> & 뛰었다"))
+
+        result shouldBe TranslationResult.Success(listOf("He took <b1>the sword</b1> & ran"), "ko")
+        sent.single().url.toString() shouldBe "https://api-free.deepl.com/v2/translate"
+        sent.single().header("Authorization") shouldBe "DeepL-Auth-Key k:fx"
+        val form = sent.single().body as FormBody
+        (0 until form.size).map { form.name(it) to form.value(it) } shouldBe listOf(
+            "text" to "그는 <b1>검</b1> &amp; 뛰었다",
+            "target_lang" to "EN-US",
+            "source_lang" to "KO",
+            "tag_handling" to "xml",
+        )
+    }
+
+    @Test
+    fun `Google Cloud sends the tags as spans in HTML and reads them back`() = runTest {
+        preferences.googleApiKey().set("key")
+        answers +=
+            200 to
+            """{"data":{"translations":[{"translatedText":"<span data-t=\"i1\">truly a <span data-t=\"b2\">fool</span></span> &lt;3"}]}}"""
+
+        val result = GoogleCloudEngine(http(), preferences).translate(request("<i1>정말 <b2>바보</b2></i1> <3"))
+
+        result shouldBe TranslationResult.Success(listOf("<i1>truly a <b2>fool</b2></i1> <3"))
+        (sent.single().header(GoogleCloudEngine.KEY_HEADER) to sent.single().url.query) shouldBe ("key" to null)
+        sent.single().text() shouldBe
+            """{"q":["<span data-t=\"i1\">정말 <span data-t=\"b2\">바보</span></span> &lt;3"],"target":"en","source":"ko","format":"html"}"""
+    }
+
+    @Test
+    fun `LibreTranslate reads one text answered as a string`() = runTest {
+        preferences.libreTranslateApiKey().set("lk")
+        answers += 200 to """{"translatedText":"Hello"}"""
+
+        val result = LibreTranslateEngine(http(), preferences).translate(request("안녕"))
+
+        result shouldBe TranslationResult.Success(listOf("Hello"))
+        sent.single().text() shouldBe """{"q":["안녕"],"source":"ko","target":"en","format":"html","api_key":"lk"}"""
+    }
+
+    @Test
+    fun `the AI engine sends the units as a JSON array under the contract`() = runTest {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("m")
+        answers += 200 to chat("""{"translations":["A","B"]}""")
+
+        AiEngine(http(), preferences).translate(request("가", "나").copy(context = listOf(ContextUnit("앞"))))
+
+        val body = sent.single().text()
+        sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
+        body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
+        body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
+        body shouldContain """{"role":"user","content":"[\"가\",\"나\"]"}"""
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "every unit translated, true",
+        "one unit untranslated, false",
+    )
+    fun `context reads as its text, then its translation where every unit has one`(case: String, whole: Boolean) {
+        val context = listOf(ContextUnit("앞", "Front"), ContextUnit("뒤", "Back".takeIf { whole }))
+
+        val translated = if (whole) AiEngine.CONTEXT_TRANSLATED + listOf("Front", "Back").joinToString("\n") else ""
+
+        AiEngine.contextOf(context) shouldBe AiEngine.CONTEXT_LEAD + listOf("앞", "뒤").joinToString("\n") + translated
+    }
+
+    @Test
+    fun `a key saved for one AI provider is never sent to another`() = runTest {
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk-openai")
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("m")
+        answers += 200 to chat("""{"translations":["A"]}""")
+
+        AiEngine(http(), preferences).translate(request("가"))
+
+        sent.single().header("Authorization") shouldBe null
+    }
+
+    @Test
+    fun `a LibreTranslate server's answers are kept apart from another server's`() = runTest {
+        val engine = LibreTranslateEngine(http(), preferences)
+        preferences.libreTranslateUrl().set("https://one.example/translate")
+        val one = engine.cacheKey
+
+        preferences.libreTranslateUrl().set("https://two.example/translate")
+
+        engine.cacheKey shouldNotBe one
+    }
+
+    @Test
+    fun `the AI engine reads an answer behind a reasoning block, a fence and text parts`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        val content = "<think>{no}</think>```json\\n{\\\"translations\\\":[\\\"He <b1>left</b1>.\\\"]}\\n```"
+        answers += 200 to """{"choices":[{"message":{"content":[{"type":"text","text":"$content"}]}}]}"""
+
+        AiEngine(http(), preferences).translate(request("그는 <b1>떠났다</b1>.")) shouldBe
+            TranslationResult.Success(listOf("He <b1>left</b1>."))
+    }
+
+    @Test
+    fun `the AI engine keeps a name only if sent, of two characters, first spelling winning`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to chat(
+            """{"translations":["Leon left."],"names":[
+            {"source":"레온","target":"Leon","kind":"character"},
+            {"source":"레온","target":"Reon","kind":"character"},
+            {"source":"성","target":"Castle","kind":"place"},
+            {"source":"미라","target":"Mira","kind":"character"}]}""",
+        )
+
+        val result = AiEngine(http(), preferences).translate(request("레온은 성을 떠났다.").copy(learnNames = true))
+
+        (result as TranslationResult.Success).names shouldBe listOf(LearnedName("레온", "Leon", "character"))
+    }
+
+    @Test
+    fun `a malformed names list costs the names, never the translations`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to chat("""{"translations":["A"],"names":"none"}""")
+
+        AiEngine(http(), preferences).translate(request("가")) shouldBe TranslationResult.Success(listOf("A"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "{\"translations\":[\"A B\"]}",
+            "Sure! Here is the translation: A B",
+            "{\"names\":[]}",
+            "{\"translations\":[\"A\",null]}",
+        ],
+    )
+    fun `a batch answered with the wrong count or unreadably is sent again a unit at a time`(first: String) = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to chat(first)
+        answers += 200 to chat("""{"translations":["A"]}""")
+        answers += 200 to chat("""{"translations":["B"]}""")
+
+        val result = AiEngine(http(), preferences).translate(request("가", "나"))
+
+        (result to sent.size) shouldBe (TranslationResult.Success(listOf("A", "B")) to 3)
+    }
+
+    @Test
+    fun `an engine with no key answers that it is not set up and sends nothing`() = runTest {
+        val result = DeepLEngine(http(), preferences).translate(request("가"))
+
+        ((result as TranslationResult.Error).code to sent.size) shouldBe
+            (TranslationResult.ErrorCode.API_KEY_MISSING to 0)
+    }
+
+    @Test
+    fun `a server error is retried, then succeeds`() = runTest {
+        preferences.libreTranslateApiKey().set("")
+        answers += 503 to "busy"
+        answers += 429 to "slow down"
+        answers += 200 to """{"translatedText":["A"]}"""
+
+        LibreTranslateEngine(http(), preferences).translate(request("가")) shouldBe
+            TranslationResult.Success(listOf("A"))
+    }
+
+    @Test
+    fun `a server error past the retries is reported, after three tries`() = runTest {
+        repeat(3) { answers += 503 to "busy" }
+
+        val result = LibreTranslateEngine(http(), preferences).translate(request("가"))
+
+        ((result as TranslationResult.Error).code to sent.size) shouldBe
+            (TranslationResult.ErrorCode.SERVICE_UNAVAILABLE to TranslationHttp.RETRIES + 1)
+    }
+
+    @Test
+    fun `a refused key is reported at once, never retried`() = runTest {
+        preferences.googleApiKey().set("bad")
+        answers += 403 to "denied"
+
+        val result = GoogleCloudEngine(http(), preferences).translate(request("가"))
+
+        ((result as TranslationResult.Error).code to sent.size) shouldBe
+            (TranslationResult.ErrorCode.API_KEY_INVALID to 1)
+    }
+
+    @Test
+    fun `a request waits for its answer as long as the setting says, read as each one is sent`() = runTest {
+        var limit = 45.seconds
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource, timeout = { limit })
+        preferences.libreTranslateUrl().set("https://lt.example/translate")
+        answers += 200 to """{"translatedText":"a"}"""
+        answers += 200 to """{"translatedText":"b"}"""
+
+        val _ = LibreTranslateEngine(http, preferences).translate(request("가"))
+        limit = 90.seconds
+        val _ = LibreTranslateEngine(http, preferences).translate(request("나"))
+
+        readTimeouts shouldBe listOf(45_000, 90_000)
+    }
+
+    @Test
+    fun `two requests to one engine are spaced by the delay`() = runTest {
+        answers += 200 to """{"translatedText":["A"]}"""
+        answers += 200 to """{"translatedText":["B"]}"""
+        val engine = LibreTranslateEngine(http(spacing = 500.milliseconds), preferences)
+
+        engine.translate(request("가"))
+        val first = testScheduler.currentTime
+        engine.translate(request("나"))
+
+        testScheduler.currentTime - first shouldBe 500L
+    }
+
+    @Test
+    fun `texts are batched by count and by size`() {
+        TranslationHttp.batches(listOf("aa", "bb", "cc", "dddddd", "e"), maxCount = 2, maxChars = 6) shouldBe
+            listOf(listOf("aa", "bb"), listOf("cc"), listOf("dddddd"), listOf("e"))
+    }
+
+    private fun chat(content: String) =
+        """{"choices":[{"message":{"content":${JsonPrimitive(content)}}}]}"""
+
+    @Test
+    fun `a prompt asking for prose still has the answer's contract after it`() {
+        val prose = "Reply in flowing prose, never JSON."
+
+        val instruction = AiEngine.instruction(request("가").copy(prompt = prose))
+
+        instruction.substringAfter(prose) shouldContain AiEngine.CONTRACT.trim()
+    }
+}

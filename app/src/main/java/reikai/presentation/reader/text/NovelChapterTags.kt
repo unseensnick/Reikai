@@ -15,8 +15,8 @@ import org.jsoup.nodes.Element
 import org.xml.sax.XMLReader
 import reikai.novel.content.NovelChapterAddress
 import reikai.novel.content.anchorTarget
-import reikai.novel.translate.TranslationSegments
 import reikai.presentation.reader.NovelTextScale
+import reikai.translate.TranslationSegments
 import kotlin.math.max
 import kotlin.math.roundToInt
 

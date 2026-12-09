@@ -29,13 +29,13 @@ import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.translate.ImproveEnglish
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ReaderDisplayFilters
 import reikai.presentation.reader.ReaderTextSettings
 import reikai.presentation.reader.ReaderTextState
 import reikai.presentation.reader.ReaderTranslation
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationStatus
 
 /**
  * The reader's one settings sheet over each reader's page set: every shared tab shows its rows for

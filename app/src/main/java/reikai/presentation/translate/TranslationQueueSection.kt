@@ -34,8 +34,8 @@ import mihon.core.navigation.LocalNavigator
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.translate.TranslationPreferences
-import reikai.novel.translate.TranslationQueue
 import reikai.presentation.components.LocalShownContent
+import reikai.translate.TranslationQueue
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource

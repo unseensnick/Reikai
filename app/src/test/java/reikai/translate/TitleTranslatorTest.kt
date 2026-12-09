@@ -1,0 +1,316 @@
+package reikai.translate
+
+import eu.kanade.tachiyomi.util.lang.Hash
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.source.SourceKey
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.presentation.translate.BrowseTitlesModel
+import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.Readiness
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
+
+/** Titles in browse and on a details page, translated for display in batches, manga and novels alike. */
+class TitleTranslatorTest {
+
+    private class Engine(override val isOffline: Boolean = false) : TranslationEngine {
+        override val id = 9L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isRateLimited = false
+        override val tags = TagHandling.AS_WRITTEN
+        val requests = mutableListOf<List<String>>()
+        var readiness = Readiness.READY
+        var fail = false
+        var echoes = emptySet<String>()
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+        override suspend fun readiness(from: String, to: String) = readiness
+
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            requests += request.texts
+            gate?.await()
+            if (fail) return TranslationResult.Error("down")
+            return TranslationResult.Success(
+                request.texts.map { if (it in echoes) it else "${request.to.uppercase()} $it" },
+            )
+        }
+    }
+
+    private class Cache : TranslationCacheRepository {
+        val rows = mutableMapOf<String, String>()
+        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun clear() = rows.clear()
+    }
+
+    private var engine = Engine()
+    private var engineSetUp = true
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        translateTitles().set(true)
+        targetLanguage().set("en")
+    }
+    private val cache = Cache()
+    private val settings = FakeEntryTranslationSettings()
+    private val modelsReady = MutableSharedFlow<Unit>()
+    private val translator get() = TitleTranslator(
+        preferences,
+        object : EngineSelection {
+            override fun selected() = engine.takeIf { engineSetUp }
+        },
+        TranslationStorage(cache, mockk()),
+        mockk(),
+        mockk(),
+        SeriesTranslationSettings(settings),
+        EchoedAnswers { null },
+    )
+
+    @BeforeEach
+    fun setUp() {
+        virtualDispatchers()
+    }
+
+    @AfterEach
+    fun tearDown() = resetVirtualDispatchers()
+
+    @ParameterizedTest(name = "{0}: stale {1}")
+    @CsvSource("target language, true", "engine set up, true", "titles switched off, true", "request delay, false")
+    fun `titles shown go stale when a setting that decides them changes`(change: String, stale: Boolean) = runTest {
+        val titles = translator
+        var changes = 0
+        val watching = launch { titles.settingsChanges.collect { changes++ } }
+        runCurrent()
+
+        when (change) {
+            "target language" -> preferences.targetLanguage().set("de")
+            "engine set up" -> {
+                engineSetUp = false
+                preferences.deepLApiKey().set("")
+            }
+            "titles switched off" -> preferences.translateTitles().set(false)
+            else -> preferences.requestDelayMs().set(2_000)
+        }
+        runCurrent()
+        watching.cancel()
+
+        (changes == 1) shouldBe stale
+    }
+
+    @ParameterizedTest(name = "cached before: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a title handed back untranslated is not shown and is asked again`(cachedBefore: Boolean) = runTest {
+        if (cachedBefore) {
+            cache.rows[listOf("title", engine.cacheKey, "ko", "en", Hash.sha256("나")).joinToString("|")] = "나"
+        }
+        engine.echoes = setOf("나")
+
+        val shown = translator.translate(listOf("가", "나"), "ko")
+
+        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
+    }
+
+    @Test
+    fun `titles are sent once in one batch, then read from the cache`() = runTest {
+        val first = translator.translate(listOf("가", "나"), "ko")
+        val second = translator.translate(listOf("나", "가"), "ko")
+
+        (engine.requests to second) shouldBe (listOf(listOf("가", "나")) to first)
+    }
+
+    @ParameterizedTest(name = "{0} from {1}")
+    @CsvSource("network, en", "device, auto")
+    fun `titles already in the target language, or of no language on the device, are left alone`(
+        kind: String,
+        from: String,
+    ) = runTest {
+        engine = Engine(isOffline = kind == "device")
+
+        (translator.translate(listOf("가"), from) to engine.requests) shouldBe
+            (emptyMap<String, String>() to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a title shown while its language model downloaded is asked again once it lands`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.readiness = Readiness.DOWNLOADING
+        model.shown(KO, "a", "가")
+        advanceUntilIdle()
+
+        engine.readiness = Readiness.READY
+        modelsReady.emit(Unit)
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "EN 가"
+    }
+
+    @Test
+    fun `a new target language asks for every title again in it`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        model.shown(KO, "a", "가")
+        advanceUntilIdle()
+
+        preferences.targetLanguage().set("de")
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "DE 가"
+    }
+
+    @Test
+    fun `a row failed twice is not asked for again with later rows`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.fail = true
+        listOf("a" to "가", "b" to "나").forEach { (key, title) ->
+            model.shown(KO, key, title)
+            advanceUntilIdle()
+        }
+        engine.requests.clear()
+
+        model.shown(KO, "c", "다")
+        advanceUntilIdle()
+
+        engine.requests shouldBe listOf(listOf("나", "다"))
+    }
+
+    @Test
+    fun `an answer for a title a row no longer shows is not put on that row`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.gate = kotlinx.coroutines.CompletableDeferred()
+        model.shown(KO, "a", "가")
+        advanceTimeBy(1_000)
+
+        model.shown(KO, "a", "나")
+        engine.gate!!.complete(Unit)
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "EN 나"
+    }
+
+    @Test
+    fun `a row whose title changes on screen is asked for the new one`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        model.shown(KO, "a", "가")
+        advanceUntilIdle()
+
+        model.shown(KO, "a", "나")
+        advanceUntilIdle()
+
+        model.titles.value["a"] shouldBe "EN 나"
+    }
+
+    @Test
+    fun `a row whose batch failed is asked again with the next`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.fail = true
+        model.shown(KO, "a", "가")
+        advanceUntilIdle()
+
+        engine.fail = false
+        model.shown(KO, "b", "나")
+        advanceUntilIdle()
+
+        model.titles.value shouldBe mapOf("a" to "EN 가", "b" to "EN 나")
+    }
+
+    @Test
+    fun `a batch asks for sixty rows at most, the latest shown`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.fail = true
+        (1..70).forEach { model.shown(KO, "$it", "가$it") }
+        advanceUntilIdle()
+        engine.requests.clear()
+
+        engine.fail = false
+        model.shown(KO, "71", "가71")
+        advanceUntilIdle()
+
+        engine.requests.single().let { it.size to it.last() } shouldBe (60 to "가71")
+    }
+
+    @Test
+    fun `a batch out as the target language changes leaves no title in the language before`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.gate = kotlinx.coroutines.CompletableDeferred()
+        model.shown(KO, "a", "가")
+        advanceTimeBy(1_000)
+
+        preferences.targetLanguage().set("de")
+        engine.gate!!.complete(Unit)
+        advanceUntilIdle()
+
+        model.titles.value shouldBe mapOf("a" to "DE 가")
+    }
+
+    @Test
+    fun `a page of rows coming on screen together costs one request, later ones the next`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+
+        listOf("a" to "가", "b" to "나", "c" to "다").forEach { (key, title) -> model.shown(KO, key, title) }
+        advanceUntilIdle()
+        model.shown(KO, "d", "라")
+        advanceUntilIdle()
+
+        (engine.requests to model.titles.value["d"]) shouldBe
+            (listOf(listOf("가", "나", "다"), listOf("라")) to "EN 라")
+    }
+
+    @Test
+    fun `rows of sources in two languages go out as one request each`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko", mapOf("ja-source" to "ja")))
+
+        model.shown(KO, "a", "가")
+        model.shown(SourceKey.Novel("ja-source"), "b", "あ")
+        advanceUntilIdle()
+
+        (engine.requests.toSet() to model.titles.value) shouldBe
+            (setOf(listOf("가"), listOf("あ")) to mapOf("a" to "EN 가", "b" to "EN あ"))
+    }
+
+    @ParameterizedTest(name = "novel {0}: {1}")
+    @CsvSource("1, ko", ", auto")
+    fun `one novel's text is read in its own language, a source's lists in the source's`(novelId: Long?, from: String) =
+        runTest {
+            settings.setSourceLanguage(StoredType.NOVELS, 1, "ko")
+
+            translatorFor("all").languageOf(SourceKey.Novel("src"), novelId?.let(EntryId::Novel)) shouldBe from
+        }
+
+    private companion object {
+        val KO = SourceKey.Novel("ko-source")
+    }
+
+    // A translator whose sources write in [language] but those [languages] names, without a source manager to ask
+    private fun translatorFor(language: String, languages: Map<String, String> = emptyMap()) = TitleTranslator(
+        preferences,
+        object : EngineSelection {
+            override fun selected() = engine
+            override val modelsReady = this@TitleTranslatorTest.modelsReady
+        },
+        TranslationStorage(cache, mockk()),
+        mockk(),
+        mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
+        SeriesTranslationSettings(settings),
+        EchoedAnswers { null },
+    )
+}

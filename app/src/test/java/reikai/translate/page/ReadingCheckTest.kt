@@ -5,10 +5,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import reikai.novel.translate.engine.BoxStyle
-import reikai.novel.translate.engine.ReadsImages
-import reikai.novel.translate.engine.TranslationFailure
-import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
 
 class ReadingCheckTest {

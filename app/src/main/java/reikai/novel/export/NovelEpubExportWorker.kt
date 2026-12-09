@@ -53,11 +53,11 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.EpubBook
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.GlossarySwap
-import reikai.novel.translate.PreparedChapters
-import reikai.novel.translate.TranslationSegments
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.ChapterTranslationService
+import reikai.translate.GlossarySwap
+import reikai.translate.PreparedChapters
+import reikai.translate.TranslationSegments
+import reikai.translate.TranslationStatus
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource

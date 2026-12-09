@@ -9,10 +9,10 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
-import reikai.novel.translate.engine.BoxStyle
-import reikai.novel.translate.engine.ReadsImages
-import reikai.novel.translate.engine.TranslationFailure
-import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
 
 class PageReaderTest {

@@ -1,7 +1,7 @@
 package reikai.presentation.translate
 
 import androidx.compose.runtime.Composable
-import reikai.novel.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 

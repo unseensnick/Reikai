@@ -11,7 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
-import reikai.novel.translate.ChapterTranslationService
+import reikai.translate.ChapterTranslationService
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.i18n.stringResource

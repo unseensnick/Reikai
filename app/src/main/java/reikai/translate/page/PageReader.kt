@@ -5,9 +5,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
-import reikai.novel.translate.engine.AiEngine
-import reikai.novel.translate.engine.BoxStyle
-import reikai.novel.translate.engine.ReadsImages
+import reikai.translate.engine.AiEngine
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.ReadsImages
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlocks
 import kotlin.math.max

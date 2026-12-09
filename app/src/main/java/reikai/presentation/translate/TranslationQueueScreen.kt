@@ -51,10 +51,10 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
-import reikai.novel.translate.ChapterKey
-import reikai.novel.translate.QueueFailure
-import reikai.novel.translate.TranslationQueue
-import reikai.novel.translate.TranslationTask
+import reikai.translate.ChapterKey
+import reikai.translate.QueueFailure
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationTask
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR

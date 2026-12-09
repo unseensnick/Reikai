@@ -138,8 +138,6 @@ import reikai.domain.track.source.SourceTrackerDispatcher // RK
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.SeriesTranslationSettings
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.savedPictureFolder
 import reikai.presentation.details.ChapterVolume
@@ -151,6 +149,8 @@ import reikai.presentation.reader.MangaReaderTranslation
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
+import reikai.translate.ChapterTranslationService
+import reikai.translate.SeriesTranslationSettings
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO

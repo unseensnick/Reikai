@@ -61,10 +61,10 @@ import reikai.novel.source.NovelChapterText
 import reikai.novel.source.NovelChapterTextCache
 import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelSourceManager
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.spokenLanguage
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.spokenLanguage
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO

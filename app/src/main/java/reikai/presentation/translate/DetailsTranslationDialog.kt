@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
-import reikai.novel.translate.TitleTranslator
+import reikai.translate.TitleTranslator
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource

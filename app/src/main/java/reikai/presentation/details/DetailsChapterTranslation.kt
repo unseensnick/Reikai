@@ -2,7 +2,7 @@ package reikai.presentation.details
 
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.Flow
-import reikai.novel.translate.TranslatedChapter
+import reikai.translate.TranslatedChapter
 
 /**
  * Translating a series' chapters from its details page. [translates] is false while no engine is set up, which leaves

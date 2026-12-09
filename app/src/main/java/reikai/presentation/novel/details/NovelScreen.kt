@@ -44,7 +44,6 @@ import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
 import reikai.novel.export.epubFileName
 import reikai.novel.source.NovelSettings
-import reikai.novel.translate.Billing
 import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
@@ -76,6 +75,7 @@ import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.translatesDetails
 import reikai.presentation.translate.translationIsOn
+import reikai.translate.Billing
 
 /**
  * Light-novel details screen, the novel twin of `MangaScreen`, pinned by [EntryDetailsContent]. Builds a

@@ -13,10 +13,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.ImproveEnglish
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.TranslationStatus
-import reikai.novel.translate.engine.TranslationResult
 import reikai.presentation.ComposeTestHost
+import reikai.translate.ChapterTranslationService
+import reikai.translate.TranslationStatus
+import reikai.translate.engine.TranslationResult
 
 /** The reader's translation line: why a chapter is shown as its original, and what to do about it. */
 @RunWith(RobolectricTestRunner::class)

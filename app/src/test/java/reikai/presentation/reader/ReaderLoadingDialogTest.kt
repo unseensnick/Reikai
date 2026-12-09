@@ -10,8 +10,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
-import reikai.novel.translate.TranslationProgress
 import reikai.presentation.ComposeTestHost
+import reikai.translate.TranslationProgress
 
 /**
  * The reader's loading dialog always has a way out: Cancel withdraws a step or a pick, and a load that cannot

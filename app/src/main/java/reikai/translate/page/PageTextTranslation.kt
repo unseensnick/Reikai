@@ -5,13 +5,13 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.TranslationPrompt
-import reikai.novel.translate.ChapterTranslationService
-import reikai.novel.translate.ChapterTranslator
-import reikai.novel.translate.SeriesTranslationSettings
-import reikai.novel.translate.TranslatedChapter
-import reikai.novel.translate.TranslationCaller
-import reikai.novel.translate.TranslationPlanning
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.ChapterTranslationService
+import reikai.translate.ChapterTranslator
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationCaller
+import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationStatus
 
 /** A page's regions with their translations as lettering, and how the page's text was answered. */
 data class TranslatedPage(val regions: List<PageRegion>, val status: TranslationStatus)

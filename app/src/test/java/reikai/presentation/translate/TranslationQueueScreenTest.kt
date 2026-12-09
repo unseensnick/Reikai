@@ -11,10 +11,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.novel.translate.ChapterKey
-import reikai.novel.translate.QueueFailure
-import reikai.novel.translate.TranslationTask
 import reikai.presentation.ComposeTestHost
+import reikai.translate.ChapterKey
+import reikai.translate.QueueFailure
+import reikai.translate.TranslationTask
 
 /** The translation queue lists what waits by series, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)

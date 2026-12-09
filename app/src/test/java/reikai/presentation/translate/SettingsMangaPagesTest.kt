@@ -22,10 +22,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
-import reikai.novel.translate.engine.ReadsImages
-import reikai.novel.translate.engine.TranslationEngine
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.model.PageModels
 
 /** Turning manga pages on asks before the page models download, and turns on only with the answer. */

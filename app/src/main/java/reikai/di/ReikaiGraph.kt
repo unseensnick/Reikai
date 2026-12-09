@@ -49,11 +49,6 @@ import reikai.novel.host.LnPluginHost
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
-import reikai.novel.translate.FinishedChapters
-import reikai.novel.translate.TitleTranslator
-import reikai.novel.translate.TranslationQueue
-import reikai.novel.translate.TranslationStorage
-import reikai.novel.translate.engine.TranslationEngines
 import reikai.novel.update.LnPluginUpdateChecker
 import reikai.novel.update.LnPluginUpdateNotifier
 import reikai.presentation.details.MangaEntryCoverViewModel
@@ -68,6 +63,11 @@ import reikai.presentation.recents.MangaRecentsAdapter
 import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
+import reikai.translate.FinishedChapters
+import reikai.translate.TitleTranslator
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.MlKitTranslator
 import reikai.translate.page.PretranslateMangaDownloads
 import reikai.translate.page.model.PageModels

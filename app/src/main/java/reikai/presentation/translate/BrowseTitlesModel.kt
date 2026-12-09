@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import reikai.domain.source.SourceKey
-import reikai.novel.translate.TitleTranslator
+import reikai.translate.TitleTranslator
 import tachiyomi.core.common.util.lang.withIOContext
 
 /**

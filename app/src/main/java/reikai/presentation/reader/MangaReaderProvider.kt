@@ -43,11 +43,11 @@ import reikai.domain.reader.ReaderProgressLook
 import reikai.domain.reader.pageIndex
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
-import reikai.novel.translate.TranslationProgress
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.details.mangaDetailsIntent
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter

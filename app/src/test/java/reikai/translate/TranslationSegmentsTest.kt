@@ -1,0 +1,284 @@
+package reikai.translate
+
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
+import org.jsoup.Jsoup
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.util.Locale
+
+class TranslationSegmentsTest {
+
+    private fun segments(markup: String) = TranslationSegments.ofHtml(markup, Locale.KOREAN)
+
+    /** The rebuilt chapter with its source marks unwrapped, for the cases about structure. */
+    private fun html(
+        markup: String,
+        vararg pairs: Pair<String, String>,
+    ) = unmarked(segments(markup).rebuild(mapOf(*pairs), "en").html)
+
+    private fun unmarked(html: String): String {
+        val body = Jsoup.parseBodyFragment(html).apply { outputSettings().prettyPrint(false) }.body()
+        body.select("span[${TranslationSegments.SOURCE_ATTR}]").unwrap()
+        return body.html()
+    }
+
+    @Test
+    fun `each paragraph is one segment, put back in its place`() {
+        html("<p>가</p><p>나</p>", "가" to "A", "나" to "B") shouldBe "<p>A</p><p>B</p>"
+    }
+
+    @Test
+    fun `formatting inside a sentence is sent as numbered tags`() {
+        segments("<p>그는 <b>검</b>을 <i>조용히</i> 들었다.</p>").texts shouldBe listOf("그는 <b1>검</b1>을 <i2>조용히</i2> 들었다.")
+    }
+
+    @Test
+    fun `an answer's tags come back as the elements they stand for`() {
+        html("<p>그는 <b>검</b>을 들었다.</p>", "그는 <b1>검</b1>을 들었다." to "He took <b1>the sword</b1>.") shouldBe
+            "<p>He took <b>the sword</b>.</p>"
+    }
+
+    @Test
+    fun `a tag written as text in the chapter comes back as text`() {
+        val segments = segments("<p>&lt;b1&gt;굵게&lt;/b1&gt; 쓴다.</p>")
+        val unit = segments.texts.single()
+
+        unmarked(segments.rebuild(mapOf(unit to unit.replace("굵게", "bold").replace("쓴다", "writes")), "en").html)
+            .filter { it.code != 0x2060 } shouldBe "<p>&lt;b1&gt;bold&lt;/b1&gt; writes.</p>"
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "   "])
+    fun `a blank answer to words is not taken`(answer: String) {
+        TranslationSegments.accepts("그는 떠났다.", answer) shouldBe false
+    }
+
+    @Test
+    fun `a link keeps its address`() {
+        html("<p><a href=\"/x\" class=\"n\">여기</a>를 봐라.</p>", "<a1>여기</a1>를 봐라." to "Look <a1>here</a1>.") shouldBe
+            "<p>Look <a href=\"/x\" class=\"n\">here</a>.</p>"
+    }
+
+    @Test
+    fun `nested formatting keeps its nesting`() {
+        val unit = "<i1>정말 <b2>바보</b2></i1>다."
+
+        segments("<p><i>정말 <b>바보</b></i>다.</p>").texts shouldBe listOf(unit)
+        html("<p><i>정말 <b>바보</b></i>다.</p>", unit to "<i1>truly a <b2>fool</b2></i1>.") shouldBe
+            "<p><i>truly a <b>fool</b></i>.</p>"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a tag left out, He took the sword.",
+        "a tag doubled, <i2>He</i2> <b1>took</b1> <b1>the sword</b1>.",
+        "a tag left open, <i2>He</i2> took <b1>the sword.",
+        "misnested tags, <i2>He <b1>took</i2> the sword</b1>.",
+        "a tag renumbered, He took <b3>the sword</b3>.",
+    )
+    fun `an answer whose tags do not match is not accepted`(case: String, answer: String) {
+        TranslationSegments.accepts("<i2>그는</i2> <b1>검</b1>을 들었다.", answer) shouldBe false
+    }
+
+    @Test
+    fun `an answer with every tag closed and nested is accepted`() {
+        TranslationSegments.accepts("<i1>그는 <b2>검</b2></i1>.", "<i1>He took <b2>the sword</b2></i1>.") shouldBe true
+    }
+
+    @Test
+    fun `a unit whose tags did not come back is sent plain and run by run`() {
+        TranslationSegments.fallbackTexts("<i1>정말 <b2>바보</b2></i1>다.") shouldBe listOf("정말 바보다.", "정말 바보", "바보")
+    }
+
+    @Test
+    fun `without its tags, a run found once in the sentence is wrapped there, case and punctuation aside`() {
+        html(
+            "<p>그는 <b>검</b>을 들었다.</p>",
+            "그는 검을 들었다." to "He took the Sword.",
+            "검" to "\"sword\"",
+        ) shouldBe "<p>He took the <b>Sword</b>.</p>"
+    }
+
+    @Test
+    fun `without its tags, a run found twice loses its formatting and keeps its words`() {
+        html("<p>그는 <b>검</b>을 들었다.</p>", "그는 검을 들었다." to "The sword met a sword.", "검" to "sword") shouldBe
+            "<p>The sword met a sword.</p>"
+    }
+
+    @Test
+    fun `without its tags, a run is matched only at word edges in a spaced language`() {
+        html("<p><b>예술</b>을 시작했다.</p>", "예술을 시작했다." to "He started art.", "예술" to "art") shouldBe
+            "<p>He started <b>art</b>.</p>"
+    }
+
+    @Test
+    fun `without its tags, a nested run must fall inside its parent's match`() {
+        html(
+            "<p><i>정말 <b>바보</b></i>다. 바보.</p>",
+            "정말 바보다. 바보." to "Truly a dummy. Fool.",
+            "정말 바보" to "Truly a dummy",
+            "바보" to "fool",
+        ) shouldBe "<p><i>Truly a dummy</i>. Fool.</p>"
+    }
+
+    @Test
+    fun `each translated stretch is marked with the index of its original`() {
+        val rebuilt = segments("<p>가</p><p>나</p>").rebuild(mapOf("가" to "A", "나" to "B"), "en")
+
+        (rebuilt.html to rebuilt.originals) shouldBe (
+            "<p><span data-rk-src=\"0\">A</span></p><p><span data-rk-src=\"1\">B</span></p>" to listOf("가", "나")
+            )
+    }
+
+    @Test
+    fun `a stretch left untranslated carries no mark`() {
+        segments("<p>가</p><p>나</p>").rebuild(mapOf("가" to "A"), "en").html shouldBe
+            "<p><span data-rk-src=\"0\">A</span></p><p>나</p>"
+    }
+
+    @Test
+    fun `a paragraph wrapped whole in one element keeps it, not sent as a tag`() {
+        (segments("<p><i>속삭임</i></p>").texts to html("<p><i>속삭임</i></p>", "속삭임" to "Whisper")) shouldBe
+            (listOf("속삭임") to "<p><i>Whisper</i></p>")
+    }
+
+    @Test
+    fun `a footnote mark is kept out of the sentence and after it`() {
+        html("<p>그가 말했다<sup>1</sup> 비가 왔다.</p>", "그가 말했다 비가 왔다." to "He said it rained.") shouldBe
+            "<p>He said it rained.<sup>1</sup></p>"
+    }
+
+    @Test
+    fun `a footnote mark inside formatting is kept, not sent`() {
+        html("<p>그가 <b>말했다<sup>2</sup></b>.</p>", "그가 <b1>말했다</b1>." to "He <b1>said</b1>.") shouldBe
+            "<p>He <b>said</b>.<sup>2</sup></p>"
+    }
+
+    @Test
+    fun `a footnote mark inside a whole-paragraph wrapper is kept inside it`() {
+        html("<p><i>속삭임<sup>3</sup></i></p>", "속삭임" to "Whisper") shouldBe "<p><i>Whisper<sup>3</sup></i></p>"
+    }
+
+    @Test
+    fun `ruby readings are never sent and leave with their base text`() {
+        val chapter = "<p><ruby>漢<rp>(</rp><rt>かん</rt><rp>)</rp>字<rt>じ</rt></ruby>を読む。</p>"
+
+        unmarked(
+            TranslationSegments.ofHtml(chapter, Locale.JAPANESE).rebuild(mapOf("漢字を読む。" to "Read kanji."), "en").html,
+        ) shouldBe
+            "<p>Read kanji.</p>"
+    }
+
+    @Test
+    fun `one newline inside a paragraph is a space, not a cut`() {
+        segments("<p>그는\n떠났다.</p>").texts shouldBe listOf("그는 떠났다.")
+    }
+
+    @Test
+    fun `a comment inside a sentence does not cut it`() {
+        segments("<p>그는 <!-- x -->떠났다.</p>").texts shouldBe listOf("그는 떠났다.")
+    }
+
+    @Test
+    fun `lines split by a break are separate segments`() {
+        html("가<br>나", "가" to "A", "나" to "B") shouldBe "A<br>B"
+    }
+
+    @Test
+    fun `a break inside formatting still splits the lines`() {
+        segments("<p><span>가<br>나</span></p>").texts shouldBe listOf("가", "나")
+    }
+
+    @Test
+    fun `a picture inside a paragraph stays between its two halves`() {
+        html("<p>가<img src=\"x\">나</p>", "가" to "A", "나" to "B") shouldBe "<p>A<img src=\"x\">B</p>"
+    }
+
+    @Test
+    fun `blank-line paragraphs of a chapter with no tags are separate segments`() {
+        html("가\n\n나", "가" to "A", "나" to "B") shouldBe "A\n\nB"
+    }
+
+    @Test
+    fun `a plain-text chapter's HTML form translates paragraph by paragraph, escaped`() {
+        html("<div data-reikai-plain-text=\"1\"><p>가 &lt; 나</p><p>다</p></div>", "가 < 나" to "A < B", "다" to "C") shouldBe
+            "<div data-reikai-plain-text=\"1\"><p>A &lt; B</p><p>C</p></div>"
+    }
+
+    @Test
+    fun `a nested block is cut at its own edges`() {
+        html("<div>가<p>나</p>다</div>", "가" to "A", "나" to "B", "다" to "C") shouldBe "<div>A<p>B</p>C</div>"
+    }
+
+    @Test
+    fun `preformatted text and styles are never sent`() {
+        segments("<p>가</p><pre>코드</pre><style>p{}</style>").texts shouldBe listOf("가")
+    }
+
+    @Test
+    fun `text with no letters is never sent`() {
+        segments("<p>***</p><p>12</p>").texts.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a repeated paragraph is sent once and put back at both`() {
+        val s = segments("<p>가</p><p>가</p>")
+
+        (s.texts to unmarked(s.rebuild(mapOf("가" to "A"), "en").html)) shouldBe (listOf("가") to "<p>A</p><p>A</p>")
+    }
+
+    @Test
+    fun `a text left untranslated keeps its original`() {
+        html("<p>가</p><p>나</p>", "가" to "A") shouldBe "<p>A</p><p>나</p>"
+    }
+
+    @Test
+    fun `a translation's markup characters come back escaped`() {
+        html("<p>가 &amp; 나</p>", "가 & 나" to "A < B & C") shouldBe "<p>A &lt; B &amp; C</p>"
+    }
+
+    @Test
+    fun `a wall of text is sent in sentence groups no longer than the cap`() {
+        val wall = (1..200).joinToString(" ") { "그는 산길을 따라 $it 걸었다." }
+
+        segments("<p>$wall</p>").texts.filter { it.length > TranslationSegments.MAX_PIECE }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a wall is never cut inside a formatted run`() {
+        val inside = (1..60).joinToString(" ") { "그는 $it 걸었다." }
+        val wall =
+            (1..60).joinToString(" ") { "가나다 $it." } + " <b>$inside</b> " + (1..60).joinToString(" ") { "라마 $it." }
+
+        segments("<p>$wall</p>").texts.count { "<b1>" in it && "</b1>" in it } shouldBe 1
+    }
+
+    @Test
+    fun `a wall's groups come back joined by a space for a spaced language`() {
+        val wall = (1..400).joinToString(" ") { "가나다 $it." }
+        val s = segments("<p>$wall</p>")
+
+        unmarked(s.rebuild(s.texts.associateWith { "X" }, "en").html) shouldBe
+            "<p>${List(s.texts.size) { "X" }.joinToString(" ")}</p>"
+    }
+
+    @Test
+    fun `a wall's groups come back joined directly for Japanese`() {
+        val wall = (1..200).joinToString(" ") { "He walked $it." }
+        val s = TranslationSegments.ofHtml("<p>$wall</p>", Locale.ENGLISH)
+
+        unmarked(s.rebuild(s.texts.associateWith { "歩いた。" }, "ja").html) shouldBe
+            "<p>${"歩いた。".repeat(s.texts.size)}</p>"
+    }
+
+    @Test
+    fun `a wall with one group missing keeps its original whole`() {
+        val wall = (1..400).joinToString(" ") { "가나다 $it." }
+        val s = segments("<p>$wall</p>")
+
+        unmarked(s.rebuild(mapOf(s.texts.first() to "X"), "en").html) shouldBe "<p>$wall</p>"
+    }
+}

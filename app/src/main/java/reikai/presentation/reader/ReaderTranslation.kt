@@ -2,8 +2,8 @@ package reikai.presentation.reader
 
 import kotlinx.coroutines.flow.Flow
 import reikai.domain.translate.ImproveEnglish
-import reikai.novel.translate.TranslationProgress
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 
 /**
  * The open series' translation, which the line under the top bar and the settings sheet show and change. Its own

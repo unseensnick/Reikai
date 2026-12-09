@@ -9,7 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
-import reikai.novel.translate.TranslationProgress
+import reikai.translate.TranslationProgress
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 

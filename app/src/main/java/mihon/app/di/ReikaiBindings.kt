@@ -38,12 +38,12 @@ import reikai.domain.recommendation.taste.TrackerLibraryFetcher
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
-import reikai.novel.translate.ChapterLanguage
-import reikai.novel.translate.ChapterSpecs
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationJob
-import reikai.novel.translate.TranslationQueue
-import reikai.novel.translate.TranslationQueueStore
+import reikai.translate.ChapterLanguage
+import reikai.translate.ChapterSpecs
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationJob
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationQueueStore
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
 

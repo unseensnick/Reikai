@@ -17,9 +17,9 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelChapterContent
-import reikai.novel.translate.NovelChapterTranslation
-import reikai.novel.translate.TranslationProgress
-import reikai.novel.translate.TranslationStatus
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 

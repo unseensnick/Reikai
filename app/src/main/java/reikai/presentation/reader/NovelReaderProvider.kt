@@ -47,12 +47,12 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFontManager
 import reikai.novel.network.NovelImageRequests
-import reikai.novel.translate.TranslationProgress
-import reikai.novel.translate.TranslationStatus
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.details.novelDetailsIntent
 import reikai.presentation.reader.settings.sheetDualPageRowsShown
 import reikai.presentation.reader.text.NovelWindowDiff
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat

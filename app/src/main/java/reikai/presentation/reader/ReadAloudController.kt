@@ -18,7 +18,7 @@ import reikai.domain.novel.tts.ReadAloudStop
 import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ReadAloudProgress
-import reikai.novel.translate.spokenLanguage
+import reikai.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds

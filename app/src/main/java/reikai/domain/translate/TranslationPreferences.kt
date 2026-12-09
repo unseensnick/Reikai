@@ -151,7 +151,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Claude's model; blank means the engine's default. */
     fun claudeModel() = preferenceStore.getString("translation_claude_model", "")
 
-    /** The OpenAI-compatible engine's provider preset, by [reikai.novel.translate.engine.AiPreset] name. */
+    /** The OpenAI-compatible engine's provider preset, by [reikai.translate.engine.AiPreset] name. */
     fun aiPreset() = preferenceStore.getString("translation_ai_preset", "OPENAI")
 
     // Per preset, so switching provider never sends one provider's key to another's address
