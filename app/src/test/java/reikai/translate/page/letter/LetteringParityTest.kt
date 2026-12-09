@@ -19,8 +19,8 @@ import javax.imageio.ImageIO
 /**
  * The lettering's layout against the spike's own, page by page, on what `spikescripts/letter_record.py` recorded in
  * Comic Neue Bold: every width the spike measured is replayed, so each size, line break and place must come out the
- * same. The pages are copyrighted, so they stay on the machine that recorded them: set RK_ERASE_PARITY to that folder
- * to run this; without it the test is skipped.
+ * same. CI replays the public pages `scripts/ci/fetch-test-pages.sh` fetches; set RK_ERASE_PARITY to a recorded
+ * folder to run this, or it is skipped.
  */
 class LetteringParityTest {
 

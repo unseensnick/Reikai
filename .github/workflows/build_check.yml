@@ -78,6 +78,9 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           robolectric-cache: 'true'
 
+      - name: Fetch the parity test pages
+        run: bash scripts/ci/fetch-test-pages.sh "$RUNNER_TEMP/test-pages"
+
       # The verify flag also compares the screenshot tests against app/src/test/screenshots.
       - name: Run unit tests
         run: ./gradlew test -Proborazzi.test.verify=true

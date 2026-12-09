@@ -16,8 +16,8 @@ import javax.imageio.ImageIO
 
 /**
  * The erase against the spike's own, page by page, on what `spikescripts/seg_record.py` recorded: the same grey page,
- * detector mask and regions, with every SAM answer replayed. The pages are copyrighted, so they stay on the machine
- * that recorded them: set RK_ERASE_PARITY to that folder to run this; without it the test is skipped.
+ * detector mask and regions, with every SAM answer replayed. CI replays the public pages
+ * `scripts/ci/fetch-test-pages.sh` fetches; set RK_ERASE_PARITY to a recorded folder to run this, or it is skipped.
  */
 class PageEraseParityTest {
 

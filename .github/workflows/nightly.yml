@@ -106,6 +106,9 @@ jobs:
       - name: Verify SQLDelight migrations
         run: ./gradlew verifySqlDelightMigration
 
+      - name: Fetch the parity test pages
+        run: bash scripts/ci/fetch-test-pages.sh "$RUNNER_TEMP/test-pages"
+
       - name: Run unit tests
         run: ./gradlew test
 

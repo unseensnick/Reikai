@@ -18,8 +18,8 @@ import kotlin.math.abs
 /**
  * The fill against the spike's own, page by page, on what `spikescripts/fill_record.py` recorded beside the erase's
  * recording: the decoded page, the erase and its bubbles, the page after each stage, and LaMa's inputs and answers,
- * which are replayed. The pages are copyrighted, so they stay on the machine that recorded them: set RK_ERASE_PARITY to
- * that folder to run this; without it the test is skipped.
+ * which are replayed. CI replays the public pages `scripts/ci/fetch-test-pages.sh` fetches; set RK_ERASE_PARITY to a
+ * recorded folder to run this, or it is skipped.
  */
 class PageFillParityTest {
 
