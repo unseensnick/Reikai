@@ -85,6 +85,32 @@ class PageEraseTest {
         (if (secondLeft == 0) 0 else -1) shouldBe left
     }
 
+    @ParameterizedTest(name = "outline drawn: {0}")
+    @CsvSource("true, 1", "false, 0")
+    fun `a shape SAM cut short of half its text is a bubble only when an outline closes it`(
+        drawn: Boolean,
+        bubble: Int,
+    ) {
+        // Two lines of one size; SAM's shape stops between them, so the second line's text lies outside it
+        val first = { x: Int, y: Int -> x in 130 until 270 && y in 160 until 180 }
+        val second = { x: Int, y: Int -> x in 130 until 270 && y in 200 until 220 }
+        val core = mask { x, y -> first(x, y) || second(x, y) }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                drawn && ring(x, y) -> 20
+                (first(x, y) || second(x, y)) && (x / 4 + y / 4) % 2 == 0 -> 20
+                else -> 245
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask { x, y -> disk(x, y) && y < 190 } }
+
+        val result = erase.run(listOf(EraseRegion(Box(325, 400, 675, 550), "こんにちは", "Hello")))
+
+        result.letters.single().bubble shouldBe bubble
+    }
+
     @Test
     fun `a caption on art goes and the panel border through its margin stays`() {
         // A grey textured panel with a caption at its centre and a border line running across just under it

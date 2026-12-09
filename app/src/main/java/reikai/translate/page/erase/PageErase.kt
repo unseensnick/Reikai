@@ -314,9 +314,17 @@ class PageErase(
         // OpenCV lists contours last found first, so of two the same size the later one wins, as there
         val largest = contours.withIndex().maxWithOrNull(compareBy({ it.value.area }, { it.index }))?.value
         val solid = largest?.let { Contours.fill(it, contourParts, width, height) } ?: BooleanArray(size)
+        val bg = ShapeOps.erode(solid, width, height, 7).let { cut ->
+            (0 until size).filter { cut[it] && !area[it] }.map { gray[it] }.median()
+        } ?: 255.0
+        val darkOut = MaskOps.dilate(BooleanArray(size) { gray[it] < 110 && !solid[it] }, width, height, 7)
+        val rim = largest?.points.orEmpty()
+        val outlined = if (rim.isEmpty()) 0.0 else rim.count { darkOut[it.y * width + it.x] } / rim.size.toDouble()
+        // A shape an outline mostly closes takes its own lines before it is judged, or SAM's notch under them would fail
+        // it as a bubble; open paper takes them only once it is one, or a word on the bare page would make it one
+        val early = if (outlined > 0.5) ownLines(t, solid, bg) else null
         val inner = ShapeOps.erode(solid, width, height, 7)
         val paper = (0 until size).filter { inner[it] && !area[it] }.map { gray[it] }
-        val bg = paper.median() ?: 255.0
         val ownCount = ownText.count { it }
         val inside = (0 until size).count { ownText[it] && solid[it] } / maxOf(1, ownCount).toDouble()
         val innerCount = inner.count { it }
@@ -328,23 +336,22 @@ class PageErase(
         if (!isBubble && inside > 0.6 && innerCount > 0 && innerCount < QUARTER * size && paper.isNotEmpty() &&
             paperFrac > 0.9
         ) {
-            val darkOut = MaskOps.dilate(BooleanArray(size) { gray[it] < 110 && !solid[it] }, width, height, 7)
-            val rim = largest?.points.orEmpty()
-            val outlined = if (rim.isEmpty()) 0.0 else rim.count { darkOut[it.y * width + it.x] } / rim.size.toDouble()
             isBubble = outlined > 0.8 && innerCount > 1.5 * maxOf(1, ownCount)
         }
         if (isBubble) {
-            ownLines(t, solid, bg)
-            wiped(r, t, solid, ShapeOps.erode(solid, width, height, 7), bg, glyph)
+            val strokes = early ?: ownLines(t, solid, bg)
+            for (p in 0 until size) if (strokes[p]) erase[p] = true
+            wiped(r, t, solid, if (early != null) inner else ShapeOps.erode(solid, width, height, 7), bg, glyph)
         } else {
             captioned(r, t, glyph)
         }
     }
 
-    // A line of the region's own text on the bubble's paper is the bubble's, with the paper around it, even where SAM's
-    // shape left a notch under it; erased out to its strokes whichever part of a joined bubble it lies nearest, or its
-    // edges go to LaMa as art and come back as a ghost
-    private fun ownLines(t: Box, solid: BooleanArray, bg: Double) {
+    // A line of the region's own text on the shape's paper joins the shape, with the paper around it, even where SAM's
+    // shape left a notch under it; the strokes returned are erased, if the shape is a bubble, whichever part of a joined
+    // bubble they lie nearest, or their edges go to LaMa as art and come back as a ghost
+    private fun ownLines(t: Box, solid: BooleanArray, bg: Double): BooleanArray {
+        val strokes = BooleanArray(size)
         val found = sortedSetOf<Int>()
         forEachIn(t) { if (core[it]) found += lines.labels[it] }
         for (i in found) {
@@ -367,9 +374,10 @@ class PageErase(
             val near = MaskOps.dilate(line, width, height, k + 6)
             for (p in 0 until size) {
                 if (grown[p] || ring[p]) solid[p] = true
-                if (grown[p] || (near[p] && abs(gray[p] - bg) > 12)) erase[p] = true
+                if (grown[p] || (near[p] && abs(gray[p] - bg) > 12)) strokes[p] = true
             }
         }
+        return strokes
     }
 
     // The paper inside SAM's shape that the point reaches without crossing a wall, holes filled

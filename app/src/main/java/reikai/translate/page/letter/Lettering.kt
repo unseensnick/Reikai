@@ -402,7 +402,9 @@ class Lettering(private val measure: Measure) {
             val ha = x.height
             val hb = y.height
             val sideBySide = abs((x.top + x.bottom) - (y.top + y.bottom)) / 2.0 < 0.5 * maxOf(ha, hb)
-            return sideBySide && (a.bubble != 0) == (b.bubble != 0) &&
+            // And beside each other: two balloons at one height across the page are not one role
+            val near = maxOf(0, maxOf(x.left, y.left) - minOf(x.right, y.right)) <= maxOf(x.width, y.width)
+            return sideBySide && near && (a.bubble != 0) == (b.bubble != 0) &&
                 abs(ha - hb) <= 0.2 * maxOf(ha, hb) && abs(x.width - y.width) <= 0.3 * maxOf(x.width, y.width)
         }
 

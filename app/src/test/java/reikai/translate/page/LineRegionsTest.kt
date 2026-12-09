@@ -26,6 +26,17 @@ class LineRegionsTest {
         joined.box shouldBe Box(100, 270, 400, 375).onPage(W, H)
     }
 
+    @Test
+    fun `a region of a caption's first two lines and one of its third become one`() {
+        val lines = listOf(Box(100, 300, 400, 315), Box(100, 330, 380, 345), Box(100, 360, 300, 375))
+        val regions = listOf(
+            region(Box(100, 285, 400, 352), "一二", "One two"),
+            region(Box(100, 366, 400, 396), "三", "three"),
+        )
+
+        LineRegions.joined(lines, regions, W, H).single().lettering shouldBe "One two three"
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("apartCases")
     fun `lines that are not one caption stay apart`(case: String, lines: List<Box>, boxes: List<Box>) {

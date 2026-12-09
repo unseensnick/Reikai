@@ -6,9 +6,10 @@ import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.TextBlocks
 
 /**
- * A model reading a page whole often lists a caption of horizontal lines a line at a time, its boxes drifted a line
- * off the text. Read so, two regions land on one line and the last is left as it was, each line is translated as a
- * fragment and lettered at its own size. So line-sized regions over one block of the detector's text become one.
+ * A model reading a page whole often lists a caption of horizontal lines a line or two at a time, its boxes drifted a
+ * line off the text. Read so, two regions land on one line and the last is left as it was, each part is translated as
+ * a fragment and lettered at its own size. So regions over one block of the detector's text, none taller than the
+ * block, become one.
  */
 internal object LineRegions {
 
@@ -20,7 +21,16 @@ internal object LineRegions {
         val blocks = MaskOps.components(MaskOps.dilate(core, width, height, 2 * glyph), width, height, eight = true)
         val linesOf = lines.groupBy { blocks.labels[(it.top + it.bottom) / 2 * width + (it.left + it.right) / 2] }
         val blockOf = regions.map {
-            if (it.lettering.isBlank()) null else blockOf(it.box.inPixels(width, height), blocks, glyph, width)
+            val box = it.box.inPixels(width, height)
+            if (it.lettering.isBlank()) {
+                null
+            } else {
+                // A box taller than the block it covers is a bubble's, not part of a caption
+                blockOf(box, blocks, glyph, width)?.takeIf { k ->
+                    val of = linesOf[k].orEmpty()
+                    of.isNotEmpty() && box.height <= of.maxOf { l -> l.bottom } - of.minOf { l -> l.top } + 2 * glyph
+                }
+            }
         }
         val members = regions.indices
             .groupBy { blockOf[it] }
@@ -45,9 +55,8 @@ internal object LineRegions {
         }
     }
 
-    // The block a line-sized box covers most, or failing that the nearest within a glyph; null for a bigger box
+    // The block a box covers most, or failing that the nearest within a glyph
     private fun blockOf(box: Box, blocks: Components, glyph: Int, width: Int): Int? {
-        if (box.height > LINE * glyph) return null
         val counts = HashMap<Int, Int>()
         for (y in box.top until box.bottom) {
             for (x in box.left until box.right) {
@@ -72,6 +81,5 @@ internal object LineRegions {
     private fun gap(a: Box, b: Box) = maxOf(0, maxOf(a.left, b.left) - minOf(a.right, b.right)) +
         maxOf(0, maxOf(a.top, b.top) - minOf(a.bottom, b.bottom))
 
-    private const val LINE = 4
     private const val SAME_SIZE = 1.5f
 }

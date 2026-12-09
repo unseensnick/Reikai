@@ -9,6 +9,7 @@ import reikai.novel.translate.engine.AiEngine
 import reikai.novel.translate.engine.BoxStyle
 import reikai.novel.translate.engine.ReadsImages
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.TextBlocks
 import kotlin.math.max
 import kotlin.math.min
 
@@ -90,7 +91,9 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
         val found = if (mode == PageMode.RAW) {
             val lines = textLines.of(page)
-            withMissed(page, LineRegions.joined(lines, regions, page.width, page.height), lines, targetLanguage)
+            val joined = readJoined(page, lines, regions, targetLanguage)
+            // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
+            readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
         } else {
             regions
         }
@@ -140,6 +143,46 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
     }
 
     /**
+     * [regions] with a caption read a line or two at a time joined ([LineRegions]), and each caption so joined read
+     * again whole in one crop: its parts' English, read apart, can repeat a sentence or break off mid-way, and pasted
+     * together it would be lettered so. An answer that cannot be used keeps the parts' English.
+     */
+    private suspend fun readJoined(
+        page: PageImage,
+        lines: List<Box>,
+        regions: List<PageRegion>,
+        target: String,
+    ): List<PageRegion> {
+        val w = page.width
+        val h = page.height
+        val margin = 2 * TextBlocks.glyphOf(lines)
+        return LineRegions.joined(lines, regions, w, h).map { region ->
+            if (region in regions) return@map region
+            val box = region.box.inPixels(w, h)
+            val crop = page.part(
+                max(0, box.left - margin),
+                max(0, box.top - margin),
+                min(w, box.right + margin),
+                min(h, box.bottom + margin),
+                CROP_SIDE,
+                outlines = listOf(box),
+            )
+            val answer = try {
+                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, missedPrompt(false, target)))
+            } catch (_: IllegalArgumentException) {
+                return@map region
+            }
+            val text = answer.text("text")
+            val translation = answer.text("translation")
+            if (MissedText.hasOriginal(text) && translation.isNotBlank()) {
+                region.copy(original = text, lettering = translation)
+            } else {
+                region
+            }
+        }
+    }
+
+    /**
      * [regions] with the text the whole read left out, each missed block read in a crop beside its nearest region,
      * both boxed, so a sentence run across two bubbles is split between them.
      */
@@ -181,8 +224,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             if (!MissedText.hasOriginal(text) || translation.isBlank()) continue
             val blue = answer["blue"] as? JsonObject
             if (near != null && answer.flag("same_bubble") && answer.text("together").isNotBlank()) {
-                // A column the region's box left out of its own bubble: the box grows to it, and the lettering stays,
-                // since the page read saw the whole bubble
+                // A column the region's box left out of its own bubble: the box grows to it. The lettering stays when
+                // the page read had the column's text; a read that left it out lettered part of the bubble
                 val region = read[near]
                 val grown = region.box.inPixels(w, h).let {
                     Box(
@@ -192,7 +235,20 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
                         max(it.bottom, block.bottom),
                     )
                 }
-                read[near] = region.copy(box = grown.onPage(w, h), original = blue?.text("text").orEmpty() + text)
+                val lettering = if (MissedText.repeats(
+                        text,
+                        region.original,
+                    )
+                ) {
+                    region.lettering
+                } else {
+                    answer.text("together")
+                }
+                read[near] = region.copy(
+                    box = grown.onPage(w, h),
+                    original = blue?.text("text").orEmpty() + text,
+                    lettering = lettering,
+                )
                 continue
             }
             if (near != null && blue != null && blue.text("translation").isNotBlank()) {

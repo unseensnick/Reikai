@@ -67,6 +67,26 @@ class LetteringTest {
     }
 
     @Test
+    fun `two balloons at one height far apart keep their own sizes`() {
+        // Boxes of one size at one height: a small balloon at the left, a big one at the right
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            when {
+                hypot(x - 60.0, y - 200.0) < 30 -> 1
+                hypot(x - 300.0, y - 200.0) < 80 -> 2
+                else -> 0
+            }
+        }
+        val small = Letter("Where did everyone go", Box(40, 185, 80, 215), 60.0, 200.0, 1, 0, 30.0)
+        val big = Letter("Hi", Box(280, 185, 320, 215), 300.0, 200.0, 2, 0, 30.0)
+
+        val lines = lettering.lay(listOf(small, big), labels, IntArray(size * size) { 255 }, size, size).lines
+
+        lines.last().size shouldBe 44
+    }
+
+    @Test
     fun `english too long for its bubble at any size is set at the smallest size, centred on the bubble`() {
         val labels = IntArray(size * size) { if (hypot(it % size - 200.0, it / size - 200.0) < 20) 1 else 0 }
         // Either word alone is wider than the bubble, so the two stack, each let out only as far as it needs

@@ -110,18 +110,46 @@ class PageReaderTest {
         read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
     }
 
-    @Test
-    fun `a raw page's caption read a line at a time is read as one region`() = runTest {
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "read whole | {\"text\": \"一二\", \"translation\": \"One and two\"} | One and two",
+            "read unusable | not an answer | One two",
+        ],
+    )
+    fun `a raw page's caption read a line at a time is joined, then read again whole`(
+        case: String,
+        again: String,
+        lettering: String,
+    ) = runTest {
         // Two lines 15 px high at 300 and 330 px; the model boxes each, a line high, at 270..300 and 300..330
         val engine = Engine(
             BoxStyle.XY_1000,
             """{"regions": [{"box": [100, 180, 500, 200], "text": "一", "translation": "One"},""" +
                 """ {"box": [100, 200, 500, 220], "text": "二", "translation": "two"}]}""",
+            again,
             """{"box": [0, 0, 1000, 1000]}""",
         )
         val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
 
-        read(engine, PageMode.RAW, lines).single().lettering shouldBe "One two"
+        read(engine, PageMode.RAW, lines).single().lettering shouldBe lettering
+    }
+
+    @Test
+    fun `a caption the whole read left out is read as one region, though its lines are read apart`() = runTest {
+        // Two lines 15 px high, 15 px apart: the missed-text pass reads each on its own
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": []}""",
+            """{"text": "一", "translation": "One"}""",
+            """{"text": "二", "translation": "two"}""",
+            """{"text": "一二", "translation": "One and two"}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+        val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
+
+        read(engine, PageMode.RAW, lines).single().lettering shouldBe "One and two"
     }
 
     @Test
@@ -178,11 +206,15 @@ class PageReaderTest {
         regions.map { it.lettering } shouldBe lettering
     }
 
-    @Test
-    fun `a column of a region's own bubble grows the region's box to take it in, its lettering kept`() = runTest {
+    @ParameterizedTest(name = "the page read had: {0}")
+    @CsvSource("行くだ, Hola", "x, Come on")
+    fun `a column of a region's own bubble grows the region's box, its lettering kept only if the read had it`(
+        readText: String,
+        lettering: String,
+    ) = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "$readText", "translation": "Hola"}]}""",
             """{"red": {"text": "だ", "translation": "on"}, "blue": {"text": "行く", "translation": "Come"},""" +
                 """ "same_bubble": true, "together": "Come on"}""",
             """{"box": [0, 0, 1000, 1000]}""",
@@ -193,7 +225,7 @@ class PageReaderTest {
         // the line, grown by a glyph (20 px) to its block, reaches down to 410 px
         region.box shouldBe PageBox(0.25f, 0.1f, 0.5f, 410f / 1500)
         region.original shouldBe "行くだ"
-        region.lettering shouldBe "Hola"
+        region.lettering shouldBe lettering
     }
 
     @Test
