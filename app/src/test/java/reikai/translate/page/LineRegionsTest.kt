@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.translate.page.image.Box
 
@@ -35,6 +36,21 @@ class LineRegionsTest {
         )
 
         LineRegions.joined(lines, regions, W, H).single().lettering shouldBe "One two three"
+    }
+
+    @ParameterizedTest(name = "original {0}, English {1}")
+    @CsvSource(delimiter = '|', value = ["一/快 | One/Hurry | One;Hurry", "一快 | One Hurry | One Hurry"])
+    fun `a box over a caption's line and a sound effect is split, a line of each language for each`(
+        original: String,
+        english: String,
+        letterings: String,
+    ) {
+        // A caption's line at 300 px and a sound effect well below it, both inside one box
+        val lines = listOf(Box(100, 300, 400, 315), Box(150, 400, 250, 440))
+        // A slash in the case is a line break in the answer
+        val region = region(Box(90, 290, 410, 450), original.replace('/', Char(10)), english.replace('/', Char(10)))
+
+        LineRegions.joined(lines, listOf(region), W, H).map { it.lettering } shouldBe letterings.split(";")
     }
 
     @ParameterizedTest(name = "{0}")

@@ -13,13 +13,14 @@ import reikai.translate.page.image.TextBlocks
  */
 internal object LineRegions {
 
-    fun joined(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): List<PageRegion> {
-        if (lines.isEmpty()) return regions
+    fun joined(lines: List<Box>, input: List<PageRegion>, width: Int, height: Int): List<PageRegion> {
+        if (lines.isEmpty()) return input
         val glyph = TextBlocks.glyphOf(lines)
         // Lines within two glyphs of each other, as the erase groups them: a caption's lines, a bubble's columns
         val core = TextBlocks.coreOf(lines, width, height)
         val blocks = MaskOps.components(MaskOps.dilate(core, width, height, 2 * glyph), width, height, eight = true)
         val linesOf = lines.groupBy { blocks.labels[(it.top + it.bottom) / 2 * width + (it.left + it.right) / 2] }
+        val regions = input.flatMap { split(it, linesOf, width, height) }
         val blockOf = regions.map {
             val box = it.box.inPixels(width, height)
             if (it.lettering.isBlank()) {
@@ -50,6 +51,29 @@ internal object LineRegions {
                 ).onPage(width, height),
                 of.joinToString(" ") { regions[it].original.trim() },
                 of.joinToString(" ") { regions[it].lettering.trim() },
+                letterBox = null,
+            )
+        }
+    }
+
+    // A region whose box takes in the text of several blocks, a line of its original and of its English for each (a
+    // caption's last line and the sound effect under it), is a region per block, the lines taken top to bottom
+    private fun split(region: PageRegion, linesOf: Map<Int, List<Box>>, width: Int, height: Int): List<PageRegion> {
+        val box = region.box.inPixels(width, height)
+        val taken = linesOf.filterKeys { it != 0 }.values.filter { of ->
+            of.all { box.left <= (it.left + it.right) / 2 && (it.left + it.right) / 2 < box.right } &&
+                of.all { box.top <= (it.top + it.bottom) / 2 && (it.top + it.bottom) / 2 < box.bottom }
+        }.sortedBy { of -> of.minOf { it.top } }
+        val originals = region.original.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val english = region.lettering.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (taken.size < 2 || originals.size != taken.size || english.size != taken.size) return listOf(region)
+        return taken.indices.map { k ->
+            val of = taken[k]
+            PageRegion(
+                Box(of.minOf { it.left }, of.minOf { it.top }, of.maxOf { it.right }, of.maxOf { it.bottom })
+                    .onPage(width, height),
+                originals[k],
+                english[k],
                 letterBox = null,
             )
         }
