@@ -1,16 +1,22 @@
 package reikai.translate
 
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -33,6 +39,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 
 /** The background queue over the real chapter job, with a fake engine, cache, folder and saved queue. */
 class TranslationQueueTest {
@@ -97,11 +104,12 @@ class TranslationQueueTest {
         var heldFor = emptySet<Long>()
         var pages: suspend (TranslationCaller) -> PagesOutcome = { PagesOutcome.Done }
         var charging = false
+        var holdUnasked = false
         var unitWord = ""
         override fun settingsVersion(task: TranslationTask) = version
         override fun charges(task: TranslationTask) = charging
         override suspend fun planFor(task: TranslationTask) = when {
-            waiting || task.chapterId in heldFor -> QueuePlan.Wait
+            waiting || task.chapterId in heldFor || (holdUnasked && !task.asked) -> QueuePlan.Wait
             task.series is EntryId.Manga -> QueuePlan.Pages(pages)
             else -> QueuePlan.Translate { caller -> translator.translate(specFor(task), caller) }
         }
@@ -157,6 +165,21 @@ class TranslationQueueTest {
 
     private fun TestScope.queue() = queue(this)
 
+    /** Counts dispatches, and calls [onLimit] once a busy loop has clearly taken over. */
+    private class Counting(val inner: CoroutineDispatcher) : CoroutineDispatcher() {
+        var count = 0
+        var onLimit: () -> Unit = {}
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            count++
+            if (count == LIMIT) onLimit()
+            inner.dispatch(context, block)
+        }
+
+        companion object {
+            const val LIMIT = 20_000
+        }
+    }
+
     @Test
     fun `a novel's chapters run in reading order whatever order they were queued in`() = runTest {
         val queue = queue()
@@ -198,6 +221,61 @@ class TranslationQueueTest {
         run.join()
 
         startedWhileHeld shouldBe listOf("10", "20")
+    }
+
+    @Test
+    fun `a free slot beside a failed chapter waits for work rather than spinning`() = runTest {
+        parallel = 2
+        saved.tasks = listOf(
+            TranslationTask(1, 1, 99, 9, failure = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)),
+        )
+        engine.gate = CompletableDeferred()
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val counting = Counting(StandardTestDispatcher(testScheduler))
+        var run: Job? = null
+        counting.onLimit = { run?.cancel() }
+        run = launch(counting) { queue.run() }
+        runCurrent()
+        val dispatches = counting.count
+        run.cancel()
+        engine.gate?.complete(Unit)
+        runCurrent()
+
+        dispatches shouldBeLessThan 1_000
+    }
+
+    @Test
+    fun `a running chapter taken out and queued again is still translated`() = runTest {
+        engine.gate = CompletableDeferred()
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val run = launch { queue.run() }
+        runCurrent()
+
+        queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10)))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        engine.gate?.complete(Unit)
+        run.join()
+
+        val translatedWhole = engine.requests.flatten().contains("10-3")
+        val stillQueued = queue.queued.value.any { it.chapterId == 10L }
+        withClue("translated whole=$translatedWhole, still queued=$stillQueued") {
+            (translatedWhole || stillQueued) shouldBe true
+        }
+    }
+
+    @Test
+    fun `a chapter held as nobody asked for it runs once a tap queues it again`() = runTest {
+        specs.holdUnasked = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = true)
+        queue.run()
+
+        engine.requests.shouldNotBeEmpty()
     }
 
     @Test
@@ -545,5 +623,16 @@ class TranslationQueueTest {
 
         (loaded.series to loaded.key) shouldBe (EntryId.Novel(5) to ChapterKey(StoredType.NOVELS, 10))
         File(dir, "translation_queue.json").readText() shouldBe saved
+    }
+
+    @Test
+    fun `one unreadable entry in the saved queue does not lose the rest`(@TempDir dir: File) = runTest {
+        File(dir, "translation_queue.json").writeText(
+            """[{"id":1,"novelId":1,"chapterId":10,"sourceOrder":1},""" +
+                """{"id":2,"novelId":1,"chapterId":11,"sourceOrder":2,"type":"AUDIOBOOK"}]""",
+        )
+        val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+
+        file.load().map { it.chapterId } shouldBe listOf(10L)
     }
 }

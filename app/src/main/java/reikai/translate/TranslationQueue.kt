@@ -187,6 +187,7 @@ class TranslationQueue(
         priority: Int = 0,
         asked: Boolean = false,
     ): Int {
+        var freed = false
         val (added, start) = edit {
             val added = chapters.count { (chapterId, sourceOrder) ->
                 val task = TranslationTask(
@@ -198,20 +199,27 @@ class TranslationQueue(
                     series.storedType,
                     asked,
                 )
-                if (asked) tasks[task.key]?.let { tasks[task.key] = it.copy(asked = true) }
+                // A tap on a chapter held for want of one is the ask it waited for
+                if (asked) {
+                    tasks[task.key]?.let { held ->
+                        tasks[task.key] = held.copy(asked = true)
+                        if (waiting.remove(task.key)) freed = true
+                    }
+                }
                 // Queued again, a failed chapter is tried again
                 val failedBefore = tasks[task.key]?.takeIf { it.failure != null }
                 if (failedBefore != null) {
                     tasks[task.key] = failedBefore.copy(failure = null)
                     return@count true
                 }
-                if (task.key in tasks || running.value.any { it.key == task.key }) return@count false
+                if (task.key in tasks) return@count false
                 nextId++
                 tasks[task.key] = task
                 true
             }
-            (added > 0 && !pausedFlag.value && !runDue).also { if (it) runDue = true }.let { added to it }
+            ((added > 0 || freed) && !pausedFlag.value && !runDue).also { if (it) runDue = true }.let { added to it }
         }
+        if (freed) pokes.update { it + 1 }
         if (start) startJob()
         return added
     }
@@ -277,7 +285,9 @@ class TranslationQueue(
                         if (task != null) running.update { it + task }
                         val over = task == null && running.value.isEmpty()
                         if (over) runDue = false
-                        Step(task, over, Seen(running.value, tasks.keys.toSet(), pokes.value))
+                        // As [queued] will show them, failed chapters out, so the wait below ends only on a change
+                        val queuedNow = tasks.filterValues { it.failure == null }.keys.toSet()
+                        Step(task, over, Seen(running.value, queuedNow, pokes.value))
                     }
                     if (step.over) break
                     val task = step.task
@@ -379,7 +389,8 @@ class TranslationQueue(
             if (pausedFlag.value) return
             if (specs.settingsVersion(task) == settings) break
         }
-        edit { tasks -= task.key }
+        // Only its own task: one taken out and queued again meanwhile is a new task, translated after this ends
+        edit { if (tasks[task.key]?.id == task.id) tasks -= task.key }
     }
 
     /** The highest priority, then the series queued first, then reading order. */

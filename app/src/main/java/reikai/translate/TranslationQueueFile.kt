@@ -5,8 +5,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import logcat.LogPriority
 import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.lang.withIOContext
@@ -24,11 +26,20 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun load(): List<TranslationTask> = withIOContext {
-        try {
-            if (file.exists()) json.decodeFromString(serializer, file.readText()) else emptyList()
+        val entries = try {
+            if (file.exists()) json.parseToJsonElement(file.readText()).jsonArray else return@withIOContext emptyList()
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "The saved translation queue could not be read" }
-            emptyList()
+            return@withIOContext emptyList()
+        }
+        // Entry by entry, so one this version cannot read (a type a later one added) costs only itself
+        entries.mapNotNull { entry ->
+            try {
+                json.decodeFromJsonElement(TranslationTask.serializer(), entry)
+            } catch (e: SerializationException) {
+                logcat(LogPriority.WARN, e) { "A saved translation queue entry could not be read" }
+                null
+            }
         }
     }
 

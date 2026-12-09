@@ -25,10 +25,11 @@ class QueueChapterSpecs(
         if (task.series is EntryId.Manga) manga.charges() else service.paid
 
     override suspend fun planFor(task: TranslationTask): QueuePlan {
+        // Held rather than dropped while translation is off, either type, so switching it back on resumes the queue
+        if (!service.isOn) return QueuePlan.Wait
         if (task.series is EntryId.Manga) return manga.planFor(task)
-        // Held rather than dropped while translation is off, or while the engine charges for a chapter nobody asked
-        // for, so switching back resumes the queue
-        if (!service.isOn || (!task.asked && service.paid)) return QueuePlan.Wait
+        // Held too while the engine charges for a chapter nobody asked for
+        if (!task.asked && service.paid) return QueuePlan.Wait
         val chapter = chapters.getById(task.chapterId) ?: return QueuePlan.Done
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Translate { caller -> service.run(planned, caller) }
