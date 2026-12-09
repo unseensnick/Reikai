@@ -79,7 +79,14 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
     /** [page]'s regions; on a raw page it builds several page-sized masks, so it runs off the main thread. */
     suspend fun read(page: PageImage, mode: PageMode, targetLanguage: String): List<PageRegion> {
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
-        val answer = AiEngine.answerObject(engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent)))
+        val ask =
+            suspend { AiEngine.answerObject(engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent))) }
+        // A model sampling its answer can garble one; asked again, it usually answers whole
+        val answer = try {
+            ask()
+        } catch (_: IllegalArgumentException) {
+            ask()
+        }
         val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
         val found = if (mode == PageMode.RAW) withMissed(page, regions, targetLanguage) else regions
         val boxed = found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }

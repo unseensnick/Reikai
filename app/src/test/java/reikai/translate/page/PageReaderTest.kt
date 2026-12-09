@@ -111,6 +111,18 @@ class PageReaderTest {
     }
 
     @Test
+    fun `a page read answered garbled is asked for once more`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, "500, 200]: "x", "translation": "Hola"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
+    }
+
+    @Test
     fun `a close-up request that fails fails the page rather than dropping every region's box`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
