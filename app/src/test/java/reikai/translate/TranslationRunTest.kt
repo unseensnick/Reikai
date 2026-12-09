@@ -1,0 +1,243 @@
+package reikai.translate
+
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode
+
+/** A chapter as one run of parts, over a fake subject whose parts each send two units to a fake engine. */
+class TranslationRunTest {
+
+    private class Engine : TranslationEngine {
+        override val id = 9L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isRateLimited = false
+        override val isOffline = true
+        override val tags = TagHandling.AS_WRITTEN
+        override val cacheKey = "engine"
+        val requests = mutableListOf<List<String>>()
+        var blanks = emptySet<String>()
+        var failing = emptySet<String>()
+
+        // A request holding a text [gated] picks waits for this
+        var gate: CompletableDeferred<Unit>? = null
+        var gated: (String) -> Boolean = { true }
+        var onRequest: () -> Unit = {}
+
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            requests += request.texts
+            onRequest()
+            if (request.texts.any(gated)) gate?.await()
+            if (request.texts.any { it in failing }) return TranslationResult.Error("down")
+            return TranslationResult.Success(request.texts.map { if (it in blanks) "" else "EN $it" })
+        }
+    }
+
+    private class Cache : TranslationCacheRepository {
+        val rows = mutableMapOf<String, String>()
+        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun clear() = rows.clear()
+    }
+
+    private class Folder : TranslationFiles {
+        val finished = mutableMapOf<Long, String?>()
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+            finished[chapter.chapterId] = name
+        }
+    }
+
+    private inner class Subject(
+        ids: List<String>,
+        chapter: TranslatedChapter = this.chapter,
+        override val partCount: Int = ids.size,
+        override val batch: Int = 1,
+        chunkSize: Int = ChapterJobSpec.DEFAULT_CHUNK,
+        inReadingLanguage: Boolean = false,
+        namesApart: Boolean = false,
+        private val keptIds: Set<String> = emptySet(),
+        private val failures: Map<String, ErrorCode> = emptyMap(),
+    ) : TranslationSubject<String, String> {
+        val reads = mutableListOf<List<String>>()
+        override val plan = RunPlan(
+            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize),
+            inReadingLanguage,
+            namesApart,
+            key = "plan${chapter.chapterId}",
+        )
+        override val parts = ids.asFlow()
+        override fun partId(part: String) = part
+        override suspend fun kept(part: String) = part in keptIds
+        override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
+            gate.check()
+            reads += parts
+            return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
+        }
+        override fun units(read: String) = listOf("$read-1", "$read-2")
+    }
+
+    private val engine = Engine()
+    private val cache = Cache()
+    private val folder = Folder()
+    private val storage = TranslationStorage(cache, folder)
+    private val glossary = FakeGlossaryRepository()
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        enabled().set(true)
+        targetLanguage().set("en")
+    }
+    private val engines = object : EngineSelection {
+        override fun selected() = engine
+        override fun backup() = null
+    }
+    private val always = TranslationCaller(canTranslate = true) { true }
+
+    private fun TestScope.runs(): TranslationRun {
+        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+        val planning = TranslationPlanning(preferences, engines, glossary)
+        val names = ChapterNameTranslation(
+            preferences,
+            planning,
+            SeriesTranslationSettings(FakeEntryTranslationSettings()),
+            translator,
+        )
+        return TranslationRun(this, translator, storage, names)
+    }
+
+    enum class Outcome { WHOLE, PARTIAL, FAILED, UNSEEN }
+
+    @ParameterizedTest(name = "{0}, in reading language {1}: recorded {2}")
+    @CsvSource(
+        "WHOLE, false, true",
+        "WHOLE, true, false",
+        "PARTIAL, false, false",
+        "FAILED, false, false",
+        "UNSEEN, false, false",
+    )
+    fun `a chapter is recorded only once every part it has is whole, outside the reading language`(
+        outcome: Outcome,
+        inReadingLanguage: Boolean,
+        recorded: Boolean,
+    ) = runTest {
+        when (outcome) {
+            Outcome.PARTIAL -> engine.blanks = setOf("b-2")
+            else -> Unit
+        }
+        val subject = Subject(
+            listOf("a", "b"),
+            partCount = if (outcome == Outcome.UNSEEN) 3 else 2,
+            inReadingLanguage = inReadingLanguage,
+            failures = if (outcome == Outcome.FAILED) mapOf("b" to ErrorCode.UNKNOWN) else emptyMap(),
+        )
+
+        val result = runs().run(subject, always)
+
+        (result.finished to (chapter.chapterId in folder.finished)) shouldBe (recorded to recorded)
+    }
+
+    @Test
+    fun `a chapter whose name fails is still recorded, with no name`() = runTest {
+        engine.failing = setOf(chapter.chapterName)
+
+        val _ = runs().run(Subject(listOf("a"), namesApart = true), always)
+
+        folder.finished shouldBe mapOf(chapter.chapterId to null)
+    }
+
+    @Test
+    fun `progress counts the parts done and the units of every part in flight, and nothing once the run ends`() =
+        runTest {
+            val runs = runs()
+            engine.gate = CompletableDeferred()
+            // Each part's first unit lands, its second waits
+            engine.gated = { it.endsWith("-2") }
+            val subject = Subject(listOf("k", "a", "b"), batch = 2, chunkSize = 1, keptIds = setOf("k"))
+            val run = async { runs.run(subject, always) }
+            runCurrent()
+
+            val during = runs.progress(chapter.key).first()
+            engine.gate!!.complete(Unit)
+            run.await()
+
+            (during to runs.progress(chapter.key).first()) shouldBe (RunProgress(1, 3, 2, 4) to null)
+        }
+
+    @Test
+    fun `a part nobody wants any more is stopped before its read, keeping the parts answered before it`() = runTest {
+        var wanted = true
+        engine.onRequest = { wanted = false }
+
+        val result = runs().run(Subject(listOf("a", "b")), TranslationCaller(canTranslate = true) { wanted })
+
+        result.parts shouldBe mapOf(
+            "a" to PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name),
+            "b" to PartResult.Partial(emptyMap(), Reason.STOPPED),
+        )
+    }
+
+    @Test
+    fun `a rate limit ends the rest of its own run, and only its own`() = runTest {
+        val runs = runs()
+        val failing = Subject(listOf("a", "b", "c"), failures = mapOf("a" to ErrorCode.RATE_LIMITED))
+        val other = Subject(listOf("x", "y"), chapter = chapter.copy(chapterId = 11))
+
+        val first = async { runs.run(failing, always) }
+        val second = async { runs.run(other, always) }
+
+        (failing.reads to first.await().parts.values.toSet()) shouldBe
+            (listOf(listOf("a")) to setOf(PartResult.Failed(ErrorCode.RATE_LIMITED)))
+        second.await().finished shouldBe true
+    }
+
+    @Test
+    fun `a second run of a part in flight waits on it rather than reading it again`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        val subject = Subject(listOf("a"))
+
+        val first = async { runs.run(subject, always) }
+        runCurrent()
+        val second = async { runs.run(subject, always) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+
+        (subject.reads to (first.await().parts == second.await().parts)) shouldBe (listOf(listOf("a")) to true)
+    }
+
+    @Test
+    fun `a caller that may not pay reads nothing and is given the kept parts`() = runTest {
+        val subject = Subject(listOf("k", "a"), keptIds = setOf("k"))
+
+        val result = runs().run(subject, TranslationCaller(canTranslate = false) { true })
+
+        (subject.reads to result.parts) shouldBe (
+            emptyList<List<String>>() to mapOf(
+                "k" to PartResult.Whole(emptyMap(), engine.name),
+                "a" to PartResult.Partial(emptyMap(), Reason.NOT_ASKED),
+            )
+            )
+    }
+}

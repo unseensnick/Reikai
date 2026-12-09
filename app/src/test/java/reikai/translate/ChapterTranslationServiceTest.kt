@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
@@ -148,34 +147,38 @@ class ChapterTranslationServiceTest {
         service(translator)
     }
 
-    private fun TestScope.service(translator: ChapterTranslator) = ChapterTranslationService(
-        preferences,
-        engines,
-        translator,
-        storage,
-        mockk {
-            coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
-            coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
-        },
-        mockk<MangaRepository> {
-            coEvery { getMangaByIds(listOf(5L)) } returns
-                listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
-        },
-        mockk { coEvery { langOf("src") } answers { sourceLanguage } },
-        mockk(),
-        settings,
-        SeriesTranslationSettings(settings),
-        glossary,
-        { identifiedAs },
-        TranslationPlanning(preferences, engines, glossary),
-        ChapterNameTranslation(
+    private fun TestScope.service(translator: ChapterTranslator): ChapterTranslationService {
+        val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(preferences, engines, glossary),
             SeriesTranslationSettings(settings),
             translator,
-        ),
-        backgroundScope,
-    )
+        )
+        return ChapterTranslationService(
+            preferences,
+            engines,
+            translator,
+            storage,
+            mockk {
+                coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
+                coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
+            },
+            mockk<MangaRepository> {
+                coEvery { getMangaByIds(listOf(5L)) } returns
+                    listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
+            },
+            mockk { coEvery { langOf("src") } answers { sourceLanguage } },
+            mockk(),
+            settings,
+            SeriesTranslationSettings(settings),
+            glossary,
+            { identifiedAs },
+            TranslationPlanning(preferences, engines, glossary),
+            names,
+            TranslationRun(this, translator, storage, names),
+            backgroundScope,
+        )
+    }
 
     private fun html(text: String) = NovelChapterContent(text, isPlainText = false)
 
@@ -452,7 +455,6 @@ class ChapterTranslationServiceTest {
 
         result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
         result.content.text shouldContain "EN 가"
-        folder.finished shouldBe emptyMap()
     }
 
     @ParameterizedTest(name = "names apart {0}, named \"{1}\"")
@@ -480,22 +482,19 @@ class ChapterTranslationServiceTest {
         val title = translate().title
 
         (engine.requests to engine.learning) shouldBe (names.requests to names.learning)
-        (title to folder.finished) shouldBe ("EN Chapter" to mapOf(chapter.id to "EN Chapter"))
+        title shouldBe "EN Chapter"
     }
 
     class NameRequests(val apart: Boolean, val requests: List<List<String>>, val learning: List<Boolean>) {
         override fun toString() = if (apart) "names apart" else "names with the text"
     }
 
-    @ParameterizedTest(name = "engine fails {0}")
-    @ValueSource(booleans = [false, true])
-    fun `a chapter translated whole is marked finished with its name, one the engine failed is not`(fails: Boolean) =
-        runTest {
-            engine.fail = fails
-            val _ = translate()
+    @Test
+    fun `a novel chapter goes through the run, which marks it finished with its name`() = runTest {
+        val _ = translate()
 
-            folder.finished shouldBe if (fails) emptyMap() else mapOf(chapter.id to "EN Chapter")
-        }
+        folder.finished shouldBe mapOf(chapter.id to "EN Chapter")
+    }
 
     @Test
     fun `a manga's own glossary term moves that manga's settings version`() = runTest {

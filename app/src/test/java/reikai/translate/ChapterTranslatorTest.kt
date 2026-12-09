@@ -189,18 +189,6 @@ class ChapterTranslatorTest {
     }
 
     @Test
-    fun `a running chapter reports the paragraphs done before each chunk, and nothing once it ends`() = runTest {
-        val translator = translator()
-        val seen = mutableListOf<TranslationProgress?>()
-        engine.onRequest = { seen += translator.progress.value[chapter.key] }
-
-        val _ = translator.translate(spec(), always)
-
-        (seen to translator.progress.value) shouldBe
-            (listOf(TranslationProgress(0, 4), TranslationProgress(2, 4)) to emptyMap())
-    }
-
-    @Test
     fun `a chapter the engine fails carries why, for the reader to name`() = runTest {
         engine.fail = true
         engine.failure = TranslationResult.ErrorCode.API_KEY_INVALID

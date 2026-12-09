@@ -67,6 +67,7 @@ class ChapterTranslationService(
     private val chapterLanguage: ChapterLanguage,
     private val planning: TranslationPlanning,
     private val names: ChapterNameTranslation,
+    private val runs: TranslationRun,
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
@@ -223,29 +224,20 @@ class ChapterTranslationService(
         return Translation(NovelChapterContent(html, isPlainText = false), status, rebuilt.originals, title)
     }
 
-    /**
-     * [plan]'s chapter through its job, the reader's and the queue's alike, recorded as translated whole for the
-     * details list once answered whole; a rewrite was already in the reading language, so it is not.
-     */
+    /** [plan]'s chapter through its run, the reader's and the queue's alike, its name among the answers once whole. */
     suspend fun run(plan: Planned.Job, caller: TranslationCaller): ChapterTranslationResult {
-        // Taken before the work, so a Clear translations during it drops the record with the rest
-        val session = storage.session()
-        val result = translator.translate(plan.spec, caller).withName(plan, caller)
-        if (result is ChapterTranslationResult.Translated && !plan.rewrite) {
-            session.finish(plan.spec.chapter, plan.spec.to, shownName(result, plan.spec.chapter.chapterName))
+        val run = runs.run(plan.subject, caller)
+        val name = run.name?.let { mapOf(plan.spec.chapter.chapterName to it) }.orEmpty()
+        return when (val text = run.parts.getValue(NovelSubject.TEXT)) {
+            is PartResult.Whole -> ChapterTranslationResult.Translated(text.answers + name, text.engine)
+            is PartResult.Partial -> ChapterTranslationResult.Original(text.reason, text.answers, text.error)
+            is PartResult.Failed -> ChapterTranslationResult.Original(
+                ChapterTranslationResult.Reason.ENGINE_FAILED,
+                emptyMap(),
+                text.code,
+            )
         }
-        return result
     }
-
-    // With Translate chapter names on, the name of a chapter translated whole, from its own request
-    private suspend fun ChapterTranslationResult.withName(plan: Planned.Job, caller: TranslationCaller) =
-        if (!names.isOn || this !is ChapterTranslationResult.Translated || plan.rewrite) {
-            this
-        } else {
-            val chapter = plan.spec.chapter
-            names.translate(chapter, plan.spec.from, plan.spec.to, caller.canTranslate, caller.wanted)
-                ?.let { copy(translations = translations + (chapter.chapterName to it)) } ?: this
-        }
 
     private fun shownName(result: ChapterTranslationResult, name: String) =
         result.translations[name]?.takeIf { it.isNotBlank() && it != name }
@@ -255,7 +247,11 @@ class ChapterTranslationService(
         /** [inReadingLanguage] for a chapter already in the target language, shown with the novel's names respelled. */
         data class Skip(val status: TranslationStatus, val inReadingLanguage: Boolean = false) : Planned
 
-        class Job(val spec: ChapterJobSpec, val segments: TranslationSegments, val rewrite: Boolean = false) : Planned
+        class Job(val subject: NovelSubject, val segments: TranslationSegments) : Planned {
+            val spec get() = subject.plan.text
+
+            val rewrite get() = subject.plan.inReadingLanguage
+        }
     }
 
     suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
@@ -297,13 +293,14 @@ class ChapterTranslationService(
         // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it
         val heading = TranslationSegments.lineOf(chapter.name)
         val (headings, body) = segments.texts.partition { it == heading }
+        val namesApart = names.isOn && !rewrite
         val spec = planning.spec(
             global = global,
             selected = selected,
             chapter = translatedChapter(novel, chapter),
             // The chapter's name rides along as one more unit, so the reader can show it translated, unless it goes in a
             // request of its own; a rewrite keeps it, as only the chapter's own prompt improves it
-            units = (body + headings + listOfNotNull(chapter.name.takeUnless { names.isOn && !rewrite }))
+            units = (body + headings + listOfNotNull(chapter.name.takeUnless { namesApart }))
                 .filter { it.isNotBlank() }.distinct(),
             from = from,
             to = to,
@@ -311,7 +308,7 @@ class ChapterTranslationService(
             prompt = novelPrompt,
             rewrite = rewrite,
         )
-        return Planned.Job(spec, segments, rewrite)
+        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)), segments)
     }
 
     /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
@@ -361,7 +358,9 @@ class ChapterTranslationService(
     override val bilingualChanges: Flow<Unit> = preferences.bilingual().changes().drop(1).map {}
 
     override fun progress(chapterId: Long): Flow<TranslationProgress?> =
-        translator.progress.map { it[ChapterKey(StoredType.NOVELS, chapterId)] }.distinctUntilChanged()
+        runs.progress(ChapterKey(StoredType.NOVELS, chapterId))
+            .map { run -> run?.takeIf { it.units > 0 }?.let { TranslationProgress(it.unitsDone, it.units) } }
+            .distinctUntilChanged()
 
     companion object {
         const val AUTO = "auto"

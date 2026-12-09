@@ -155,8 +155,8 @@ class ChapterTranslator(
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
-    /** How far each chapter being translated has got, for the reader to show while it waits. */
-    val progress: StateFlow<Map<ChapterKey, TranslationProgress>>
+    /** How far each job has got, by its job key: a chapter's page jobs and its name each have their own. */
+    val progress: StateFlow<Map<String, TranslationProgress>>
         field = MutableStateFlow(emptyMap())
 
     private class Job(val spec: ChapterJobSpec) {
@@ -272,7 +272,7 @@ class ChapterTranslator(
             }
             return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
         } finally {
-            progress.update { it - spec.chapter.key }
+            progress.update { it - spec.jobKey }
             withContext(NonCancellable) {
                 // What a run cut short left in the cache alone goes into the file with this run's answers
                 if (fresh.isNotEmpty()) fresh.getOrPut(stored.session, ::mutableMapOf).putAll(stored.unfiled)
@@ -282,7 +282,7 @@ class ChapterTranslator(
     }
 
     private fun report(spec: ChapterJobSpec, done: Int) =
-        progress.update { it + (spec.chapter.key to TranslationProgress(done, spec.units.size)) }
+        progress.update { it + (spec.jobKey to TranslationProgress(done, spec.units.size)) }
 
     /** What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece. */
     private inner class Stored(private val spec: ChapterJobSpec) {

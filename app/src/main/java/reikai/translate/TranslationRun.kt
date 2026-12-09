@@ -1,0 +1,294 @@
+package reikai.translate
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import mihon.core.metro.AppCoroutineScope
+import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.TranslationResult.ErrorCode
+
+/** What a run is planned under, read once, so nothing re-reads a setting mid-run. */
+data class RunPlan(
+    /** The text job each part's units are sent through, its own units replaced by the part's. */
+    val text: ChapterJobSpec,
+    /** Already in the reading language (a rewrite), so never recorded as translated whole. */
+    val inReadingLanguage: Boolean,
+    /** The chapter's name goes in a request of its own; otherwise it rides along as one of the units. */
+    val namesApart: Boolean,
+    /** Everything that decides the parts' answers, so only runs answering alike share a part. */
+    val key: String,
+)
+
+/** A chapter of one content type as the parts a [TranslationRun] translates: a novel's text, a manga's pages. */
+interface TranslationSubject<P, R> {
+    val plan: RunPlan
+
+    /** In reading order, each as it becomes readable. */
+    val parts: Flow<P>
+
+    /** How many parts the chapter has, so a run knows it saw them all. */
+    val partCount: Int
+
+    /** How many parts one [read] takes, so a model is loaded once for them all. */
+    val batch: Int get() = 1
+
+    fun partId(part: P): String
+
+    /** Whether [part]'s output is already stored, so it needs no call at all. */
+    suspend fun kept(part: P): Boolean
+
+    /** One read per part, in order; a read that costs checks [gate] first. */
+    suspend fun read(parts: List<P>, gate: SpendGate): List<PartRead<R>>
+
+    /** What [read] sends to [RunPlan.text]'s engine. */
+    fun units(read: R): List<String>
+}
+
+sealed interface PartRead<out R> {
+    data class Ok<R>(val read: R) : PartRead<R>
+
+    data class Failed(val code: ErrorCode?) : PartRead<Nothing>
+}
+
+/** One part's answers by unit text, and whether it was answered whole. */
+sealed interface PartResult {
+    val answers: Map<String, String>
+
+    data class Whole(override val answers: Map<String, String>, val engine: String) : PartResult
+
+    data class Partial(
+        override val answers: Map<String, String>,
+        val reason: ChapterTranslationResult.Reason,
+        val error: ErrorCode? = null,
+    ) : PartResult
+
+    data class Failed(val code: ErrorCode?) : PartResult {
+        override val answers: Map<String, String> get() = emptyMap()
+    }
+}
+
+/** [parts] by part id; [name] is the chapter's name translated, for a chapter [finished] only. */
+data class RunResult(val parts: Map<String, PartResult>, val finished: Boolean, val name: String?)
+
+/** A run's parts done of [parts], and the units done of [units] across the parts in flight. */
+data class RunProgress(val partsDone: Int, val parts: Int, val unitsDone: Int, val units: Int)
+
+/** Whether a part's paid work may go on: checked before each call that costs, so it stops once nobody wants it. */
+class SpendGate(val isOpen: () -> Boolean) {
+    fun check() {
+        if (!isOpen()) throw Stopped()
+    }
+}
+
+/**
+ * Translates a chapter of either type as its parts, the one place a chapter is recorded translated whole. A part in
+ * flight is joined, with its callers, by any run answering alike, so two callers never pay for one part; it stops at
+ * its next paid call once none of them wants it. A caller that may not pay starts nothing: it gets the parts kept and
+ * what the text jobs stored. A rate limit or a key the engine refuses ends the rest of its own run.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class TranslationRun(
+    @AppCoroutineScope private val appScope: CoroutineScope,
+    private val translator: ChapterTranslator,
+    private val storage: TranslationStorage,
+    private val names: ChapterNameTranslation,
+) {
+    private val jobs = mutableMapOf<String, PartJob>()
+    private val tallies = MutableStateFlow(emptyMap<ChapterKey, Tally>())
+
+    // The text jobs in flight, by job key, to the chapter whose part sent them
+    private val texts = MutableStateFlow(emptyMap<String, ChapterKey>())
+
+    private class PartJob {
+        val callers = mutableSetOf<TranslationCaller>()
+        val result = CompletableDeferred<PartResult>()
+    }
+
+    // The run that wrote it, so a second run of the chapter ending first leaves the first's
+    private class Tally(val owner: Any, val done: Int, val parts: Int)
+
+    /** How far [chapter]'s run has got, null while none runs. */
+    fun progress(chapter: ChapterKey): Flow<RunProgress?> =
+        combine(tallies, texts, translator.progress) { tallies, texts, units ->
+            tallies[chapter]?.let { tally ->
+                val inFlight = texts.filterValues { it == chapter }.keys.mapNotNull { units[it] }
+                RunProgress(tally.done, tally.parts, inFlight.sumOf { it.done }, inFlight.sumOf { it.total })
+            }
+        }.distinctUntilChanged()
+
+    suspend fun <P, R> run(subject: TranslationSubject<P, R>, caller: TranslationCaller): RunResult {
+        val plan = subject.plan
+        val chapter = plan.text.chapter
+        // Taken before the work, so a Clear translations during it drops the record with the rest
+        val session = storage.session()
+        val owner = Any()
+        tallies.update { it + (chapter.key to Tally(owner, 0, subject.partCount)) }
+        val results = mutableMapOf<String, PartResult>()
+        var seen = 0
+        fun report() = tallies.update { all ->
+            all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
+        }
+        try {
+            coroutineScope {
+                val queue = Channel<P>(Channel.UNLIMITED)
+                launch {
+                    subject.parts.collect { queue.send(it) }
+                    queue.close()
+                }
+                var fatal: ErrorCode? = null
+                for (first in queue) {
+                    val group = mutableListOf<P>()
+                    var next: P? = first
+                    while (next != null) {
+                        seen++
+                        val id = subject.partId(next)
+                        when {
+                            subject.kept(next) -> results[id] = PartResult.Whole(emptyMap(), plan.text.engine.name)
+                            fatal != null -> results[id] = PartResult.Failed(fatal)
+                            else -> group += next
+                        }
+                        next = if (group.size < subject.batch) queue.tryReceive().getOrNull() else null
+                    }
+                    report()
+                    if (group.isNotEmpty()) {
+                        val answered = translate(subject, group, caller)
+                        group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
+                        fatal = answered.firstNotNullOfOrNull(::fatalOf)
+                    }
+                    report()
+                }
+            }
+        } finally {
+            tallies.update { it.withOwn(chapter.key, owner) { null } }
+        }
+        val finished = !plan.inReadingLanguage && seen == subject.partCount &&
+            results.values.all { it is PartResult.Whole }
+        if (!finished) return RunResult(results, finished = false, name = null)
+        val name = nameOf(plan, results.values, caller)
+        session.finish(chapter, plan.text.to, name)
+        return RunResult(results, finished = true, name = name)
+    }
+
+    private fun Map<ChapterKey, Tally>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
+        when (val tally = this[key]?.takeIf { it.owner === owner }) {
+            null -> this
+            else -> change(tally)?.let { this + (key to it) } ?: (this - key)
+        }
+
+    // A label, never a part: a name that fails records the chapter without one
+    private suspend fun nameOf(plan: RunPlan, results: Collection<PartResult>, caller: TranslationCaller): String? {
+        val chapter = plan.text.chapter
+        if (plan.namesApart) {
+            return names.translate(chapter, plan.text.from, plan.text.to, caller.canTranslate, caller.wanted)
+        }
+        val name = chapter.chapterName
+        return results.firstNotNullOfOrNull { it.answers[name] }?.takeIf { it.isNotBlank() && it != name }
+    }
+
+    private suspend fun <P, R> translate(
+        subject: TranslationSubject<P, R>,
+        group: List<P>,
+        caller: TranslationCaller,
+    ): List<PartResult> {
+        if (!caller.canTranslate) return work(subject, group, SpendGate { false }, caller)
+        val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
+        val own = synchronized(jobs) {
+            val fresh = keys.filter { it !in jobs }.associateWith { PartJob() }
+            jobs += fresh
+            if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh)
+            keys.map { jobs.getValue(it).also { job -> job.callers += caller } }
+        }
+        try {
+            return own.map { it.result.await() }
+        } finally {
+            synchronized(jobs) { own.forEach { it.callers -= caller } }
+        }
+    }
+
+    private fun <P, R> start(subject: TranslationSubject<P, R>, parts: List<P>, own: Map<String, PartJob>) {
+        val gate = SpendGate {
+            synchronized(jobs) { own.values.flatMap { it.callers } }.any { it.wanted() }
+        }
+        appScope.launch {
+            try {
+                val results = work(subject, parts, gate, TranslationCaller(canTranslate = true, gate.isOpen))
+                own.values.zip(results).forEach { (job, result) -> job.result.complete(result) }
+            } catch (e: Exception) {
+                // Every caller gets the failure rather than waiting on a part that is gone
+                own.values.forEach { it.result.completeExceptionally(e) }
+                if (e is CancellationException) throw e
+            } finally {
+                synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
+            }
+        }
+    }
+
+    private suspend fun <P, R> work(
+        subject: TranslationSubject<P, R>,
+        parts: List<P>,
+        gate: SpendGate,
+        caller: TranslationCaller,
+    ): List<PartResult> {
+        val reads = try {
+            subject.read(parts, gate)
+        } catch (_: Stopped) {
+            val reason = if (caller.canTranslate) Reason.STOPPED else Reason.NOT_ASKED
+            return parts.map { PartResult.Partial(emptyMap(), reason) }
+        }
+        return coroutineScope {
+            reads.map { read ->
+                async {
+                    when (read) {
+                        is PartRead.Failed -> PartResult.Failed(read.code)
+                        is PartRead.Ok -> text(subject.plan, subject.units(read.read), caller)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun text(plan: RunPlan, units: List<String>, caller: TranslationCaller): PartResult {
+        val spec = plan.text.copy(units = units, backup = plan.text.backup?.copy(units = units))
+        val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
+        texts.update { it + keys.associateWith { spec.chapter.key } }
+        val result = try {
+            translator.translate(spec, caller)
+        } finally {
+            texts.update { it - keys.toSet() }
+        }
+        return when (result) {
+            is ChapterTranslationResult.Translated -> PartResult.Whole(result.translations, result.engine)
+            is ChapterTranslationResult.Original -> PartResult.Partial(result.translations, result.reason, result.error)
+        }
+    }
+
+    private fun fatalOf(result: PartResult): ErrorCode? = when (result) {
+        is PartResult.Failed -> result.code
+        is PartResult.Partial -> result.error
+        is PartResult.Whole -> null
+    }?.takeIf { it in FATAL }
+
+    private companion object {
+        // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit
+        val FATAL = setOf(
+            ErrorCode.RATE_LIMITED,
+            ErrorCode.QUOTA_EXCEEDED,
+            ErrorCode.API_KEY_INVALID,
+            ErrorCode.API_KEY_MISSING,
+        )
+    }
+}
