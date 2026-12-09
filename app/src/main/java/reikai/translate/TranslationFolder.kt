@@ -32,7 +32,7 @@ import tachiyomi.domain.storage.service.StorageManager
  * then the series', by [NovelDownloadProvider]'s names; a manga's under `manga`, by source id), one file per chapter
  * and target language holding its units by cache key, beside one record per language of the chapters translated whole.
  * A write merges into its file and lands whole (`replace`), under a lock per series folder every writer shares. Each
- * series folder's file names are listed once and kept.
+ * series folder's file names are listed once and kept, once a listing is trusted.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -79,8 +79,8 @@ class TranslationFolder(
 
     override suspend fun dropFinished(series: TranslatedSeries) = locked(series) {
         val dir = seriesDir(series, make = false) ?: return@locked
-        namesIn(dir).filter(::isFinishedFile).forEach { name ->
-            if (dir.findFile(name)?.delete() != false) namesIn(dir).remove(name)
+        namesIn(dir)?.filter(::isFinishedFile)?.forEach { name ->
+            if (dir.findFile(name)?.delete() != false) namesIn(dir)?.remove(name)
             synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(name))) }
         }
         finishedChanges.tryEmit(Unit)
@@ -104,7 +104,7 @@ class TranslationFolder(
             dir.replace(context, name) {
                 it.write(json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray())
             }
-            namesIn(dir).add(name)
+            namesIn(dir)?.add(name)
         } catch (e: Exception) {
             // The cache still holds the units; only the durable copy is missing
             logcat(LogPriority.ERROR, e) { "Writing a chapter's translation to the storage folder failed" }
@@ -172,9 +172,9 @@ class TranslationFolder(
         val base = fileBase(chapter)
         val listed = dir.listOrNull(context) ?: return@locked false
         val whole = listed.filter { file -> file.name?.let { isChapterFile(base, it) } == true }
-            .map { file -> file.delete().also { if (it) namesIn(dir).remove(file.name) } }
+            .map { file -> file.delete().also { if (it) namesIn(dir)?.remove(file.name) } }
             .all { it }
-        namesIn(dir).filter(::isFinishedFile).map(::languageOf).forEach { to ->
+        namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { to ->
             val held = finishedIn(dir, to) ?: return@forEach
             if (base in held) writeFinished(dir, to, held - base)
         }
@@ -199,7 +199,8 @@ class TranslationFolder(
     private fun finishedIn(dir: UniFile, to: String): Map<String, String>? {
         synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] }?.let { return it }
         val name = finishedName(to)
-        val file = dir.takeIf { name in namesIn(dir) }?.findFile(name)
+        val listed = namesIn(dir) ?: return null
+        val file = dir.takeIf { name in listed }?.findFile(name)
         val held = if (file == null) {
             emptyMap()
         } else {
@@ -226,7 +227,7 @@ class TranslationFolder(
             dir.replace(context, name) {
                 it.write(json.encodeToString(FinishedFile.serializer(), FinishedFile(held)).toByteArray())
             }
-            namesIn(dir).add(name)
+            namesIn(dir)?.add(name)
             synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] = held }
             finishedChanges.tryEmit(Unit)
         } catch (e: Exception) {
@@ -273,17 +274,23 @@ class TranslationFolder(
         return dir
     }
 
-    private fun namesIn(dir: UniFile): MutableSet<String> = synchronized(names) {
-        names.getOrPut(dir.uri.toString()) {
-            dir.listOrNull(context).orEmpty().mapNotNullTo(mutableSetOf()) { it.name }
-        }
+    // Null while the folder cannot be listed, a provider still loading say, and then nothing is kept: a listing read as
+    // empty would let a write replace a file it never saw
+    private fun namesIn(dir: UniFile): MutableSet<String>? = synchronized(names) {
+        names[dir.uri.toString()]
+            ?: dir.listOrNull(context)?.mapNotNullTo(mutableSetOf()) {
+                it.name
+            }?.also { names[dir.uri.toString()] = it }
     }
 
     /** The file's units, empty when there is none, null when there is one that could not be read. */
     private fun readFile(dir: UniFile, name: String): Map<String, String>? {
-        if (name !in namesIn(dir)) return emptyMap()
-        // Listed once but gone since: there is nothing to keep
-        val file = dir.findFile(name) ?: return emptyMap<String, String>().also { namesIn(dir).remove(name) }
+        if (name !in (namesIn(dir) ?: return null)) return emptyMap()
+        // Listed but not found now, which a failing provider also answers: unreadable, and listed afresh next time
+        val file = dir.findFile(name) ?: run {
+            synchronized(names) { names.remove(dir.uri.toString()) }
+            return null
+        }
         val text = try {
             file.openInputStream().use { it.readBytes().decodeToString() }
         } catch (e: Exception) {
@@ -296,7 +303,7 @@ class TranslationFolder(
             // Read whole but not a translation file: kept aside for a look, so the chapter is stored again
             logcat(LogPriority.WARN, e) { "A chapter's translation file is corrupt and was set aside" }
             val _ = file.renameTo("$name$SET_ASIDE")
-            namesIn(dir).remove(name)
+            namesIn(dir)?.remove(name)
             emptyMap()
         }
     }

@@ -17,7 +17,11 @@ import io.mockk.unmockkStatic
 fun stubUniFileStatics() {
     mockkStatic(TextUtils::class, Uri::class, DocumentsContract::class)
     every { TextUtils.isEmpty(any()) } answers { firstArg<CharSequence?>().isNullOrEmpty() }
-    every { Uri.fromFile(any()) } returns mockk(relaxed = true)
+    // Each file's own address, as a real one is, so a cache keyed by it keeps two folders apart
+    every { Uri.fromFile(any()) } answers {
+        val path = firstArg<java.io.File>().path
+        mockk(relaxed = true) { every { this@mockk.toString() } returns path }
+    }
     every { DocumentsContract.isTreeUri(any()) } returns false
 }
 
