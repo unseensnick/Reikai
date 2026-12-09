@@ -5,15 +5,15 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * The shape operations the page erase took from OpenCV, ported to give OpenCV's answers: its integer chamfer distance
- * map, its elliptical structuring element, holes filled as its outer contours fill them, and its replicated-border
+ * The shape operations the page erase took from OpenCV, ported to give OpenCV's answers: its chamfer distance map, its elliptical structuring element, holes filled as its outer contours fill them, and its replicated-border
  * median blur. Masks are `BooleanArray`s of a raster's size, row by row.
  */
 object ShapeOps {
 
     /**
      * Each set pixel's distance to the nearest unset one, as OpenCV's `distanceTransform` with `DIST_L2` measures it
-     * over a [maskSize] of 3 or 5: chamfer weights in 1/65536 steps.
+     * over a [maskSize] of 3 or 5. The spike's OpenCV answers through IPP, which sums the chamfer weights as floats, not
+     * OpenCV's own 1/65536 fixed point; the two break ties apart, which moves where the erase asks SAM to look.
      */
     fun distance(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
         require(maskSize == 3 || maskSize == 5) { "mask size $maskSize" }
@@ -24,21 +24,15 @@ object ShapeOps {
 
     private fun distanceWhole(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
         val border = maskSize / 2
-        val (a, b, c) = if (maskSize ==
-            3
-        ) {
-            Triple(fix(0.955), fix(1.3693), 0)
-        } else {
-            Triple(fix(1.0), fix(1.4), fix(2.1969))
-        }
+        val (a, b, c) = if (maskSize == 3) Triple(0.955f, 1.3693f, 0f) else Triple(1.0f, 1.4f, 2.1969f)
         val step = width + 2 * border
-        val tmp = IntArray(step * (height + 2 * border)) { FAR }
+        val tmp = FloatArray(step * (height + 2 * border)) { Float.MAX_VALUE }
         fun at(y: Int, x: Int) = (y + border) * step + x + border
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val i = at(y, x)
                 if (!mask[y * width + x]) {
-                    tmp[i] = 0
+                    tmp[i] = 0f
                     continue
                 }
                 var d = minOf(tmp[i - step - 1] + b, tmp[i - step] + a, tmp[i - step + 1] + b, tmp[i - 1] + a)
@@ -62,7 +56,7 @@ object ShapeOps {
                     }
                     tmp[i] = d
                 }
-                out[y * width + x] = d * SCALE
+                out[y * width + x] = d
             }
         }
         return out
@@ -216,10 +210,5 @@ object ShapeOps {
 
     private fun complement(mask: BooleanArray) = BooleanArray(mask.size) { !mask[it] }
 
-    private fun fix(metric: Double) = (metric * (1 shl SHIFT)).roundToInt()
-
-    private const val SHIFT = 16
-    private const val SCALE = 1f / (1 shl SHIFT)
-    private const val FAR = Int.MAX_VALUE shr 2
     private const val BINS = 256
 }

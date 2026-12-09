@@ -1,7 +1,6 @@
 package reikai.translate.page.image
 
 import io.kotest.matchers.doubles.plusOrMinus
-import io.kotest.matchers.floats.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -37,11 +36,13 @@ class ShapeOpsTest {
         }.map { "${it.index % width},${it.index / width}" }
 
     @ParameterizedTest(name = "mask size {0}")
-    @CsvSource("3, dist3", "5, dist5")
-    fun `the distance map matches OpenCV's chamfer distances`(size: Int, key: String) {
+    @CsvSource("3, dist3, 1e-6", "5, dist5, 0")
+    fun `the distance map matches OpenCV's chamfer distances`(size: Int, key: String, slack: Float) {
         val distance = ShapeOps.distance(mask, width, height, size)
 
-        floats(key).withIndex().maxOf { (i, v) -> abs(v - distance[i]) } shouldBeLessThan 1e-3f
+        // A tie the erase breaks by the first maximum turns on the last bit. IPP's closed 3x3 lands a float step away
+        floats(key).withIndex().filter { (i, v) -> abs(v - distance[i]) > slack }
+            .map { (i, v) -> "$i: $v vs ${distance[i]}" }.take(5) shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")

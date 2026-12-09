@@ -40,8 +40,8 @@ m, g = shapes(), page()
 ell = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
 out = {
     "width": W, "height": H, "mask": m.ravel().tolist(), "gray": g.ravel().tolist(),
-    "dist3": np.round(cv2.distanceTransform(m, cv2.DIST_L2, 3), 4).ravel().tolist(),
-    "dist5": np.round(cv2.distanceTransform(m, cv2.DIST_L2, 5), 4).ravel().tolist(),
+    "dist3": cv2.distanceTransform(m, cv2.DIST_L2, 3).ravel().tolist(),
+    "dist5": cv2.distanceTransform(m, cv2.DIST_L2, 5).ravel().tolist(),
     "erode7": cv2.erode(m, np.ones((7, 7), np.uint8)).ravel().tolist(),
     "dilateEllipse7": cv2.dilate(m, ell(7)).ravel().tolist(),
     "closeEllipse15": cv2.morphologyEx(m, cv2.MORPH_CLOSE, ell(15)).ravel().tolist(),
