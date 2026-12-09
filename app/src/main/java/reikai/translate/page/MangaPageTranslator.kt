@@ -89,6 +89,8 @@ class MangaPageTranslator(
             val font: String,
             val decision: String,
             val reader: TranslationEngine? = null,
+            /** What decides the reader's answers beyond the image and the question ([ImageAnswers]). */
+            val readKey: String = "",
             /** Whether [reader] is led by the phone's detector and only transcribes, for the text engine to translate. */
             val led: Boolean = false,
             /** Whether reading the pages may charge, when only a chapter asked for is read ([AskedChapters]). */
@@ -196,6 +198,8 @@ class MangaPageTranslator(
             font,
             decision,
             reader,
+            // Not the font or the pipeline: a page drawn again asks nothing again
+            listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             engines.mangaPagesCharge(),
             mode,
@@ -260,7 +264,9 @@ class MangaPageTranslator(
         if (pending.isEmpty()) return@withIOContext null
         var firstError: ErrorCode? = null
         val statuses = mutableMapOf<Int, TranslationStatus>()
-        val reader = (run.reader as? ReadsImages)?.let { GatedImages(it, caller.wanted) }
+        val reader = (run.reader as? ReadsImages)?.let {
+            GatedImages(it, caller.wanted, ImageAnswers(storage.session(), run.readKey))
+        }
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
             run.led -> { -> LedPageReader.open(models::fileOf, reader, run.checks) }

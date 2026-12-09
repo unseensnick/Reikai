@@ -2,9 +2,12 @@ package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.Stopped
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.ReadsImages
 
@@ -20,7 +23,13 @@ class GatedImagesTest {
     @Test
     fun `an ask after the caller stopped wanting the chapter reaches no engine`() = runTest {
         var wanted = true
-        val gated = GatedImages(engine) { wanted }
+        val nothingStored = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
+            override suspend fun put(entries: Map<String, String>) = Unit
+            override suspend fun clear() = Unit
+        }
+        val answers = ImageAnswers(TranslationStorage(nothingStored, mockk(relaxed = true)).session(), "reader")
+        val gated = GatedImages(engine, { wanted }, answers)
         val _ = gated.askAboutImage(ByteArray(0), "whole page")
         wanted = false
 

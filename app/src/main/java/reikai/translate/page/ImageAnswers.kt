@@ -1,0 +1,20 @@
+package reikai.translate.page
+
+import eu.kanade.tachiyomi.util.lang.Hash
+import reikai.translate.TranslationStorage
+
+/**
+ * The engine's answers to questions about page images, kept in the translation cache as each comes, so a run cut short
+ * by a failure or a pause pays only for what it never got an answer to. [readKey] names what decides an answer beyond
+ * the image and the question: the reader's engine and model, and the chapter's epoch, so Translate again asks afresh.
+ */
+internal class ImageAnswers(private val session: TranslationStorage.Session, private val readKey: String) {
+    private val asked = mutableSetOf<String>()
+
+    suspend fun of(jpeg: ByteArray, prompt: String, ask: suspend () -> String): String {
+        val key = Hash.sha256(listOf(readKey, Hash.sha256(jpeg), prompt).joinToString("\u0000"))
+        // A question asked twice in one run is one whose answer could not be used, so the second time it goes out
+        if (asked.add(key)) session.get(listOf(key))[key]?.let { return it }
+        return ask().also { session.put(mapOf(key to it)) }
+    }
+}
