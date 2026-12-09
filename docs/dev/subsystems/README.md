@@ -52,6 +52,7 @@ A doc is titled with the subsystem's name and has these second-level sections, i
 | Tracking | [tracking.md](tracking.md) |
 | Recommendations | [recommendations.md](recommendations.md) |
 | Translation (chapters, titles, engines, glossary) | [translation.md](translation.md) |
+| Manga page translation (reading, erasing, filling and lettering a page) | [manga-page-translation.md](manga-page-translation.md) |
 | Adult sources | [adult-sources.md](adult-sources.md) |
 | Cloudflare | [cloudflare.md](cloudflare.md) |
 | Docs and website | [docs-and-website.md](docs-and-website.md) |

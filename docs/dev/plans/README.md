@@ -6,5 +6,4 @@ The template and the rule for what earns a plan live in [.claude/rules/roadmap-p
 
 ## Open plans
 
-- [translation-rework.md](translation-rework.md): a stable translation foundation, then settings, engines, actions, reader features and manga page translation.
 - [anime-mvp.md](anime-mvp.md): anime as a third, lighter content type, starting with Aniyomi extensions and an outside video player.

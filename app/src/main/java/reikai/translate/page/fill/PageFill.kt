@@ -19,7 +19,7 @@ fun interface Inpainter {
  * Fills what the erase took off a page, cheapest way first, so the slow model sees the fewest pixels: bubble paper
  * from the bubble's own paper, a hole ringed by plain paper from that paper, the thin strip along an outline by
  * classic inpainting, and only what is left by the [inpainter], on patches fitted to their holes. The rules and their
- * reasons: `docs/dev/plans/translation-rework.md`.
+ * reasons: `docs/dev/subsystems/manga-page-translation.md`.
  */
 class PageFill(private val inpainter: Inpainter) {
 

@@ -23,7 +23,7 @@ data class LetterLine(val text: String, val mid: Double, val top: Double, val si
  * Lays each region's English out where its original was. In a bubble every line takes the bubble's width at its own
  * height; a caption on art takes its original's box, widened when the original ran down a column. Sizes are tried
  * from large to small until the words fit, then capped near the page's typical bubble so bubbles look alike, and
- * lines of the same role share one size. The rules and their reasons: `docs/dev/plans/translation-rework.md`.
+ * lines of the same role share one size. The rules and their reasons: `docs/dev/subsystems/manga-page-translation.md`.
  */
 class Lettering(private val measure: Measure) {
 
