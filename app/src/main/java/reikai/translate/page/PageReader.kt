@@ -94,7 +94,11 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             val joined = readJoined(page, lines, regions, targetLanguage)
             // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
             val missed = readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
-            MissedText.withoutStrays(missed, lines, page.width, page.height)
+            val margin = 2 * TextBlocks.glyphOf(lines)
+            // A region still without English is read once more alone; what is left unanswered after is the caller's
+            MissedText.withoutStrays(missed, lines, page.width, page.height).map {
+                if (MissedText.unanswered(it)) reread(page, it, margin, targetLanguage) else it
+            }
         } else {
             regions
         }
@@ -154,32 +158,36 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         regions: List<PageRegion>,
         target: String,
     ): List<PageRegion> {
+        val margin = 2 * TextBlocks.glyphOf(lines)
+        return LineRegions.joined(lines, regions, page.width, page.height).map { region ->
+            if (region in regions) region else reread(page, region, margin, target)
+        }
+    }
+
+    /** [region] read again alone in a crop [margin] wider, or as it was when the answer cannot be used. */
+    private suspend fun reread(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion {
         val w = page.width
         val h = page.height
-        val margin = 2 * TextBlocks.glyphOf(lines)
-        return LineRegions.joined(lines, regions, w, h).map { region ->
-            if (region in regions) return@map region
-            val box = region.box.inPixels(w, h)
-            val crop = page.part(
-                max(0, box.left - margin),
-                max(0, box.top - margin),
-                min(w, box.right + margin),
-                min(h, box.bottom + margin),
-                CROP_SIDE,
-                outlines = listOf(box),
-            )
-            val answer = try {
-                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, missedPrompt(false, target)))
-            } catch (_: IllegalArgumentException) {
-                return@map region
-            }
-            val text = answer.text("text")
-            val translation = answer.text("translation")
-            if (MissedText.hasOriginal(text) && translation.isNotBlank()) {
-                region.copy(original = text, lettering = translation)
-            } else {
-                region
-            }
+        val box = region.box.inPixels(w, h)
+        val crop = page.part(
+            max(0, box.left - margin),
+            max(0, box.top - margin),
+            min(w, box.right + margin),
+            min(h, box.bottom + margin),
+            CROP_SIDE,
+            outlines = listOf(box),
+        )
+        val answer = try {
+            AiEngine.answerObject(engine.askAboutImage(crop.jpeg, missedPrompt(false, target)))
+        } catch (_: IllegalArgumentException) {
+            return region
+        }
+        val text = answer.text("text")
+        val translation = answer.text("translation")
+        return if (MissedText.hasOriginal(text) && translation.isNotBlank()) {
+            region.copy(original = text, lettering = translation)
+        } else {
+            region
         }
     }
 

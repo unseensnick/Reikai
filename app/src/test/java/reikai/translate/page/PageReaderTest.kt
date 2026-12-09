@@ -111,6 +111,22 @@ class PageReaderTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = ["answered blank | ''", "copied back | お前"])
+    fun `a raw page's region the whole read left unanswered is read once more alone`(
+        case: String,
+        translation: String,
+    ) = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "translation": "$translation"}]}""",
+            """{"text": "お前", "translation": "You"}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        read(engine, PageMode.RAW).single().lettering shouldBe "You"
+    }
+
+    @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         value = [

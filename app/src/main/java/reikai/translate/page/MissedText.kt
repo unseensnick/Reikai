@@ -120,6 +120,10 @@ internal object MissedText {
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
 
+    /** Whether [region]'s original went without English: answered blank, or handed back as its own words. */
+    fun unanswered(region: PageRegion) = hasOriginal(region.original) &&
+        (region.lettering.isBlank() || region.lettering.trim() == region.original.trim())
+
     /** Whether most of [text]'s original characters are in [other]: a split that handed a region another's bubble. */
     fun repeats(text: String, other: String): Boolean {
         val mine = ORIGINAL.findAll(text).map { it.value }.toSet()

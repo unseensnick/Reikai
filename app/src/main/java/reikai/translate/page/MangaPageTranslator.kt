@@ -276,10 +276,16 @@ class MangaPageTranslator(
                 page = { decode(pending[it].second) },
                 translate = { at, regions ->
                     if (reader != null && !run.led) {
-                        // Translated as it was read
-                        statuses[at] = TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
+                        // Translated as it was read, unless a region was left without English even once more alone,
+                        // which no rewrite makes whole
+                        val whole = regions.none(MissedText::unanswered)
+                        statuses[at] = if (whole) {
+                            TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
+                        } else {
+                            TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE)
+                        }
                         val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
-                        val rewrite = run.rewrite ?: return@run read
+                        val rewrite = run.rewrite?.takeIf { whole } ?: return@run read
                         val page = pageText.rewrite(
                             run.chapter,
                             read,
@@ -305,11 +311,11 @@ class MangaPageTranslator(
                 done = { at, bitmap ->
                     val (index, image) = pending[at]
                     val bytes = bitmap?.let(::encode) ?: NOTHING
-                    // A page the engine did not answer is not kept, or it would stay untranslated once it could be
+                    // Only a page answered whole is kept: one with a bubble left unanswered would never be asked again
                     val answered = statuses[at] is TranslationStatus.Translated ||
                         statuses[at] is TranslationStatus.Polished ||
                         statuses[at] == TranslationStatus.Off
-                    if (bitmap == null && !answered) {
+                    if (!answered) {
                         firstError = firstError ?: (statuses[at] as? TranslationStatus.Original)?.error
                         return@run
                     }
