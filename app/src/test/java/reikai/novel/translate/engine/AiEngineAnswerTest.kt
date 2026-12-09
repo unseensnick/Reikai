@@ -24,6 +24,16 @@ class AiEngineAnswerTest {
         read.names.map { it.source to it.target } shouldBe listOf("서윤" to "Seoyun")
     }
 
+    @Test
+    fun `an answer written with unquoted keys is still read`() {
+        val answer = """{regions: [{box: [55, 673, 494, 708], text: "減少生命財產的損害", translation: "Reduce the damage"}]}"""
+
+        val read = AiEngine.answerObject(answer)
+
+        read["regions"].toString() shouldBe
+            """[{"box":[55,673,494,708],"text":"減少生命財產的損害","translation":"Reduce the damage"}]"""
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource("length, 2", "stop, 1")
     fun `an answer cut at its cap is asked for once more`(finish: String, asks: Int) = runTest {

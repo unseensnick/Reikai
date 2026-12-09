@@ -5,6 +5,7 @@ package reikai.novel.translate.engine
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -217,6 +218,7 @@ Also add "names" to the object: the proper names the strings contain (characters
             require(start in 0..<end) { "No JSON object in the answer" }
             val whole = text.substring(start, end + 1)
             return runCatching { engineJson.parseToJsonElement(whole).jsonObject }.getOrElse { error ->
+                runCatching { lenientJson.parseToJsonElement(whole).jsonObject }.getOrNull()?.let { return it }
                 val parts = objectsIn(whole).map {
                     runCatching { engineJson.parseToJsonElement(it).jsonObject }.getOrNull()
                 }
@@ -228,6 +230,9 @@ Also add "names" to the object: the proper names the strings contain (characters
                 JsonObject(merged)
             }
         }
+
+        // A model writing JavaScript rather than JSON leaves its keys unquoted
+        private val lenientJson = Json(engineJson) { isLenient = true }
 
         // The top-level {...} spans of text, in order, braces inside strings ignored
         private fun objectsIn(text: String): List<String> {
