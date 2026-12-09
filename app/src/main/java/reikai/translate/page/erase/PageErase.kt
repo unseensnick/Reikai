@@ -333,7 +333,43 @@ class PageErase(
             val outlined = if (rim.isEmpty()) 0.0 else rim.count { darkOut[it.y * width + it.x] } / rim.size.toDouble()
             isBubble = outlined > 0.8 && innerCount > 1.5 * maxOf(1, ownCount)
         }
-        if (isBubble) wiped(r, t, solid, inner, bg, glyph) else captioned(r, t, glyph)
+        if (isBubble) {
+            ownLines(t, solid, bg)
+            wiped(r, t, solid, ShapeOps.erode(solid, width, height, 7), bg, glyph)
+        } else {
+            captioned(r, t, glyph)
+        }
+    }
+
+    // A line of the region's own text on the bubble's paper is the bubble's, with the paper around it, even where SAM's
+    // shape left a notch under it; erased out to its strokes whichever part of a joined bubble it lies nearest, or its
+    // edges go to LaMa as art and come back as a ghost
+    private fun ownLines(t: Box, solid: BooleanArray, bg: Double) {
+        val found = sortedSetOf<Int>()
+        forEachIn(t) { if (core[it]) found += lines.labels[it] }
+        for (i in found) {
+            if (i == 0) continue
+            val pixels = lines.pixelsOf(i)
+            var inBox = 0
+            forEachIn(t) { if (lines.labels[it] == i) inBox++ }
+            if (inBox < 0.8 * pixels.size || pixels.count { solid[it] } > 0.95 * pixels.size) continue
+            val line = lines.maskOf(i)
+            val k = maxOf(5, (minOf(line(i).width, line(i).height) * 0.35).toInt() or 1)
+            val grown = MaskOps.dilate(line, width, height, k)
+            val around = MaskOps.dilate(line, width, height, k + 12)
+            val ring = BooleanArray(size) { around[it] && !grown[it] && !area[it] }
+            val ringCount = ring.count { it }
+            if (ringCount == 0 ||
+                (0 until size).count { ring[it] && abs(gray[it] - bg) < 30 } <= 0.85 * ringCount
+            ) {
+                continue
+            }
+            val near = MaskOps.dilate(line, width, height, k + 6)
+            for (p in 0 until size) {
+                if (grown[p] || ring[p]) solid[p] = true
+                if (grown[p] || (near[p] && abs(gray[p] - bg) > 12)) erase[p] = true
+            }
+        }
     }
 
     // The paper inside SAM's shape that the point reaches without crossing a wall, holes filled

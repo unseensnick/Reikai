@@ -56,6 +56,35 @@ class PageEraseTest {
         outlineTaken shouldBe 0
     }
 
+    @ParameterizedTest(name = "under the last line: {0}")
+    @CsvSource("paper, 0", "art, -1")
+    fun `a bubble's last line SAM's shape left out is erased only on the bubble's paper`(under: String, left: Int) {
+        // A long first line and a short second one in a round bubble; SAM's shape stops above the second line
+        val first = { x: Int, y: Int -> x in 130 until 270 && y in 160 until 180 }
+        val second = { x: Int, y: Int -> x in 150 until 200 && y in 200 until 210 }
+        val strokes = { x: Int, y: Int ->
+            (first(x, y) || second(x, y) || second(x - 3, y - 3) || second(x + 3, y + 3)) && (x / 4 + y / 4) % 2 == 0
+        }
+        val core = mask { x, y -> first(x, y) || second(x, y) }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                hypot(x - 200.0, y - 200.0) in 90.0..94.0 || strokes(x, y) -> 20
+                under == "art" && y in 188 until 226 && hypot(x - 200.0, y - 200.0) < 90.0 -> 120
+                else -> 245
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
+            mask { x, y -> hypot(x - 200.0, y - 200.0) < 90.0 && y < 195 }
+        }
+
+        val result = erase.run(listOf(EraseRegion(Box(350, 400, 650, 550), "こんにちは", "Hello")))
+
+        val secondLeft = count { x, y -> strokes(x, y) && y >= 195 && !result.erase[y * width + x] }
+        (if (secondLeft == 0) 0 else -1) shouldBe left
+    }
+
     @Test
     fun `a caption on art goes and the panel border through its margin stays`() {
         // A grey textured panel with a caption at its centre and a border line running across just under it
