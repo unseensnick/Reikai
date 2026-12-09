@@ -88,7 +88,12 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             ask()
         }
         val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
-        val found = if (mode == PageMode.RAW) withMissed(page, regions, targetLanguage) else regions
+        val found = if (mode == PageMode.RAW) {
+            val lines = textLines.of(page)
+            withMissed(page, LineRegions.joined(lines, regions, page.width, page.height), lines, targetLanguage)
+        } else {
+            regions
+        }
         val boxed = found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
         return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else boxed
     }
@@ -138,10 +143,15 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
      * [regions] with the text the whole read left out, each missed block read in a crop beside its nearest region,
      * both boxed, so a sentence run across two bubbles is split between them.
      */
-    private suspend fun withMissed(page: PageImage, regions: List<PageRegion>, target: String): List<PageRegion> {
+    private suspend fun withMissed(
+        page: PageImage,
+        regions: List<PageRegion>,
+        lines: List<Box>,
+        target: String,
+    ): List<PageRegion> {
         val w = page.width
         val h = page.height
-        val found = MissedText.find(textLines.of(page), regions, w, h)
+        val found = MissedText.find(lines, regions, w, h)
         val read = regions.toMutableList()
         val split = mutableSetOf<Int>()
         val added = mutableListOf<PageRegion>()

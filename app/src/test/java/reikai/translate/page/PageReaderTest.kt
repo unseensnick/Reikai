@@ -111,6 +111,20 @@ class PageReaderTest {
     }
 
     @Test
+    fun `a raw page's caption read a line at a time is read as one region`() = runTest {
+        // Two lines 15 px high at 300 and 330 px; the model boxes each, a line high, at 270..300 and 300..330
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [100, 180, 500, 200], "text": "一", "translation": "One"},""" +
+                """ {"box": [100, 200, 500, 220], "text": "二", "translation": "two"}]}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+        val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
+
+        read(engine, PageMode.RAW, lines).single().lettering shouldBe "One two"
+    }
+
+    @Test
     fun `a page read answered garbled is asked for once more`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
