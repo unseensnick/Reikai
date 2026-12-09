@@ -26,6 +26,7 @@ import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslationService
 import reikai.translate.GlossarySwap
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.Stopped
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationCaller
@@ -259,7 +260,7 @@ class MangaPageTranslator(
         if (pending.isEmpty()) return@withIOContext null
         var firstError: ErrorCode? = null
         val statuses = mutableMapOf<Int, TranslationStatus>()
-        val reader = run.reader as? ReadsImages
+        val reader = (run.reader as? ReadsImages)?.let { GatedImages(it, caller.wanted) }
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
             run.led -> { -> LedPageReader.open(models::fileOf, reader, run.checks) }
@@ -267,42 +268,61 @@ class MangaPageTranslator(
                 VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
             }
         }
-        PagePipeline(models::fileOf, painter(run.font), open, raw = run.mode == PageMode.RAW).run(
-            count = pending.size,
-            page = { decode(pending[it].second) },
-            translate = { at, regions ->
-                if (reader != null && !run.led) {
-                    // Translated as it was read
-                    statuses[at] = TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
-                    val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
-                    val rewrite = run.rewrite ?: return@run read
-                    val page = pageText.rewrite(run.chapter, read, run.to, rewrite, caller.canTranslate, caller.wanted)
-                    statuses[at] = page.status
-                    page.regions
-                } else {
-                    val page = pageText.translate(run.chapter, regions, run.from, caller.canTranslate, caller.wanted)
-                    statuses[at] = page.status
-                    page.regions
-                }
-            },
-            done = { at, bitmap ->
-                val (index, image) = pending[at]
-                val bytes = bitmap?.let(::encode) ?: NOTHING
-                // A page the engine did not answer is not kept, or it would stay untranslated once it could be
-                val answered = statuses[at] is TranslationStatus.Translated ||
-                    statuses[at] is TranslationStatus.Polished ||
-                    statuses[at] == TranslationStatus.Off
-                if (bitmap == null && !answered) {
-                    firstError = firstError ?: (statuses[at] as? TranslationStatus.Original)?.error
-                    return@run
-                }
-                // A rewrite that did not land leaves the English as read, which kept would never be improved
-                val improved = statuses[at] is TranslationStatus.Polished || statuses[at] == TranslationStatus.Off
-                if (run.rewrite != null && !improved) return@run
-                folder.writePage(run.chapter, run.to, index, keyOf(run, image), bytes)
-                done(index, bytes)
-            },
-        )
+        // Stopped once nobody wants the chapter: what was kept stays, the rest is tried again when asked
+        try {
+            PagePipeline(models::fileOf, painter(run.font), open, raw = run.mode == PageMode.RAW).run(
+                wanted = caller.wanted,
+                count = pending.size,
+                page = { decode(pending[it].second) },
+                translate = { at, regions ->
+                    if (reader != null && !run.led) {
+                        // Translated as it was read
+                        statuses[at] = TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
+                        val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
+                        val rewrite = run.rewrite ?: return@run read
+                        val page = pageText.rewrite(
+                            run.chapter,
+                            read,
+                            run.to,
+                            rewrite,
+                            caller.canTranslate,
+                            caller.wanted,
+                        )
+                        statuses[at] = page.status
+                        page.regions
+                    } else {
+                        val page = pageText.translate(
+                            run.chapter,
+                            regions,
+                            run.from,
+                            caller.canTranslate,
+                            caller.wanted,
+                        )
+                        statuses[at] = page.status
+                        page.regions
+                    }
+                },
+                done = { at, bitmap ->
+                    val (index, image) = pending[at]
+                    val bytes = bitmap?.let(::encode) ?: NOTHING
+                    // A page the engine did not answer is not kept, or it would stay untranslated once it could be
+                    val answered = statuses[at] is TranslationStatus.Translated ||
+                        statuses[at] is TranslationStatus.Polished ||
+                        statuses[at] == TranslationStatus.Off
+                    if (bitmap == null && !answered) {
+                        firstError = firstError ?: (statuses[at] as? TranslationStatus.Original)?.error
+                        return@run
+                    }
+                    // A rewrite that did not land leaves the English as read, which kept would never be improved
+                    val improved = statuses[at] is TranslationStatus.Polished || statuses[at] == TranslationStatus.Off
+                    if (run.rewrite != null && !improved) return@run
+                    folder.writePage(run.chapter, run.to, index, keyOf(run, image), bytes)
+                    done(index, bytes)
+                },
+            )
+        } catch (_: Stopped) {
+            return@withIOContext null
+        }
         firstError
     }
 

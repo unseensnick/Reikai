@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import reikai.translate.Stopped
 import reikai.translate.page.erase.EraseRegion
 import reikai.translate.page.erase.Erased
 import reikai.translate.page.erase.PageErase
@@ -34,9 +35,11 @@ internal class PagePipeline(
 
     /**
      * Runs pages 0 until [count]: [page] decodes one, [translate] gives its regions their English, and [done] takes
-     * each finished page, null for one left as it was (no text, or none the engine translated).
+     * each finished page, null for one left as it was (no text, or none the engine translated). Throws [Stopped] at
+     * the next model once nobody is [wanted] any more, so a stopped chapter stops costing the phone too.
      */
     suspend fun run(
+        wanted: () -> Boolean,
         count: Int,
         page: suspend (Int) -> Raster,
         translate: suspend (Int, List<PageRegion>) -> List<PageRegion>,
@@ -44,6 +47,7 @@ internal class PagePipeline(
     ) {
         for (from in 0 until count step BATCH) {
             val batch = from until minOf(count, from + BATCH)
+            if (!wanted()) throw Stopped()
             val read = open().use { reader ->
                 batch.map { i -> page(i).let { raster -> Triple(i, raster, reader.read(raster)) } }
             }
@@ -51,7 +55,9 @@ internal class PagePipeline(
             val pending = work.filter { w -> w.regions.any { it.lettering.isNotBlank() } }
             work.filter { it !in pending }.forEach { done(it.index, null) }
             if (pending.isEmpty()) continue
+            if (!wanted()) throw Stopped()
             val erased = erase(pending)
+            if (!wanted()) throw Stopped()
             val filled = fill(pending, erased)
             for (w in pending) {
                 currentCoroutineContext().ensureActive()
