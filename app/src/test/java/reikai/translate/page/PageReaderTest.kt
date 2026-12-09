@@ -153,6 +153,22 @@ class PageReaderTest {
     }
 
     @Test
+    fun `a caption boxed far off its text is read where it is, and the stray box goes`() = runTest {
+        // The model boxes the caption 120 px above its line, over the art; the missed pass finds the line
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [100, 100, 500, 120], "text": "工程單位", "translation": "Units"}]}""",
+            """{"red": {"text": "對於公路，工程單位也", "translation": "Engineers too"},""" +
+                """ "blue": {"text": "", "translation": ""}, "same_bubble": false}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        val regions = read(engine, PageMode.RAW, listOf(Box(80, 300, 360, 315)))
+
+        regions.map { it.lettering } shouldBe listOf("Engineers too")
+    }
+
+    @Test
     fun `a page read answered garbled is asked for once more`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,

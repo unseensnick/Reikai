@@ -104,6 +104,19 @@ internal object MissedText {
         return near
     }
 
+    /**
+     * [regions] without one boxed where the detector found no text whose original a region boxed on text already
+     * holds: a model's box can sit lines off its caption, which this pass then reads where it is, and the stray box
+     * would be erased and lettered over the art.
+     */
+    fun withoutStrays(regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): List<PageRegion> {
+        fun onText(region: PageRegion) = region.box.inPixels(width, height).let { b ->
+            lines.any { it.left < b.right && b.left < it.right && it.top < b.bottom && b.top < it.bottom }
+        }
+        val boxed = regions.filter(::onText)
+        return regions.filter { r -> onText(r) || boxed.none { repeats(r.original, it.original) } }
+    }
+
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
 

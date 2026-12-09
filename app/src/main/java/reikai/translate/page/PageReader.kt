@@ -93,7 +93,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             val lines = textLines.of(page)
             val joined = readJoined(page, lines, regions, targetLanguage)
             // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
-            readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
+            val missed = readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
+            MissedText.withoutStrays(missed, lines, page.width, page.height)
         } else {
             regions
         }
