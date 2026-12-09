@@ -891,7 +891,7 @@ class LibraryEngineTest {
     fun `selected novels can be exported`() {
         engine.toggleSelection(bucket, n1)
 
-        engine.canExportSelection(ContentType.ALL) shouldBe true
+        engine.canExportSelection() shouldBe true
     }
 
     @Test
@@ -899,15 +899,15 @@ class LibraryEngineTest {
         engine.toggleSelection(bucket, m1)
         engine.toggleSelection(bucket, n1)
 
-        engine.canExportSelection(ContentType.ALL) shouldBe false
+        engine.canExportSelection() shouldBe false
     }
 
     @Test
-    fun `local novels alone cannot be exported`() {
+    fun `local novels alone can be exported`() {
         every { novel.containsLocal(setOf(n1)) } returns true
         engine.toggleSelection(bucket, n1)
 
-        engine.canExportSelection(ContentType.ALL) shouldBe false
+        engine.canExportSelection() shouldBe true
     }
 
     private fun providerOf(type: ContentType) = if (type == ContentType.MANGA) manga else novel

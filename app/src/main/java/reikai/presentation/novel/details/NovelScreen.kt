@@ -43,7 +43,6 @@ import reikai.navigation.ReaderReturn
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
 import reikai.novel.export.epubFileName
-import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSettings
 import reikai.novel.translate.Billing
 import reikai.presentation.browse.components.EntryDuplicateDialog
@@ -200,9 +199,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     )
                 },
                 onWordCount = viewModel::showWordCountDialog,
-                // A local novel's books are EPUB files on the device already.
-                onExport = { viewModel.showExportDialog(hasEngine) }
-                    .takeIf { !LocalNovelSource.isLocal(s.novel.source) },
+                onExport = { viewModel.showExportDialog(hasEngine) },
                 translatesDetails = hasEngine,
                 chapterTranslation = DetailsChapterTranslation(
                     translates = hasEngine,

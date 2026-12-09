@@ -524,7 +524,7 @@ fun LibraryTab() {
                     exportIds = activeSelection.filterIsInstance<EntryId.Novel>().map { it.rawId }
                     engine.clearSelection()
                     exportFolder.launchOrToast(context, null)
-                }.takeIf { engine.canExportSelection(libraryContentType) },
+                }.takeIf { engine.canExportSelection() },
                 // RK: the selected series' chapters queued for translation
                 onTranslateClicked = { engine.openTranslateDialog(libraryContentType) }
                     .takeIf { engine.canTranslateSelection(libraryContentType) },

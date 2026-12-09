@@ -750,10 +750,8 @@ class LibraryEngine(
             singleContentType(entries.map { it.contentType }) != null
     }
 
-    /** Whether Export takes the selection: novels only, and not all of them local, whose files are on the device. */
-    fun canExportSelection(contentType: ContentType): Boolean =
-        singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS &&
-            !selectionAllLocal(contentType)
+    /** Whether Export takes the selection: novels only, local ones included, whose export can carry a translation. */
+    fun canExportSelection(): Boolean = singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS
 
     /** Whether Translate takes the selection: an engine set up, and every selected series a type that offers it. */
     fun canTranslateSelection(contentType: ContentType): Boolean =
