@@ -12,7 +12,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import kotlin.math.abs
 
 /** Each operation against OpenCV's own answer on the same image (`scripts/page_image_fixtures.py`). */
 class ShapeOpsTest {
@@ -36,13 +35,24 @@ class ShapeOpsTest {
         }.map { "${it.index % width},${it.index / width}" }
 
     @ParameterizedTest(name = "mask size {0}")
-    @CsvSource("3, dist3, 1e-6", "5, dist5, 0")
-    fun `the distance map matches OpenCV's chamfer distances`(size: Int, key: String, slack: Float) {
+    @CsvSource("3, dist3", "5, dist5")
+    fun `the distance map matches OpenCV's chamfer distances`(size: Int, key: String) {
         val distance = ShapeOps.distance(mask, width, height, size)
 
-        // A tie the erase breaks by the first maximum turns on the last bit. IPP's closed 3x3 lands a float step away
-        floats(key).withIndex().filter { (i, v) -> abs(v - distance[i]) > slack }
+        // Exact: a tie the erase breaks by the first maximum turns on the last bit
+        floats(key).withIndex().filter { (i, v) -> v != distance[i] }
             .map { (i, v) -> "$i: $v vs ${distance[i]}" }.take(5) shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "eight {0}")
+    @CsvSource("true, labels8", "false, labels4")
+    fun `parts are numbered as OpenCV numbers them`(eight: Boolean, key: String) {
+        val speck = ints("speck").map { it != 0 }.toBooleanArray()
+
+        val labels = MaskOps.components(speck, width, height, eight).labels
+
+        ints(key).withIndex().filter { (i, v) -> v != labels[i] }
+            .map { (i, v) -> "${i % width},${i / width}: $v vs ${labels[i]}" }.take(5) shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")

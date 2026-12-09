@@ -3,6 +3,7 @@
 # usage: uv run --with opencv-python-headless==4.10.0.84 --with numpy python -I scripts/page_image_fixtures.py
 import json, os
 import cv2, numpy as np
+cv2.ipp.setUseIPP(False)  # OpenCV's own code, which the app ports: IPP's closed routines differ from it and by CPU
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "src", "test", "resources", "page-image")
 W, H = 96, 80
@@ -37,6 +38,8 @@ def fill_holes(m):
 
 
 m, g = shapes(), page()
+# specks whose first row and column are odd, so a part's number turns on OpenCV's page-aligned 2x2 blocks
+speck = np.zeros((H, W), np.uint8); speck[3:, 5:] = np.random.default_rng(7).random((H - 3, W - 5)) > 0.8
 ell = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
 out = {
     "width": W, "height": H, "mask": m.ravel().tolist(), "gray": g.ravel().tolist(),
@@ -47,6 +50,9 @@ out = {
     "closeEllipse15": cv2.morphologyEx(m, cv2.MORPH_CLOSE, ell(15)).ravel().tolist(),
     "closeEllipse41": cv2.morphologyEx(m, cv2.MORPH_CLOSE, ell(41)).ravel().tolist(),
     "filled": fill_holes(m).ravel().tolist(),
+    "speck": speck.ravel().tolist(),
+    "labels8": cv2.connectedComponents(speck, connectivity=8)[1].ravel().tolist(),
+    "labels4": cv2.connectedComponents(speck, connectivity=4)[1].ravel().tolist(),
     "median5": cv2.medianBlur(g, 5).ravel().tolist(),
     "median31": cv2.medianBlur(g, 31).ravel().tolist(),
     "percentile90": float(np.percentile(g, 90)),

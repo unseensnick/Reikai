@@ -76,7 +76,7 @@ class PageFillParityTest {
     }
 
     private companion object {
-        /** A level apart is allowed: the blur's sums run in another order, and the spike's cubic resize used Intel's IPP. */
+        /** A level apart is allowed: the blur's sums run in another order. */
         const val LEVEL = 1
     }
 

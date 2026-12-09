@@ -90,10 +90,9 @@ object MaskOps {
 
     /** The connected parts of [mask], joined through edges alone or through corners too ([eight]). */
     fun components(mask: BooleanArray, width: Int, height: Int, eight: Boolean): Components {
-        // Numbered in the order of their first pixel, which the box's own row-by-row order keeps
         val local = Local.of(mask, width, height, 0) ?: return Components(IntArray(mask.size), emptyList())
-        val found = componentsWhole(local.crop(mask), local.win.width, local.win.height, eight)
         val win = local.win
+        val found = componentsWhole(local.crop(mask), win.width, win.height, eight, win.left, win.top)
         return Components(
             local.paste(found.labels),
             found.parts.map {
@@ -103,12 +102,22 @@ object MaskOps {
         )
     }
 
-    private fun componentsWhole(mask: BooleanArray, width: Int, height: Int, eight: Boolean): Components {
+    // Numbered as OpenCV numbers them, since a caller that grows a mask part by part depends on the order: 4-connected
+    // parts by their first pixel row by row, 8-connected ones by their first 2x2 block, the blocks aligned to the page
+    // (the window starts at [originX], [originY]) and taken row by row, as its block-based labelling scans
+    private fun componentsWhole(
+        mask: BooleanArray,
+        width: Int,
+        height: Int,
+        eight: Boolean,
+        originX: Int,
+        originY: Int,
+    ): Components {
         val labels = IntArray(mask.size)
         val parts = mutableListOf<Component>()
         val stack = IntArray(mask.size)
-        for (start in mask.indices) {
-            if (!mask[start] || labels[start] != 0) continue
+        fun fill(start: Int) {
+            if (!mask[start] || labels[start] != 0) return
             val label = parts.size + 1
             var size = 0
             var count = 0
@@ -142,6 +151,22 @@ object MaskOps {
                 }
             }
             parts += Component(Box(left, top, right + 1, bottom + 1), count)
+        }
+        if (!eight) {
+            for (start in mask.indices) fill(start)
+        } else {
+            // A block starts on an even page row and column, so the window's first one may hang off its edge
+            var y0 = -(originY and 1)
+            while (y0 < height) {
+                var x0 = -(originX and 1)
+                while (x0 < width) {
+                    for (y in maxOf(0, y0)..minOf(height - 1, y0 + 1)) {
+                        for (x in maxOf(0, x0)..minOf(width - 1, x0 + 1)) fill(y * width + x)
+                    }
+                    x0 += 2
+                }
+                y0 += 2
+            }
         }
         return Components(labels, parts)
     }
