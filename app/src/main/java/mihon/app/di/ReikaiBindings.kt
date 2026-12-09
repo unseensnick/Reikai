@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.chapter.LocalVolumeRepository
@@ -46,6 +47,7 @@ import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
+import reikai.translate.page.model.PageModels
 
 /**
  * The Reikai-owned bindings that cannot be a plain annotation on the class.
@@ -80,6 +82,7 @@ object ReikaiBindings {
         store: TranslationQueueStore,
         preferences: TranslationPreferences,
         translation: NovelChapterTranslation,
+        pageModels: PageModels,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
@@ -92,8 +95,8 @@ object ReikaiBindings {
             scope,
             parallel = { preferences.parallelChapters().get() },
         ) { TranslationJob.start(context) }
-        // A landed language model or a changed setting is when a chapter held for either can go
-        scope.launch { translation.changes.collect { queue.wake() } }
+        // A landed language model, page models included, or a changed setting is when a chapter held for either can go
+        scope.launch { merge(translation.changes, pageModels.landed).collect { queue.wake() } }
         return queue
     }
 

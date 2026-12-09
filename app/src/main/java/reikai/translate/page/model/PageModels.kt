@@ -5,6 +5,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.domain.translate.TranslationPreferences
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.File
@@ -23,6 +26,10 @@ class PageModels(
     private val downloader = ModelDownloader({ network().client }, File(context.noBackupFilesDir, DIR))
 
     fun fileOf(model: PageModel): File = downloader.fileOf(model)
+
+    /** Emits once a fetch leaves its models on the device. */
+    val landed: Flow<Unit>
+        field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** The bytes still to fetch before every page model the chosen reader needs is on the device. */
     fun missingBytes(): Long = missingBytes(preferences.pageReader().get())
@@ -63,6 +70,7 @@ class PageModels(
         val reader = preferences.pageReader().get()
         val checks = preferences.pageCheckReadings().get() && reader != TranslationPreferences.PAGE_READER_PHONE
         return downloader.fetch((needed(reader) + if (checks) CHECK_READINGS else emptySet()).distinct(), progress)
+            .also { whole -> if (whole) landed.tryEmit(Unit) }
     }
 
     // An engine that reads images reads the text itself, so manga-ocr is fetched only for the phone's own reader, or
