@@ -274,6 +274,8 @@ class ChapterTranslator(
         } finally {
             progress.update { it - spec.chapter.key }
             withContext(NonCancellable) {
+                // What a run cut short left in the cache alone goes into the file with this run's answers
+                if (fresh.isNotEmpty()) fresh.getOrPut(stored.session, ::mutableMapOf).putAll(stored.unfiled)
                 if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
         }
@@ -289,18 +291,18 @@ class ChapterTranslator(
         private val found = mutableMapOf<String, String>()
         val session = storage.session()
 
+        /** Units the cache holds that the file did not, or that no read of the file showed. */
+        var unfiled: Map<String, String> = emptyMap()
+            private set
+
         fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
 
         suspend fun load() {
             val byKey = texts.associateBy(::keyOf)
             val cached = session.get(byKey.keys)
-            val fromFile = if (cached.size <
-                byKey.size
-            ) {
-                session.read(spec.chapter, spec.to).filterKeys { it in byKey && it !in cached }
-            } else {
-                emptyMap()
-            }
+            val file = if (cached.size < byKey.size) session.read(spec.chapter, spec.to) else null
+            val fromFile = file?.filterKeys { it in byKey && it !in cached }.orEmpty()
+            unfiled = if (file == null) cached else cached.filterKeys { it !in file }
             if (fromFile.isNotEmpty()) session.put(fromFile)
             // One stored before echoes were caught reads as unanswered, so the line is asked again
             val byText = (cached + fromFile).mapKeys { (key, _) -> byKey.getValue(key) }

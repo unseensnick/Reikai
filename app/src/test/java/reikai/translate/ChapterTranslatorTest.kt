@@ -375,6 +375,18 @@ class ChapterTranslatorTest {
     }
 
     @Test
+    fun `a run after one cut short before its file was written files what the cache kept from it`() = runTest {
+        val translator = translator()
+        val _ = translator.translate(spec(listOf("가", "나")), always)
+        // Killed after the answers reached the cache, before the file did
+        files.stored.clear()
+
+        val _ = translator.translate(spec(listOf("가", "나", "다")), always)
+
+        files.stored.size shouldBe 3
+    }
+
+    @Test
     fun `a job with nothing new writes no file`() = runTest {
         val translator = translator()
         val _ = translator.translate(spec(), always)
