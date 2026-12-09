@@ -77,6 +77,23 @@ class TranslationEnginesTest {
         }
     }.toString()
 
+    @ParameterizedTest(name = "{0} with key ''{1}'' charges: {2}")
+    @CsvSource(
+        "CUSTOM, '', false",
+        "CUSTOM, sk-x, true",
+        "OPENAI, '', true",
+    )
+    fun `an AI server charges when its preset needs a key or one is set`(
+        preset: AiPreset,
+        key: String,
+        charges: Boolean,
+    ) {
+        preferences.aiPreset().set(preset.name)
+        preferences.aiApiKey(preset.name).set(key)
+
+        AiEngine(mockk(relaxed = true), preferences).chargesPerUse shouldBe charges
+    }
+
     @ParameterizedTest(name = "translation on {0}: an engine in use {1}")
     @CsvSource("true, true", "false, false")
     fun `the picked engine is in use only while translation is switched on`(on: Boolean, inUse: Boolean) = runTest {
