@@ -10,7 +10,7 @@ import tachiyomi.i18n.MR
 /**
  * Google Translate's public web endpoint, which needs no key (as IReader's `GoogleTranslateFree` uses it). It is not
  * a documented API, so Google may slow or stop it without notice. It takes one text a request, so a batch goes as
- * its texts joined by line breaks and comes back split by them; a count that differs is retried a text at a time.
+ * its texts joined by line breaks and comes back split by them, and a text with line breaks of its own goes alone.
  * Plain text only: the kernel's tags would come back translated, so the units go through its fallback.
  */
 class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
@@ -25,6 +25,10 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
     override fun settings() = listOf(EngineSetting.Note(MR.strings.pref_translation_google_free_note))
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
+        if (texts.size > 1 && texts.any { SEPARATOR in it }) {
+            val alone = texts.map { send(listOf(it), request) }
+            return Answer(alone.flatMap { it.texts }, alone.firstNotNullOfOrNull { it.detected })
+        }
         val url = URL.toHttpUrl().newBuilder()
             .addQueryParameter("client", "gtx")
             .addQueryParameter("sl", request.from)
@@ -33,7 +37,7 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
             .build()
         // A form body, since a long text would overflow a query string
         val body = FormBody.Builder().add("q", texts.joinToString(SEPARATOR)).build()
-        return answerOf(http.call(this, Request.Builder().url(url).post(body).build()))
+        return answerOf(http.call(this, Request.Builder().url(url).post(body).build()), texts.size)
     }
 
     companion object {
@@ -42,12 +46,13 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
         private const val URL = "https://translate.googleapis.com/translate_a/single"
         private const val SEPARATOR = "\n"
 
-        /** The answer's sentences joined back into the text sent, then split where its texts were joined. */
-        internal fun answerOf(body: String): Answer {
+        /** The answer's sentences joined back into the text sent, then split where its [count] texts were joined. */
+        internal fun answerOf(body: String, count: Int): Answer {
             val answer = engineJson.parseToJsonElement(body).jsonArray
             val sentences = requireNotNull(answer.firstOrNull() as? JsonArray) { "No sentences in the answer" }
             val joined = sentences.joinToString("") { (it as? JsonArray)?.firstOrNull()?.stringOrNull().orEmpty() }
-            return Answer(joined.split(SEPARATOR), detected = answer.getOrNull(2)?.stringOrNull())
+            val texts = if (count == 1) listOf(joined) else joined.split(SEPARATOR)
+            return Answer(texts, detected = answer.getOrNull(2)?.stringOrNull())
         }
     }
 }

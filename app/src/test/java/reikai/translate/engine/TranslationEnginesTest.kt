@@ -142,6 +142,17 @@ class TranslationEnginesTest {
         }
 
     @Test
+    fun `free Google sends a text with line breaks of its own alone and reads it back whole`() = runTest {
+        answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Two.","둘.",null,null,10]],null,"ko",null]"""
+        answers += 200 to """[[["Three.","셋.",null,null,10]],null,"ko",null]"""
+
+        val result = GoogleFreeEngine(http()).translate(request("하나.\n둘.", "셋."))
+
+        result shouldBe TranslationResult.Success(listOf("One.\nTwo.", "Three."), "ko")
+        sent.map { (it.body as FormBody).value(0) } shouldBe listOf("하나.\n둘.", "셋.")
+    }
+
+    @Test
     fun `a custom service is sent its request filled in and read at its answer path`() = runTest {
         preferences.customHttpUrl().set("https://mt.example/api")
         preferences.customHttpHeaders().set("X-Team: novels\nnot a header")
