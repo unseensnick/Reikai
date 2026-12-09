@@ -36,6 +36,8 @@ class EchoedAnswersTest {
             "레온은 낡은 지도를 펼쳤다. | same | ko | ja | true",
             "第二天早上，莱昂把一张旧地图摊在桌上。地图上画着一口井。 | same | zh | ja | true",
             "He bowed to his 선배 and left the garden. | same | en | en | false",
+            "ーー! | same | ja | en | false",
+            "ーー!本当? | same | ja | en | true",
         ],
     )
     fun `an answer counts as an echo only when it is its source left untranslated`(

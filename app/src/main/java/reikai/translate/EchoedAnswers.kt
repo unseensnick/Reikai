@@ -29,10 +29,13 @@ class EchoedAnswers(private val language: ChapterLanguage) {
         return !sameLanguage(identified, to)
     }
 
+    // Letters every script shares, the long vowel mark `ー` among them, say nothing of the language: a line of them
+    // alone is right left as it was
     private fun scriptsOf(text: String): Map<UnicodeScript, Int> = text.codePoints()
         .filter(Character::isLetter)
         .toArray()
         .groupBy(UnicodeScript::of)
+        .filterKeys { it != UnicodeScript.COMMON && it != UnicodeScript.INHERITED }
         .mapValues { it.value.size }
 
     private fun writtenIn(to: String): Set<UnicodeScript> =
