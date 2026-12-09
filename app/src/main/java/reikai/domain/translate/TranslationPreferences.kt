@@ -195,7 +195,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), letteringFont(), pageReader(), pageBubbles(), pageCheckReadings(),
+            promptId(), improveEnglish(), letteringFont(), pageReader(), pageBubbles(), pageCheckReadings(),
         ).forEach { it.delete() }
     }
 

@@ -1,8 +1,10 @@
 package reikai.domain.translate
 
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import reikai.presentation.recents.EmittingPreferenceStore
+import tachiyomi.core.common.preference.Preference
 
 class TranslationPreferencesResetTest {
 
@@ -29,5 +31,37 @@ class TranslationPreferencesResetTest {
         prefs.aiModel("CUSTOM").get() shouldBe "qwen"
         prefs.customHttpTemplate().get() shouldBe "{\"text\": {text}}"
         prefs.prompts().get().map { it.id } shouldBe listOf("mine")
+    }
+
+    @Test
+    fun `reset returns every setting it does not keep on purpose, one added later included`() {
+        val settings = TranslationPreferences::class.java.methods
+            .filter { it.parameterCount == 0 && Preference::class.java.isAssignableFrom(it.returnType) }
+            .filter { it.name !in KEPT }
+            .associate { it.name to it.invoke(prefs) as Preference<Any> }
+        settings.values.forEach { it.set(changed(it.defaultValue())) }
+
+        prefs.resetToDefaults()
+
+        settings.filterValues { it.get() != it.defaultValue() }.keys.shouldBeEmpty()
+    }
+
+    private fun changed(value: Any): Any = when (value) {
+        is Boolean -> !value
+        is String -> value + "x"
+        is Int -> value + 1
+        is Long -> value + 1
+        else -> error("No changed value for ${value::class}")
+    }
+
+    private companion object {
+        // The switch itself, app state, and an engine's setup the user typed in
+        val KEPT = setOf(
+            "enabled", "queuePaused", "characterOffersDismissed", "prompts",
+            "pageAiPreset", "pageClaudeModel", "claudeModel", "aiPreset", "claudeApiKey",
+            "deepLApiKey", "googleApiKey", "libreTranslateUrl", "libreTranslateApiKey",
+            "customHttpUrl", "customHttpApiKey", "customHttpMethod", "customHttpHeaders", "customHttpTemplate",
+            "customHttpPath",
+        )
     }
 }
