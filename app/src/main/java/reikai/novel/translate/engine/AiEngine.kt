@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -139,11 +140,12 @@ class AiEngine(
                     }
                 }
             }
+            samplingOf(endpoint.model, runsLocally, IMAGE_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
         }
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        return textOf(http.call(this, call))
+        return textOf(answerOf { http.call(this, call) })
     }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
@@ -161,9 +163,6 @@ class AiEngine(
     @Serializable
     private class Message(val role: String, val content: String)
 
-    @Serializable
-    private class Body(val model: String, val messages: List<Message>)
-
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val endpoint = endpoint()
         val messages = buildList {
@@ -171,13 +170,15 @@ class AiEngine(
             contextOf(request.context)?.let { add(Message("user", it)) }
             add(Message("user", engineJson.encodeToString(texts)))
         }
+        val body = buildJsonObject {
+            put("model", endpoint.model)
+            put("messages", engineJson.encodeToJsonElement(messages))
+            samplingOf(endpoint.model, runsLocally, TEXT_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
+        }
         val call = endpoint.request("chat/completions")
-            .post(
-                engineJson.encodeToString(Body(endpoint.model, messages))
-                    .toRequestBody("application/json".toMediaType()),
-            )
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        return contractAnswer(textOf(http.call(this, call)), texts)
+        return contractAnswer(textOf(answerOf { http.call(this, call) }), texts)
     }
 
     companion object {
@@ -273,6 +274,38 @@ Also add "names" to the object: the proper names the strings contain (characters
             } else {
                 Locale.forLanguageTag(code).getDisplayName(Locale.ENGLISH)
             }
+
+        // A page's regions run to about a thousand tokens; a text batch can be four times that with its names
+        private const val IMAGE_MAX_TOKENS = 4_096
+        private const val TEXT_MAX_TOKENS = 8_192
+
+        /**
+         * Qwen's own sampling advice: without it a Qwen model can repeat one line of its answer until the cap or the
+         * timeout. top_k and repeat_penalty go only to a server on the user's machine, since a hosted API may refuse
+         * a field the OpenAI API lacks. Other models keep their server's defaults.
+         */
+        fun samplingOf(model: String, local: Boolean, maxTokens: Int): Map<String, Number> =
+            if (!model.contains("qwen", ignoreCase = true)) {
+                emptyMap()
+            } else {
+                buildMap {
+                    put("temperature", 0.7)
+                    put("top_p", 0.8)
+                    put("presence_penalty", 1.5)
+                    put("max_tokens", maxTokens)
+                    if (local) {
+                        put("top_k", 20)
+                        put("repeat_penalty", 1.1)
+                    }
+                }
+            }
+
+        /** Whether a chat answer stopped at its length cap, as one repeating itself does. */
+        fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray
+            ?.firstOrNull()?.jsonObject?.get("finish_reason")?.jsonPrimitive?.content == "length"
+
+        /** [call]'s answer, asked again once if it was cut at the cap: the repeating is chance, so a second one ends. */
+        suspend fun answerOf(call: suspend () -> String): String = call().let { if (cutShort(it)) call() else it }
 
         /** A chat answer's content, given as a string or as text parts (Gemini sends either). */
         private fun textOf(body: String): String {

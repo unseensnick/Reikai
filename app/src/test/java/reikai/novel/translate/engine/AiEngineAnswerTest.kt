@@ -1,7 +1,10 @@
 package reikai.novel.translate.engine
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /** What Reikai reads out of an AI engine's answer. */
 class AiEngineAnswerTest {
@@ -19,5 +22,18 @@ class AiEngineAnswerTest {
 
         read.texts shouldBe listOf("Seoyun opened the door.", "\"Who is it?\"")
         read.names.map { it.source to it.target } shouldBe listOf("서윤" to "Seoyun")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("length, 2", "stop, 1")
+    fun `an answer cut at its cap is asked for once more`(finish: String, asks: Int) = runTest {
+        var asked = 0
+
+        AiEngine.answerOf {
+            asked++
+            """{"choices": [{"message": {"content": "{}"}, "finish_reason": "$finish"}]}"""
+        }
+
+        asked shouldBe asks
     }
 }
