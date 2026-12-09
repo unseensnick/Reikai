@@ -171,4 +171,21 @@ class PageEraseTest {
 
         result.letters shouldBe emptyList()
     }
+
+    @Test
+    fun `a region that rounds to no pixel on a page narrower than the reader's scale is left out`() {
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            if (hypot(x - 200.0, y - 200.0) in 70.0..74.0 || (x in 185 until 215 && y in 180 until 220)) 20 else 245
+        }
+        val core = mask { x, y -> x in 185 until 215 && y in 180 until 220 }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
+            mask { x, y -> hypot(x - 200.0, y - 200.0) < 70.0 }
+        }
+
+        val erased = erase.run(listOf(EraseRegion(Box(500, 450, 501, 550), "こんにちは", "Hello")))
+
+        erased.letters.size shouldBe 0
+    }
 }

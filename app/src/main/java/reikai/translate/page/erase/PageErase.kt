@@ -753,9 +753,9 @@ class PageErase(
     }
 
     private fun filtered(input: List<EraseRegion>): List<EraseRegion> {
-        // A reader's box held to the page; one of no size, or wholly off it, has no text to erase
+        // A reader's box held to the page; one of no size in pixels, or wholly off it, has no text to erase
         val regions = input.map { it.copy(box = onPage(it.box), letterBox = it.letterBox?.let(::onPage)) }
-            .filter { it.box.right > it.box.left && it.box.bottom > it.box.top }
+            .filter { px(it.box).let { p -> p.right > p.left && p.bottom > p.top } }
         // No original script and only its English again: lettering already in the reader's language (a sign, a "!")
         val kept = regions.filter {
             ORIGINAL.containsMatchIn(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
