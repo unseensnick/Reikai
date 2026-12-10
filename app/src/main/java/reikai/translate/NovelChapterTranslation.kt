@@ -43,6 +43,12 @@ sealed interface TranslationStatus {
         /** The engine's model for a language is being fetched; the chapter is translated once it lands. */
         DOWNLOADING,
 
+        /** The manga page models are not on the device and no download is fetching them. */
+        MODELS_MISSING,
+
+        /** The manga page models' download failed. */
+        MODELS_FAILED,
+
         /** The engine cannot translate between these two languages. */
         UNSUPPORTED_LANGUAGE,
 

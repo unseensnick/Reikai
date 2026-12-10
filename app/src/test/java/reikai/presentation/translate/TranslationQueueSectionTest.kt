@@ -1,0 +1,52 @@
+package reikai.presentation.translate
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.ComposeTestHost
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.QueueEntry
+import reikai.translate.QueueState
+import reikai.translate.TranslationQueue
+
+/** Downloads shows a queue holding only failed chapters too, with Retry, rather than hiding it as empty. */
+@RunWith(RobolectricTestRunner::class)
+class TranslationQueueSectionTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `a queue of failures alone shows with Retry, which tries them again`() {
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { failed } returns MutableStateFlow(
+                listOf(
+                    QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0, state = QueueState.Failed.of(null)),
+                ),
+            )
+            every { paused } returns MutableStateFlow(false)
+        }
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
+        compose.setContent {
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+        }
+
+        compose.onNodeWithText("1 chapter could not be translated").assertExists()
+        compose.onNodeWithText("Retry").performClick()
+
+        coVerify { queue.retry(null) }
+    }
+}

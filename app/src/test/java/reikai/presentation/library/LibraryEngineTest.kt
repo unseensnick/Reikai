@@ -33,6 +33,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.category.CATEGORY_HIDDEN_MASK
 import reikai.domain.category.CategoryContentType
@@ -722,6 +723,22 @@ class LibraryEngineTest {
         } finally {
             unmockkStatic(Dispatchers::class)
         }
+    }
+
+    @ParameterizedTest(name = "type offers it {0}, engine set up {1}: Translate {2}")
+    @CsvSource("true, true, true", "false, true, false", "true, false, false")
+    fun `Translate is offered only where the type offers it, as on the details page`(
+        offered: Boolean,
+        hasEngine: Boolean,
+        shown: Boolean,
+    ) {
+        every { manga.translation } returns mockk<LibraryTranslation> {
+            every { isOn } returns offered
+            every { translates } returns hasEngine
+        }
+        engine.toggleSelection(bucket, m1)
+
+        engine.canTranslateSelection(ContentType.MANGA) shouldBe shown
     }
 
     private fun translationCounting(answer: TranslateCounts, billed: Billing? = null) =

@@ -1,6 +1,7 @@
 package reikai.translate.page.model
 
 import android.content.Context
+import androidx.work.WorkInfo
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -8,6 +9,9 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import reikai.domain.translate.TranslationPreferences
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.File
@@ -30,6 +34,15 @@ class PageModels(
     /** Emits once a fetch leaves its models on the device. */
     val landed: Flow<Unit>
         field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Where the models the chosen reader needs stand, read again as a download moves on or the reader changes, so
+     * nothing waits on a download that ended without them.
+     */
+    val state: Flow<PageModelsState>
+        get() = combine(PageModelWorker.runs(context), preferences.pageReader().changes()) { runs, _ -> runs }
+            .map { runs -> pageModelsState(withIOContext { missingBytes() } == 0L, runs) }
+            .distinctUntilChanged()
 
     /** The bytes still to fetch before every page model the chosen reader needs is on the device. */
     fun missingBytes(): Long = missingBytes(preferences.pageReader().get())
@@ -89,4 +102,16 @@ class PageModels(
         val CHECK_READINGS_ONLY = setOf(PageModel.TEXT_RECOGNISER, PageModel.TEXT_RECOGNISER_CHARACTERS)
         val CHECK_READINGS = PHONE_READER_ONLY + CHECK_READINGS_ONLY
     }
+}
+
+/** Where the page models stand: on the device, on their way, never fetched or taken off, or a download failed. */
+enum class PageModelsState { READY, DOWNLOADING, MISSING, FAILED }
+
+/** [runs] are the download's runs by state; one still going outranks a failed one before it. */
+internal fun pageModelsState(ready: Boolean, runs: List<WorkInfo.State>): PageModelsState = when {
+    ready -> PageModelsState.READY
+    runs.any { !it.isFinished } -> PageModelsState.DOWNLOADING
+    WorkInfo.State.FAILED in runs -> PageModelsState.FAILED
+    // A cancelled download is the user's own choice, so it asks again rather than offering a retry
+    else -> PageModelsState.MISSING
 }

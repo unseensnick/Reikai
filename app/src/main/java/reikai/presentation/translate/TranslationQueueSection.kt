@@ -41,10 +41,10 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
- * The background translation queue as the downloads screen shows it: how many chapters wait, whether it runs, and
- * whether translation is switched on, the queue hidden while it is off.
+ * The background translation queue as the downloads screen shows it: how many chapters wait and how many failed,
+ * whether it runs, and whether translation is switched on, the queue hidden while it is off.
  */
-data class TranslationQueueView(val left: Int, val paused: Boolean, val isOn: Boolean)
+data class TranslationQueueView(val left: Int, val paused: Boolean, val isOn: Boolean, val failed: Int = 0)
 
 @Inject
 @ViewModelKey
@@ -56,8 +56,13 @@ class TranslationQueueModel(
 ) : ViewModel() {
 
     val view: StateFlow<TranslationQueueView> =
-        combine(queue.queued, queue.paused, preferences.enabled().changes()) { queued, paused, isOn ->
-            TranslationQueueView(queued.size, paused, isOn)
+        combine(queue.queued, queue.failed, queue.paused, preferences.enabled().changes()) {
+                queued,
+                failed,
+                paused,
+                isOn,
+            ->
+            TranslationQueueView(queued.size, paused, isOn, failed.size)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_MILLIS),
@@ -75,6 +80,10 @@ class TranslationQueueModel(
         appScope.launch { queue.resume() }
     }
 
+    fun retry() {
+        appScope.launch { queue.retry() }
+    }
+
     fun clear() {
         appScope.launch { queue.clear() }
     }
@@ -86,13 +95,13 @@ class TranslationQueueModel(
 
 /**
  * Chapters waiting to be translated after their download, with Pause or Resume and Clear, opening the queue on a tap;
- * drawn only while the queue holds something.
+ * drawn while the queue holds something, failed chapters alone included, which offer Retry.
  */
 @Composable
 fun TranslationQueueSection(modifier: Modifier = Modifier) {
     val model = metroViewModel<TranslationQueueModel>()
     val view by model.view.collectAsStateWithLifecycle()
-    if (view.left == 0 || !view.isOn) return
+    if ((view.left == 0 && view.failed == 0) || !view.isOn) return
     val navigator = LocalNavigator.current
     Row(
         modifier.fillMaxWidth()
@@ -104,12 +113,18 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(MR.strings.translation_queue_running), style = MaterialTheme.typography.titleSmall)
             Text(
-                pluralStringResource(MR.plurals.translation_queue_left, view.left, view.left),
+                if (view.left > 0) {
+                    pluralStringResource(MR.plurals.translation_queue_left, view.left, view.left)
+                } else {
+                    pluralStringResource(MR.plurals.translation_queue_failed, view.failed, view.failed)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (view.paused) {
+        if (view.left == 0) {
+            TextButton(onClick = model::retry) { Text(stringResource(MR.strings.action_retry)) }
+        } else if (view.paused) {
             TextButton(onClick = model::resume) { Text(stringResource(MR.strings.action_resume)) }
         } else {
             TextButton(onClick = model::pause) { Text(stringResource(MR.strings.action_pause)) }

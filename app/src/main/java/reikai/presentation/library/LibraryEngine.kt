@@ -753,13 +753,14 @@ class LibraryEngine(
     /** Whether Export takes the selection: novels only, local ones included, whose export can carry a translation. */
     fun canExportSelection(): Boolean = singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS
 
-    /** Whether Translate takes the selection: an engine set up, and every selected series a type that offers it. */
-    fun canTranslateSelection(contentType: ContentType): Boolean =
-        translationFor(contentType)?.translates == true &&
-            providersFor(contentType).owning(selection.value).all { it.translation != null }
-
-    private fun translationFor(contentType: ContentType): LibraryTranslation? =
-        providersFor(contentType).owning(selection.value).firstNotNullOfOrNull { it.translation }
+    /**
+     * Whether Translate takes the selection: an engine set up, and every selected series a type that offers it, as the
+     * details page asks, so manga waits on Translate manga pages.
+     */
+    fun canTranslateSelection(contentType: ContentType): Boolean {
+        val translations = providersFor(contentType).owning(selection.value).map { it.translation }
+        return translations.isNotEmpty() && translations.all { it != null && it.isOn && it.translates }
+    }
 
     // Counted before it opens, so the dialog says how many chapters a tap would queue, over every type selected
     fun openTranslateDialog(contentType: ContentType) {

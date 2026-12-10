@@ -150,7 +150,6 @@ import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.ChapterTranslationService
-import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslationRun
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
@@ -226,7 +225,6 @@ class ReaderViewModel(
     translationRun: TranslationRun,
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
-    private val seriesTranslationSettings: SeriesTranslationSettings,
     // RK <--
 ) : ViewModel() {
 
@@ -273,9 +271,7 @@ class ReaderViewModel(
         state.map { it.visibleChapter?.chapter }.distinctUntilChangedBy { it?.id },
         chapterTranslation.changes.onStart { emit(Unit) },
     ) { chapter, _ -> chapter }.mapLatest { chapter ->
-        chapter?.let {
-            ImproveEnglish.menu(seriesTranslationSettings.of(EntryId.Manga(it.mangaId)), it.url, it.scanlator)
-        }
+        chapter?.let { chapterTranslation.improveEnglish(EntryId.Manga(it.mangaId), it.url, it.scanlator) }
     }
 
     /** Improve English set from the reader; turning it on is a tap on this chapter, so it is asked for. */

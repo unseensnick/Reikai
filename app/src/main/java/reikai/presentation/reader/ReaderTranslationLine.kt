@@ -23,13 +23,14 @@ import org.jsoup.Jsoup
 import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.translate.TranslationLanguageDialog
 import reikai.presentation.translate.engineErrorText
+import reikai.presentation.translate.languageName
+import reikai.presentation.translate.pageModelsFetch
 import reikai.presentation.translate.readingLanguageName
 import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStatus.Reason
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
-import java.util.Locale
 
 /**
  * The line under the reader's top bar saying how the open chapter is shown: translated, with Show original, or as
@@ -64,7 +65,7 @@ fun ReaderTranslationLine(
         } else {
             stringResource(
                 MR.strings.translation_line_translated,
-                Locale.forLanguageTag(status.from).getDisplayLanguage(Locale.getDefault()).ifBlank { status.from },
+                languageName(status.from),
                 status.engine,
             )
         } to (MR.strings.translation_show_original to onShowOriginal)
@@ -96,6 +97,8 @@ fun ReaderTranslationLine(
                 (MR.strings.action_retry to onRetry)
             Reason.NO_ENGINE -> stringResource(MR.strings.translation_no_engine) to null
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null
+            Reason.MODELS_MISSING -> pageModelsFetch(failed = false)
+            Reason.MODELS_FAILED -> pageModelsFetch(failed = true)
             Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to
                 (MR.strings.translation_change_language to { picking = true })
             Reason.NOT_ASKED, Reason.STOPPED ->

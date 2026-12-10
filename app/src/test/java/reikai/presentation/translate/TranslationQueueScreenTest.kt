@@ -1,10 +1,20 @@
 package reikai.presentation.translate
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import mihon.app.di.AppGraph
+import mihon.core.metro.GraphProvider
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +25,8 @@ import reikai.presentation.ComposeTestHost
 import reikai.translate.ChapterKey
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
+import reikai.translate.page.model.PageModels
+import reikai.translate.page.model.PageModelsState
 
 /** The translation queue lists what waits by series, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)
@@ -112,6 +124,26 @@ class TranslationQueueScreenTest {
         retried shouldBe failed
     }
 
+    @Test
+    fun `a manga chapter held on page models whose download failed offers Retry above the list`() {
+        val models = mockk<PageModels>(relaxed = true)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides QueueGraphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    TranslationQueueContent(TranslationQueueState(models = PageModelsState.FAILED), {
+                    }, {}, {}, {}, {}, {})
+                }
+            }
+        }
+
+        compose.onNodeWithText("Translation models could not be downloaded").assertExists()
+        compose.onNodeWithText("Retry").performClick()
+
+        verify { models.download() }
+    }
+
     private fun show(
         state: TranslationQueueState,
         onRemove: (ChapterKey) -> Unit = {},
@@ -119,4 +151,12 @@ class TranslationQueueScreenTest {
     ) = compose.setContent {
         ComposeTestHost { TranslationQueueContent(state, onRemove, onRetry, {}, {}, {}, {}) }
     }
+}
+
+private class QueueGraphed(base: Context, models: PageModels) :
+    ContextWrapper(base),
+    GraphProvider<AppGraph> {
+    override val graph: AppGraph = mockk(relaxed = true) { every { pageModels } returns models }
+
+    override fun getApplicationContext(): Context = this
 }

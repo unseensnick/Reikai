@@ -2345,6 +2345,7 @@
     <string name="pref_translation_models_wifi_only">Download models on Wi-Fi only</string>
     <string name="page_models_downloading">Downloading translation models</string>
     <string name="page_models_failed">Translation models could not be downloaded</string>
+    <string name="page_models_missing">Translation models aren't on this phone</string>
     <string name="page_models_failed_summary">Turn Translate manga pages on again to retry</string>
     <string name="pref_page_models">Page models</string>
     <string name="pref_category_manga_pages">Manga pages</string>

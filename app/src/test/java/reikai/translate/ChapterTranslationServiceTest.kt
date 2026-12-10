@@ -7,6 +7,9 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -38,6 +41,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.util.mockIoDispatcher
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Instant
@@ -420,6 +424,24 @@ class ChapterTranslationServiceTest {
 
             service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
         }
+
+    @ParameterizedTest(name = "engine reads a prompt {0}: menu {1}")
+    @CsvSource("true, true", "false, false")
+    fun `Improve English is offered only where the engine reads a prompt, manga as novels`(
+        prompted: Boolean,
+        offered: Boolean,
+    ) = runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            engine.takesPrompt = prompted
+
+            val menu = service().improveEnglish(EntryId.Manga(5), "/c", group = null)
+
+            (menu != null) shouldBe offered
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
+    }
 
     @Test
     fun `an engine that reads no prompt is sent none`() = runTest {

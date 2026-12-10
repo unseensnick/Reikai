@@ -1,6 +1,7 @@
 package reikai.translate.page.model
 
 import android.content.Context
+import androidx.work.WorkInfo
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -36,6 +37,25 @@ class PageModelsTest {
     )
     fun `the bytes to fetch are the models the reader needs`(reader: String, leftOut: Long) {
         PageModel.entries.sumOf { it.bytes } - models().missingBytes(reader) shouldBe leftOut
+    }
+
+    @ParameterizedTest(name = "ready {0}, runs [{1}]: {2}")
+    @CsvSource(
+        "true, FAILED, READY",
+        "false, RUNNING, DOWNLOADING",
+        "false, FAILED;ENQUEUED, DOWNLOADING",
+        "false, FAILED, FAILED",
+        "false, CANCELLED, MISSING",
+        "false, , MISSING",
+    )
+    fun `what waits on the models sees a download coming, failed, or none`(
+        ready: Boolean,
+        runs: String?,
+        state: PageModelsState,
+    ) {
+        val states = runs.orEmpty().split(';').filter { it.isNotEmpty() }.map(WorkInfo.State::valueOf)
+
+        pageModelsState(ready, states) shouldBe state
     }
 
     @Test

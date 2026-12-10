@@ -52,9 +52,12 @@ import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.translate.ChapterKey
+import reikai.translate.HoldReason
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
+import reikai.translate.page.model.PageModels
+import reikai.translate.page.model.PageModelsState
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
@@ -81,6 +84,8 @@ data class TranslationQueueState(
     val series: List<WaitingSeries> = emptyList(),
     val paused: Boolean = false,
     val hasFailed: Boolean = false,
+    /** Where the page models stand while a manga chapter waits on them and no download is fetching them. */
+    val models: PageModelsState? = null,
 )
 
 @Inject
@@ -92,14 +97,24 @@ class TranslationQueueScreenModel(
     private val chapters: NovelChapterRepository,
     private val mangas: MangaRepository,
     private val mangaChapters: ChapterRepository,
+    pageModels: PageModels,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TranslationQueueState> =
-        combine(queue.queued, queue.running, queue.paused, queue.failed) { queued, running, paused, failed ->
+        combine(queue.queued, queue.running, queue.paused, queue.failed, pageModels.state) {
+                queued,
+                running,
+                paused,
+                failed,
+                models,
+            ->
             val rows = rows(queued + failed, running)
-            TranslationQueueState(rows, paused, hasFailed = failed.isNotEmpty())
+            val waiting = queued.any { it.type == StoredType.MANGA && it.state == QueueState.Held(HoldReason.MODELS) }
+            // Held on page models no download is fetching, it would wait for good, so the screen offers the fetch
+            val stuck = models == PageModelsState.MISSING || models == PageModelsState.FAILED
+            TranslationQueueState(rows, paused, failed.isNotEmpty(), models.takeIf { waiting && stuck })
         }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
             .flowOn(Dispatchers.Default)
@@ -220,6 +235,7 @@ fun TranslationQueueContent(
                 }
             },
         )
+        state.models?.let { PageModelsRow(failed = it == PageModelsState.FAILED) }
         if (state.series.isEmpty()) {
             EmptyScreen(stringRes = MR.strings.translation_queue_nothing)
             return@Column
@@ -276,6 +292,15 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) ->
         IconButton(onClick = { onRemove(chapter.key) }) {
             Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(MR.strings.action_remove))
         }
+    }
+}
+
+@Composable
+private fun PageModelsRow(failed: Boolean) {
+    val (text, action) = pageModelsFetch(failed)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = action.second) { Text(stringResource(action.first)) }
     }
 }
 

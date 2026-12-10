@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.icerock.moko.resources.StringResource
 import reikai.translate.Billing
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
@@ -51,11 +53,17 @@ fun DeleteTranslationsDialog(count: Int, onConfirm: () -> Unit, onDismissRequest
     )
 }
 
-/** What [billing] charges for, and the requests Check page readings may add on it, when it may. */
+/**
+ * What [billing] charges for, said by [charges], and the requests Check page readings may add on it, when it may.
+ */
 @Composable
-private fun PaidNotice(billing: Billing) {
+private fun PaidNotice(
+    billing: Billing,
+    charges: StringResource = MR.strings.translation_ask_paid,
+    color: Color = Color.Unspecified,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(MR.strings.translation_ask_paid, billing.engine))
+        Text(stringResource(charges, billing.engine), color = color)
         if (billing.rereads) Text(stringResource(MR.strings.translation_ask_rereads))
     }
 }
@@ -87,28 +95,21 @@ fun LibraryTranslateDialog(
                         onCheckedChange = { all = it },
                     )
                 }
-                if (all) {
-                    Text(
-                        if (billing == null) {
-                            stringResource(MR.strings.translation_library_fetch)
-                        } else {
-                            stringResource(MR.strings.translation_library_fetch_paid, billing.engine)
-                        },
-                        color = MaterialTheme.colorScheme.error.takeIf { billing != null }
-                            ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+                when {
+                    billing == null -> if (all) {
+                        Text(
+                            stringResource(MR.strings.translation_library_fetch),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    // Fetching more chapters to translate on an engine that charges is the larger bill, so it stands out
+                    all -> PaidNotice(
+                        billing,
+                        MR.strings.translation_library_fetch_paid,
+                        MaterialTheme.colorScheme.error,
                     )
-                } else if (billing != null) {
-                    Text(
-                        stringResource(MR.strings.translation_ask_paid, billing.engine),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (billing?.rereads == true) {
-                    Text(
-                        stringResource(MR.strings.translation_ask_rereads),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    else -> PaidNotice(billing)
                 }
             }
         },

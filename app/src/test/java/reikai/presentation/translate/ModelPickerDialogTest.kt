@@ -54,4 +54,22 @@ class ModelPickerDialogTest {
 
         picked shouldBe listOf("my-model")
     }
+
+    @Test
+    fun `a model the server lists twice shows once rather than crashing the list`() {
+        compose.setContent {
+            ComposeTestHost {
+                ModelPickerDialog(
+                    models = listOf(ListedModel("fast", "Fast Model"), ListedModel("fast", "Fast Model")),
+                    error = null,
+                    current = "",
+                    recommended = emptyList(),
+                    onPick = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onAllNodesWithText("Fast Model").assertCountEquals(1)
+    }
 }

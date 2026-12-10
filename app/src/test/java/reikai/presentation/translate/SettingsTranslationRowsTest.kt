@@ -1,0 +1,162 @@
+package reikai.presentation.translate
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import eu.kanade.presentation.more.settings.Preference
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import mihon.app.di.AppGraph
+import mihon.core.metro.GraphProvider
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RobolectricTestRunner
+import reikai.domain.library.ContentType
+import reikai.domain.task.TaskBannerPreferences
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.ComposeTestHost
+import reikai.presentation.components.LocalShownContent
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.EngineRole
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationEngines
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+
+/** The queue, its pace and its parallel chapters are the whole queue's, so they show whatever Show leaves out. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+class SettingsTranslationKernelRowsTest(private val shown: ContentType) {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `the queue's own rows show for either content type, paced while the page reader is a network one`() {
+        // The text engine on the phone, the page reader on a server
+        val rows = translationRows(compose, shown, mapOf(EngineRole.IMAGE_READER to engine(offline = false)))
+
+        rows.keys shouldContainAll
+            listOf("Translation queue", "Chapters translated at once", "Delay between requests", "Wait for an answer")
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "Show {0}")
+        fun cases() = listOf(ContentType.MANGA, ContentType.NOVELS).map { arrayOf<Any>(it) }
+    }
+}
+
+/** Translate titles asks the picked engine alone, so a backup that charges leaves it on. */
+@RunWith(RobolectricTestRunner::class)
+class SettingsTranslationChargeNotesTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `a backup engine that charges turns off downloaded chapters, never titles`() {
+        val rows = translationRows(
+            compose,
+            ContentType.ALL,
+            mapOf(EngineRole.BACKUP to engine(offline = false, charges = true)),
+        )
+
+        (rows["Translate titles"] to rows["Translate downloaded chapters"]) shouldBe
+            ("Titles in browse, in your language" to "Off while the engine charges per use")
+    }
+}
+
+private const val TEXT_ID = 50L
+
+/** An engine that translates nothing, for the settings to read where it runs and whether it charges. */
+private fun engine(offline: Boolean, charges: Boolean = false, id: Long = TEXT_ID): TranslationEngine =
+    object : TranslationEngine {
+        override val id = id
+        override val name = "Engine $id"
+        override val requiresApiKey = charges
+        override val isOffline = offline
+        override val tags = TagHandling.AS_WRITTEN
+        override suspend fun translate(request: TranslationRequest) = TranslationResult.Success(request.texts)
+    }
+
+/**
+ * Settings > Translation's visible rows, title to subtitle, with Show at [shown], an on-device text engine and
+ * [others] in the roles they fill.
+ */
+private fun translationRows(
+    compose: ComposeContentTestRule,
+    shown: ContentType,
+    others: Map<EngineRole, TranslationEngine>,
+): Map<String, String?> {
+    val store = EmittingPreferenceStore()
+    val preferences = TranslationPreferences(store).apply {
+        enabled().set(true)
+        engineId().set(TEXT_ID)
+    }
+    val text = engine(offline = true)
+    val roles = others + (EngineRole.TEXT to text)
+    val engines = mockk<TranslationEngines>(relaxed = true) {
+        coEvery { offered() } returns listOf(text)
+        every { pageReaders } returns emptyMap()
+        every { engine(any()) } answers { roles[firstArg()] }
+        every { billing(any()) } answers {
+            firstArg<Set<EngineRole>>().firstNotNullOfOrNull { roles[it]?.takeIf { engine -> engine.chargesPerUse } }
+        }
+    }
+    val graph = mockk<AppGraph>(relaxed = true) {
+        every { translationPreferences } returns preferences
+        every { translationEngines } returns engines
+        every { translationQueue } returns mockk(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { paused } returns MutableStateFlow(false)
+        }
+        every { taskBannerPreferences } returns TaskBannerPreferences(store)
+        every { novelFontManager } returns mockk(relaxed = true) { coEvery { installed() } returns emptyList() }
+    }
+    var rows = emptyMap<String, String?>()
+    compose.setContent {
+        CompositionLocalProvider(
+            LocalContext provides RowsGraphed(ApplicationProvider.getApplicationContext(), graph),
+            LocalShownContent provides shown,
+        ) {
+            ComposeTestHost { TranslationRows { rows = it } }
+        }
+    }
+    compose.waitForIdle()
+    return rows
+}
+
+@Composable
+private fun TranslationRows(read: (Map<String, String?>) -> Unit) {
+    read(
+        SettingsTranslationScreen.getPreferences()
+            .flatMap {
+                when {
+                    it !is Preference.PreferenceGroup -> listOf(it)
+                    it.visible -> it.preferenceItems
+                    else -> emptyList()
+                }
+            }
+            .filterIsInstance<Preference.PreferenceItem<*, *>>()
+            .filter { it.visible }
+            .associate { it.title to it.subtitle },
+    )
+}
+
+private class RowsGraphed(base: Context, override val graph: AppGraph) :
+    ContextWrapper(base),
+    GraphProvider<AppGraph> {
+    override fun getApplicationContext(): Context = this
+}

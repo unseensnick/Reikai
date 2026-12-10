@@ -39,6 +39,7 @@ import reikai.novel.source.toLangCode
 import reikai.translate.NovelChapterTranslation.Translation
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -180,8 +181,18 @@ class ChapterTranslationService(
         seriesChanged.tryEmit(series)
     }
 
-    override suspend fun improveEnglish(chapter: NovelChapter): ImproveEnglish.Menu =
-        ImproveEnglish.menu(seriesSettings.of(EntryId.Novel(chapter.novelId)), chapter.url, chapter.scanlator)
+    override suspend fun improveEnglish(chapter: NovelChapter): ImproveEnglish.Menu? =
+        improveEnglish(EntryId.Novel(chapter.novelId), chapter.url, chapter.scanlator)
+
+    /**
+     * A chapter of [series]' Improve English settings, for either reader's menu: null while the picked engine reads
+     * no prompt, since Improve English is a prompt and would do nothing there.
+     */
+    suspend fun improveEnglish(series: EntryId, chapterUrl: String, group: String?): ImproveEnglish.Menu? {
+        // Off Main: the first read builds the engines
+        if (withIOContext { engines.selected() }?.takesPrompt != true) return null
+        return ImproveEnglish.menu(seriesSettings.of(series), chapterUrl, group)
+    }
 
     override suspend fun setImproveEnglish(chapter: NovelChapter, scope: ImproveEnglish.Scope, on: Boolean?) =
         setImproveEnglish(EntryId.Novel(chapter.novelId), scope, on)

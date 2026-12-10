@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Cancel
 import mihon.icons.materialsymbols.roundedfilled.Error
+import reikai.presentation.components.SecretTextField
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -31,6 +32,7 @@ fun EditTextPreferenceWidget(
     subtitle: String?,
     icon: ImageVector?,
     value: String,
+    isSecret: Boolean = false, // RK
     onConfirm: suspend (String) -> Boolean,
 ) {
     var isDialogShown by remember { mutableStateOf(false) }
@@ -51,7 +53,14 @@ fun EditTextPreferenceWidget(
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },
-            text = {
+            text = text@{
+                // RK: labelled for the secret field's early return
+                // RK --> a key is masked, with a show toggle, and the keyboard neither suggests nor learns it
+                if (isSecret) {
+                    SecretTextField(textFieldValue.text, title) { textFieldValue = TextFieldValue(it) }
+                    return@text
+                }
+                // RK <--
                 OutlinedTextField(
                     value = textFieldValue,
                     onValueChange = { textFieldValue = it },

@@ -12,8 +12,8 @@ import reikai.domain.novel.tts.TtsEngineInfo
 import reikai.domain.novel.tts.TtsVoice
 import reikai.domain.novel.tts.baseLanguages
 import reikai.domain.novel.tts.inLanguages
+import reikai.presentation.translate.languageName
 import tachiyomi.core.common.util.lang.withIOContext
-import java.util.Locale
 
 /**
  * The speech engines installed and the voices of the one in use, for a voice picker. The labels are
@@ -38,7 +38,7 @@ data class TtsOptions(
 
     /** The base languages the voices span, code to name, named in the device's language and sorted by name. */
     fun languageNames(): Map<String, String> = voices.baseLanguages()
-        .map { code -> code to Locale.forLanguageTag(code).displayLanguage.ifBlank { code } }
+        .map { code -> code to languageName(code) }
         .sortedBy { it.second }
         .toMap()
 

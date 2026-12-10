@@ -52,6 +52,7 @@ import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModels
+import reikai.translate.page.model.PageModelsState
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -239,6 +240,9 @@ class MangaPageTranslator(
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
+
+    /** Where the page models stand, which a chapter waiting on them shows. */
+    val modelsState: Flow<PageModelsState> get() = models.state
 
     /** One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. */
     fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray) =

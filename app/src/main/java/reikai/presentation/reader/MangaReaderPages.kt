@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -36,6 +39,7 @@ import reikai.translate.engine.logTranslationFailure
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.PageMode
+import reikai.translate.page.model.PageModelsState
 import tachiyomi.domain.manga.model.Manga
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
@@ -75,7 +79,8 @@ class MangaReaderPages(
         field = MutableSharedFlow<PageId>(extraBufferCapacity = ARRIVALS)
 
     init {
-        scope.launch { changes.collect { replan() } }
+        // A download that ends, landed or not, is planned again too, so no chapter waits on one that is over
+        scope.launch { merge(changes, translator.modelsState.drop(1).map {}).collect { replan() } }
     }
 
     /**
@@ -180,10 +185,16 @@ class MangaReaderPages(
         }
     }
 
-    // Shown as waiting on a download, so opening the chapter again once the models are in tries again
+    // Shown as waiting on the page models, by where their download stands, until they are on the device
     private suspend fun planOf(manga: Manga, chapter: ReaderChapter): MangaPageTranslator.Plan {
         val planned = translator.plan(manga, chapter.chapter)
-        return if (planned is MangaPageTranslator.Plan.Run && !translator.modelsReady()) MODELS_MISSING else planned
+        if (planned !is MangaPageTranslator.Plan.Run || translator.modelsReady()) return planned
+        val reason = when (translator.modelsState.first()) {
+            PageModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
+            PageModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED
+            PageModelsState.DOWNLOADING, PageModelsState.READY -> TranslationStatus.Reason.DOWNLOADING
+        }
+        return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason))
     }
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
@@ -248,7 +259,5 @@ class MangaReaderPages(
 
     private companion object {
         const val ARRIVALS = 64
-        val MODELS_MISSING =
-            MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING))
     }
 }

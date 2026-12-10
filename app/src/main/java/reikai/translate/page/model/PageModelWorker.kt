@@ -19,7 +19,9 @@ import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
@@ -104,6 +106,10 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
             context.workManager.cancelUniqueWork(TAG)
             context.workManager.getWorkInfosForUniqueWorkFlow(TAG).first { infos -> infos.all { it.state.isFinished } }
         }
+
+        /** The download's runs by state, as WorkManager keeps them, finished ones until it prunes them. */
+        fun runs(context: Context): Flow<List<WorkInfo.State>> =
+            context.workManager.getWorkInfosForUniqueWorkFlow(TAG).map { infos -> infos.map { it.state } }
 
         /** A download still waiting for its network queued again under [wifiOnly]; one already running goes on. */
         suspend fun requeueIfWaiting(context: Context, wifiOnly: Boolean) {

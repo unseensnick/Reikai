@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
@@ -68,7 +67,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
-import java.util.Locale
 
 /**
  * Settings -> Translation, ported from Tsundoku's `SettingsTranslationScreen` (tsundoku d73638cd0, Apache-2.0): the
@@ -143,19 +141,24 @@ data object SettingsTranslationScreen : SearchableSettings {
         val manga = showsContent(ContentType.MANGA)
         val mangaPagesOn by prefs.translateMangaPages().collectAsState()
         val pageReader by prefs.pageReader().collectAsState()
-        // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter
         // Read off the main thread as any translation setting changes, since the page reader's engine may be built
-        val charges by produceState(false to false, prefs) {
+        val facts by produceState(EngineFacts(), prefs) {
             prefs.changes().onStart { emit(Unit) }.collect {
                 value = withIOContext {
-                    (engines.billing(EngineRole.TEXT_WITH_BACKUP) != null) to
-                        (engines.billing(EngineRole.entries.toSet()) != null)
+                    EngineFacts(
+                        titlesCharge = engines.billing(setOf(EngineRole.TEXT)) != null,
+                        chaptersCharge = engines.billing(EngineRole.TEXT_WITH_BACKUP) != null,
+                        pagesCharge = engines.billing(EngineRole.entries.toSet()) != null,
+                        paced = EngineRole.entries.any { engines.engine(it)?.isOffline == false },
+                    )
                 }
             }
         }
+        // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter. Titles are
+        // asked of the picked engine alone, never the backup
         val freeOnly = stringResource(MR.strings.translation_free_engines_only)
-        val titlesNote = freeOnly.takeIf { charges.first }
-        val downloadsNote = freeOnly.takeIf { charges.first || (manga && mangaPagesOn && charges.second) }
+        val titlesNote = freeOnly.takeIf { facts.titlesCharge }
+        val downloadsNote = freeOnly.takeIf { facts.chaptersCharge || (manga && mangaPagesOn && facts.pagesCharge) }
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
@@ -239,7 +242,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_queue),
                         subtitle = queueSummary(),
                         onClick = { navigator.push(TranslationQueueRoute) },
-                        visible = novels,
                     ),
                     clearItem(),
                     pageModelsItem(visible = manga),
@@ -281,21 +283,20 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_request_delay),
                         valueText = { "$it ms" },
                         valueRange = 0..5_000 step 250,
-                        // Only a network engine is paced
-                        visible = engine?.isOffline == false,
+                        // Only a network engine is paced, in whichever role it reads or translates
+                        visible = facts.paced,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.parallelChapters(),
                         title = stringResource(MR.strings.pref_translation_parallel),
                         valueRange = 1..MAX_PARALLEL,
-                        visible = novels,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestTimeoutSeconds(),
                         title = stringResource(MR.strings.pref_translation_request_timeout),
                         valueText = { "$it s" },
                         valueRange = 30..300 step 30,
-                        visible = engine?.isOffline == false,
+                        visible = facts.paced,
                     ),
                 ),
             ),
@@ -312,11 +313,14 @@ data object SettingsTranslationScreen : SearchableSettings {
         val model by setting.preference.collectAsState()
         var open by remember(engine.id) { mutableStateOf(false) }
         var listed by remember(engine.id) { mutableStateOf<List<ListedModel>?>(null) }
-        var error by remember(engine.id) { mutableStateOf<String?>(null) }
+        var error by remember(engine.id) { mutableStateOf<TranslationFailure?>(null) }
         if (open) {
             ModelPickerDialog(
                 models = listed,
-                error = error?.let { stringResource(MR.strings.translation_models_failed, it) },
+                // What went wrong in plain words first, then the server's own reason, as Test engine says it
+                error = error?.let {
+                    stringResource(MR.strings.translation_models_failed, engineErrorText(it.code)) + "\n" + it.message
+                },
                 current = model.ifBlank { setting.default },
                 recommended = setting.recommended,
                 onPick = {
@@ -339,8 +343,10 @@ data object SettingsTranslationScreen : SearchableSettings {
                         listed = withIOContext { engine.models() }
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: TranslationFailure) {
+                        error = e
                     } catch (e: Exception) {
-                        error = e.message ?: e.javaClass.simpleName
+                        error = TranslationFailure(e.message ?: e.javaClass.simpleName, ErrorCode.UNKNOWN)
                     }
                 }
             },
@@ -507,6 +513,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                     hidden -> stringResource(MR.strings.translation_set)
                     else -> text.escaped()
                 },
+                isSecret = hidden,
             )
         }
         is EngineSetting.Note -> Preference.PreferenceItem.InfoPreference(stringResource(text))
@@ -566,6 +573,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             } else {
                 "••••" + key.takeLast(4).escaped()
             },
+            isSecret = true,
         )
     }
 
@@ -578,7 +586,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         // Read again after each delete, since ML Kit reports no change
         var generation by remember { mutableIntStateOf(0) }
         val models by produceState<List<String>?>(null, generation) {
-            value = graph.mlKitTranslator.downloaded().sortedBy { Locale.forLanguageTag(it).displayLanguage }
+            value = graph.mlKitTranslator.downloaded().sortedBy(::languageName)
         }
         if (managing) {
             LanguageModelsDialog(
@@ -610,24 +618,17 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): Preference.PreferenceItem<out Any, out Any> {
         val context = LocalContext.current
         val pageModels = remember { context.appGraph.pageModels }
-        var missing by rememberSaveable { mutableStateOf(0L) }
-        if (missing > 0) {
-            PageModelsAskDialog(missing, onDismiss = { missing = 0L }) {
-                pageModels.download()
-                prefs.translateMangaPages().set(true)
-            }
+        val ask = rememberPageModelsAsk {
+            pageModels.download()
+            prefs.translateMangaPages().set(true)
         }
         return Preference.PreferenceItem.SwitchPreference(
             preference = prefs.translateMangaPages(),
             title = stringResource(MR.strings.pref_translate_manga_pages),
             subtitle = stringResource(MR.strings.pref_translate_manga_pages_summary),
             visible = visible,
-            onValueChanged = { on ->
-                val needed = if (on) withIOContext { pageModels.missingBytes() } else 0L
-                // Asked first while models are missing: the switch turns on with the answer
-                if (needed > 0) missing = needed
-                needed == 0L
-            },
+            // Asked first while models are missing: the switch turns on with the answer
+            onValueChanged = { on -> !on || ask(pageModels::missingBytes) },
         )
     }
 
@@ -648,12 +649,9 @@ data object SettingsTranslationScreen : SearchableSettings {
             value = withIOContext { graph.translationEngines.pageReaders }
         }.value
         val choice by prefs.pageReader().collectAsState()
-        var missing by rememberSaveable { mutableStateOf(0L) }
-        if (missing > 0) {
-            PageModelsAskDialog(missing, onDismiss = { missing = 0L }) {
-                prefs.pageReader().set(TranslationPreferences.PAGE_READER_PHONE)
-                graph.pageModels.download()
-            }
+        val ask = rememberPageModelsAsk {
+            prefs.pageReader().set(TranslationPreferences.PAGE_READER_PHONE)
+            graph.pageModels.download()
         }
         val readWith = Preference.PreferenceItem.ListPreference(
             preference = prefs.pageReader(),
@@ -665,13 +663,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             ),
             title = stringResource(MR.strings.pref_read_pages_with),
             onValueChanged = { picked ->
-                val needed = if (picked == TranslationPreferences.PAGE_READER_PHONE) {
-                    withIOContext { graph.pageModels.missingBytes(picked) }
-                } else {
-                    0L
-                }
-                if (needed > 0) missing = needed
-                needed == 0L
+                picked != TranslationPreferences.PAGE_READER_PHONE || ask { graph.pageModels.missingBytes(picked) }
             },
         )
         val own = readers[choice]
@@ -693,13 +685,10 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): Preference.PreferenceItem<out Any, out Any> {
         val context = LocalContext.current
         val pageModels = remember { context.appGraph.pageModels }
-        var missing by rememberSaveable { mutableStateOf(0L) }
-        if (missing > 0) {
-            PageModelsAskDialog(missing, MR.strings.page_check_ask, onDismiss = { missing = 0L }) {
-                // On first, so the download it queues fetches the check's models too
-                prefs.pageCheckReadings().set(true)
-                pageModels.downloadChecks()
-            }
+        val ask = rememberPageModelsAsk(MR.strings.page_check_ask) {
+            // On first, so the download it queues fetches the check's models too
+            prefs.pageCheckReadings().set(true)
+            pageModels.downloadChecks()
         }
         val on by prefs.pageCheckReadings().collectAsState()
         // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently
@@ -719,11 +708,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 },
             ),
             visible = visible,
-            onValueChanged = { turnOn ->
-                val needed = if (turnOn) withIOContext { pageModels.checkMissingBytes() } else 0L
-                if (needed > 0) missing = needed
-                needed == 0L
-            },
+            onValueChanged = { turnOn -> !turnOn || ask(pageModels::checkMissingBytes) },
         )
     }
 
@@ -912,7 +897,7 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
                 models.forEach { language ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            Locale.forLanguageTag(language).displayLanguage.ifBlank { language },
+                            languageName(language),
                             modifier = Modifier.weight(1f),
                         )
                         if (language != ENGLISH) {
@@ -940,29 +925,12 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
 // ML Kit's built-in model, which it cannot delete
 private const val ENGLISH = "en"
 
-/** Asked before the page models download, with how much they take, said by [text]. */
-@Composable
-private fun PageModelsAskDialog(
-    bytes: Long,
-    text: StringResource = MR.strings.page_models_ask,
-    onDismiss: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(MR.strings.page_models_ask_title)) },
-        text = { Text(stringResource(text, Formatter.formatShortFileSize(context, bytes))) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onDownload()
-                },
-            ) { Text(stringResource(MR.strings.action_download)) }
-        },
-    )
-}
-
 private typealias Item = Preference.PreferenceItem<out Any, out Any>
+
+/** What the engines in their roles do now: which automatic translations would charge, and whether one is paced. */
+private data class EngineFacts(
+    val titlesCharge: Boolean = false,
+    val chaptersCharge: Boolean = false,
+    val pagesCharge: Boolean = false,
+    val paced: Boolean = false,
+)

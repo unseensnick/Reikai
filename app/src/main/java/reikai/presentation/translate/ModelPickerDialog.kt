@@ -46,7 +46,8 @@ fun ModelPickerDialog(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val typed = query.trim()
-    val matching = models.orEmpty().filter {
+    // An id once, since a row is keyed by it: a server may list one twice, or two that match once "models/" is cut
+    val matching = models.orEmpty().distinctBy { it.id }.filter {
         it.id.contains(typed, ignoreCase = true) || it.name.contains(typed, ignoreCase = true)
     }
     // Only a recommendation the server still lists, so a retired model is never offered

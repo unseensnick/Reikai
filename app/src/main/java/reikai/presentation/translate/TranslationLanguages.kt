@@ -39,21 +39,22 @@ private fun namedLanguages(): List<Pair<String, String>> = Locale.getISOLanguage
 fun deviceLanguageLabel(): String =
     stringResource(MR.strings.translation_device_language, Locale.getDefault().displayLanguage)
 
+/** [code]'s language in the device's language, the code itself where it names none. */
+fun languageName(code: String): String = Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
+
 /** [code]'s name as the picker shows it. */
 @Composable
-fun targetLanguageLabel(code: String): String =
-    if (code.isBlank()) deviceLanguageLabel() else Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
+fun targetLanguageLabel(code: String): String = if (code.isBlank()) deviceLanguageLabel() else languageName(code)
 
 /** The language [code] names, the device's for a blank one, as Improve's label names it. */
-fun readingLanguageName(code: String): String =
-    (if (code.isBlank()) Locale.getDefault() else Locale.forLanguageTag(code)).displayLanguage.ifBlank { code }
+fun readingLanguageName(code: String): String = languageName(code.ifBlank { Locale.getDefault().toLanguageTag() })
 
 /** [code]'s name as the source picker shows it, Detect for [ChapterTranslationService.AUTO]. */
 @Composable
 fun translationSourceLabel(code: String): String = if (code == ChapterTranslationService.AUTO) {
     stringResource(MR.strings.translation_detect)
 } else {
-    Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
+    languageName(code)
 }
 
 /** Every target language, [current] marked; a pick closes it. */
