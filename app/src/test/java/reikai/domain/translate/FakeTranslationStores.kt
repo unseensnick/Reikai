@@ -3,6 +3,7 @@ package reikai.domain.translate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.library.StoredType
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
@@ -67,6 +68,8 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
     override suspend fun setImprovePrompt(type: StoredType, id: Long, promptId: String?) =
         update(type, id) { copy(improvePromptId = promptId) }
 
+    override suspend fun moveImprovePrompts(rewriteIds: Collection<String>) = Unit
+
     override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) =
         update(type, id) { copy(learnNames = learn) }
 
@@ -122,4 +125,9 @@ fun translationBackup(
     glossary: GlossaryRepository,
     settings: EntryTranslationSettingsRepository,
     files: TranslationFiles = FakeEpochFiles(),
-) = TranslationBackup(glossary, settings, SeriesTranslationSettings(settings, files))
+) = TranslationBackup(
+    glossary,
+    settings,
+    SeriesTranslationSettings(settings, files),
+    TranslationPreferences(EmittingPreferenceStore()),
+)

@@ -78,6 +78,12 @@ interface EntryTranslationSettingsRepository {
     /** The rewrite prompt Improve English uses for the series, null to use the global one; apart from [setPrompt]. */
     suspend fun setImprovePrompt(type: StoredType, id: Long, promptId: String?)
 
+    /**
+     * Moves each series' prompt that is one of [rewriteIds] to its Improve English wording where it has none, as that
+     * wording was kept in the prompt before it had its own.
+     */
+    suspend fun moveImprovePrompts(rewriteIds: Collection<String>)
+
     /** Whether an AI engine learns names from the series, null to follow the default (on). */
     suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?)
 

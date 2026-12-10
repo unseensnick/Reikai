@@ -149,6 +149,10 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         queries.setImprovePrompt(promptId, type.toDbValue(), id)
     }
 
+    override suspend fun moveImprovePrompts(rewriteIds: Collection<String>) {
+        queries.moveImprovePrompts(rewriteIds)
+    }
+
     override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) = database.transaction {
         queries.ensureSeries(type.toDbValue(), id)
         queries.setLearnNames(learn?.toLong(), type.toDbValue(), id)

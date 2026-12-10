@@ -163,6 +163,10 @@ UPDATE translation_series SET prompt_id = :promptId WHERE content_type = :conten
 setImprovePrompt:
 UPDATE translation_series SET improve_prompt_id = :promptId WHERE content_type = :contentType AND entry_id = :entryId;
 
+moveImprovePrompts:
+UPDATE translation_series SET improve_prompt_id = prompt_id, prompt_id = NULL
+WHERE prompt_id IN :rewriteIds AND improve_prompt_id IS NULL;
+
 setLearnNames:
 UPDATE translation_series SET learn_names = :learnNames WHERE content_type = :contentType AND entry_id = :entryId;
 

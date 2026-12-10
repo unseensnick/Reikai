@@ -155,6 +155,31 @@ class TranslationRepositoriesTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+        // A rewrite id with no wording of its own moves to the wording
+        "w, , , w",
+        // A wording already set keeps both columns as they are
+        "w, own, w, own",
+        // A translating prompt stays put
+        "p, , p, ",
+    )
+    fun `an Improve English wording kept in the prompt column moves to its own`(
+        prompt: String,
+        improve: String?,
+        expectedPrompt: String?,
+        expectedImprove: String?,
+    ) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.setPrompt(StoredType.NOVELS, 1, prompt)
+        settings.setImprovePrompt(StoredType.NOVELS, 1, improve)
+
+        settings.moveImprovePrompts(listOf("w"))
+
+        val stored = settings.settingsOf(StoredType.NOVELS, listOf(1L)).getValue(1L)
+        (stored.promptId to stored.improvePromptId) shouldBe (expectedPrompt to expectedImprove)
+    }
+
+    @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a deleted series takes its translation rows with it, leaving the other type's of the same id`(
         type: StoredType,

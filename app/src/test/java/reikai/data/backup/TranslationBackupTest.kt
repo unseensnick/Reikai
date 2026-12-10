@@ -13,6 +13,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -100,6 +101,35 @@ class TranslationBackupTest {
         )
         device.stored(type.stored)[9] shouldBe expected
         folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        // A backup from before the wording had its own field kept it in the prompt
+        "MANGA, fix, mine, fix",
+        "NOVEL, fix, mine, fix",
+        "MANGA, translate, mine, ",
+        "NOVEL, translate, mine, ",
+    )
+    fun `an older backup's rewrite prompt restores as the series' Improve English wording`(
+        type: WireType,
+        backupPrompt: String,
+        expectedPrompt: String,
+        expectedImprove: String?,
+    ) = runTest {
+        val backup = type.backup()
+        (backup as BackupTranslationSettingsFields).translationSettings = BackupTranslationSettings(backupPrompt)
+        val device = FakeEntryTranslationSettings().apply {
+            stored(type.stored)[9] = EntryTranslationSettings("mine")
+        }
+
+        translationBackup(FakeGlossaryRepository(), device).restoreSettings(
+            type.afterTheWire(backup) as BackupTranslationSettingsFields,
+            TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s"),
+        )
+
+        val restored = device.stored(type.stored).getValue(9)
+        (restored.promptId to restored.improvePromptId) shouldBe (expectedPrompt to expectedImprove)
     }
 
     @Test

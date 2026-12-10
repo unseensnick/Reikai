@@ -5,8 +5,10 @@ import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
 import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
 import eu.kanade.tachiyomi.data.backup.models.toBackup
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.TranslationPreferences
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedSeries
 
@@ -16,6 +18,7 @@ class TranslationBackup(
     private val glossary: GlossaryRepository,
     private val settings: EntryTranslationSettingsRepository,
     private val series: SeriesTranslationSettings,
+    private val preferences: TranslationPreferences,
 ) {
     /** Writes each entry's glossary, read in one query for the chunk. */
     suspend fun <E, B : BackupGlossaryFields> writeGlossary(
@@ -49,6 +52,13 @@ class TranslationBackup(
 
     /** Fills what the device has not set for the restored [owner] from the backup's settings, its folder's epochs too. */
     suspend fun restoreSettings(backup: BackupTranslationSettingsFields, owner: TranslatedSeries) {
-        backup.translationSettings?.let { series.restore(owner, it.toSettings()) }
+        backup.translationSettings?.let { series.restore(owner, withImprovePromptApart(it.toSettings())) }
+    }
+
+    // A backup from before field 9 kept the Improve English wording in the prompt, as the database did
+    private fun withImprovePromptApart(settings: EntryTranslationSettings): EntryTranslationSettings {
+        val isRewrite = preferences.prompts().get().any { it.id == settings.promptId && it.rewrite }
+        if (settings.improvePromptId != null || !isRewrite) return settings
+        return settings.copy(promptId = null, improvePromptId = settings.promptId)
     }
 }
