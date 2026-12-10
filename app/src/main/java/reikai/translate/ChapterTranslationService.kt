@@ -82,20 +82,26 @@ class ChapterTranslationService(
     )
 
     // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
+    private val snapshots = preferences.changes().onStart { emit(Unit) }.map { planning.global() }
+
+    // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> = merge(
-        preferences.changes().onStart { emit(Unit) }.map { planning.global() }.distinctUntilChanged().drop(1).map {},
+        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {},
         // A model that lands translates the chapters shown as their original while it was fetched
         engines.modelsReady,
     )
+    private val mangaChanges: Flow<Unit> = snapshots.map { it.manga }.distinctUntilChanged().drop(1).map {}
 
     /** Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for. */
-    override val changes: Flow<Unit> = merge(globalChanges, seriesChanges.map {})
+    override val changes: Flow<Unit> = merge(globalChanges, mangaChanges, seriesChanges.map {})
 
     private val globalVersion = AtomicLong()
+    private val mangaVersion = AtomicLong()
     private val seriesVersions = ConcurrentHashMap<EntryId, Long>()
 
     init {
         appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
+        appScope.launch { mangaChanges.collect { mangaVersion.incrementAndGet() } }
         appScope.launch {
             seriesChanges.collect { series ->
                 if (series == null) globalVersion.incrementAndGet() else seriesVersions.merge(series, 1L, Long::plus)
@@ -184,7 +190,8 @@ class ChapterTranslationService(
         setImproveEnglish(EntryId.Novel(chapter.novelId), scope, on)
 
     /** Counts [changes] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
-    fun settingsVersion(series: EntryId): Long = globalVersion.get() + (seriesVersions[series] ?: 0L)
+    fun settingsVersion(series: EntryId): Long = globalVersion.get() + (seriesVersions[series] ?: 0L) +
+        (if (series is EntryId.Manga) mangaVersion.get() else 0L)
 
     override suspend fun translate(
         chapter: NovelChapter,

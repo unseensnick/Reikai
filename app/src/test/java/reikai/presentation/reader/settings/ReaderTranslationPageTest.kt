@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.ComposeTestHost
+import reikai.presentation.reader.ProgressMode
 import reikai.presentation.reader.ReaderTranslation
 import reikai.translate.TranslationStatus
 
@@ -35,7 +36,7 @@ class ReaderTranslationPageTest {
 
             override fun progress(chapterId: Long) = flowOf(null)
 
-            override val pagesProgress = flowOf(null)
+            override val progressMode = ProgressMode.BLOCKING
 
             override val bilingual = flowOf(false)
 

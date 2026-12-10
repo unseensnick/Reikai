@@ -8,10 +8,14 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.map
 import reikai.data.local.pageLoader
 import reikai.translate.PagesOutcome
+import reikai.translate.PartResult
 import reikai.translate.QueuePlan
 import reikai.translate.TranslationCaller
+import reikai.translate.TranslationRun
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationTask
 import reikai.translate.engine.TranslationEngines
@@ -32,6 +36,7 @@ class MangaQueueSpecs(
     private val downloadProvider: DownloadProvider,
     private val translator: MangaPageTranslator,
     private val engines: TranslationEngines,
+    private val runs: TranslationRun,
 ) {
 
     suspend fun planFor(task: TranslationTask): QueuePlan {
@@ -58,7 +63,6 @@ class MangaQueueSpecs(
         task: TranslationTask,
         caller: TranslationCaller,
     ): PagesOutcome {
-        val session = translator.session()
         val chapter = chapters.getChapterById(task.chapterId) ?: return PagesOutcome.Done
         val manga = mangas.getMangaById(chapter.mangaId)
         val source = sources.getOrStub(manga.source)
@@ -78,24 +82,34 @@ class MangaQueueSpecs(
             else -> return PagesOutcome.Done
         }
         try {
-            val pages = loader.getPages().map { page ->
-                page.index to suspend {
+            val pages = loader.getPages()
+            // An empty chapter has nothing to record as translated
+            if (pages.isEmpty()) return PagesOutcome.Done
+            val parts = pages.asFlow().map { page ->
+                val read = suspend {
                     loader.loadPage(page)
                     val stream = page.stream ?: error("A downloaded page has no image")
                     stream().use { it.readBytes() }
                 }
+                translator.part(plan, page.index, read(), read)
             }
-            // Each page kept, done now or before; one the engine did not answer is not
-            var kept = 0
-            val error = translator.translate(plan, pages, caller) { _, _ -> kept++ }
+            val subject = translator.subject(plan, parts, pages.size, shown = { _, _ -> }, failed = {})
+            val run = runs.run(subject, caller)
             if (!caller.wanted()) return PagesOutcome.Stopped
             // A page the engine left unanswered is not kept, so the chapter is not whole
-            if (kept < pages.size) return PagesOutcome.Failed(error)
-            if (pages.isNotEmpty()) translator.finished(plan, session, caller, task.asked)
+            if (run.parts.size < pages.size || run.parts.values.any { it !is PartResult.Whole }) {
+                return PagesOutcome.Failed(run.parts.values.firstNotNullOfOrNull(::errorOf))
+            }
         } finally {
             loader.recycle()
         }
         return PagesOutcome.Done
+    }
+
+    private fun errorOf(result: PartResult) = when (result) {
+        is PartResult.Failed -> result.code
+        is PartResult.Partial -> result.error
+        is PartResult.Whole -> null
     }
 
     private companion object {

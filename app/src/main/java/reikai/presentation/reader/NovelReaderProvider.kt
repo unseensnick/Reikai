@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -51,7 +50,6 @@ import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.details.novelDetailsIntent
 import reikai.presentation.reader.settings.sheetDualPageRowsShown
 import reikai.presentation.reader.text.NovelWindowDiff
-import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.util.lang.withIOContext
@@ -288,7 +286,7 @@ class NovelReaderProvider(
 
             override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
 
-            override val pagesProgress: Flow<TranslationProgress?> = flowOf(null)
+            override val progressMode = ProgressMode.BLOCKING
 
             override val bilingual: Flow<Boolean> by lazy { translationPreferences.bilingual().changes() }
 

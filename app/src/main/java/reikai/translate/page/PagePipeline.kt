@@ -2,8 +2,11 @@ package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import reikai.translate.Stopped
 import reikai.translate.page.erase.EraseRegion
 import reikai.translate.page.erase.Erased
@@ -21,86 +24,76 @@ import reikai.translate.page.model.PageModel
 import java.io.File
 
 /**
- * Turns a chapter's raw pages into lettered ones: each page read by what [open] gives, its text translated, erased,
- * filled and lettered again with the phone's own models. Pages go a few at a time and each model is opened for them
- * and closed before the next, since two of them together outgrow a small phone's memory.
+ * Turns raw pages into lettered ones with the phone's own models, a batch at a time: each page read by a reader
+ * opened once for the batch, then, once its text has its English, erased, filled and lettered again. Each model is
+ * opened for the batch and closed before the next, since two of them together outgrow a small phone's memory, and
+ * [work] is held through the read and through the whole draw, pixels decoded included, so the runs sharing it hold
+ * one batch's pages and one model at a time. A page that fails is its own: the rest of its batch goes on.
  */
 internal class PagePipeline(
     private val fileOf: (PageModel) -> File,
     private val painter: LetterPainter,
-    private val open: () -> PageReading,
     /** Whether the pages are in their original language, rather than a scanlation lettered over it. */
-    private val raw: Boolean = true,
+    private val raw: Boolean,
+    private val work: Mutex,
 ) {
 
-    /**
-     * Runs pages 0 until [count]: [page] decodes one, [translate] gives its regions their English, and [done] takes
-     * each finished page, null for one left as it was (no text, or none the engine translated). Throws [Stopped] at
-     * the next model once nobody is [wanted] any more, so a stopped chapter stops costing the phone too.
-     */
-    suspend fun run(
-        wanted: () -> Boolean,
+    /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
+    class Drawing(val raster: suspend () -> Raster, val regions: List<PageRegion>, val core: BooleanArray)
+
+    /** Reads [count] pages by what [open] gives; a failure that [ends] the batch is every later page's, unread. */
+    suspend fun read(
+        open: () -> PageReading,
         count: Int,
         page: suspend (Int) -> Raster,
-        translate: suspend (Int, List<PageRegion>) -> List<PageRegion>,
-        done: suspend (Int, Bitmap?) -> Unit,
-    ) {
-        for (from in 0 until count step BATCH) {
-            val batch = from until minOf(count, from + BATCH)
-            if (!wanted()) throw Stopped()
-            val read = open().use { reader ->
-                batch.map { i -> page(i).let { raster -> Triple(i, raster, reader.read(raster)) } }
-            }
-            val work = read.map { (i, raster, found) -> Work(i, raster, translate(i, found.regions), found.core) }
-            val pending = work.filter { w -> w.regions.any { it.lettering.isNotBlank() } }
-            work.filter { it !in pending }.forEach { done(it.index, null) }
-            if (pending.isEmpty()) continue
-            if (!wanted()) throw Stopped()
-            val erased = erase(pending)
-            if (!wanted()) throw Stopped()
-            val filled = fill(pending, erased)
-            for (w in pending) {
-                currentCoroutineContext().ensureActive()
-                val raster = filled.getValue(w)
-                val marks = erased.getValue(w)
-                val lines = Lettering(
-                    painter,
-                ).lay(marks.letters, marks.labels, raster.gray(), raster.width, raster.height)
-                val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
-                    .copy(Bitmap.Config.ARGB_8888, true)
-                painter.draw(bitmap, lines.lines)
-                done(w.index, bitmap)
+        ends: (Exception) -> Boolean,
+    ): List<Result<PageRead>> = work.withLock {
+        open().use { reader ->
+            var end: Exception? = null
+            (0 until count).map { i ->
+                end?.let { return@map Result.failure<PageRead>(it) }
+                attempt { reader.read(page(i)) }.onFailure { if (it is Exception && ends(it)) end = it }
             }
         }
     }
 
-    /** One page between the models: its pixels, its regions with their English, and where its lettering is. */
-    private class Work(val index: Int, val raster: Raster, val regions: List<PageRegion>, val core: BooleanArray)
-
-    private suspend fun erase(pending: List<Work>): Map<Work, Erased> =
-        sessions(PageModel.SAM_ENCODER, PageModel.SAM_DECODER) { (encoder, decoder) ->
+    /** Each of [pages] drawn with its English; throws [Stopped] before each model once nobody is [wanted] any more. */
+    suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>): List<Result<Bitmap>> = work.withLock {
+        val rasters = pages.map { attempt { it.raster() } }
+        if (!wanted()) throw Stopped()
+        val erased = sessions(PageModel.SAM_ENCODER, PageModel.SAM_DECODER) { (encoder, decoder) ->
             val sam = Sam(encoder, decoder)
-            pending.associateWith { w ->
+            pages.zip(rasters).map { (w, raster) ->
                 currentCoroutineContext().ensureActive()
-                val raster = w.raster
-                sam.embed(raster).use { embedded ->
-                    val cut = Segmenter { box, point ->
-                        if (point != null) sam.point(embedded, point) else sam.box(embedded, box)
-                    }
-                    PageErase(raster.gray(), w.core, raster.width, raster.height, raw = raw, sam = cut)
-                        .run(w.regions.map(::eraseRegion))
-                }
+                raster.then { erase(sam, w, it) }
             }
         }
-
-    private suspend fun fill(pending: List<Work>, erased: Map<Work, Erased>): Map<Work, Raster> =
-        sessions(PageModel.LAMA) { (session) ->
+        if (!wanted()) throw Stopped()
+        val filled = sessions(PageModel.LAMA) { (session) ->
             val fill = PageFill(Lama(session)::fill)
-            pending.associateWith { w ->
+            rasters.zip(erased).map { (raster, marks) ->
                 currentCoroutineContext().ensureActive()
-                fill.run(w.raster, erased.getValue(w).erase, erased.getValue(w).labels)
+                raster.then { r -> marks.getOrThrow().let { fill.run(r, it.erase, it.labels) } }
             }
         }
+        filled.zip(erased).map { (raster, marks) ->
+            raster.then { letter(it, marks.getOrThrow()) }
+        }
+    }
+
+    private fun erase(sam: Sam, w: Drawing, raster: Raster): Erased = sam.embed(raster).use { embedded ->
+        val cut = Segmenter { box, point -> if (point != null) sam.point(embedded, point) else sam.box(embedded, box) }
+        PageErase(raster.gray(), w.core, raster.width, raster.height, raw = raw, sam = cut)
+            .run(w.regions.map(::eraseRegion))
+    }
+
+    private fun letter(raster: Raster, marks: Erased): Bitmap {
+        val lines = Lettering(painter).lay(marks.letters, marks.labels, raster.gray(), raster.width, raster.height)
+        val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
+            .copy(Bitmap.Config.ARGB_8888, true)
+        painter.draw(bitmap, lines.lines)
+        return bitmap
+    }
 
     /** [block] over sessions opened on [models], all closed after it, whatever it ends with. */
     private suspend fun <T> sessions(vararg models: PageModel, block: suspend (List<OrtSession>) -> T): T {
@@ -114,9 +107,6 @@ internal class PagePipeline(
     }
 
     companion object {
-        /** Pages held through the three models at once: their pixels and masks, about 15 MB a page at 1000 x 1400. */
-        private const val BATCH = 4
-
         /** A region as the erase takes it: its box in thousandths of the page, rounded as the spike rounded it. */
         fun eraseRegion(region: PageRegion) = EraseRegion(
             box = region.box.thousandths(),
@@ -130,3 +120,15 @@ internal class PagePipeline(
         private fun t(fraction: Float) = Math.rint(fraction * 1000.0).toInt()
     }
 }
+
+// A page's own failure, never a cancellation, which stops the whole batch
+private inline fun <T> attempt(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+private inline fun <T, R> Result<T>.then(block: (T) -> R): Result<R> =
+    fold({ attempt { block(it) } }, { Result.failure(it) })

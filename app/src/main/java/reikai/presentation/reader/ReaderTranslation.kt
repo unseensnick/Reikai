@@ -13,8 +13,10 @@ interface ReaderTranslation {
     /** Whether the open chapter was translated, which the translation line shows. */
     val status: Flow<TranslationStatus>
 
-    /** How far [chapterId]'s translation has got while the reader waits on it, null when none is running. */
+    /** How far [chapterId]'s translation has got, null when none is running, shown as [progressMode] says. */
     fun progress(chapterId: Long): Flow<TranslationProgress?>
+
+    val progressMode: ProgressMode
 
     /** Whether this series is translated whatever the global switch says, null when it follows it. */
     val own: Flow<Boolean?>
@@ -23,12 +25,6 @@ interface ReaderTranslation {
 
     /** Asks for the open chapter's translation again, after a failure or a stop. */
     fun retry()
-
-    /**
-     * How far the visible chapter's translation has got while it is read, null when none is running: a manga's pages,
-     * translated behind the ones shown. A novel's chapter waits for its own, shown by [progress] instead.
-     */
-    val pagesProgress: Flow<TranslationProgress?>
 
     /**
      * Whether each translated paragraph shows under its original; a global setting, not this series'. Null for a type
@@ -48,4 +44,13 @@ interface ReaderTranslation {
 
     /** Improve English for the chapter on screen, its group or its series ([scope]); turning it on asks for it. */
     fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?)
+}
+
+/** How a type's translation progress is shown. */
+enum class ProgressMode {
+    /** The chapter opens once translated, so its loading spinner counts it: a novel's text. */
+    BLOCKING,
+
+    /** The chapter opens at once and is translated behind the pages shown, counted on a strip: a manga's pages. */
+    PROGRESSIVE,
 }

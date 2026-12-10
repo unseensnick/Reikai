@@ -9,23 +9,18 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
-import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ChapterJobSpec
-import reikai.translate.ChapterNameTranslation
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
-import reikai.translate.TranslatedChapter
-import reikai.translate.TranslationCaller
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationStatus
-import reikai.translate.TranslationStorage
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
@@ -37,20 +32,34 @@ class MangaPageTranslatorTest {
 
     private val engine = mockk<TranslationEngine>(relaxed = true)
 
-    private fun global(on: Boolean, mangaDefault: Boolean, improve: String = "") = TranslationPlanning.Global(
-        isOn = on,
-        translateNovels = false,
-        translateMangaPages = mangaDefault,
-        engine = TranslationPlanning.SelectedEngine(engine, "engine"),
-        backup = null,
-        target = "en",
-        prompts = listOf(TranslationPrompt(TranslationPrompt.TRANSLATE, "Translate", "text")),
-        promptId = TranslationPrompt.TRANSLATE,
-        chunkSize = 20,
-        contextUnits = 3,
-        sourceLanguage = "auto",
-        improveEnglish = improve,
-    )
+    private fun global(on: Boolean, mangaDefault: Boolean, improve: String, reader: String, bubbles: String) =
+        TranslationPlanning.Global(
+            isOn = on,
+            translateNovels = false,
+            engine = TranslationPlanning.SelectedEngine(engine, "engine"),
+            backup = null,
+            target = "en",
+            prompts = listOf(
+                TranslationPrompt(TranslationPrompt.TRANSLATE, "Translate", "text"),
+                TranslationPrompt(TranslationPrompt.POLISH, "Polish", "polish", rewrite = true),
+            ),
+            promptId = TranslationPrompt.TRANSLATE,
+            chunkSize = 20,
+            contextUnits = 3,
+            sourceLanguage = "auto",
+            improveEnglish = improve,
+            manga = TranslationPlanning.MangaGlobal(
+                translate = mangaDefault,
+                reader = TranslationPreferences.PAGE_READER_PHONE.takeIf { reader == "phone" }
+                    ?: TranslationPreferences.PAGE_READER_AI,
+                pageReader = when (reader) {
+                    "engine" -> vision
+                    "local" -> local
+                    else -> null
+                }?.let { TranslationPlanning.SelectedEngine(it, it.cacheKey) },
+                bubbles = bubbles,
+            ),
+        )
 
     @ParameterizedTest(name = "read by {0}: {1}")
     @CsvSource("engine, auto", "phone, ja")
@@ -146,52 +155,37 @@ class MangaPageTranslatorTest {
         on.decision shouldNotBe off.decision
     }
 
-    @ParameterizedTest(name = "{0}, may pay {1}, asked {2}, charges {3}: recorded {4}, name may pay {5}")
+    // Only an engine finding the bubbles itself reads any language; one led by the phone's detector reads Japanese
+    @ParameterizedTest(name = "{0}, bubbles by {1}, {2}: {3}")
     @CsvSource(
-        "RAW, true, false, false, true, true",
-        "RAW, true, false, true, true, false",
-        "RAW, true, true, true, true, true",
-        "RAW, false, true, false, true, false",
-        "OVERLAID, true, true, false, false, false",
+        "engine, auto, ko, ko",
+        "engine, phone, ko, unsupported",
+        "engine, phone, ja, ja",
+        "local, auto, ko, unsupported",
+        "local, model, ko, ko",
     )
-    fun `a chapter kept whole is recorded, its name paid for only when asked or nothing charges, a cleaned one not`(
-        mode: PageMode,
-        canTranslate: Boolean,
-        asked: Boolean,
-        charges: Boolean,
-        recorded: Boolean,
-        nameMayPay: Boolean,
+    fun `who finds the bubbles decides which languages an engine reads`(
+        reader: String,
+        bubbles: String,
+        language: String,
+        expected: String,
     ) = runTest {
-        val names = mutableListOf<String?>()
-        val mayPay = mutableListOf<Boolean>()
-        val chapterNames = mockk<ChapterNameTranslation> {
-            coEvery { translate(any(), any(), any(), any(), any()) } answers {
-                mayPay += arg<Boolean>(3)
-                "Name"
-            }
-        }
-        val session = mockk<TranslationStorage.Session> {
-            coEvery { finish(any(), any(), any()) } answers { names += thirdArg<String?>() }
-        }
-        val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns charges }
-        val translator = MangaPageTranslator(
-            mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), engines, mockk(),
-            chapterNames, glossary,
-        )
-        val run = MangaPageTranslator.Plan.Run(
-            TranslatedChapter(EntryId.Manga(1), 3, "2", "T", "C", "/c"),
-            "ja",
-            "en",
-            "Engine",
-            "",
-            "decision",
-            mode = mode,
-        )
+        val plan = planned(true, true, null, language, reader, bubbles = bubbles)
 
-        translator.finished(run, session, TranslationCaller(canTranslate) { true }, asked)
+        val shown = (plan as? MangaPageTranslator.Plan.Run)?.from
+            ?: "unsupported".takeIf { plan == MangaPageTranslator.Plan.Skip(UNSUPPORTED) }
+        shown shouldBe expected
+    }
 
-        names shouldBe listOfNotNull("Name".takeIf { recorded })
-        mayPay shouldBe listOfNotNull(nameMayPay.takeIf { recorded })
+    @Test
+    fun `a series' own rewrite prompt gives way to the translate prompt, as a page is never polished`() = runTest {
+        val settings = mockk<EntryTranslationSettings>(relaxed = true) {
+            every { promptId } returns TranslationPrompt.POLISH
+        }
+
+        val plan = planned(true, true, null, "ja", "phone", settingsOfSeries = settings) as MangaPageTranslator.Plan.Run
+
+        plan.text.prompt shouldBe "text"
     }
 
     private val glossary = FakeGlossaryRepository()
@@ -202,29 +196,22 @@ class MangaPageTranslatorTest {
         language: String,
         reader: String,
         improve: String = "",
+        bubbles: String = TranslationPreferences.BUBBLES_AUTO,
+        settingsOfSeries: EntryTranslationSettings? = null,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve)
+            every { global() } returns global(on, mangaDefault, improve, reader, bubbles)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-                ChapterJobSpec(arg(2), emptyList(), engine, "engine", arg(4), arg(5), "1")
+                val prompt = arg<TranslationPrompt>(7).text
+                ChapterJobSpec(arg(2), emptyList(), engine, "engine", arg(4), arg(5), "1", prompt = prompt)
             }
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
-        val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns null }
-        val preferences = TranslationPreferences(EmittingPreferenceStore())
-        if (reader != "phone") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
-        val engines = mockk<TranslationEngines> {
-            every { mangaPagesCharge() } returns false
-            every { pageReader() } returns when (reader) {
-                "engine" -> vision
-                "local" -> local
-                else -> null
-            }
-        }
+        val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns settingsOfSeries }
+        val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns false }
         val translator = MangaPageTranslator(
-            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), preferences, mockk(), engines, mockk(),
-            mockk(), glossary,
+            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), engines, mockk(), glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))

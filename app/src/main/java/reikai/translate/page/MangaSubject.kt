@@ -1,0 +1,64 @@
+package reikai.translate.page
+
+import kotlinx.coroutines.flow.Flow
+import reikai.translate.Answered
+import reikai.translate.PartRead
+import reikai.translate.PartResult
+import reikai.translate.RunPlan
+import reikai.translate.SpendGate
+import reikai.translate.TranslationSubject
+import reikai.translate.engine.TranslationResult.ErrorCode
+
+/**
+ * A manga page as a part of a run: its place, the key its kept file is named by, and its image read again when its
+ * turn comes, so a long queue of pages holds no copies of the originals.
+ */
+class MangaPart(val index: Int, val key: String, val read: suspend () -> ByteArray)
+
+/**
+ * A manga chapter's pages as a [reikai.translate.TranslationRun] translates them: each read by [run]'s reader, its
+ * text answered by the text engine unless the reader translated it as it read, then lettered and kept. [shown] gets
+ * each page kept, found or drawn, and [failed] why a page failed.
+ */
+internal class MangaSubject(
+    private val run: MangaPageTranslator.Plan.Run,
+    override val parts: Flow<MangaPart>,
+    override val partCount: Int,
+    private val pages: MangaPageTranslator,
+    private val shown: (Int, ByteArray) -> Unit,
+    private val failed: (ErrorCode?) -> Unit,
+) : TranslationSubject<MangaPart, PageRead> {
+
+    override val plan = RunPlan(
+        text = run.text,
+        inReadingLanguage = run.mode == PageMode.OVERLAID,
+        namesApart = true,
+        // The chapter too, so a page two chapters share is still each one's own
+        key = "${run.chapter.key}|${run.decision}",
+    )
+
+    /** Pages held through the models at once: their pixels and masks, about 15 MB a page at 1000 x 1400. */
+    override val batch = 4
+
+    override fun partId(part: MangaPart) = "${part.index}.${part.key}"
+
+    override suspend fun kept(part: MangaPart): Boolean {
+        val bytes = pages.kept(run, part) ?: return false
+        shown(part.index, bytes)
+        return true
+    }
+
+    override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
+        pages.read(run, parts, gate, failed)
+
+    // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
+    // it left no region of unanswered, which no rewrite makes whole
+    override fun units(read: PageRead): List<String> = when {
+        !run.readsWhole -> read.regions.map { it.original }
+        run.rewrite == null || read.regions.any(MissedText::unanswered) -> emptyList()
+        else -> read.regions.map { it.lettering }
+    }.filter { it.isNotBlank() }.distinct()
+
+    override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
+        pages.draw(run, parts, gate, shown, failed)
+}

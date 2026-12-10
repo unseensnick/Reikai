@@ -30,6 +30,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.ComposeTestHost
+import reikai.presentation.reader.ProgressMode
 import reikai.presentation.reader.ReaderDisplayFilters
 import reikai.presentation.reader.ReaderTextSettings
 import reikai.presentation.reader.ReaderTextState
@@ -225,7 +226,7 @@ class NovelSheetProbe : SheetProbe {
 
         override fun progress(chapterId: Long) = flowOf(null)
 
-        override val pagesProgress = flowOf(null)
+        override val progressMode = ProgressMode.BLOCKING
 
         override val bilingual = flowOf(false)
 

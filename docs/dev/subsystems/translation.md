@@ -97,7 +97,7 @@ The details list marks a chapter translated whole into the target language, with
 
 ## Tests
 
-`ChapterTranslatorTest`, `ChapterTranslationServiceTest`, `TranslationQueueTest`, `TranslationEnginesTest`, `TitleTranslatorTest`, `GlossaryNamesTest` (domain), `GlossaryGroupsTest`, `GlossaryContentTest` (Compose), `ReaderTranslationLineTest` (Compose), `OriginalSpanTest`, `NovelReaderTranslationTest`, `ExportMayPayTest`, `TranslationFolderSeriesTest`, `FinishedChaptersTest`, `MangaReaderTranslationTest`, `TranslationRepositoriesTest` (data), `TranslationPreferencesResetTest`.
+`ChapterTranslatorTest`, `TranslationRunTest`, `ChapterTranslationServiceTest`, `TranslationQueueTest`, `TranslationEnginesTest`, `TitleTranslatorTest`, `GlossaryNamesTest` (domain), `GlossaryGroupsTest`, `GlossaryContentTest` (Compose), `ReaderTranslationLineTest` (Compose), `OriginalSpanTest`, `NovelReaderTranslationTest`, `ExportMayPayTest`, `TranslationFolderSeriesTest`, `FinishedChaptersTest`, `TranslationRepositoriesTest` (data), `TranslationPreferencesResetTest`.
 
 ## Related
 

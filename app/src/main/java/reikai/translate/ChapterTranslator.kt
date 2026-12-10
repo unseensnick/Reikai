@@ -214,10 +214,10 @@ class ChapterTranslator(
         appScope.launch {
             try {
                 job.result.complete(run(job))
-            } catch (e: Exception) {
-                // Every caller gets the failure rather than waiting on a job that is gone
+            } catch (e: Throwable) {
+                // Every caller gets the failure rather than waiting on a job that is gone, an error included
                 job.result.completeExceptionally(e)
-                if (e is CancellationException) throw e
+                if (e !is Exception || e is CancellationException) throw e
             } finally {
                 synchronized(jobs) { if (jobs[job.spec.jobKey] === job) jobs -= job.spec.jobKey }
             }

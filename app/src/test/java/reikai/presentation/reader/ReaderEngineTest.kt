@@ -35,6 +35,7 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.tts.SleepTimer
 import reikai.domain.entry.EntryCustomInfo
@@ -50,9 +51,12 @@ import reikai.domain.reader.ReaderTimeLeft
 import reikai.domain.readinglog.NovelChapterPace
 import reikai.domain.readinglog.PaceSample
 import reikai.domain.readinglog.ReadingPaceRepository
+import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 import reikai.util.mockIoDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
@@ -284,6 +288,50 @@ class ReaderEngineTest {
      * on every Activity recreation, and a failure stays Failed until the next load, so a rotation
      * reopened a failure the reader had cancelled.
      */
+    // A type that opens its chapter translated counts it on the loading spinner; one that opens it at once counts the
+    // chapter read on the strip, until its pages are all done
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ProgressMode::class)
+    fun `translation progress shows where the type's progress mode says`(mode: ProgressMode) {
+        val provider = FakeReaderProvider()
+        provider.translationSlot = translation(mode) { TranslationProgress(1, 3) }
+        val engine = engine(provider)
+
+        provider.loadState.value = ReaderLoadState.Loading(LOADING)
+        provider.chapterLength.value = length(ContentType.MANGA, units = 3)
+
+        (engine.translationProgress.value to engine.pagesProgress.value) shouldBe when (mode) {
+            ProgressMode.BLOCKING -> TranslationProgress(1, 3) to null
+            ProgressMode.PROGRESSIVE -> null to TranslationProgress(1, 3)
+        }
+    }
+
+    @Test
+    fun `a chapter whose pages are all translated shows no strip`() {
+        val provider = FakeReaderProvider()
+        provider.translationSlot = translation(ProgressMode.PROGRESSIVE) { TranslationProgress(3, 3) }
+        val engine = engine(provider)
+
+        provider.chapterLength.value = length(ContentType.MANGA, units = 3)
+
+        engine.pagesProgress.value shouldBe null
+    }
+
+    private fun translation(mode: ProgressMode, progress: () -> TranslationProgress) = object : ReaderTranslation {
+        override val status = flowOf(TranslationStatus.Off)
+        override val own = flowOf<Boolean?>(null)
+        override fun setOwn(on: Boolean?) = Unit
+        override fun retry() = Unit
+        override fun progress(chapterId: Long) = flowOf(progress())
+        override val progressMode = mode
+        override val bilingual = flowOf(false)
+        override fun setBilingual(on: Boolean) = Unit
+        override val targetLanguage = flowOf("")
+        override fun setTargetLanguage(code: String) = Unit
+        override val improveEnglish = flowOf<ImproveEnglish.Menu?>(null)
+        override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) = Unit
+    }
+
     @Test
     fun `a failed load raises the failure it reports`() {
         val provider = FakeReaderProvider()
@@ -1429,7 +1477,9 @@ private class FakeReaderProvider(
 
     override val textSettings: ReaderTextSettings? = null
 
-    override val translation: ReaderTranslation? = null
+    var translationSlot: ReaderTranslation? = null
+
+    override val translation: ReaderTranslation? get() = translationSlot
 
     // One instance, since the in-memory store hands out a fresh unwritten one per read.
     override val autoScrollOnOpen = InMemoryPreference("auto_scroll_on_open", null, false)

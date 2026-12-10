@@ -149,13 +149,25 @@ class ReaderEngine(
     private val loadState: StateFlow<ReaderLoadState> =
         provider.loadState.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderLoadState.Idle)
 
-    /** How far the loading chapter's translation has got, for the spinner to show, null while none runs. */
+    /** How far the loading chapter's translation has got, for a type that opens it translated, null while none runs. */
     val translationProgress: StateFlow<TranslationProgress?> = loadState
         .flatMapLatest { state ->
             val loading = state as? ReaderLoadState.Loading
-            loading?.let { provider.translation?.progress(it.chapterId) } ?: flowOf(null)
+            loading?.let { translationIn(ProgressMode.BLOCKING)?.progress(it.chapterId) } ?: flowOf(null)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** How far the chapter read is translated behind its pages, for a type that opens it at once, null once done. */
+    val pagesProgress: StateFlow<TranslationProgress?> = chapterLength
+        .map { it?.chapterId }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            val progress = id?.let { translationIn(ProgressMode.PROGRESSIVE)?.progress(it) } ?: flowOf(null)
+            progress.map { it?.takeIf { now -> now.done < now.total } }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private fun translationIn(mode: ProgressMode) = provider.translation?.takeIf { it.progressMode == mode }
 
     /** The chapter on screen, -1 before one opens, which is what a new launch is compared against. */
     val currentChapterId: StateFlow<Long> =

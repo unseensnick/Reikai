@@ -19,6 +19,8 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.TranslationResult.ErrorCode
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What a run is planned under, read once, so nothing re-reads a setting mid-run. */
 data class RunPlan(
@@ -47,7 +49,7 @@ interface TranslationSubject<P, R> {
 
     fun partId(part: P): String
 
-    /** Whether [part]'s output is already stored, so it needs no call at all. */
+    /** Whether [part]'s output is already stored, so it needs no call; also asked of a part another run made. */
     suspend fun kept(part: P): Boolean
 
     /** One read per part, in order; a read that costs checks [gate] first. */
@@ -55,7 +57,13 @@ interface TranslationSubject<P, R> {
 
     /** What [read] sends to [RunPlan.text]'s engine. */
     fun units(read: R): List<String>
+
+    /** Makes and keeps each part's output from its answers: each part's result as it now stands. */
+    suspend fun apply(parts: List<Answered<P, R>>, gate: SpendGate): List<PartResult>
 }
+
+/** A part read, with what its units' answers came to. */
+class Answered<P, R>(val part: P, val read: R, val result: PartResult)
 
 sealed interface PartRead<out R> {
     data class Ok<R>(val read: R) : PartRead<R>
@@ -137,16 +145,25 @@ class TranslationRun(
         val session = storage.session()
         val owner = Any()
         tallies.update { it + (chapter.key to Tally(owner, 0, subject.partCount)) }
-        val results = mutableMapOf<String, PartResult>()
-        var seen = 0
+        val results = ConcurrentHashMap<String, PartResult>()
+        val seen = AtomicInteger()
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
         }
         try {
             coroutineScope {
                 val queue = Channel<P>(Channel.UNLIMITED)
+                // Kept parts are counted as they come, so a group in flight never holds them back
                 launch {
-                    subject.parts.collect { queue.send(it) }
+                    subject.parts.collect { part ->
+                        seen.incrementAndGet()
+                        if (subject.kept(part)) {
+                            results[subject.partId(part)] = PartResult.Whole(emptyMap(), plan.text.engine.name)
+                            report()
+                        } else {
+                            queue.send(part)
+                        }
+                    }
                     queue.close()
                 }
                 var fatal: ErrorCode? = null
@@ -154,13 +171,7 @@ class TranslationRun(
                     val group = mutableListOf<P>()
                     var next: P? = first
                     while (next != null) {
-                        seen++
-                        val id = subject.partId(next)
-                        when {
-                            subject.kept(next) -> results[id] = PartResult.Whole(emptyMap(), plan.text.engine.name)
-                            fatal != null -> results[id] = PartResult.Failed(fatal)
-                            else -> group += next
-                        }
+                        if (fatal != null) results[subject.partId(next)] = PartResult.Failed(fatal) else group += next
                         next = if (group.size < subject.batch) queue.tryReceive().getOrNull() else null
                     }
                     report()
@@ -175,7 +186,7 @@ class TranslationRun(
         } finally {
             tallies.update { it.withOwn(chapter.key, owner) { null } }
         }
-        val finished = !plan.inReadingLanguage && seen == subject.partCount &&
+        val finished = !plan.inReadingLanguage && seen.get() == subject.partCount &&
             results.values.all { it is PartResult.Whole }
         if (!finished) return RunResult(results, finished = false, name = null)
         val name = nameOf(plan, results.values, caller)
@@ -206,17 +217,24 @@ class TranslationRun(
     ): List<PartResult> {
         if (!caller.canTranslate) return work(subject, group, SpendGate { false }, caller)
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
+        lateinit var started: Set<String>
         val own = synchronized(jobs) {
             val fresh = keys.filter { it !in jobs }.associateWith { PartJob() }
             jobs += fresh
+            started = fresh.keys
             if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh)
             keys.map { jobs.getValue(it).also { job -> job.callers += caller } }
         }
-        try {
-            return own.map { it.result.await() }
+        val results = try {
+            own.map { it.result.await() }
         } finally {
             synchronized(jobs) { own.forEach { it.callers -= caller } }
         }
+        // A part joined was made through the run that started it, so this subject takes its output as kept
+        group.forEachIndexed { i, part ->
+            if (keys[i] !in started && results[i] is PartResult.Whole) subject.kept(part)
+        }
+        return results
     }
 
     private fun <P, R> start(subject: TranslationSubject<P, R>, parts: List<P>, own: Map<String, PartJob>) {
@@ -227,10 +245,10 @@ class TranslationRun(
             try {
                 val results = work(subject, parts, gate, TranslationCaller(canTranslate = true, gate.isOpen))
                 own.values.zip(results).forEach { (job, result) -> job.result.complete(result) }
-            } catch (e: Exception) {
-                // Every caller gets the failure rather than waiting on a part that is gone
+            } catch (e: Throwable) {
+                // Every caller gets the failure rather than waiting on a part that is gone, an error included
                 own.values.forEach { it.result.completeExceptionally(e) }
-                if (e is CancellationException) throw e
+                if (e !is Exception || e is CancellationException) throw e
             } finally {
                 synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
             }
@@ -249,15 +267,19 @@ class TranslationRun(
             val reason = if (caller.canTranslate) Reason.STOPPED else Reason.NOT_ASKED
             return parts.map { PartResult.Partial(emptyMap(), reason) }
         }
-        return coroutineScope {
-            reads.map { read ->
-                async {
-                    when (read) {
-                        is PartRead.Failed -> PartResult.Failed(read.code)
-                        is PartRead.Ok -> text(subject.plan, subject.units(read.read), caller)
-                    }
+        val answered = coroutineScope {
+            parts.zip(reads).mapNotNull { (part, read) ->
+                (read as? PartRead.Ok)?.let {
+                    async { Answered(part, it.read, text(subject.plan, subject.units(it.read), caller)) }
                 }
             }.awaitAll()
+        }
+        val applied = subject.apply(answered, gate).iterator()
+        return reads.map { read ->
+            when (read) {
+                is PartRead.Failed -> PartResult.Failed(read.code)
+                is PartRead.Ok -> applied.next()
+            }
         }
     }
 
@@ -282,7 +304,7 @@ class TranslationRun(
         is PartResult.Whole -> null
     }?.takeIf { it in FATAL }
 
-    private companion object {
+    internal companion object {
         // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit
         val FATAL = setOf(
             ErrorCode.RATE_LIMITED,

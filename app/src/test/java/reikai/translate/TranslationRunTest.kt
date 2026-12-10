@@ -1,11 +1,18 @@
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -80,27 +87,42 @@ class TranslationRunTest {
         namesApart: Boolean = false,
         private val keptIds: Set<String> = emptySet(),
         private val failures: Map<String, ErrorCode> = emptyMap(),
+        override val parts: Flow<String> = ids.asFlow(),
+        private val readFails: Throwable? = null,
     ) : TranslationSubject<String, String> {
         val reads = mutableListOf<List<String>>()
+        val applied = mutableListOf<List<String>>()
+
+        // What a kept part's output was handed to, as the reader draws a kept page
+        val shown = mutableListOf<String>()
         override val plan = RunPlan(
             ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize),
             inReadingLanguage,
             namesApart,
             key = "plan${chapter.chapterId}",
         )
-        override val parts = ids.asFlow()
         override fun partId(part: String) = part
-        override suspend fun kept(part: String) = part in keptIds
+        override suspend fun kept(part: String) = (part in keptIds || part in stored).also { if (it) shown += part }
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
             gate.check()
+            readFails?.let { throw it }
             reads += parts
             return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
         }
         override fun units(read: String) = listOf("$read-1", "$read-2")
+
+        override suspend fun apply(parts: List<Answered<String, String>>, gate: SpendGate): List<PartResult> {
+            applied += parts.map { it.part }
+            stored += parts.filter { it.result is PartResult.Whole }.map { it.part }
+            return parts.map { it.result }
+        }
     }
 
     private val engine = Engine()
     private val cache = Cache()
+
+    // The parts kept by any run, as a manga page's file is
+    private val stored = mutableSetOf<String>()
     private val folder = Folder()
     private val storage = TranslationStorage(cache, folder)
     private val glossary = FakeGlossaryRepository()
@@ -239,5 +261,65 @@ class TranslationRunTest {
                 "a" to PartResult.Partial(emptyMap(), Reason.NOT_ASKED),
             )
             )
+    }
+
+    @Test
+    fun `a kept part arriving while a group is in flight is counted at once`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        val subject = Subject(listOf("a", "k"), keptIds = setOf("k"))
+        val run = async { runs.run(subject, always) }
+        runCurrent()
+
+        val during = runs.progress(chapter.key).first()
+        engine.gate!!.complete(Unit)
+        run.await()
+
+        during?.partsDone shouldBe 1
+    }
+
+    @Test
+    fun `only the parts read are applied, and a part whose read failed keeps its failure`() = runTest {
+        val subject = Subject(listOf("a", "b"), batch = 2, failures = mapOf("b" to ErrorCode.UNKNOWN))
+
+        val result = runs().run(subject, always)
+
+        (subject.applied to result.parts.getValue("b")) shouldBe
+            (listOf(listOf("a")) to PartResult.Failed(ErrorCode.UNKNOWN))
+    }
+
+    @Test
+    fun `a run that joins a part in flight is handed its kept output once it lands`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        val starter = Subject(listOf("a"))
+        val joiner = Subject(listOf("a"))
+
+        val first = async { runs.run(starter, always) }
+        runCurrent()
+        val second = async { runs.run(joiner, always) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+        first.await()
+        second.await()
+
+        (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
+    }
+
+    @Test
+    fun `a part whose work dies of an error fails its run rather than leaving it waiting`() = runTest {
+        // A scope of its own, as the app's, so the error it rethrows fails no test
+        val appScope = CoroutineScope(
+            StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, _ -> },
+        )
+        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null })
+        val runs = TranslationRun(appScope, translator, storage, mockk())
+        val subject = Subject(listOf("a"), readFails = OutOfMemoryError("page"))
+
+        val run = async { runCatching { runs.run(subject, always) } }
+        advanceUntilIdle()
+
+        run.isCompleted shouldBe true
+        run.await().exceptionOrNull()?.message shouldBe "page"
     }
 }

@@ -16,6 +16,9 @@ class NovelSubject(override val plan: RunPlan) : TranslationSubject<Unit, List<S
 
     override fun units(read: List<String>) = read
 
+    // The rebuilt chapter is made by the reader as it shows it, never kept
+    override suspend fun apply(parts: List<Answered<Unit, List<String>>>, gate: SpendGate) = parts.map { it.result }
+
     companion object {
         const val TEXT = "text"
     }

@@ -1,0 +1,370 @@
+package reikai.presentation.reader
+
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.Answered
+import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterNameTranslation
+import reikai.translate.ChapterTranslator
+import reikai.translate.EchoedAnswers
+import reikai.translate.PartRead
+import reikai.translate.PartResult
+import reikai.translate.RunPlan
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.SpendGate
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationFiles
+import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationRun
+import reikai.translate.TranslationStatus
+import reikai.translate.TranslationStorage
+import reikai.translate.TranslationSubject
+import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.MangaPageTranslator
+import reikai.translate.page.MangaPart
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+
+/**
+ * A manga chapter's pages run through the shared run as the reader loads them, over a fake subject standing in for
+ * the page machinery: each page kept in [kept] is drawn at once, any other is drawn by the run as `9, index`.
+ */
+class MangaReaderPagesTest {
+
+    private class Engine : TranslationEngine {
+        override val id = 9L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isRateLimited = false
+        override val isOffline = true
+        override val tags = TagHandling.AS_WRITTEN
+        override val cacheKey = "engine"
+
+        override suspend fun translate(request: TranslationRequest) =
+            TranslationResult.Success(request.texts.map { "EN $it" })
+    }
+
+    private class Cache : TranslationCacheRepository {
+        val rows = mutableMapOf<String, String>()
+        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun clear() = rows.clear()
+    }
+
+    private class Folder : TranslationFiles {
+        val finished = mutableListOf<String?>()
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+            finished += name
+        }
+    }
+
+    private val engine = Engine()
+    private val folder = Folder()
+    private val storage = TranslationStorage(Cache(), folder)
+    private val glossary = FakeGlossaryRepository()
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        enabled().set(true)
+        targetLanguage().set("en")
+    }
+    private val chapterKey = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+    private val run = MangaPageTranslator.Plan.Run(
+        chapterKey,
+        "ja",
+        "en",
+        "Engine",
+        "",
+        "decision",
+        ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en", "1"),
+    )
+    private val changes = MutableSharedFlow<Unit>()
+
+    // The pages already kept, and the reads still to come back, which hold the run until they complete
+    private var kept = mapOf<Int, ByteArray>()
+    private var reads: CompletableDeferred<Unit>? = null
+    private var failing: ErrorCode? = null
+    private val partsMade = mutableListOf<Int>()
+
+    private inner class Subject(
+        val planned: MangaPageTranslator.Plan.Run,
+        override val parts: Flow<MangaPart>,
+        override val partCount: Int,
+        val shown: (Int, ByteArray) -> Unit,
+        val failed: (ErrorCode?) -> Unit,
+    ) : TranslationSubject<MangaPart, Int> {
+        override val plan = RunPlan(planned.text, inReadingLanguage = false, namesApart = true, key = planned.decision)
+        override fun partId(part: MangaPart) = "${part.index}"
+
+        override suspend fun kept(part: MangaPart): Boolean {
+            val bytes = kept[part.index] ?: return false
+            shown(part.index, bytes)
+            return true
+        }
+
+        override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<Int>> {
+            gate.check()
+            reads?.await()
+            failing?.let { code ->
+                failed(code)
+                return parts.map { PartRead.Failed(code) }
+            }
+            return parts.map { PartRead.Ok(it.index) }
+        }
+
+        override fun units(read: Int) = emptyList<String>()
+
+        override suspend fun apply(parts: List<Answered<MangaPart, Int>>, gate: SpendGate) = parts.map {
+            shown(it.read, byteArrayOf(9, it.read.toByte()))
+            PartResult.Whole(emptyMap(), "Engine")
+        }
+    }
+
+    private fun TestScope.translator(planned: MangaPageTranslator.Plan = run, modelsReady: Boolean = true) =
+        mockk<MangaPageTranslator> {
+            coEvery { plan(any(), any()) } returns planned
+            every { modelsReady() } returns modelsReady
+            every { part(any(), any(), any(), any()) } answers {
+                partsMade += secondArg<Int>()
+                MangaPart(secondArg(), "k", arg(3))
+            }
+            every { subject(any(), any(), any(), any(), any()) } answers {
+                Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4))
+            }
+        }
+
+    private fun TestScope.pages(translator: MangaPageTranslator, scope: CoroutineScope): MangaReaderPages {
+        val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+        val names = ChapterNameTranslation(
+            preferences,
+            TranslationPlanning(
+                preferences,
+                object : EngineSelection {
+                    override fun selected() = engine
+                },
+                glossary,
+            ),
+            SeriesTranslationSettings(FakeEntryTranslationSettings()),
+            translatorOfUnits,
+        )
+        val runs = TranslationRun(this, translatorOfUnits, storage, names)
+        return MangaReaderPages(scope, this, translator, runs, changes, StandardTestDispatcher(testScheduler))
+    }
+
+    private fun chapter(pages: Int, id: Long = 7): ReaderChapter =
+        ReaderChapter(Chapter.create().copy(id = id, name = "C")).also { chapter ->
+            val list = (0 until pages).map { index ->
+                ReaderPage(index, stream = { byteArrayOf(index.toByte()).inputStream() }).apply {
+                    this.chapter = chapter
+                    status = Page.State.Ready
+                }
+            }
+            chapter.state = ReaderChapter.State.Loaded(list)
+        }
+
+    private fun drawn(translation: MangaReaderPages, chapter: ReaderChapter) =
+        chapter.pages!!.map { translation.image(it)?.toList() }
+
+    @Test
+    fun `a page already kept is drawn translated at once, and its original again after a reset`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val shown = drawn(translation, chapter)
+        translation.reset()
+        advanceUntilIdle()
+
+        (shown to drawn(translation, chapter)) shouldBe (listOf(listOf<Byte>(5)) to listOf<List<Byte>?>(null))
+        arrived shouldBe listOf(PageId(7, 0), PageId(7, 0))
+        scope.cancel()
+    }
+
+    @Test
+    fun `pages not kept yet are translated in the background, each drawn as it lands`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 3)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe (0 until 3).map { listOf<Byte>(9, it.toByte()) }
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "engine charges {0}, {1} of 2 pages drawn: recorded {2}")
+    @CsvSource("false, 2, EN C", "false, 1, ", "true, 2, null", "true, 1, ")
+    fun `a chapter drawn whole is recorded once, its name read only as far as it was asked`(
+        paid: Boolean,
+        drawn: Int,
+        recordedAs: String?,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        // Unasked under a charging engine only the kept pages are drawn, else the run draws the rest; a page the
+        // run cannot read is never drawn
+        kept = if (paid) (0 until drawn).associateWith { byteArrayOf(5) } else emptyMap()
+        val translation = pages(translator(run.copy(paid = paid)), scope)
+        val chapter = chapter(pages = 2).apply { if (drawn < 2) pages!!.last().stream = null }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        folder.finished shouldBe listOfNotNull(recordedAs).map { it.takeUnless { name -> name == "null" } }
+        scope.cancel()
+    }
+
+    @Test
+    fun `with the page models missing the chapter waits on their download and no page is read`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(modelsReady = false), scope)
+
+        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+        advanceUntilIdle()
+
+        (translation.statusOf(7).first() to partsMade) shouldBe
+            (TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING) to emptyList<Int>())
+        scope.cancel()
+    }
+
+    @Test
+    fun `an engine that charges draws only kept pages until Translate, then reads the rest`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(run.copy(paid = true)), scope)
+        val chapter = chapter(pages = 2)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val before = translation.statusOf(7).first() to chapter.pages!!.map { translation.image(it) != null }
+        translation.ask(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        before shouldBe (TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED) to listOf(true, false))
+        chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
+        scope.cancel()
+    }
+
+    @Test
+    fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(paid = true)), scope)
+        // Online pages load only as the reader nears them, so this one is still queued
+        val chapter = chapter(pages = 1).apply { pages!!.single().status = Page.State.Queue }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        scope.cancel()
+    }
+
+    @Test
+    fun `each chapter of a merged series is planned under its own member, as the queue plans it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val planned = mutableListOf<Long>()
+        val translator = translator().apply {
+            coEvery { plan(any(), any()) } answers {
+                planned += firstArg<Manga>().id
+                MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+            }
+        }
+        val translation = pages(translator, scope)
+        val chapters = listOf(chapter(pages = 1, id = 7), chapter(pages = 1, id = 8))
+
+        translation.follow(chapters) { Manga.create().copy(id = it.chapter.id - 6) }
+        advanceUntilIdle()
+
+        planned.sorted() shouldBe listOf(1L, 2L)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a page the engine fails shows the chapter failed, with its reason, and no longer counted`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        failing = ErrorCode.NETWORK_ERROR
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        (translation.statusOf(7).first() to translation.progress(7).first()) shouldBe
+            (TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, ErrorCode.NETWORK_ERROR) to null)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a batch still running when the original is asked for lands nothing after it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        reads = CompletableDeferred()
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        translation.reset()
+        reads!!.complete(Unit)
+        advanceUntilIdle()
+
+        translation.image(chapter.pages!!.single()) shouldBe null
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "plan changed {0}: drawn again {1}")
+    @CsvSource("true, true", "false, false")
+    fun `a settings change runs again only a chapter whose plan it changed`(changed: Boolean, again: Boolean) =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val translator = translator()
+            val translation = pages(translator, scope)
+            val chapter = chapter(pages = 1)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+            val arrived = mutableListOf<PageId>()
+            scope.launch { translation.arrived.collect { arrived += it } }
+            if (changed) coEvery { translator.plan(any(), any()) } returns run.copy(font = "Serif.ttf")
+
+            changes.emit(Unit)
+            advanceUntilIdle()
+
+            (arrived.isNotEmpty() to (translation.image(chapter.pages!!.single()) != null)) shouldBe (again to true)
+            scope.cancel()
+        }
+}

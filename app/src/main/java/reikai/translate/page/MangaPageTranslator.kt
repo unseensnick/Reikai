@@ -8,8 +8,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
@@ -20,31 +21,38 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
+import reikai.translate.Answered
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
-import reikai.translate.ChapterNameTranslation
+import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslationService
 import reikai.translate.GlossarySwap
+import reikai.translate.PartRead
+import reikai.translate.PartResult
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
-import reikai.translate.TranslationCaller
 import reikai.translate.TranslationFolder
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationRun
 import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
+import reikai.translate.TranslationSubject
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModels
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
@@ -61,14 +69,11 @@ class MangaPageTranslator(
     private val planning: TranslationPlanning,
     private val seriesSettings: SeriesTranslationSettings,
     private val titles: TitleTranslator,
-    private val pageText: PageTextTranslation,
     private val folder: TranslationFolder,
     private val models: PageModels,
-    private val preferences: TranslationPreferences,
     private val fonts: NovelFontManager,
     private val engines: TranslationEngines,
     private val storage: TranslationStorage,
-    private val names: ChapterNameTranslation,
     private val glossary: GlossaryRepository,
 ) {
 
@@ -88,6 +93,8 @@ class MangaPageTranslator(
             val engine: String,
             val font: String,
             val decision: String,
+            /** The job a page's text goes through: its translation, or a cleaned page's rewrite. */
+            val text: ChapterJobSpec,
             val reader: TranslationEngine? = null,
             /** What decides the reader's answers beyond the image and the question ([ImageAnswers]). */
             val readKey: String = "",
@@ -112,13 +119,17 @@ class MangaPageTranslator(
             val checks: Boolean = false,
             /** The language the reader line names: [from], or auto when a whole-page reader read whatever was there. */
             val shownFrom: String = from,
-        ) : Plan
+        ) : Plan {
+            /** Whether [reader] finds the bubbles itself, translating them as it reads. */
+            val readsWhole get() = reader != null && !led
+        }
     }
 
     /** What translating [chapter] of [manga] would do, or why it is not translated. */
     suspend fun plan(manga: Manga, chapter: Chapter): Plan {
         val global = planning.global()
-        if (!global.isOn || !TranslationSwitch.translates(manga.viewerFlags, global.translateMangaPages)) {
+        val pages = global.manga
+        if (!global.isOn || !TranslationSwitch.translates(manga.viewerFlags, pages.translate)) {
             return Plan.Skip(TranslationStatus.Off)
         }
         val selected =
@@ -130,15 +141,13 @@ class MangaPageTranslator(
         // switched on by hand, never by the manga default, since most have nothing to clean and each page may cost
         val cleans = ChapterTranslationService.sameLanguage(from, to)
         if (cleans && TranslationSwitch.ofFlags(manga.viewerFlags) != true) return Plan.Skip(TranslationStatus.Off)
-        if (cleans && preferences.pageReader().get() == TranslationPreferences.PAGE_READER_PHONE) {
-            return Plan.Skip(TranslationStatus.Off)
-        }
-        val reader = engines.pageReader()
-        if (reader == null && preferences.pageReader().get() != TranslationPreferences.PAGE_READER_PHONE) {
+        if (cleans && pages.reader == TranslationPreferences.PAGE_READER_PHONE) return Plan.Skip(TranslationStatus.Off)
+        val reader = pages.pageReader?.engine
+        if (reader == null && pages.reader != TranslationPreferences.PAGE_READER_PHONE) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }
         // Led by the phone's detector, the engine only transcribes, and the text engine translates
-        val led = reader != null && when (preferences.pageBubbles().get()) {
+        val led = reader != null && when (pages.bubbles) {
             TranslationPreferences.BUBBLES_MODEL -> false
             TranslationPreferences.BUBBLES_PHONE -> true
             else -> (reader as ReadsImages).runsLocally
@@ -157,7 +166,7 @@ class MangaPageTranslator(
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
-        val font = preferences.letteringFont().get()
+        val font = pages.font
         val byText = listOf(
             spec.engineKey,
             Hash.sha256(spec.prompt.orEmpty()),
@@ -172,9 +181,11 @@ class MangaPageTranslator(
         } else {
             null
         }
-        val rewrittenBy = rewrite?.let {
+        val rewriteSpec = rewrite?.let {
             planning.spec(global, selected, translated, emptyList(), to, to, own, it, true)
         }
+        if (rewriteSpec != null) TranslationPlanning.notReady(selected.engine, to, to)?.let { return Plan.Skip(it) }
+        val rewrittenBy = rewriteSpec
             ?.let { listOf(IMPROVED, it.engineKey, Hash.sha256(it.prompt.orEmpty()), Hash.sha256(termsKey(it))) }
             .orEmpty()
         // An engine finding the bubbles translates too, so the text engine, its prompt and the glossary decide nothing
@@ -189,7 +200,7 @@ class MangaPageTranslator(
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
-        val checks = reader != null && !cleans && preferences.pageCheckReadings().get() && models.checksReady()
+        val checks = reader != null && !cleans && pages.checkReadings && models.checksReady()
         return Plan.Run(
             translated,
             engineFrom,
@@ -197,6 +208,7 @@ class MangaPageTranslator(
             name,
             font,
             decision,
+            rewriteSpec ?: spec,
             reader,
             // Not the font or the pipeline: a page drawn again asks nothing again
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
@@ -217,55 +229,39 @@ class MangaPageTranslator(
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
 
-    /** Page [index]'s kept file for [image] under [run]: its bytes, empty for a page left as it was, or null. */
-    suspend fun stored(run: Plan.Run, index: Int, image: ByteArray): ByteArray? =
-        folder.readPage(run.chapter, run.to, index, keyOf(run, image))
+    /** One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. */
+    fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray) =
+        MangaPart(index, keyOf(run, image), read)
+
+    // One batch's pages and one model at a time across the reader and the queue, as a small phone holds no more
+    private val work = Mutex()
 
     /**
-     * Records [run]'s chapter as translated whole, for the details list, once every page is kept, through [session]
-     * taken before its pages, so a Clear translations meanwhile drops it. Its name is translated as far as [caller]
-     * allows, and only while no engine charges unless [asked], since the engine is read again here. A cleaned chapter
-     * was already in the reading language, so is not recorded.
+     * [run]'s chapter as the parts of one [reikai.translate.TranslationRun]: [parts] of [count] pages, each kept and
+     * handed to [shown] as it is done, [failed] told why a page failed.
      */
-    suspend fun finished(
+    fun subject(
         run: Plan.Run,
-        session: TranslationStorage.Session,
-        caller: TranslationCaller,
-        asked: Boolean,
-    ) {
-        if (run.mode != PageMode.RAW) return
-        val mayPay = caller.canTranslate && (asked || !engines.mangaPagesCharge())
-        session.finish(run.chapter, run.to, names.translate(run.chapter, run.from, run.to, mayPay, caller.wanted))
-    }
+        parts: Flow<MangaPart>,
+        count: Int,
+        shown: (Int, ByteArray) -> Unit,
+        failed: (ErrorCode?) -> Unit,
+    ): TranslationSubject<MangaPart, *> = MangaSubject(run, parts, count, this, shown, failed)
 
-    /** What a chapter's pages are kept through, taken before they start. */
-    fun session(): TranslationStorage.Session = storage.session()
+    /** [part]'s kept file under [run]: its bytes, empty for a page left as it was, or null. */
+    internal suspend fun kept(run: Plan.Run, part: MangaPart): ByteArray? =
+        folder.readPage(run.chapter, run.to, part.index, part.key)
 
-    /**
-     * Translates [pages] (each page's index and its original image bytes) that are not kept yet, keeping each as it
-     * is done and handing it to [done]: its bytes, or empty for one with nothing to change. A page whose text the
-     * engine did not answer is handed nothing and kept nothing, so it is tried again. Returns why the first such page
-     * failed, when the engine said.
-     */
-    suspend fun translate(
+    internal suspend fun read(
         run: Plan.Run,
-        pages: List<Pair<Int, suspend () -> ByteArray>>,
-        caller: TranslationCaller,
-        done: suspend (Int, ByteArray) -> Unit,
-    ): ErrorCode? = withIOContext {
-        val pending = mutableListOf<Pair<Int, ByteArray>>()
-        for ((index, page) in pages) {
-            currentCoroutineContext().ensureActive()
-            if (!caller.wanted()) return@withIOContext null
-            val image = page()
-            val kept = stored(run, index, image)
-            if (kept != null) done(index, kept) else pending += index to image
-        }
-        if (pending.isEmpty()) return@withIOContext null
-        var firstError: ErrorCode? = null
-        val statuses = mutableMapOf<Int, TranslationStatus>()
+        parts: List<MangaPart>,
+        gate: SpendGate,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PartRead<PageRead>> = withIOContext {
+        // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
+        gate.check()
         val reader = (run.reader as? ReadsImages)?.let {
-            GatedImages(it, caller.wanted, ImageAnswers(storage.session(), run.readKey))
+            GatedImages(it, gate.isOpen, ImageAnswers(storage.session(), run.readKey))
         }
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
@@ -274,73 +270,93 @@ class MangaPageTranslator(
                 VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
             }
         }
-        // Stopped once nobody wants the chapter: what was kept stays, the rest is tried again when asked
-        try {
-            PagePipeline(models::fileOf, painter(run.font), open, raw = run.mode == PageMode.RAW).run(
-                wanted = caller.wanted,
-                count = pending.size,
-                page = { decode(pending[it].second) },
-                translate = { at, regions ->
-                    if (reader != null && !run.led) {
-                        // Translated as it was read, unless a region was left without English even once more alone,
-                        // which no rewrite makes whole
-                        val whole = regions.none(MissedText::unanswered)
-                        statuses[at] = if (whole) {
-                            TranslationStatus.Translated(run.engine, run.shownFrom, run.to)
-                        } else {
-                            TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE)
-                        }
-                        val read = if (run.mode == PageMode.OVERLAID) respelled(regions, run) else regions
-                        val rewrite = run.rewrite?.takeIf { whole } ?: return@run read
-                        val page = pageText.rewrite(
-                            run.chapter,
-                            read,
-                            run.to,
-                            rewrite,
-                            caller.canTranslate,
-                            caller.wanted,
-                        )
-                        statuses[at] = page.status
-                        page.regions
-                    } else {
-                        val page = pageText.translate(
-                            run.chapter,
-                            regions,
-                            run.from,
-                            caller.canTranslate,
-                            caller.wanted,
-                        )
-                        statuses[at] = page.status
-                        page.regions
-                    }
-                },
-                done = { at, bitmap ->
-                    val (index, image) = pending[at]
-                    val bytes = bitmap?.let(::encode) ?: NOTHING
-                    // Only a page answered whole is kept: one with a bubble left unanswered would never be asked again
-                    val answered = statuses[at] is TranslationStatus.Translated ||
-                        statuses[at] is TranslationStatus.Polished ||
-                        statuses[at] == TranslationStatus.Off
-                    if (!answered) {
-                        firstError = firstError ?: (statuses[at] as? TranslationStatus.Original)?.error
-                        return@run
-                    }
-                    // A rewrite that did not land leaves the English as read, which kept would never be improved
-                    val improved = statuses[at] is TranslationStatus.Polished || statuses[at] == TranslationStatus.Off
-                    if (run.rewrite != null && !improved) return@run
-                    folder.writePage(run.chapter, run.to, index, keyOf(run, image), bytes)
-                    done(index, bytes)
-                },
-            )
-        } catch (_: Stopped) {
-            return@withIOContext null
+        val reads = pipeline(run).read(open, parts.size, { decode(parts[it].read()) }) {
+            codeOf(it) in TranslationRun.FATAL
         }
-        firstError
+        reads.map { read ->
+            read.fold(
+                { PartRead.Ok(if (run.mode == PageMode.OVERLAID) respelled(it, run) else it) },
+                { PartRead.Failed(failure(it, failed)) },
+            )
+        }
     }
 
-    private fun respelled(regions: List<PageRegion>, run: Plan.Run): List<PageRegion> {
+    // A page whose text is answered whole is lettered and kept; any other is handed nothing and kept nothing, so it
+    // is tried again
+    internal suspend fun draw(
+        run: Plan.Run,
+        pages: List<Answered<MangaPart, PageRead>>,
+        gate: SpendGate,
+        shown: (Int, ByteArray) -> Unit,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PartResult> = withIOContext {
+        val results = arrayOfNulls<PartResult>(pages.size)
+        val lettered = pages.mapIndexedNotNull { i, page ->
+            val result = page.result
+            when {
+                // A region left without English even once more alone keeps the page from being whole
+                run.readsWhole && page.read.regions.any(MissedText::unanswered) ->
+                    results[i] = PartResult.Partial(result.answers, ChapterTranslationResult.Reason.INCOMPLETE)
+                result !is PartResult.Whole -> {
+                    results[i] = result
+                    if (result is PartResult.Partial &&
+                        result.reason == ChapterTranslationResult.Reason.ENGINE_FAILED
+                    ) {
+                        failed(result.error)
+                    }
+                }
+                else -> return@mapIndexedNotNull i to lettering(run, page.read.regions, result.answers)
+            }
+            null
+        }
+        suspend fun keep(i: Int, bytes: ByteArray): PartResult {
+            val page = pages[i]
+            folder.writePage(run.chapter, run.to, page.part.index, page.part.key, bytes)
+            shown(page.part.index, bytes)
+            return PartResult.Whole(page.result.answers, run.engine)
+        }
+        val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
+        blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }
+        if (drawing.isEmpty()) return@withIOContext results.map { it!! }
+        val drawings = drawing.map { (i, regions) ->
+            PagePipeline.Drawing({ decode(pages[i].part.read()) }, regions, pages[i].read.core)
+        }
+        try {
+            pipeline(run).draw(gate.isOpen, drawings).forEachIndexed { k, drawn ->
+                val i = drawing[k].first
+                results[i] = drawn.fold({ keep(i, encode(it)) }, { PartResult.Failed(failure(it, failed)) })
+            }
+        } catch (_: Stopped) {
+            // What was kept stays, the rest is tried again when asked
+            drawing.forEach { (i, _) ->
+                results[i] = PartResult.Partial(pages[i].result.answers, ChapterTranslationResult.Reason.STOPPED)
+            }
+        }
+        results.map { it!! }
+    }
+
+    // Each region in its answer, keyed by what was sent: the original read, or a cleaned page's lettering rewritten
+    private fun lettering(run: Plan.Run, regions: List<PageRegion>, answers: Map<String, String>) = regions.map {
+        val sent = if (run.readsWhole) it.lettering else it.original
+        answers[sent]?.takeIf(String::isNotBlank)?.let { answer -> it.copy(lettering = answer) } ?: it
+    }
+
+    private suspend fun pipeline(run: Plan.Run) =
+        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, work)
+
+    private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
+
+    private fun failure(e: Throwable, failed: (ErrorCode?) -> Unit): ErrorCode? {
+        logcat(LogPriority.ERROR, e) { "Page translation failed" }
+        return codeOf(e).also(failed)
+    }
+
+    private fun respelled(read: PageRead, run: Plan.Run): PageRead {
         val spaced = TranslationSegments.isSpaced(run.to)
-        return regions.map { it.copy(lettering = GlossarySwap.respell(it.lettering, run.names, spaced)) }
+        return PageRead(
+            read.regions.map { it.copy(lettering = GlossarySwap.respell(it.lettering, run.names, spaced)) },
+            read.core,
+        )
     }
 
     private fun keyOf(run: Plan.Run, image: ByteArray) =

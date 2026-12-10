@@ -145,12 +145,13 @@ import reikai.presentation.details.mangaChapterVolume
 import reikai.presentation.reader.ChapterSwitches
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
-import reikai.presentation.reader.MangaReaderTranslation
+import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.ChapterTranslationService
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslationRun
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
@@ -222,6 +223,7 @@ class ReaderViewModel(
     private val copyMarks: ChapterCopyMarkRepository,
     private val localVolumes: LocalVolumeRepository,
     mangaPageTranslator: MangaPageTranslator,
+    translationRun: TranslationRun,
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
     private val seriesTranslationSettings: SeriesTranslationSettings,
@@ -243,7 +245,8 @@ class ReaderViewModel(
     val state = mutableState.asStateFlow()
 
     // RK --> the open chapters' pages translated on the phone, each drawn translated as it lands
-    val pageTranslation = MangaReaderTranslation(viewModelScope, mangaPageTranslator)
+    val pageTranslation =
+        MangaReaderPages(viewModelScope, appScope, mangaPageTranslator, translationRun, chapterTranslation.changes)
 
     /** The series' own page-translation switch, null to follow the manga default. */
     val ownPageTranslation: Flow<Boolean?> =
@@ -283,11 +286,8 @@ class ReaderViewModel(
             chapterTranslation.setImproveEnglish(EntryId.Manga(chapter.mangaId), scope, on)
             val currChapters = state.value.viewerChapters ?: return@launchIO
             currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
-            // Planned again here, since the state the follower watches has not changed
-            withUIContext {
-                pageTranslation.reset()
-                followPages(state.value)
-            }
+            // The change signal plans the others again; the chapter asked for is followed anew here
+            withUIContext { followPages(state.value) }
             eventChannel.send(Event.ReloadViewerChapters)
         }
     }

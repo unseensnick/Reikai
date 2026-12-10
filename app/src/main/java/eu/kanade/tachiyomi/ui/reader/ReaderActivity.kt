@@ -628,15 +628,13 @@ class ReaderActivity : BaseActivity() {
                 ContentOverlay(state = state) // RK
 
                 // RK: a manga chapter's pages still translating, a thin bar over the page while the menu is hidden
-                engine.provider.translation?.let { translation ->
-                    val pages by translation.pagesProgress.collectAsState(null)
-                    pages?.takeIf { !state.menuVisible }?.let {
-                        ReaderTranslationStrip(
-                            it,
-                            labelled = false,
-                            Modifier.align(Alignment.TopCenter).statusBarsPadding(),
-                        )
-                    }
+                val pages by engine.pagesProgress.collectAsState()
+                pages?.takeIf { !state.menuVisible }?.let {
+                    ReaderTranslationStrip(
+                        it,
+                        labelled = false,
+                        Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                    )
                 }
 
                 AppBars(state = state)
@@ -1281,7 +1279,7 @@ class ReaderActivity : BaseActivity() {
                     val status by translation.status.collectAsState(TranslationStatus.Off)
                     val own by translation.own.collectAsState(null)
                     val target by translation.targetLanguage.collectAsState("")
-                    val pages by translation.pagesProgress.collectAsState(null)
+                    val pages by engine.pagesProgress.collectAsState()
                     val improve by translation.improveEnglish.collectAsState(null)
                     Column {
                         ReaderTranslationLine(

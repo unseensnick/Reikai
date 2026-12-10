@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
@@ -506,6 +507,26 @@ class ChapterTranslationServiceTest {
         runCurrent()
 
         service.settingsVersion(EntryId.Manga(1)) shouldBe before + 1
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["switch", "reader", "bubbles", "font", "checks"])
+    fun `a page setting moves a manga's settings version and leaves a novel's`(setting: String) = runTest {
+        val service = service()
+        runCurrent()
+        val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
+
+        when (setting) {
+            "switch" -> preferences.translateMangaPages().set(true)
+            "reader" -> preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+            "bubbles" -> preferences.pageBubbles().set(TranslationPreferences.BUBBLES_PHONE)
+            "font" -> preferences.letteringFont().set("Serif.ttf")
+            else -> preferences.pageCheckReadings().set(true)
+        }
+        runCurrent()
+
+        (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe
+            (before.first to before.second + 1)
     }
 
     class Changes(

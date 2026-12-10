@@ -34,7 +34,6 @@ class TranslationPlanning(
     data class Global(
         val isOn: Boolean,
         val translateNovels: Boolean,
-        val translateMangaPages: Boolean,
         val engine: SelectedEngine?,
         val backup: SelectedEngine?,
         val target: String,
@@ -45,6 +44,18 @@ class TranslationPlanning(
         val sourceLanguage: String,
         /** Improve English's rewrite prompt where a series picks none, blank for off. */
         val improveEnglish: String = "",
+        val manga: MangaGlobal = MangaGlobal(),
+    )
+
+    /** What only a manga plan reads: its type's switch, and how its pages are read and lettered. */
+    data class MangaGlobal(
+        val translate: Boolean = false,
+        /** [TranslationPreferences.pageReader]'s value, and the engine it names, null for the phone or one not set up. */
+        val reader: String = TranslationPreferences.PAGE_READER_PHONE,
+        val pageReader: SelectedEngine? = null,
+        val bubbles: String = TranslationPreferences.BUBBLES_AUTO,
+        val font: String = "",
+        val checkReadings: Boolean = false,
     )
 
     // The key is read with the engine, since its model or address may change after
@@ -53,7 +64,6 @@ class TranslationPlanning(
     fun global() = Global(
         isOn = preferences.enabled().get(),
         translateNovels = preferences.translateNovels().get(),
-        translateMangaPages = preferences.translateMangaPages().get(),
         engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
         backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
         target = preferences.targetLanguage().get(),
@@ -63,6 +73,14 @@ class TranslationPlanning(
         contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
         sourceLanguage = preferences.sourceLanguage().get(),
         improveEnglish = preferences.improveEnglish().get(),
+        manga = MangaGlobal(
+            translate = preferences.translateMangaPages().get(),
+            reader = preferences.pageReader().get(),
+            pageReader = engines.pageReader()?.let { SelectedEngine(it, it.cacheKey) },
+            bubbles = preferences.pageBubbles().get(),
+            font = preferences.letteringFont().get(),
+            checkReadings = preferences.pageCheckReadings().get(),
+        ),
     )
 
     /** The language texts are translated into: the setting, else the device's. */

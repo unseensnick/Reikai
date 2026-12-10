@@ -38,14 +38,14 @@ The models are release sets of `unseensnick/reikai-models`, each with a README g
 
 ### In the reader and the queue
 
-`MangaReaderTranslation` plans each chapter on hand, hands kept pages over at once and translates the rest in the background a few at a time; a page reached before it is done shows its original and is drawn again when its translation lands. The swap is made inside the high quality renderer's decode (`WebGpuViewer`), so wide pages, crop and colour filters apply to it as to the original; Show original and Translate flip the series' switch and rebuild the viewer as a reading mode change does. The translation line shows for manga with the pages done under it, and a thin bar at the top while the menu is hidden. The background queue takes manga chapters (`MangaQueueSpecs`), downloaded or local, the open one first, with progress in pages; with Translate downloaded chapters on, `PretranslateMangaDownloads` queues a chapter a download saves, watching the download manager's status rather than joining its lane. Background translation shows in the app-state banner beside library updates and restores.
+Pages run through the shared `TranslationRun` as `MangaSubject`'s parts, one page each, so the reader and the queue stop, finish and report progress by the same rules as novels; a run joining a page another run is translating gets that page drawn too. `MangaReaderPages` plans each chapter on hand, hands kept pages over at once and translates the rest in the background a few at a time, replanning when a translation setting changes; a page reached before it is done shows its original and is drawn again when its translation lands, and an engine failure shows with its reason. One lock in `MangaPageTranslator` lets one batch hold page pixels and models at a time, the reader's and the queue's alike. The swap is made inside the high quality renderer's decode (`WebGpuViewer`), so wide pages, crop and colour filters apply to it as to the original; Show original and Translate flip the series' switch and rebuild the viewer as a reading mode change does. The translation line shows for manga with the pages done under it, and a thin bar at the top while the menu is hidden. The background queue takes manga chapters (`MangaQueueSpecs`), downloaded or local, the open one first, with progress in pages; with Translate downloaded chapters on, `PretranslateMangaDownloads` queues a chapter a download saves, watching the download manager's status rather than joining its lane. Background translation shows in the app-state banner beside library updates and restores.
 
 ## Key files
 
-- `reikai/translate/page/`: `MangaPageTranslator`, `PagePipeline`, `PageReading`, `PageReader`, `VisionPageReader`, `LedPageReader`, `LineRegions`, `MissedText`, `ReadingCheck`, `ReadingVote`, `PageTextTranslation`, `MangaQueueSpecs`, `PretranslateMangaDownloads`, `ImageCheck`.
+- `reikai/translate/page/`: `MangaPageTranslator`, `PagePipeline`, `PageReading`, `PageReader`, `VisionPageReader`, `LedPageReader`, `LineRegions`, `MissedText`, `ReadingCheck`, `ReadingVote`, `MangaSubject`, `GatedImages`, `ImageAnswers`, `MangaQueueSpecs`, `PretranslateMangaDownloads`, `ImageCheck`.
 - `reikai/translate/page/free/`: `FreePageReader`, `TextDetector`, `MangaOcr`, `TextRecogniser`, `Sam`, `Lama`, `Onnx`.
 - `reikai/translate/page/erase/PageErase.kt`, `fill/PageFill.kt`, `letter/Lettering.kt`, `image/` (the ported image operations), `model/` (`PageModel`, `PageModels`, `PageModelWorker`).
-- `reikai/presentation/reader/MangaReaderTranslation.kt`; `WebGpuViewer.kt`, the swap in its decode.
+- `reikai/presentation/reader/MangaReaderPages.kt`; `WebGpuViewer.kt`, the swap in its decode.
 
 ## Invariants and traps
 
@@ -77,7 +77,7 @@ The models are release sets of `unseensnick/reikai-models`, each with a README g
 
 ## Tests
 
-`MangaPageTranslatorTest`, `PageTextTranslationTest`, `PageReaderTest`, `LineRegionsTest`, `MissedTextTest`, `ReadingCheckTest`, `ReadingVoteTest`, `TextBlocksTest`, `TextRecogniserTest`, `SamTest`, `PageEraseTest`, `PageEraseParityTest`, `PageFillTest`, `PageFillParityTest`, `LetteringTest`, `LetteringParityTest`, `PageModelsTest`, `ModelDownloaderTest`, and the image operations' own (`ContoursTest`, `ShapeOpsTest`, `ResampleTest`, `LinesTest`, `FillOpsTest`, `PageModelInputTest`). The parity tests run locally on the spike's pages and in CI on the public ones.
+`MangaPageTranslatorTest`, `MangaSubjectTest`, `MangaReaderPagesTest`, `PagePipelineTest`, `GatedImagesTest`, `ImageAnswersTest`, `PageReaderTest`, `LineRegionsTest`, `MissedTextTest`, `ReadingCheckTest`, `ReadingVoteTest`, `TextBlocksTest`, `TextRecogniserTest`, `SamTest`, `PageEraseTest`, `PageEraseParityTest`, `PageFillTest`, `PageFillParityTest`, `LetteringTest`, `LetteringParityTest`, `PageModelsTest`, `ModelDownloaderTest`, and the image operations' own (`ContoursTest`, `ShapeOpsTest`, `ResampleTest`, `LinesTest`, `FillOpsTest`, `PageModelInputTest`). The parity tests run locally on the spike's pages and in CI on the public ones.
 
 ## Related
 

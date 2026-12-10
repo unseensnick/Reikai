@@ -332,6 +332,7 @@ class MangaReaderViewModelHarness private constructor(
                 copyMarks = copyMarks,
                 localVolumes = NoLocalVolumes,
                 mangaPageTranslator = mockk(relaxed = true),
+                translationRun = mockk(relaxed = true),
                 translationPreferences = TranslationPreferences(prefs),
                 chapterTranslation = mockk(relaxed = true),
                 seriesTranslationSettings = mockk(relaxed = true),

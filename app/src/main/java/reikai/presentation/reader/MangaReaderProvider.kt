@@ -354,13 +354,11 @@ class MangaReaderProvider(
                 id?.let(viewModel.pageTranslation::statusOf) ?: flowOf(TranslationStatus.Off)
             }
 
-            // A chapter opens at once, its pages drawn as originals until their translations land
-            override fun progress(chapterId: Long): Flow<TranslationProgress?> = flowOf(null)
+            override fun progress(chapterId: Long): Flow<TranslationProgress?> =
+                viewModel.pageTranslation.progress(chapterId)
 
-            override val pagesProgress: Flow<TranslationProgress?> =
-                combine(visible, viewModel.pageTranslation.progress) { id, all ->
-                    all[id]?.takeIf { it.done < it.total }
-                }.distinctUntilChanged()
+            // A chapter opens at once, its pages drawn as originals until their translations land
+            override val progressMode = ProgressMode.PROGRESSIVE
 
             override val own: Flow<Boolean?> = viewModel.ownPageTranslation
 

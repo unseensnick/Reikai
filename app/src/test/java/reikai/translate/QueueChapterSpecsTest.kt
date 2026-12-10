@@ -11,9 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
-import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.page.MangaPageTranslator
@@ -60,7 +58,6 @@ class QueueChapterSpecsTest {
             every { global() } returns TranslationPlanning.Global(
                 isOn = false,
                 translateNovels = false,
-                translateMangaPages = true,
                 engine = TranslationPlanning.SelectedEngine(mockk<TranslationEngine>(relaxed = true), "engine"),
                 backup = null,
                 target = "en",
@@ -69,14 +66,13 @@ class QueueChapterSpecsTest {
                 chunkSize = 20,
                 contextUnits = 3,
                 sourceLanguage = "auto",
+                manga = TranslationPlanning.MangaGlobal(translate = true),
             )
             every { target() } returns "en"
         }
         val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns false }
         val translator = MangaPageTranslator(
-            mockk(), planning, mockk(), mockk(), mockk(), mockk(), mockk(),
-            TranslationPreferences(EmittingPreferenceStore()), mockk(), engines, mockk(), mockk(),
-            FakeGlossaryRepository(),
+            mockk(), planning, mockk(), mockk(), mockk(), mockk(), mockk(), engines, mockk(), FakeGlossaryRepository(),
         )
         val manga = MangaQueueSpecs(
             mockk(),
@@ -92,6 +88,7 @@ class QueueChapterSpecsTest {
             mockk(),
             translator,
             engines,
+            mockk(),
         )
         val specs = QueueChapterSpecs(
             mockk<NovelChapterRepository> { coEvery { getById(any()) } returns null },

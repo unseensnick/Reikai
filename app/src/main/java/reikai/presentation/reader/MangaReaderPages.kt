@@ -1,0 +1,255 @@
+package reikai.presentation.reader
+
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.model.InsertPage
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import reikai.domain.library.StoredType
+import reikai.translate.AskedChapters
+import reikai.translate.ChapterKey
+import reikai.translate.PartResult
+import reikai.translate.TranslationCaller
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationRun
+import reikai.translate.TranslationStatus
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.MangaPageTranslator
+import reikai.translate.page.MangaPart
+import reikai.translate.page.PageMode
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.manga.model.Manga
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.CoroutineContext
+
+/** A page by its chapter and its place in it. */
+data class PageId(val chapterId: Long, val index: Int)
+
+/**
+ * The manga reader's page translation for one session: each chapter on hand is planned and run through
+ * [TranslationRun], its pages fed in as they load, those already kept handed over at once and the rest translated a
+ * few at a time. The page stays its original until its translation lands, then [arrived] tells the viewer to draw it
+ * again with [image]. A settings change plans each chapter again, and runs again the ones whose plan it changed.
+ */
+class MangaReaderPages(
+    private val scope: CoroutineScope,
+    /** Where each chapter's run goes, so one whose pages were all fed records its finish though the reader closes. */
+    private val appScope: CoroutineScope,
+    private val translator: MangaPageTranslator,
+    private val runs: TranslationRun,
+    changes: Flow<Unit>,
+    /** Where a page's image is read; a test's own scheduler. */
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+
+    private val plans = MutableStateFlow<Map<Long, MangaPageTranslator.Plan>>(emptyMap())
+    private val asked = AskedChapters()
+
+    // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
+    private val unasked = MutableStateFlow<Set<Long>>(emptySet())
+    private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
+    private val images = ConcurrentHashMap<PageId, ByteArray>()
+    private val watching = HashMap<Long, Job>()
+    private val followed = HashMap<Long, Pair<ReaderChapter, Manga>>()
+
+    /** A page whose translation is drawn now, or whose original is again. */
+    val arrived: Flow<PageId>
+        field = MutableSharedFlow<PageId>(extraBufferCapacity = ARRIVALS)
+
+    init {
+        scope.launch { changes.collect { replan() } }
+    }
+
+    /**
+     * The chapters on hand now: one not yet followed is planned under [mangaOf] it, its own member of a merged series,
+     * as the background queue plans it, and its pages watched once loaded.
+     */
+    fun follow(chapters: List<ReaderChapter>, mangaOf: (ReaderChapter) -> Manga) {
+        val ids = chapters.map { it.chapter.id }.toSet()
+        // A chapter out of reach is let go: its run stops at its next paid call, and its translations are dropped
+        watching.keys.filter { it !in ids }.forEach(::forget)
+        for (chapter in chapters) {
+            val id = chapter.chapter.id
+            if (id in watching) continue
+            val manga = mangaOf(chapter)
+            followed[id] = chapter to manga
+            watching[id] = scope.launch { watch(manga, chapter) }
+        }
+    }
+
+    /** Forgets every plan and translated page, for the series' switch to be read again by the next [follow]. */
+    fun reset() {
+        watching.values.forEach(Job::cancel)
+        watching.clear()
+        followed.clear()
+        plans.value = emptyMap()
+        unasked.value = emptySet()
+        failures.value = emptyMap()
+        val shown = images.keys.toList()
+        images.clear()
+        shown.forEach { arrived.tryEmit(it) }
+    }
+
+    /** [page]'s translated image, or null to draw its original. A split page's second half is its parent's. */
+    fun image(page: ReaderPage): ByteArray? = images[idOf(page)]
+
+    fun idOf(page: ReaderPage): PageId {
+        val own = (page as? InsertPage)?.parent ?: page
+        return PageId(own.chapter.chapter.id, own.index)
+    }
+
+    /** What [chapterId] shows as: translated, or why it is not. */
+    fun statusOf(chapterId: Long): Flow<TranslationStatus> = combine(plans, unasked, failures) { all, waiting, failed ->
+        failed[chapterId]?.let { return@combine it }
+        when (val plan = all[chapterId]) {
+            is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
+                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+            } else if (plan.mode == PageMode.OVERLAID) {
+                // A scanlation cleaned of its leftover original text, its English kept
+                TranslationStatus.Polished(plan.engine)
+            } else {
+                TranslationStatus.Translated(plan.engine, plan.shownFrom, plan.to)
+            }
+            is MangaPageTranslator.Plan.Skip -> plan.status
+            null -> TranslationStatus.Off
+        }
+    }.distinctUntilChanged()
+
+    /** [chapterId]'s pages translated so far, of its pages, while its run translates them. */
+    fun progress(chapterId: Long): Flow<TranslationProgress?> = combine(
+        runs.progress(ChapterKey(StoredType.MANGA, chapterId)),
+        unasked,
+        failures,
+    ) { run, waiting, failed ->
+        run?.takeIf {
+            chapterId !in waiting && chapterId !in failed
+        }?.let { TranslationProgress(it.partsDone, it.parts) }
+    }.distinctUntilChanged()
+
+    /**
+     * [chapterId] translated on a tap, though its engine charges: planned and read again by the next [follow], and
+     * every other chapter left as it was.
+     */
+    fun ask(chapterId: Long) {
+        asked.ask(chapterId)
+        unasked.update { it - chapterId }
+        failures.update { it - chapterId }
+        watching.remove(chapterId)?.cancel()
+        plans.update { it - chapterId }
+    }
+
+    private fun forget(id: Long) {
+        watching.remove(id)?.cancel()
+        followed -= id
+        plans.update { it - id }
+        unasked.update { it - id }
+        failures.update { it - id }
+        images.keys.removeAll { it.chapterId == id }
+    }
+
+    // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again
+    private fun replan() {
+        for ((id, followedChapter) in followed.toList()) {
+            val (chapter, manga) = followedChapter
+            scope.launch {
+                if (planOf(manga, chapter) == plans.value[id] || followed[id]?.first !== chapter) return@launch
+                val shown = images.keys.filter { it.chapterId == id }
+                forget(id)
+                shown.forEach { arrived.tryEmit(it) }
+                followed[id] = chapter to manga
+                watching[id] = scope.launch { watch(manga, chapter) }
+            }
+        }
+    }
+
+    // Shown as waiting on a download, so opening the chapter again once the models are in tries again
+    private suspend fun planOf(manga: Manga, chapter: ReaderChapter): MangaPageTranslator.Plan {
+        val planned = translator.plan(manga, chapter.chapter)
+        return if (planned is MangaPageTranslator.Plan.Run && !translator.modelsReady()) MODELS_MISSING else planned
+    }
+
+    private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
+        val id = chapter.chapter.id
+        val plan = planOf(manga, chapter)
+        plans.update { it + (id to plan) }
+        if (plan !is MangaPageTranslator.Plan.Run) return
+        val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
+        if (pages.isEmpty()) return
+        // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
+        // them, so it waits for Translate unless every page turns out kept
+        val mayPay = asked.mayTranslate(id, plan.paid)
+        if (!mayPay) unasked.update { it + id }
+        val caller = TranslationCaller(mayPay) { scope.isActive && plans.value[id] === plan }
+        val parts = Channel<MangaPart>(Channel.UNLIMITED)
+        val subject = translator.subject(
+            plan,
+            parts.consumeAsFlow(),
+            pages.size,
+            // A run a reset or a replan stopped part way lands nothing after it
+            shown = { index, bytes -> if (caller.wanted()) show(id, index, bytes) },
+            failed = { code -> if (caller.wanted()) failures.update { it + (id to failure(code)) } },
+        )
+        val run = appScope.async { runs.run(subject, caller) }
+        try {
+            coroutineScope {
+                for (page in pages) {
+                    launch {
+                        page.statusFlow.first { it == Page.State.Ready }
+                        val read = page.stream ?: return@launch
+                        val image = withContext(io) { read().use { it.readBytes() } }
+                        val again = suspend { withContext(io) { read().use { it.readBytes() } } }
+                        parts.send(translator.part(plan, page.index, image, again))
+                    }
+                }
+            }
+        } finally {
+            parts.close()
+        }
+        val ended = try {
+            run.await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Page translation failed" }
+            if (caller.wanted()) failures.update { it + (id to failure((e as? TranslationFailure)?.code)) }
+            return
+        }
+        if (ended.parts.size == pages.size && ended.parts.values.all { it is PartResult.Whole }) {
+            unasked.update { it - id }
+        }
+    }
+
+    private fun failure(code: ErrorCode?) =
+        TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, code)
+
+    private fun show(chapterId: Long, index: Int, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        images[PageId(chapterId, index)] = bytes
+        arrived.tryEmit(PageId(chapterId, index))
+    }
+
+    private companion object {
+        const val ARRIVALS = 64
+        val MODELS_MISSING =
+            MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING))
+    }
+}
