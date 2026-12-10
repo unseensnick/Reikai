@@ -417,8 +417,10 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         private const val CROP_SIDE = 1000
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
+        // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
         internal const val SOUND_EFFECTS =
-            "Translate a sound effect as the sound itself, with no explanation in brackets."
+            "Translate a sound effect or an exclamation into an English one, never Japanese spelled in Latin " +
+                "letters, and give one translation, with no alternatives and no explanation in brackets."
 
         private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
             "original text, which was never erased. It has a red box and a blue box. For each box give the English " +
