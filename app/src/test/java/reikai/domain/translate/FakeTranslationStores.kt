@@ -2,6 +2,7 @@ package reikai.domain.translate
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.data.backup.TranslationBackup
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.SeriesEpochs
@@ -149,6 +150,6 @@ fun translationBackup(
 ) = TranslationBackup(
     glossary,
     settings,
-    SeriesTranslationSettings(settings, files),
+    SeriesTranslationSettings(settings, files, PassThroughTransactions),
     TranslationPreferences(EmittingPreferenceStore()),
 )

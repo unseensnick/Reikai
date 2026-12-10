@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
@@ -181,7 +182,7 @@ class MangaReaderPagesTest {
                 },
                 glossary,
             ),
-            SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles()),
+            SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translatorOfUnits,
         )
         val runs = TranslationRun(this, translatorOfUnits, storage, names)

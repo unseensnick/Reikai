@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
@@ -83,7 +84,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk(),
-        SeriesTranslationSettings(settings, FakeEpochFiles()),
+        SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
         EchoedAnswers { null },
     )
 
@@ -310,7 +311,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
-        SeriesTranslationSettings(settings, FakeEpochFiles()),
+        SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
         EchoedAnswers { null },
     )
 }

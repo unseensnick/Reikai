@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
@@ -160,7 +161,7 @@ class ChapterTranslationServiceTest {
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(preferences, engines, glossary),
-            SeriesTranslationSettings(settings, FakeEpochFiles()),
+            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
             translator,
         )
         return ChapterTranslationService(
@@ -179,7 +180,7 @@ class ChapterTranslationServiceTest {
             mockk { coEvery { langOf("src") } answers { sourceLanguage } },
             mockk(),
             settings,
-            SeriesTranslationSettings(settings, FakeEpochFiles()),
+            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
             glossary,
             { identifiedAs },
             TranslationPlanning(preferences, engines, glossary),

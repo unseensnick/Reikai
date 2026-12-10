@@ -5,6 +5,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import reikai.domain.db.PassThroughTransactions
+import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
@@ -17,7 +19,7 @@ class SeriesTranslationSettingsTest {
     private val owner = TranslatedSeries(EntryId.Manga(1), "src", "/s")
     private val database = FakeEntryTranslationSettings()
     private val folder = FakeEpochFiles()
-    private val settings = SeriesTranslationSettings(database, folder)
+    private val settings = SeriesTranslationSettings(database, folder, PassThroughTransactions)
 
     @Test
     fun `a series whose database lost its epochs takes them back from its folder`() = runTest {
@@ -69,7 +71,7 @@ class SeriesTranslationSettingsTest {
         val renewed = database.stored(owner.series.storedType).getValue(owner.series.rawId).epoch
         folder.failsWrites = false
 
-        val restarted = SeriesTranslationSettings(database, folder)
+        val restarted = SeriesTranslationSettings(database, folder, PassThroughTransactions)
 
         restarted.of(owner)?.epoch shouldBe renewed
         folder.kept[owner] shouldBe SeriesEpochs(renewed)
@@ -86,6 +88,42 @@ class SeriesTranslationSettingsTest {
         (read?.epoch to read?.chapterEpochs) shouldBe
             ("theirs" to mapOf("/a" to "theirs", "/b" to "mine", "/c" to "theirs"))
         folder.kept[owner] shouldBe SeriesEpochs(read?.epoch, read?.chapterEpochs.orEmpty())
+    }
+
+    // A restore holds the database's writer while it waits on the folder's lock, so a sync holding the lock while it
+    // waited on the writer would leave both waiting for good
+    @Test
+    fun `a sync takes the database's writer before the folder's lock`() = runTest {
+        var inTransaction = false
+        val transactions = object : Transactions {
+            override suspend fun <T> run(block: suspend () -> T): T {
+                inTransaction = true
+                return try {
+                    block()
+                } finally {
+                    inTransaction = false
+                }
+            }
+        }
+        val lockedInTransaction = mutableListOf<Boolean>()
+        val files = object : TranslationFiles {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+            override suspend fun updateEpochs(
+                series: TranslatedSeries,
+                written: suspend () -> Unit,
+                change: suspend (SeriesEpochs?) -> SeriesEpochs?,
+            ) {
+                lockedInTransaction += inTransaction
+                val _ = change(SeriesEpochs())
+            }
+        }
+        val sync = SeriesTranslationSettings(database, files, transactions)
+
+        val _ = sync.of(owner)
+        sync.renewEpoch(owner)
+
+        lockedInTransaction shouldBe listOf(true, true)
     }
 
     @Test

@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
@@ -23,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 class SeriesTranslationSettings(
     private val settings: EntryTranslationSettingsRepository,
     private val files: TranslationFiles,
+    private val transactions: Transactions,
 ) {
     // Series whose folder copy was read and matched this run; one that could not be read is asked again next time
     private val synced = ConcurrentHashMap.newKeySet<EntryId>()
@@ -59,8 +61,9 @@ class SeriesTranslationSettings(
     }
 
     // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked
-    // behind, then the folder written; the mark is cleared only once the folder holds what the database does
-    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?) {
+    // behind, then the folder written; the mark is cleared only once the folder holds what the database does. The
+    // database's writer is taken before the lock, as a backup restore takes them, or the two wait on each other
+    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?) = transactions.run {
         val series = owner.series
         val type = series.storedType
         var owed = false
