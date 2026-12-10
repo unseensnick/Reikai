@@ -11,9 +11,12 @@ import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
+import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.page.model.PageModels
 
 /**
  * The rules every translated text of either content type is planned by, a novel chapter's or a manga page's: one
@@ -25,6 +28,7 @@ class TranslationPlanning(
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
     private val glossary: GlossaryRepository,
+    private val models: PageModels,
 ) {
 
     /**
@@ -50,13 +54,27 @@ class TranslationPlanning(
     /** What only a manga plan reads: its type's switch, and how its pages are read and lettered. */
     data class MangaGlobal(
         val translate: Boolean = false,
-        /** [TranslationPreferences.pageReader]'s value, and the engine it names, null for the phone or one not set up. */
-        val reader: String = TranslationPreferences.PAGE_READER_PHONE,
-        val pageReader: SelectedEngine? = null,
-        val bubbles: String = TranslationPreferences.BUBBLES_AUTO,
+        val reader: PageReaderSetup = PageReaderSetup.Phone,
         val font: String = "",
-        val checkReadings: Boolean = false,
     )
+
+    /**
+     * What reads manga pages, the one answer the plan, settings, the model download and the ask all read: the
+     * phone's own models, an engine that reads images, or none, and why.
+     */
+    sealed interface PageReaderSetup {
+        data object Phone : PageReaderSetup
+
+        /** [leads]: the phone's detector finds the bubbles and the engine only transcribes them. */
+        data class Engine(val selected: SelectedEngine, val leads: Boolean, val checks: Checks) : PageReaderSetup
+
+        data class Unavailable(val reason: Reason) : PageReaderSetup
+
+        /** Check page readings: off, on with its models here, or on and waiting for them. */
+        enum class Checks { OFF, ON, WAITING }
+
+        enum class Reason { NOT_SET_UP, READS_NO_IMAGES }
+    }
 
     // The key is read with the engine, since its model or address may change after
     data class SelectedEngine(val engine: TranslationEngine, val key: String)
@@ -75,13 +93,33 @@ class TranslationPlanning(
         improveEnglish = preferences.improveEnglish().get(),
         manga = MangaGlobal(
             translate = preferences.translateMangaPages().get(),
-            reader = preferences.pageReader().get(),
-            pageReader = engines.pageReader()?.let { SelectedEngine(it, it.cacheKey) },
-            bubbles = preferences.pageBubbles().get(),
+            reader = pageReader(),
             font = preferences.letteringFont().get(),
-            checkReadings = preferences.pageCheckReadings().get(),
         ),
     )
+
+    private fun pageReader(): PageReaderSetup {
+        val choice = preferences.pageReader().get()
+        if (choice == TranslationPreferences.PAGE_READER_PHONE) return PageReaderSetup.Phone
+        val engine = engines.engine(EngineRole.IMAGE_READER) ?: return PageReaderSetup.Unavailable(
+            if (choice == TranslationPreferences.PAGE_READER_SAME && engines.selected() != null) {
+                PageReaderSetup.Reason.READS_NO_IMAGES
+            } else {
+                PageReaderSetup.Reason.NOT_SET_UP
+            },
+        )
+        val leads = when (preferences.pageBubbles().get()) {
+            TranslationPreferences.BUBBLES_MODEL -> false
+            TranslationPreferences.BUBBLES_PHONE -> true
+            else -> (engine as ReadsImages).runsLocally
+        }
+        val checks = when {
+            !preferences.pageCheckReadings().get() -> PageReaderSetup.Checks.OFF
+            models.checksReady() -> PageReaderSetup.Checks.ON
+            else -> PageReaderSetup.Checks.WAITING
+        }
+        return PageReaderSetup.Engine(SelectedEngine(engine, engine.cacheKey), leads, checks)
+    }
 
     /** The language texts are translated into: the setting, else the device's. */
     fun target(): String = preferences.targetOrDevice()

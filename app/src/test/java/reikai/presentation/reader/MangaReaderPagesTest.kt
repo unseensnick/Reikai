@@ -181,6 +181,7 @@ class MangaReaderPagesTest {
                     override fun selected() = engine
                 },
                 glossary,
+                mockk(relaxed = true),
             ),
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translatorOfUnits,

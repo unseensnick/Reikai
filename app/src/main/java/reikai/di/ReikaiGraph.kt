@@ -65,6 +65,7 @@ import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
 import reikai.translate.TitleTranslator
+import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
@@ -114,9 +115,11 @@ interface ReikaiGraph {
     /** Queues a downloaded manga chapter whose series is set to translate; started with the app. */
     val pretranslateMangaDownloads: PretranslateMangaDownloads
 
-    // The translation settings screen's engine list, its test and Clear translations
+    // The translation settings screen's engine list, its test, what reads manga pages (which the page model
+    // download reads too) and Clear translations
     val translationPreferences: TranslationPreferences
     val translationEngines: TranslationEngines
+    val translationPlanning: TranslationPlanning
     val translationStorage: TranslationStorage
     val mlKitTranslator: MlKitTranslator
     val titleTranslator: TitleTranslator

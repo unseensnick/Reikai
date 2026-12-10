@@ -37,6 +37,7 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.translate.NovelChapterTranslation.Translation
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import tachiyomi.core.common.util.lang.withIOContext
@@ -90,7 +91,8 @@ class ChapterTranslationService(
     // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> =
         snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {}
-    private val mangaChanges: Flow<Unit> = snapshots.map { it.manga }.distinctUntilChanged().drop(1).map {}
+    private val mangaChanges: Flow<Unit> =
+        snapshots.map { it.manga.settingsOnly() }.distinctUntilChanged().drop(1).map {}
 
     /**
      * Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for, and
@@ -423,3 +425,11 @@ class ChapterTranslationService(
 /** Where [chapter]'s translations are kept and which job is theirs. */
 fun translatedChapter(novel: Novel, chapter: NovelChapter) =
     TranslatedSeries.novel(novel.id, novel.source, novel.url).chapter(chapter.id, chapter.name, chapter.url)
+
+// Check readings' models landing writes no setting, so on and waiting for them compare alike: otherwise the next
+// unrelated write would read as a page setting changing and restart every manga chapter the queue is running
+private fun TranslationPlanning.MangaGlobal.settingsOnly(): TranslationPlanning.MangaGlobal {
+    val engine = reader as? PageReaderSetup.Engine ?: return this
+    if (engine.checks != PageReaderSetup.Checks.WAITING) return this
+    return copy(reader = engine.copy(checks = PageReaderSetup.Checks.ON))
+}

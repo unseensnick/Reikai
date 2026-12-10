@@ -15,6 +15,7 @@ import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 
 /**
@@ -28,8 +29,8 @@ class ChapterTranslationVerbs<C>(
     private val snackbar: SnackbarHostState,
     private val context: Context,
     private val clearSelection: () -> Unit,
-    /** What would charge for these chapters, null when nothing does. */
-    private val billing: () -> Billing?,
+    /** What would charge for these chapters, null when nothing does; read off Main, since it may check model files. */
+    private val billing: suspend () -> Billing?,
     /** Queues the chapters, deleting their translations first when again; how many were added. */
     private val queue: suspend (chapters: List<C>, again: Boolean) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
@@ -49,9 +50,11 @@ class ChapterTranslationVerbs<C>(
         when {
             chapters.isEmpty() ->
                 scope.launch { snackbar.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue)) }
-            else -> when (val paid = billing()) {
-                null -> queueNow(chapters, again)
-                else -> asking.value = Ask.Translate(chapters, again, paid)
+            else -> scope.launch {
+                when (val paid = billing()) {
+                    null -> queueNow(chapters, again)
+                    else -> asking.value = Ask.Translate(chapters, again, paid)
+                }
             }
         }
     }
@@ -117,7 +120,7 @@ class ChapterTranslationVerbs<C>(
             snackbar,
             context,
             clearSelection,
-            billing = { actions.billing(type) },
+            billing = { withIOContext { actions.billing(type) } },
             queue = { chapters, again ->
                 val chosen = chapters.map(picked)
                 if (again) {

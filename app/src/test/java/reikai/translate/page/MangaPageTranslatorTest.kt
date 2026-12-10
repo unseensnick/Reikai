@@ -13,7 +13,6 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
@@ -21,6 +20,7 @@ import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
@@ -34,7 +34,13 @@ class MangaPageTranslatorTest {
 
     private val engine = mockk<TranslationEngine>(relaxed = true)
 
-    private fun global(on: Boolean, mangaDefault: Boolean, improve: String, reader: String, bubbles: String) =
+    private fun global(
+        on: Boolean,
+        mangaDefault: Boolean,
+        improve: String,
+        reader: String,
+        checks: PageReaderSetup.Checks,
+    ) =
         TranslationPlanning.Global(
             isOn = on,
             translateNovels = false,
@@ -52,14 +58,13 @@ class MangaPageTranslatorTest {
             improveEnglish = improve,
             manga = TranslationPlanning.MangaGlobal(
                 translate = mangaDefault,
-                reader = TranslationPreferences.PAGE_READER_PHONE.takeIf { reader == "phone" }
-                    ?: TranslationPreferences.PAGE_READER_AI,
-                pageReader = when (reader) {
-                    "engine" -> vision
-                    "local" -> local
-                    else -> null
-                }?.let { TranslationPlanning.SelectedEngine(it, it.cacheKey) },
-                bubbles = bubbles,
+                reader = when (reader) {
+                    "phone" -> PageReaderSetup.Phone
+                    "missing" -> PageReaderSetup.Unavailable(PageReaderSetup.Reason.NOT_SET_UP)
+                    // A model on the user's own machine, led by the phone's detector
+                    "local" -> PageReaderSetup.Engine(selected(local), leads = true, checks)
+                    else -> PageReaderSetup.Engine(selected(vision), leads = false, checks)
+                },
             ),
         )
 
@@ -157,28 +162,6 @@ class MangaPageTranslatorTest {
         on.decision shouldNotBe off.decision
     }
 
-    // Only an engine finding the bubbles itself reads any language; one led by the phone's detector reads Japanese
-    @ParameterizedTest(name = "{0}, bubbles by {1}, {2}: {3}")
-    @CsvSource(
-        "engine, auto, ko, ko",
-        "engine, phone, ko, unsupported",
-        "engine, phone, ja, ja",
-        "local, auto, ko, unsupported",
-        "local, model, ko, ko",
-    )
-    fun `who finds the bubbles decides which languages an engine reads`(
-        reader: String,
-        bubbles: String,
-        language: String,
-        expected: String,
-    ) = runTest {
-        val plan = planned(true, true, null, language, reader, bubbles = bubbles)
-
-        val shown = (plan as? MangaPageTranslator.Plan.Run)?.from
-            ?: "unsupported".takeIf { plan == MangaPageTranslator.Plan.Skip(UNSUPPORTED) }
-        shown shouldBe expected
-    }
-
     // A reader that translates as it reads leaves the text engine only the chapter's name, which a cleaned chapter
     // keeps as written
     @ParameterizedTest(name = "{0}, {1}, improve {2}: {3}")
@@ -203,6 +186,19 @@ class MangaPageTranslatorTest {
         plan.roles shouldBe roles.split(' ').map(EngineRole::valueOf).toSet()
     }
 
+    // A cleaned page is in the reading language already, so it has no original reading to check
+    @ParameterizedTest(name = "{0} page, Check readings {1}: runs {2}")
+    @CsvSource("ko, ON, true", "ko, WAITING, false", "en, ON, false")
+    fun `Check readings runs on a raw page once its models are here`(
+        language: String,
+        checks: PageReaderSetup.Checks,
+        runs: Boolean,
+    ) = runTest {
+        val plan = planned(true, true, true, language, "engine", checks = checks) as MangaPageTranslator.Plan.Run
+
+        plan.checks shouldBe runs
+    }
+
     @Test
     fun `a series' own rewrite prompt gives way to the translate prompt, as a page is never polished`() = runTest {
         val settings = mockk<EntryTranslationSettings>(relaxed = true) {
@@ -222,11 +218,11 @@ class MangaPageTranslatorTest {
         language: String,
         reader: String,
         improve: String = "",
-        bubbles: String = TranslationPreferences.BUBBLES_AUTO,
+        checks: PageReaderSetup.Checks = PageReaderSetup.Checks.OFF,
         settingsOfSeries: EntryTranslationSettings? = null,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, bubbles)
+            every { global() } returns global(on, mangaDefault, improve, reader, checks)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
@@ -250,8 +246,9 @@ class MangaPageTranslatorTest {
 
     private val local = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
         every { cacheKey } returns "2:http://127.0.0.1:1234/v1:qwen3-vl-8b"
-        every { (this@mockk as ReadsImages).runsLocally } returns true
     }
+
+    private fun selected(engine: TranslationEngine) = TranslationPlanning.SelectedEngine(engine, engine.cacheKey)
 
     @ParameterizedTest(name = "{0} x {1} is read at 1/{2}")
     @CsvSource(

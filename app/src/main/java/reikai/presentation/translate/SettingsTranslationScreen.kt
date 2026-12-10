@@ -47,6 +47,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
@@ -126,6 +127,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val context = LocalContext.current
         val engines = remember { context.appGraph.translationEngines }
         val pageModels = remember { context.appGraph.pageModels }
+        val planning = remember { context.appGraph.translationPlanning }
         // Built off the main thread, since the first build loads the network stack
         val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.offered() } }.value
         val engineId by prefs.engineId().collectAsState()
@@ -140,7 +142,6 @@ data object SettingsTranslationScreen : SearchableSettings {
         val novels = showsContent(ContentType.NOVELS)
         val manga = showsContent(ContentType.MANGA)
         val mangaPagesOn by prefs.translateMangaPages().collectAsState()
-        val pageReader by prefs.pageReader().collectAsState()
         // Read off the main thread as any translation setting changes, since the page reader's engine may be built
         val facts by produceState(EngineFacts(), prefs) {
             prefs.changes().onStart { emit(Unit) }.collect {
@@ -150,6 +151,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         chaptersCharge = engines.billing(EngineRole.TEXT_WITH_BACKUP) != null,
                         pagesCharge = engines.billing(EngineRole.entries.toSet()) != null,
                         paced = EngineRole.entries.any { engines.engine(it)?.isOffline == false },
+                        pageReader = planning.global().manga.reader,
                     )
                 }
             }
@@ -213,7 +215,8 @@ data object SettingsTranslationScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_manga_pages),
                 visible = manga && mangaPagesOn,
-                preferenceItems = pageReaderItems(prefs, engine, aiLabel) + letteringFontItem(prefs, visible = true),
+                preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel) +
+                    letteringFontItem(prefs, visible = true),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_automatic),
@@ -262,7 +265,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                             TranslationPreferences.BUBBLES_PHONE to stringResource(MR.strings.page_reader_phone_short),
                         ),
                         title = stringResource(MR.strings.pref_page_bubbles),
-                        visible = manga && mangaPagesOn && pageReader != TranslationPreferences.PAGE_READER_PHONE,
+                        visible = manga && mangaPagesOn && facts.pageReader is PageReaderSetup.Engine,
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.modelsWifiOnly(),
@@ -641,11 +644,12 @@ data object SettingsTranslationScreen : SearchableSettings {
     /**
      * What reads manga pages, an engine of its own's settings where one is picked, and a check that the engine
      * reading them sees images. Back to the phone with manga-ocr missing asks first, as the switch does.
+     * [reader], the answer the plan reads too, decides which rows show.
      */
     @Composable
-    private fun pageReaderItems(
+    internal fun pageReaderItems(
         prefs: TranslationPreferences,
-        textEngine: TranslationEngine?,
+        reader: PageReaderSetup,
         aiLabel: String,
     ): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
@@ -668,15 +672,20 @@ data object SettingsTranslationScreen : SearchableSettings {
                 TranslationPreferences.PAGE_READER_CLAUDE to CLAUDE,
             ),
             title = stringResource(MR.strings.pref_read_pages_with),
+            subtitle = when ((reader as? PageReaderSetup.Unavailable)?.reason) {
+                PageReaderSetup.Reason.NOT_SET_UP -> stringResource(MR.strings.page_reader_not_set_up)
+                PageReaderSetup.Reason.READS_NO_IMAGES -> stringResource(MR.strings.page_reader_reads_no_images)
+                null -> "%s"
+            },
             onValueChanged = { picked ->
                 picked != TranslationPreferences.PAGE_READER_PHONE || ask { graph.pageModels.missingBytes(picked) }
             },
         )
         val own = readers[choice]
         val (settings, watched) = own?.let { settingItems(prefs, it) } ?: (emptyList<Item>() to emptyList())
-        val reading = if (choice == TranslationPreferences.PAGE_READER_SAME) textEngine else own
+        val reading = (reader as? PageReaderSetup.Engine)?.selected?.engine
         return listOf(readWith) + settings + listOfNotNull(reading?.let { imageTestItem(it, watched) }) +
-            checkReadingsItem(prefs, reading, visible = choice != TranslationPreferences.PAGE_READER_PHONE)
+            checkReadingsItem(prefs, reading, visible = reading != null)
     }
 
     /**
@@ -939,4 +948,5 @@ private data class EngineFacts(
     val chaptersCharge: Boolean = false,
     val pagesCharge: Boolean = false,
     val paced: Boolean = false,
+    val pageReader: PageReaderSetup = PageReaderSetup.Phone,
 )

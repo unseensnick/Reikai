@@ -48,7 +48,8 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
         setForegroundSafely()
         var shown = -1
         try {
-            val whole = models.fetch { done, total ->
+            val reader = context.metroGraph<AppGraph>().translationPlanning.global().manga.reader
+            val whole = models.fetch(reader) { done, total ->
                 // Once a percent, not once a read
                 val percent = if (total > 0) (done * 100 / total).toInt() else 0
                 if (percent != shown) {

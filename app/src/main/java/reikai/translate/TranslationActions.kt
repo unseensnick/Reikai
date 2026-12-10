@@ -5,7 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.domain.translate.TranslationPreferences
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 
@@ -21,7 +21,7 @@ class TranslationActions(
     private val queue: TranslationQueue,
     private val service: ChapterTranslationService,
     private val engines: EngineSelection,
-    private val preferences: TranslationPreferences,
+    private val planning: TranslationPlanning,
     subjects: List<QueueSubject>,
 ) {
     private val subjects = subjects.associateBy { it.type }
@@ -42,8 +42,9 @@ class TranslationActions(
     fun billing(type: StoredType): Billing? {
         val roles = subject(type).roles
         val engine = engines.billing(roles) ?: return null
-        val rereads = EngineRole.IMAGE_READER in roles && preferences.pageCheckReadings().get() &&
-            engines.engine(EngineRole.IMAGE_READER)?.chargesPerUse == true
+        val reader = if (EngineRole.IMAGE_READER in roles) planning.global().manga.reader else null
+        val rereads = reader is PageReaderSetup.Engine && reader.checks != PageReaderSetup.Checks.OFF &&
+            reader.selected.engine.chargesPerUse
         return Billing(engine.name, rereads)
     }
 

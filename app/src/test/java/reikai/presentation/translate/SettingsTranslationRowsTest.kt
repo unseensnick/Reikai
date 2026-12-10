@@ -24,10 +24,12 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.library.ContentType
 import reikai.domain.task.TaskBannerPreferences
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationPlanning
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -118,6 +120,8 @@ private fun translationRows(
     val graph = mockk<AppGraph>(relaxed = true) {
         every { translationPreferences } returns preferences
         every { translationEngines } returns engines
+        every { translationPlanning } returns
+            TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
         every { translationQueue } returns mockk(relaxed = true) {
             every { queued } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)

@@ -18,7 +18,6 @@ import reikai.domain.source.SourceKey
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
-import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
@@ -38,6 +37,7 @@ import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
@@ -148,17 +148,14 @@ class MangaPageTranslator(
         // switched on by hand, never by the manga default, since most have nothing to clean and each page may cost
         val cleans = ChapterTranslationService.sameLanguage(from, to)
         if (cleans && TranslationSwitch.ofFlags(manga.viewerFlags) != true) return Plan.Skip(TranslationStatus.Off)
-        if (cleans && pages.reader == TranslationPreferences.PAGE_READER_PHONE) return Plan.Skip(TranslationStatus.Off)
-        val reader = pages.pageReader?.engine
-        if (reader == null && pages.reader != TranslationPreferences.PAGE_READER_PHONE) {
+        if (cleans && pages.reader is PageReaderSetup.Phone) return Plan.Skip(TranslationStatus.Off)
+        if (pages.reader is PageReaderSetup.Unavailable) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }
+        val byEngine = pages.reader as? PageReaderSetup.Engine
+        val reader = byEngine?.selected?.engine
         // Led by the phone's detector, the engine only transcribes, and the text engine translates
-        val led = reader != null && when (pages.bubbles) {
-            TranslationPreferences.BUBBLES_MODEL -> false
-            TranslationPreferences.BUBBLES_PHONE -> true
-            else -> (reader as ReadsImages).runsLocally
-        }
+        val led = byEngine?.leads == true
         // Only an engine finding the bubbles itself reads any language, and translates it as it reads; cleaning needs
         // one, since it reads the English already lettered there
         val readsWhole = reader != null && !led
@@ -207,7 +204,7 @@ class MangaPageTranslator(
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
-        val checks = reader != null && !cleans && pages.checkReadings && models.checksReady()
+        val checks = byEngine?.checks == PageReaderSetup.Checks.ON && !cleans
         // A reader translating as it reads leaves the text engine only a cleaned page, unless rewritten; any other
         // chapter's name is still translated by the text engine and its backup once its pages are
         val roles = when {

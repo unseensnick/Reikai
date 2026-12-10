@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.ModelsState
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.File
 
@@ -74,10 +75,13 @@ class PageModels(
         return withIOContext { downloader.deleteAll() }
     }
 
-    internal suspend fun fetch(progress: (done: Long, total: Long) -> Unit): Boolean {
-        val reader = preferences.pageReader().get()
-        val checks = preferences.pageCheckReadings().get() && reader != TranslationPreferences.PAGE_READER_PHONE
-        return downloader.fetch((needed(reader) + if (checks) CHECK_READINGS else emptySet()).distinct(), progress)
+    internal suspend fun fetch(reader: PageReaderSetup, progress: (done: Long, total: Long) -> Unit): Boolean =
+        downloader.fetch(wanted(reader), progress)
+
+    /** The models a download fetches: those the chosen reader needs, and Check readings' while it runs on [reader]. */
+    internal fun wanted(reader: PageReaderSetup): List<PageModel> {
+        val checks = (reader as? PageReaderSetup.Engine)?.checks.let { it != null && it != PageReaderSetup.Checks.OFF }
+        return (needed(preferences.pageReader().get()) + if (checks) CHECK_READINGS else emptySet()).distinct()
     }
 
     // An engine that reads images reads the text itself, so manga-ocr is fetched only for the phone's own reader, or

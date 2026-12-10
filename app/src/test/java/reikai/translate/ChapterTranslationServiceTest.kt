@@ -39,12 +39,15 @@ import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationStatus.Reason
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
+import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.page.model.PageModels
 import reikai.util.mockIoDispatcher
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -150,7 +153,15 @@ class ChapterTranslationServiceTest {
         override fun backup() = backup
 
         override val modelsChanged = this@ChapterTranslationServiceTest.modelsChanged
+
+        override fun engine(role: EngineRole) =
+            if (role == EngineRole.IMAGE_READER) imageReader else super.engine(role)
     }
+
+    private val imageReader = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class))
+
+    private var modelsHere = false
+    private val models = mockk<PageModels> { every { checksReady() } answers { modelsHere } }
 
     private fun TestScope.service() = ChapterTranslator(
         this,
@@ -166,7 +177,7 @@ class ChapterTranslationServiceTest {
     private fun TestScope.service(translator: ChapterTranslator): ChapterTranslationService {
         val names = ChapterNameTranslation(
             preferences,
-            TranslationPlanning(preferences, engines, glossary),
+            TranslationPlanning(preferences, engines, glossary, models),
             SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
             translator,
         )
@@ -189,7 +200,7 @@ class ChapterTranslationServiceTest {
             SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
             glossary,
             { identifiedAs },
-            TranslationPlanning(preferences, engines, glossary),
+            TranslationPlanning(preferences, engines, glossary, models),
             names,
             TranslationRun(this, translator, storage, names),
             backgroundScope,
@@ -591,6 +602,8 @@ class ChapterTranslationServiceTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["switch", "reader", "bubbles", "font", "checks"])
     fun `a page setting moves a manga's settings version and leaves a novel's`(setting: String) = runTest {
+        // An engine reads the pages, so who finds the bubbles and Check readings decide them
+        if (setting != "reader") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
         val service = service()
         runCurrent()
         val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
@@ -607,6 +620,22 @@ class ChapterTranslationServiceTest {
         (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe
             (before.first to before.second + 1)
     }
+
+    @Test
+    fun `Check readings' models landing is no page setting, so a later unrelated write keeps a manga's version`() =
+        runTest {
+            preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+            preferences.pageCheckReadings().set(true)
+            val service = service()
+            runCurrent()
+            val before = service.settingsVersion(EntryId.Manga(1))
+
+            modelsHere = true
+            preferences.requestDelayMs().set(2_000)
+            runCurrent()
+
+            service.settingsVersion(EntryId.Manga(1)) shouldBe before
+        }
 
     class Changes(
         val service: ChapterTranslationService,

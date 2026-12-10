@@ -19,10 +19,13 @@ import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.MangaQueueSubject
 import tachiyomi.domain.manga.model.Manga
@@ -82,26 +85,26 @@ class TranslationActionsTest {
         mergedChapters = mockk(),
     )
 
-    private fun actions() = TranslationActions(
-        queue = queue,
-        service = service,
-        engines = object : EngineSelection {
+    private fun actions(): TranslationActions {
+        val engines = object : EngineSelection {
             override fun selected() = engine
 
             override fun backup() = backup
 
-            override fun pageReader() = pageReader
-        },
-        preferences = preferences,
-        subjects = listOf(novels, manga),
-    )
+            override fun engine(role: EngineRole) =
+                if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
+        }
+        val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+        return TranslationActions(queue, service, engines, planning, listOf(novels, manga))
+    }
 
     private fun picked(id: Long, seriesId: Long) = PickedChapter(id, seriesId, id, "Chapter $id", "/c$id")
 
-    private fun engine(name: String, charges: Boolean) = mockk<TranslationEngine> {
-        every { chargesPerUse } returns charges
-        every { this@mockk.name } returns name
-    }
+    private fun engine(name: String, charges: Boolean) =
+        mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
+            every { chargesPerUse } returns charges
+            every { this@mockk.name } returns name
+        }
 
     private suspend fun switchedOn(type: StoredType, id: Long) = when (type) {
         StoredType.NOVELS -> coVerify(exactly = 1) { setFlags.awaitSetTranslation(id, true) }
@@ -131,6 +134,7 @@ class TranslationActionsTest {
         named: String?,
         rereads: Boolean,
     ) {
+        preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
         preferences.pageCheckReadings().set(checks)
         engine = engine("Picked", picked)
         backup = engine("Backup", backedUp)
