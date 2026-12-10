@@ -6,6 +6,7 @@ import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.RunPlan
 import reikai.translate.SpendGate
+import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.TranslationResult.ErrorCode
 
@@ -25,6 +26,7 @@ internal class MangaSubject(
     override val parts: Flow<MangaPart>,
     override val partCount: Int,
     private val pages: MangaPageTranslator,
+    private val session: TranslationStorage.Session,
     private val shown: (Int, ByteArray) -> Unit,
     private val failed: (ErrorCode?) -> Unit,
 ) : TranslationSubject<MangaPart, PageRead> {
@@ -43,13 +45,13 @@ internal class MangaSubject(
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
 
     override suspend fun kept(part: MangaPart): Boolean {
-        val bytes = pages.kept(run, part) ?: return false
+        val bytes = pages.kept(run, part, session) ?: return false
         shown(part.index, bytes)
         return true
     }
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
-        pages.read(run, parts, gate, failed)
+        pages.read(run, parts, session, gate, failed)
 
     // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
     // it left no region of unanswered, which no rewrite makes whole
@@ -60,5 +62,5 @@ internal class MangaSubject(
     }.filter { it.isNotBlank() }.distinct()
 
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
-        pages.draw(run, parts, gate, shown, failed)
+        pages.draw(run, parts, session, gate, shown, failed)
 }

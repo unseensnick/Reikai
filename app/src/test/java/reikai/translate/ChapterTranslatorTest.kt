@@ -373,6 +373,29 @@ class ChapterTranslatorTest {
         files.stored.size shouldBe 3
     }
 
+    @ParameterizedTest(name = "may translate {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter the cache holds whole is filed with no call`(canTranslate: Boolean) = runTest {
+        val keys = listOf("가", "나", "다", "라").map { ChapterTranslator.unitKey(spec(), it) }
+        keys.forEach { cache.rows[it] = "EN" }
+
+        val _ = translator().translate(spec(), TranslationCaller(canTranslate) { true })
+
+        files.stored.keys shouldBe keys.toSet()
+        engine.requests.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a line the cache held only echoed is filed with the answer it is asked for again`() = runTest {
+        val key = ChapterTranslator.unitKey(spec(), "가")
+        cache.rows[key] = "가"
+
+        val _ = translator().translate(spec(), always)
+
+        files.stored[key] shouldBe cache.rows[key]
+        cache.rows[key] shouldNotBe "가"
+    }
+
     @Test
     fun `a job with nothing new writes no file`() = runTest {
         val translator = translator()

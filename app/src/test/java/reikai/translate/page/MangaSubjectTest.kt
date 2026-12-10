@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.entry.EntryId
@@ -20,7 +21,8 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
-import reikai.translate.TranslationFolder
+import reikai.translate.TranslationFiles
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
 import reikai.util.mockIoDispatcher
 
@@ -37,8 +39,18 @@ class MangaSubjectTest {
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val engine = mockk<TranslationEngine>(relaxed = true)
     private val written = mutableListOf<Int>()
-    private val folder = mockk<TranslationFolder> {
-        coEvery { writePage(any(), any(), any(), any(), any()) } answers { written += thirdArg<Int>() }
+    private var refused = false
+    private val files = object : TranslationFiles {
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun writePage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            bytes: ByteArray,
+            isCurrent: () -> Boolean,
+        ) = (!refused && isCurrent()).also { if (it) written += index }
     }
 
     private fun run(reader: String) = MangaPageTranslator.Plan.Run(
@@ -57,7 +69,8 @@ class MangaSubjectTest {
         run(reader),
         emptyFlow(),
         1,
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), folder, mockk(), mockk(), mockk(), mockk(), mockk()),
+        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
+        TranslationStorage(mockk(), files).session(),
         shown = { _, _ -> },
         failed = {},
     )
@@ -108,5 +121,19 @@ class MangaSubjectTest {
         val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
 
         (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
+    }
+
+    @Test
+    fun `a page whose write a later plan refused is not counted done`() = runTest {
+        refused = true
+        val page = Answered(
+            MangaPart(0, "k") { ByteArray(0) },
+            PageRead(emptyList(), BooleanArray(0)),
+            PartResult.Whole(emptyMap(), "Engine"),
+        )
+
+        val applied = subject("phone").apply(listOf(page), SpendGate { true }).single()
+
+        applied shouldBe PartResult.Partial(emptyMap(), Reason.SETTINGS_CHANGED)
     }
 }

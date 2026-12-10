@@ -88,7 +88,7 @@ class TranslationActions(
         val series = subject(type).series(picked.map { it.seriesId })
         return picked.mapNotNull { chapter ->
             series[chapter.seriesId]?.let {
-                TranslatedChapter(it.series, chapter.id, it.source, it.seriesUrl, chapter.name, chapter.url)
+                it.chapter(chapter.id, chapter.name, chapter.url)
             }
         }
     }

@@ -34,7 +34,7 @@ import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
-import reikai.translate.TranslationFolder
+import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationSegments
@@ -71,7 +71,6 @@ class MangaPageTranslator(
     private val planning: TranslationPlanning,
     private val seriesSettings: SeriesTranslationSettings,
     private val titles: TitleTranslator,
-    private val folder: TranslationFolder,
     private val models: PageModels,
     private val fonts: NovelFontManager,
     private val engines: TranslationEngines,
@@ -131,6 +130,8 @@ class MangaPageTranslator(
 
     /** What translating [chapter] of [manga] would do, or why it is not translated. */
     suspend fun plan(manga: Manga, chapter: Chapter): Plan {
+        // Before the settings are read, so a plan begun later than another wins whichever records first
+        val stamp = storage.planStamp()
         val global = planning.global()
         val pages = global.manga
         if (!global.isOn || !TranslationSwitch.translates(manga.viewerFlags, pages.translate)) {
@@ -212,6 +213,7 @@ class MangaPageTranslator(
             cleans && rewriteSpec == null -> setOf(EngineRole.IMAGE_READER)
             else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
         }
+        storage.planPages(translated, to, decision, stamp)
         return Plan.Run(
             translated,
             engineFrom,
@@ -261,22 +263,23 @@ class MangaPageTranslator(
         count: Int,
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
-    ): TranslationSubject<MangaPart, *> = MangaSubject(run, parts, count, this, shown, failed)
+    ): TranslationSubject<MangaPart, *> = MangaSubject(run, parts, count, this, storage.session(), shown, failed)
 
     /** [part]'s kept file under [run]: its bytes, empty for a page left as it was, or null. */
-    internal suspend fun kept(run: Plan.Run, part: MangaPart): ByteArray? =
-        folder.readPage(run.chapter, run.to, part.index, part.key)
+    internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): ByteArray? =
+        session.readPage(run.chapter, run.to, part.index, part.key)
 
     internal suspend fun read(
         run: Plan.Run,
         parts: List<MangaPart>,
+        session: TranslationStorage.Session,
         gate: SpendGate,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> = withIOContext {
         // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
         gate.check()
         val reader = (run.reader as? ReadsImages)?.let {
-            GatedImages(it, gate.isOpen, ImageAnswers(storage.session(), run.readKey))
+            GatedImages(it, gate.isOpen, ImageAnswers(session, run.readKey))
         }
         val open: () -> PageReading = when {
             reader == null -> { -> FreePageReader.open(models::fileOf) }
@@ -301,6 +304,7 @@ class MangaPageTranslator(
     internal suspend fun draw(
         run: Plan.Run,
         pages: List<Answered<MangaPart, PageRead>>,
+        session: TranslationStorage.Session,
         gate: SpendGate,
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
@@ -326,7 +330,10 @@ class MangaPageTranslator(
         }
         suspend fun keep(i: Int, bytes: ByteArray): PartResult {
             val page = pages[i]
-            folder.writePage(run.chapter, run.to, page.part.index, page.part.key, bytes)
+            // Not kept when a later plan or Clear translations replaced it, so the chapter is not finished by it
+            if (!session.writePage(run.chapter, run.to, page.part.index, page.part.key, run.decision, bytes)) {
+                return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
+            }
             shown(page.part.index, bytes)
             return PartResult.Whole(page.result.answers, run.engine)
         }
@@ -448,11 +455,4 @@ class MangaPageTranslator(
 
 /** Where [chapter]'s translated pages are kept and which job is theirs. */
 fun translatedChapter(manga: Manga, chapter: Chapter) =
-    TranslatedChapter(
-        EntryId.Manga(manga.id),
-        chapter.id,
-        manga.source.toString(),
-        manga.url,
-        chapter.name,
-        chapter.url,
-    )
+    TranslatedSeries.manga(manga.id, manga.source, manga.url).chapter(chapter.id, chapter.name, chapter.url)

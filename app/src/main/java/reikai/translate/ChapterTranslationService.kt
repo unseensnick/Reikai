@@ -119,9 +119,9 @@ class ChapterTranslationService(
      */
     suspend fun retranslate(series: EntryId) {
         val owner = when (series) {
-            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries(series, it.source, it.url) }
+            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries.novel(it.id, it.source, it.url) }
             is EntryId.Manga -> mangas.getMangaByIds(listOf(series.rawId)).firstOrNull()?.let {
-                TranslatedSeries(series, it.source.toString(), it.url)
+                TranslatedSeries.manga(it.id, it.source, it.url)
             }
         }
         if (owner == null) {
@@ -301,7 +301,7 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        val novelSettings = seriesSettings.of(TranslatedSeries(EntryId.Novel(novel.id), novel.source, novel.url))
+        val novelSettings = seriesSettings.of(TranslatedSeries.novel(novel.id, novel.source, novel.url))
         // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
         // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
@@ -421,4 +421,4 @@ class ChapterTranslationService(
 
 /** Where [chapter]'s translations are kept and which job is theirs. */
 fun translatedChapter(novel: Novel, chapter: NovelChapter) =
-    TranslatedChapter(EntryId.Novel(novel.id), chapter.id, novel.source, novel.url, chapter.name, chapter.url)
+    TranslatedSeries.novel(novel.id, novel.source, novel.url).chapter(chapter.id, chapter.name, chapter.url)

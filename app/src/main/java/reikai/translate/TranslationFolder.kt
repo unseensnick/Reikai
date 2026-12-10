@@ -105,8 +105,7 @@ class TranslationFolder(
         }
     }
 
-    /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]; null when none is kept. */
-    suspend fun readPage(
+    override suspend fun readPage(
         chapter: TranslatedChapter,
         to: String,
         index: Int,
@@ -121,19 +120,18 @@ class TranslationFolder(
         }
     }
 
-    /**
-     * Keeps a processed page in its chapter's page folder beside the chapter's text, in place of the page's earlier
-     * file, which a change of engine, prompt or language left behind under another key.
-     */
-    suspend fun writePage(
+    override suspend fun writePage(
         chapter: TranslatedChapter,
         to: String,
         index: Int,
         key: String,
         bytes: ByteArray,
-    ) = locked(chapter.owner) {
+        isCurrent: () -> Boolean,
+    ): Boolean = locked(chapter.owner) {
+        if (!isCurrent()) return@locked false
         val pages =
-            seriesDir(chapter.owner, make = true)?.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked
+            seriesDir(chapter.owner, make = true)?.findOrMakeFolder(context, pagesName(chapter, to))
+                ?: return@locked true
         val name = pageName(index, key)
         try {
             pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
@@ -143,6 +141,7 @@ class TranslationFolder(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
         }
+        true
     }
 
     override suspend fun updateEpochs(

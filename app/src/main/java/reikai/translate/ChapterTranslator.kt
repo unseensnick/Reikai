@@ -51,7 +51,17 @@ data class TranslatedChapter(
  * A series as the storage folder finds its translations: by its source and its address there, which survive a
  * reinstall and a title the source changes.
  */
-data class TranslatedSeries(val series: EntryId, val source: String, val seriesUrl: String)
+data class TranslatedSeries(val series: EntryId, val source: String, val seriesUrl: String) {
+    fun chapter(chapterId: Long, name: String, url: String) =
+        TranslatedChapter(series, chapterId, source, seriesUrl, name, url)
+
+    // The one place a source id becomes the folder's path segment and lock key, so no two sites can spell it apart
+    companion object {
+        fun manga(id: Long, source: Long, url: String) = TranslatedSeries(EntryId.Manga(id), source.toString(), url)
+
+        fun novel(id: Long, source: String, url: String) = TranslatedSeries(EntryId.Novel(id), source, url)
+    }
+}
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
@@ -60,6 +70,23 @@ interface TranslationFiles {
 
     /** Merges [entries] into [chapter]'s file in [to]. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
+
+    /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]; null when none is kept. */
+    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): ByteArray? = null
+
+    /**
+     * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
+     * under another key; unless [isCurrent] holds, asked under the series' lock, nothing is written or deleted and it
+     * answers false.
+     */
+    suspend fun writePage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): Boolean = true
 
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean = true
@@ -210,6 +237,7 @@ class ChapterTranslator(
     private suspend fun translateOne(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
         if (!caller.canTranslate) {
             val stored = Stored(spec).also { it.load() }
+            if (stored.unfiled.isNotEmpty()) stored.session.write(spec.chapter, spec.to, stored.unfiled)
             return if (stored.whole()) {
                 ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
             } else {
@@ -290,8 +318,11 @@ class ChapterTranslator(
         } finally {
             progress.update { it - spec.jobKey }
             withContext(NonCancellable) {
-                // What a run cut short left in the cache alone goes into the file with this run's answers
-                if (fresh.isNotEmpty()) fresh.getOrPut(stored.session, ::mutableMapOf).putAll(stored.unfiled)
+                // What the cache alone holds goes into the file too, a chapter needing no request included, and under
+                // this run's answers, which are newer
+                if (stored.unfiled.isNotEmpty()) {
+                    fresh[stored.session] = (stored.unfiled + fresh[stored.session].orEmpty()).toMutableMap()
+                }
                 if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
             }
         }
@@ -316,9 +347,10 @@ class ChapterTranslator(
         suspend fun load() {
             val byKey = texts.associateBy(::keyOf)
             val cached = session.get(byKey.keys)
-            val file = if (cached.size < byKey.size) session.read(spec.chapter, spec.to) else null
-            val fromFile = file?.filterKeys { it in byKey && it !in cached }.orEmpty()
-            unfiled = if (file == null) cached else cached.filterKeys { it !in file }
+            // Read even when the cache holds everything, as only the file shows what it still lacks
+            val file = session.read(spec.chapter, spec.to)
+            val fromFile = file.filterKeys { it in byKey && it !in cached }
+            unfiled = cached.filterKeys { it !in file }
             if (fromFile.isNotEmpty()) session.put(fromFile)
             // One stored before echoes were caught reads as unanswered, so the line is asked again
             val byText = (cached + fromFile).mapKeys { (key, _) -> byKey.getValue(key) }

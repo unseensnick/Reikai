@@ -165,7 +165,7 @@ class NovelRestorer(
         translationBackup.restoreGlossary(backupNovel, StoredType.NOVELS, novelId)
         translationBackup.restoreSettings(
             backupNovel,
-            TranslatedSeries(EntryId.Novel(novelId), restored.source, restored.url),
+            TranslatedSeries.novel(novelId, restored.source, restored.url),
         )
         copyMarks.restore(
             StoredType.NOVELS,

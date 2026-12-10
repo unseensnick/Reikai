@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.TranslationCacheRepository
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.domain.storage.service.StorageManager
@@ -70,9 +71,9 @@ class TranslationFolderSeriesTest {
     fun `a page processed again takes its earlier file's place, and its chapter's delete takes them all`() =
         runTest {
             val manga = chapter(EntryId.Manga(1L))
-            folder.writePage(manga, "en", 3, "old", byteArrayOf(1))
-            folder.writePage(manga, "en", 3, "new", byteArrayOf(2))
-            folder.writePage(manga, "en", 4, "new", byteArrayOf(4))
+            val _ = folder.writePage(manga, "en", 3, "old", byteArrayOf(1)) { true }
+            val _ = folder.writePage(manga, "en", 3, "new", byteArrayOf(2)) { true }
+            val _ = folder.writePage(manga, "en", 4, "new", byteArrayOf(4)) { true }
 
             val kept = listOf(folder.readPage(manga, "en", 3, "old"), folder.readPage(manga, "en", 3, "new"))
             folder.delete(listOf(manga))
@@ -82,13 +83,49 @@ class TranslationFolderSeriesTest {
         }
 
     @Test
+    fun `a page from a plan begun before the latest keeps nothing, and the newer page stays`() =
+        runTest {
+            val manga = chapter(EntryId.Manga(1L))
+            val storage = TranslationStorage(NoCache, folder)
+            val older = storage.planStamp()
+            val late = storage.session()
+            storage.planPages(manga, "en", "new", storage.planStamp())
+            // The older plan records last, as one that waited longer on the settings would
+            storage.planPages(manga, "en", "old", older)
+            val _ = storage.session().writePage(manga, "en", 3, "k-new", "new", byteArrayOf(2))
+
+            val _ = late.writePage(manga, "en", 3, "k-old", "old", byteArrayOf(1))
+
+            listOf(folder.readPage(manga, "en", 3, "k-new"), folder.readPage(manga, "en", 3, "k-old"))
+                .map { it?.toList() } shouldBe listOf(listOf<Byte>(2), null)
+        }
+
+    @Test
+    fun `a page from a run begun before Clear translations is not kept`() = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        val before = storage.session()
+        val _ = storage.clear()
+
+        val _ = before.writePage(manga, "en", 3, "k", "d", byteArrayOf(1))
+
+        folder.readPage(manga, "en", 3, "k") shouldBe null
+    }
+
+    private object NoCache : TranslationCacheRepository {
+        override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
+        override suspend fun put(entries: Map<String, String>) = Unit
+        override suspend fun clear() = Unit
+    }
+
+    @Test
     fun `kept pages are hidden from gallery apps, after Clear translations too`() = runTest {
         val manga = chapter(EntryId.Manga(1L))
-        folder.writePage(manga, "en", 0, "k", byteArrayOf(1))
+        val _ = folder.writePage(manga, "en", 0, "k", byteArrayOf(1)) { true }
         val first = File(root, ".nomedia").exists()
 
         folder.clearAll()
-        folder.writePage(manga, "en", 0, "k", byteArrayOf(1))
+        val _ = folder.writePage(manga, "en", 0, "k", byteArrayOf(1)) { true }
 
         (first to File(root, ".nomedia").exists()) shouldBe (true to true)
     }

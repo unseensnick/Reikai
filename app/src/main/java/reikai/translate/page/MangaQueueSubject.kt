@@ -86,7 +86,7 @@ class MangaQueueSubject(
     }
 
     override suspend fun series(seriesIds: Collection<Long>) = mangas.getMangaByIds(seriesIds.distinct())
-        .associate { it.id to TranslatedSeries(EntryId.Manga(it.id), it.source.toString(), it.url) }
+        .associate { it.id to TranslatedSeries.manga(it.id, it.source, it.url) }
 
     // Only chapters on the device, downloaded or local, since the queue reads a manga chapter's pages from there. A
     // merged series gives its one unified list, as its Download does

@@ -56,7 +56,7 @@ class NovelQueueSubject(
     }
 
     override suspend fun series(seriesIds: Collection<Long>) = novels.getByIds(seriesIds.distinct())
-        .associate { it.id to TranslatedSeries(EntryId.Novel(it.id), it.source, it.url) }
+        .associate { it.id to TranslatedSeries.novel(it.id, it.source, it.url) }
 
     // A merged series gives its one unified list, as its details page and its Download do, so a chapter two sources
     // carry is counted and translated once; a row reads as downloaded when any copy of it is

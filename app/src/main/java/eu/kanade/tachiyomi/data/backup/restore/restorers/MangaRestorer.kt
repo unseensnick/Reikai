@@ -134,7 +134,7 @@ class MangaRestorer(
             restoredId(it.source, it.url)?.let { id ->
                 it.restoreCharacters(StoredType.MANGA, characters, id)
                 translationBackup.restoreGlossary(it, StoredType.MANGA, id)
-                val owner = TranslatedSeries(EntryId.Manga(id), it.source.toString(), it.url)
+                val owner = TranslatedSeries.manga(id, it.source, it.url)
                 translationBackup.restoreSettings(it, owner)
             }
         }

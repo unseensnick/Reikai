@@ -238,7 +238,7 @@ class MangaPageTranslatorTest {
             mockk<SeriesTranslationSettings> { coEvery { of(any<TranslatedSeries>()) } returns settingsOfSeries }
         val engines = mockk<TranslationEngines> { every { billing(any()) } returns null }
         val translator = MangaPageTranslator(
-            mockk(), planning, settings, titles, mockk(), mockk(), mockk(), engines, mockk(), glossary,
+            mockk(), planning, settings, titles, mockk(), mockk(), engines, mockk(relaxed = true), glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))

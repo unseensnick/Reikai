@@ -6,6 +6,8 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import reikai.domain.translate.TranslationCacheRepository
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Every stored translation, the cache and the storage folder, which every writer reaches through a [Session] taken as
@@ -22,7 +24,22 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     // One per generation, so the writes a job makes in one keep together
     @Volatile private var current = Session(0)
 
+    // The decision each chapter's pages in a language were last planned under, with the stamp of that plan
+    private val plannedPages = ConcurrentHashMap<Pair<ChapterKey, String>, Pair<Long, String>>()
+    private val planStamps = AtomicLong()
+
     fun session() = current
+
+    /** A stamp for a plan about to read the settings, later than every one handed out before. */
+    fun planStamp() = planStamps.incrementAndGet()
+
+    /**
+     * Records [decision] as what [chapter]'s pages in [to] are planned under, before any run under it writes, unless a
+     * plan begun after [stamp] recorded first, so a run planned earlier keeps nothing rather than replace a later page.
+     */
+    fun planPages(chapter: TranslatedChapter, to: String, decision: String, stamp: Long) {
+        plannedPages.merge(chapter.key to to, stamp to decision) { held, new -> maxOf(held, new, BY_STAMP) }
+    }
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
@@ -50,6 +67,10 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
     val finishedChanges get() = files.finishedChanges
 
+    private companion object {
+        val BY_STAMP = compareBy<Pair<Long, String>> { it.first }
+    }
+
     inner class Session internal constructor(private val since: Int) {
         suspend fun get(keys: Collection<String>) = cache.get(keys)
 
@@ -62,6 +83,28 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) =
             write { files.finish(chapter, to, name) }
+
+        suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+            files.readPage(chapter, to, index, key)
+
+        /**
+         * Keeps page [index] of [chapter], made under [decision], while that is still the chapter's latest plan; false
+         * when a later plan or Clear translations meant it was not kept.
+         */
+        suspend fun writePage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            decision: String,
+            bytes: ByteArray,
+        ): Boolean = writing.withLock {
+            generation == since &&
+                files.writePage(chapter, to, index, key, bytes) {
+                    // A chapter never planned this run has no newer page to lose
+                    plannedPages[chapter.key to to]?.let { it.second == decision } ?: true
+                }
+        }
 
         private suspend fun write(block: suspend () -> Unit) = writing.withLock { if (generation == since) block() }
     }
