@@ -3,6 +3,11 @@ package reikai.domain.translate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.library.StoredType
+import reikai.translate.SeriesEpochs
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslatedSeries
+import reikai.translate.TranslationFiles
 
 /** Each entry's glossary in memory, through the carry kernel production restores with. */
 class FakeGlossaryRepository : GlossaryRepository {
@@ -59,6 +64,9 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) =
         update(type, id) { copy(promptId = promptId) }
 
+    override suspend fun setImprovePrompt(type: StoredType, id: Long, promptId: String?) =
+        update(type, id) { copy(improvePromptId = promptId) }
+
     override suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?) =
         update(type, id) { copy(learnNames = learn) }
 
@@ -86,9 +94,32 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             fixEnglish ?: settings.fixEnglish,
             settings.groupFix + groupFix,
             settings.chapterFix + chapterFix,
+            improvePromptId ?: settings.improvePromptId,
         )
     }
 }
 
+/** Series' epochs in a storage folder, by series; a null copy could not be read. Nothing else is kept. */
+class FakeEpochFiles : TranslationFiles {
+    val kept = mutableMapOf<TranslatedSeries, SeriesEpochs?>()
+
+    override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+    override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+
+    override suspend fun updateEpochs(series: TranslatedSeries, change: suspend (SeriesEpochs?) -> SeriesEpochs?) {
+        val copy = if (series in kept) kept[series] else SeriesEpochs()
+        val next = change(copy)
+        if (copy != null && next != null) kept[series] = next
+    }
+}
+
 /** A backup step writing and restoring nothing a test does not seed. */
-fun noTranslationBackup() = TranslationBackup(FakeGlossaryRepository(), FakeEntryTranslationSettings())
+fun noTranslationBackup() = translationBackup(FakeGlossaryRepository(), FakeEntryTranslationSettings())
+
+/** A backup step over [glossary] and [settings], with series' epochs kept in [files]. */
+fun translationBackup(
+    glossary: GlossaryRepository,
+    settings: EntryTranslationSettingsRepository,
+    files: TranslationFiles = FakeEpochFiles(),
+) = TranslationBackup(glossary, settings, SeriesTranslationSettings(settings, files))

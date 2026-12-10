@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
@@ -142,7 +143,7 @@ class TranslationRunTest {
         val names = ChapterNameTranslation(
             preferences,
             planning,
-            SeriesTranslationSettings(FakeEntryTranslationSettings()),
+            SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles()),
             translator,
         )
         return TranslationRun(this, translator, storage, names)

@@ -19,6 +19,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
+import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineRole
@@ -233,7 +234,8 @@ class MangaPageTranslatorTest {
             }
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
-        val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns settingsOfSeries }
+        val settings =
+            mockk<SeriesTranslationSettings> { coEvery { of(any<TranslatedSeries>()) } returns settingsOfSeries }
         val engines = mockk<TranslationEngines> { every { billing(any()) } returns null }
         val translator = MangaPageTranslator(
             mockk(), planning, settings, titles, mockk(), mockk(), mockk(), engines, mockk(), glossary,

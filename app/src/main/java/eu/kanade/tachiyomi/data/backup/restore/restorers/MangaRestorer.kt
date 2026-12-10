@@ -29,11 +29,13 @@ import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.character.CharacterRepository
+import reikai.domain.entry.EntryId
 import reikai.domain.entry.toCustomMangaInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 import reikai.domain.merge.PrefEraGrouping
 import reikai.domain.merge.RestoreMergeGroups
+import reikai.translate.TranslatedSeries
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.backup.repository.RestoreRepository
@@ -132,7 +134,8 @@ class MangaRestorer(
             restoredId(it.source, it.url)?.let { id ->
                 it.restoreCharacters(StoredType.MANGA, characters, id)
                 translationBackup.restoreGlossary(it, StoredType.MANGA, id)
-                translationBackup.restoreSettings(it, StoredType.MANGA, id)
+                val owner = TranslatedSeries(EntryId.Manga(id), it.source.toString(), it.url)
+                translationBackup.restoreSettings(it, owner)
             }
         }
         // RK <--

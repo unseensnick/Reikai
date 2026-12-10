@@ -50,6 +50,27 @@ class TranslationFolderSafTest {
     }
 
     @Test
+    fun `a series' epochs whose folder is still loading read as unreadable and are not written over`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val kept = SeriesEpochs("series", mapOf("/c" to "chapter"))
+        folder().updateEpochs(chapter.owner) { kept }
+        var loading = 2
+        FakeSafProvider.listingFault = { parent ->
+            ChildListingFault.Loading.takeIf {
+                loading > 0 && parent.listFiles().orEmpty().any { it.name == "series.json" }
+            }?.also { loading-- }
+        }
+        var seen: SeriesEpochs? = SeriesEpochs()
+
+        folder().updateEpochs(chapter.owner) {
+            seen = it
+            SeriesEpochs("other")
+        }
+
+        (seen to folder().keptEpochs(chapter.owner)) shouldBe (null to kept)
+    }
+
+    @Test
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()

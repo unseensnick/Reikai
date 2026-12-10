@@ -54,7 +54,7 @@ interface GlossaryRepository {
     suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>)
 }
 
-/** A series' own translation settings, one table per type with the same columns, by type and the series' row id. */
+/** A series' own translation settings, by type and the series' row id. */
 interface EntryTranslationSettingsRepository {
     companion object {
         /**
@@ -74,6 +74,9 @@ interface EntryTranslationSettingsRepository {
 
     /** The series' own prompt, null to use the global one. */
     suspend fun setPrompt(type: StoredType, id: Long, promptId: String?)
+
+    /** The rewrite prompt Improve English uses for the series, null to use the global one; apart from [setPrompt]. */
+    suspend fun setImprovePrompt(type: StoredType, id: Long, promptId: String?)
 
     /** Whether an AI engine learns names from the series, null to follow the default (on). */
     suspend fun setLearnNames(type: StoredType, id: Long, learn: Boolean?)
@@ -109,6 +112,8 @@ data class EntryTranslationSettings(
     val groupFix: Map<String, Boolean> = emptyMap(),
     /** Fix broken English by chapter url, over [groupFix]. */
     val chapterFix: Map<String, Boolean> = emptyMap(),
+    /** The rewrite prompt fixing broken English uses, null for the global one. */
+    val improvePromptId: String? = null,
 )
 
 /**

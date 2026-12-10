@@ -33,7 +33,7 @@ class ChapterNameTranslation(
         val name = chapter.chapterName
         if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
         if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
-        val own = seriesSettings.of(chapter.series)
+        val own = seriesSettings.of(chapter.owner)
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec = planning.spec(global, selected, chapter, listOf(name), from, to, own, prompt, false)
             .let { if (isOn) apart(it) else it }

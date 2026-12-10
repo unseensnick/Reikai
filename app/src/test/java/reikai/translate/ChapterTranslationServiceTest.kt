@@ -26,6 +26,7 @@ import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
@@ -159,7 +160,7 @@ class ChapterTranslationServiceTest {
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(preferences, engines, glossary),
-            SeriesTranslationSettings(settings),
+            SeriesTranslationSettings(settings, FakeEpochFiles()),
             translator,
         )
         return ChapterTranslationService(
@@ -178,7 +179,7 @@ class ChapterTranslationServiceTest {
             mockk { coEvery { langOf("src") } answers { sourceLanguage } },
             mockk(),
             settings,
-            SeriesTranslationSettings(settings),
+            SeriesTranslationSettings(settings, FakeEpochFiles()),
             glossary,
             { identifiedAs },
             TranslationPlanning(preferences, engines, glossary),
@@ -444,6 +445,21 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `a series' prompt and its Improve English wording are each set without the other`() = runTest {
+        val series = EntryId.Manga(5)
+        val service = service()
+
+        service.setPrompt(series, "translating")
+        service.setImprove(series, on = true, wording = TranslationPrompt.POLISH)
+        val afterImprove = settings.stored(StoredType.MANGA).getValue(5L)
+        service.setPrompt(series, "other")
+        val afterPrompt = settings.stored(StoredType.MANGA).getValue(5L)
+
+        (afterImprove.promptId to afterImprove.improvePromptId) shouldBe ("translating" to TranslationPrompt.POLISH)
+        (afterPrompt.promptId to afterPrompt.improvePromptId) shouldBe ("other" to TranslationPrompt.POLISH)
+    }
+
+    @Test
     fun `an engine that reads no prompt is sent none`() = runTest {
         engine.takesPrompt = false
 
@@ -457,7 +473,7 @@ class ChapterTranslationServiceTest {
         sourceLanguage = "en"
         val grouped = chapter.copy(scanlator = "Group")
         settings.setGroupFix(StoredType.NOVELS, novel.id, "Group", true)
-        settings.setPrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
+        settings.setImprovePrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
 
         val status = service().translate(grouped, html("<p>He go home.</p>"), mayTranslate = true) { true }.status
 

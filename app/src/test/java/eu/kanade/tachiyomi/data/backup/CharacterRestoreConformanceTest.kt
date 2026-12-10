@@ -16,7 +16,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
-import reikai.data.backup.TranslationBackup
 import reikai.data.character.CharacterRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -40,6 +39,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.category.CategoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
+import reikai.domain.translate.translationBackup as newTranslationBackup
 
 /** Each type's restore hands a series' sheet to the carry, onto the series it restored. */
 class CharacterRestoreConformanceTest {
@@ -49,7 +49,7 @@ class CharacterRestoreConformanceTest {
     private val characters by lazy { CharacterRepositoryImpl(database) }
     private val glossary by lazy { GlossaryRepositoryImpl(database) }
     private val translationBackup by lazy {
-        TranslationBackup(glossary, EntryTranslationSettingsRepositoryImpl(database))
+        newTranslationBackup(glossary, EntryTranslationSettingsRepositoryImpl(database))
     }
 
     private val terms = listOf(BackupGlossaryTerm("레온", "Leon"))

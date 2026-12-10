@@ -43,6 +43,7 @@ class BackupTranslationSettings(
     // By scanlation group name, then by chapter url
     @ProtoNumber(7) var groupFix: Map<String, Boolean> = emptyMap(),
     @ProtoNumber(8) var chapterFix: Map<String, Boolean> = emptyMap(),
+    @ProtoNumber(9) var improvePromptId: String? = null,
 ) {
     fun toSettings() = EntryTranslationSettings(
         promptId,
@@ -53,6 +54,7 @@ class BackupTranslationSettings(
         fixEnglish,
         groupFix,
         chapterFix,
+        improvePromptId,
     )
 }
 
@@ -65,4 +67,5 @@ fun EntryTranslationSettings.toBackup() = BackupTranslationSettings(
     fixEnglish,
     groupFix,
     chapterFix,
+    improvePromptId,
 )

@@ -120,12 +120,10 @@ class BackupTableCoverageTest {
             "local_volume_owner" to on(MANGA, 705) + on(NOVEL, 705),
             "local_volume_pick" to on(MANGA, 706) + on(NOVEL, 706),
             "local_manga_loose" to on(MANGA, 707),
-            "manga_translation_glossary" to on(MANGA, 710),
-            "novel_translation_glossary" to on(NOVEL, 710),
-            "manga_translation_settings" to on(MANGA, 711),
-            "manga_chapter_translation" to on(MANGA, 711),
-            "novel_translation_settings" to on(NOVEL, 711),
-            "novel_chapter_translation" to on(NOVEL, 711),
+            "translation_glossary" to on(MANGA, 710) + on(NOVEL, 710),
+            "translation_series" to on(MANGA, 711) + on(NOVEL, 711),
+            "translation_chapter" to on(MANGA, 711) + on(NOVEL, 711),
+            "translation_fix" to on(MANGA, 711) + on(NOVEL, 711),
             "manga_character" to on(MANGA, 709),
             "manga_character_relation" to on(MANGA, 709),
             "novel_character" to on(NOVEL, 709),
@@ -160,9 +158,6 @@ class BackupTableCoverageTest {
         )
 
         /** User-set rows no backup carries yet and no doc rules out. Each is an open gap, not a decision. */
-        private val KNOWN_GAPS: Map<String, String> = mapOf(
-            "manga_translation_fix" to "fix broken English by group and chapter: nothing writes it until that feature",
-            "novel_translation_fix" to "as above",
-        )
+        private val KNOWN_GAPS: Map<String, String> = emptyMap()
     }
 }

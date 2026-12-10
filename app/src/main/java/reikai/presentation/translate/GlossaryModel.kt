@@ -116,16 +116,7 @@ class GlossaryModel(
     fun setLearnNames(learn: Boolean?) = writeOwn { translation.setLearnNames(entry, learn) }
 
     /** The series' Improve: null to follow the global one, false for off, else the rewrite prompt it uses. */
-    fun setImprove(promptId: String?, on: Boolean?) = writeOwn {
-        translation.setImproveEnglish(entry, ImproveEnglish.Scope.Series, on)
-        val held = settings.of(entry)?.promptId
-        val heldIsRewrite = preferences.prompts().get().any { it.id == held && it.rewrite }
-        when {
-            promptId != null -> translation.setPrompt(entry, promptId)
-            // Following the global wording too, so a rewrite prompt picked before is not kept as the series' own
-            on == null && heldIsRewrite -> translation.setPrompt(entry, null)
-        }
-    }
+    fun setImprove(promptId: String?, on: Boolean?) = writeOwn { translation.setImprove(entry, on, promptId) }
 
     fun setSourceLanguage(code: String?) {
         appScope.launch {

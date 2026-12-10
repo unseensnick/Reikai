@@ -50,6 +50,7 @@ import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.character.CharacterRepository
+import reikai.domain.entry.EntryId
 import reikai.domain.entry.toCustomNovelInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
@@ -71,6 +72,7 @@ import reikai.domain.reader.ChapterProgress
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.novel.local.LocalNovelSource
+import reikai.translate.TranslatedSeries
 import tachiyomi.domain.category.model.NewCategory
 import tachiyomi.domain.category.repository.CategoryRepository
 import kotlin.time.Clock
@@ -161,7 +163,10 @@ class NovelRestorer(
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
         backupNovel.restoreCharacters(StoredType.NOVELS, characters, novelId)
         translationBackup.restoreGlossary(backupNovel, StoredType.NOVELS, novelId)
-        translationBackup.restoreSettings(backupNovel, StoredType.NOVELS, novelId)
+        translationBackup.restoreSettings(
+            backupNovel,
+            TranslatedSeries(EntryId.Novel(novelId), restored.source, restored.url),
+        )
         copyMarks.restore(
             StoredType.NOVELS,
             backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })

@@ -131,10 +131,51 @@ class TranslationRepositoriesTest {
         settings.setLearnNames(type, 1, true)
         val epoch = settings.renewEpoch(type, 1)
 
-        settings.restore(type, 1, EntryTranslationSettings("theirs", false, "their epoch", sourceLanguage = "ja"))
+        settings.restore(
+            type,
+            1,
+            EntryTranslationSettings("theirs", false, "their epoch", sourceLanguage = "ja", improvePromptId = "w"),
+        )
 
         settings.settingsOf(type, listOf(1L)).getValue(1L) shouldBe
-            EntryTranslationSettings("mine", true, epoch, sourceLanguage = "ja")
+            EntryTranslationSettings("mine", true, epoch, sourceLanguage = "ja", improvePromptId = "w")
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a series' prompt and its Improve English wording are set apart`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.setPrompt(type, 1, "p")
+        settings.setImprovePrompt(type, 1, "w")
+        settings.setPrompt(type, 1, "q")
+
+        val stored = settings.settingsOf(type, listOf(1L)).getValue(1L)
+
+        (stored.promptId to stored.improvePromptId) shouldBe ("q" to "w")
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a deleted series takes its translation rows with it, leaving the other type's of the same id`(
+        type: StoredType,
+    ) = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        StoredType.entries.forEach {
+            glossary.put(it, 1, GlossaryTerm("레온", "Leon"))
+            settings.setPrompt(it, 1, "p")
+            settings.renewChapterEpochs(it, 1, listOf("/c"))
+            settings.setGroupFix(it, 1, "g", true)
+        }
+        val other = StoredType.entries.single { it != type }
+
+        driver.execute(null, "DELETE FROM ${SERIES_ROW.getValue(type)}", 0).await()
+
+        (glossary.termsOf(type, listOf(1L)) to settings.settingsOf(type, listOf(1L))) shouldBe
+            (emptyMap<Long, List<GlossaryTerm>>() to emptyMap())
+        glossary.terms(other, 1).size shouldBe 1
+        settings.settingsOf(other, listOf(1L)).getValue(1L).let { it.chapterEpochs.size to it.groupFix.size } shouldBe
+            (1 to 1)
     }
 
     @ParameterizedTest
@@ -222,5 +263,9 @@ class TranslationRepositoriesTest {
         cache.put((0 until 60).associate { "new$it" to unit })
 
         cache.get(listOf("old0", "old1", "new59")).keys shouldBe setOf("old0", "new59")
+    }
+
+    private companion object {
+        val SERIES_ROW = mapOf(StoredType.MANGA to "manga WHERE id = 1", StoredType.NOVELS to "novels WHERE _id = 1")
     }
 }

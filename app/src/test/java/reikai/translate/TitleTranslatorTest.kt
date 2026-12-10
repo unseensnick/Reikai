@@ -19,6 +19,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -82,7 +83,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk(),
-        SeriesTranslationSettings(settings),
+        SeriesTranslationSettings(settings, FakeEpochFiles()),
         EchoedAnswers { null },
     )
 
@@ -309,7 +310,7 @@ class TitleTranslatorTest {
         TranslationStorage(cache, mockk()),
         mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
-        SeriesTranslationSettings(settings),
+        SeriesTranslationSettings(settings, FakeEpochFiles()),
         EchoedAnswers { null },
     )
 }

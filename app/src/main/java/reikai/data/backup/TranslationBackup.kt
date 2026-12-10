@@ -7,12 +7,15 @@ import eu.kanade.tachiyomi.data.backup.models.toBackup
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
+import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslatedSeries
 
 /** A series' translation glossary and its own translation settings in a backup, both content types. */
 @Inject
 class TranslationBackup(
     private val glossary: GlossaryRepository,
     private val settings: EntryTranslationSettingsRepository,
+    private val series: SeriesTranslationSettings,
 ) {
     /** Writes each entry's glossary, read in one query for the chunk. */
     suspend fun <E, B : BackupGlossaryFields> writeGlossary(
@@ -44,8 +47,8 @@ class TranslationBackup(
         if (backup.glossary.isNotEmpty()) glossary.carry(type, entryId, backup.glossary.map { it.toTerm() })
     }
 
-    /** Fills what the device has not set for the restored entry from the backup's settings. */
-    suspend fun restoreSettings(backup: BackupTranslationSettingsFields, type: StoredType, entryId: Long) {
-        backup.translationSettings?.let { settings.restore(type, entryId, it.toSettings()) }
+    /** Fills what the device has not set for the restored [owner] from the backup's settings, its folder's epochs too. */
+    suspend fun restoreSettings(backup: BackupTranslationSettingsFields, owner: TranslatedSeries) {
+        backup.translationSettings?.let { series.restore(owner, it.toSettings()) }
     }
 }

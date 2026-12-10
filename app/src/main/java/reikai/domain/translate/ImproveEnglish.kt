@@ -58,7 +58,7 @@ object ImproveEnglish {
 
     fun wording(prompts: List<TranslationPrompt>, global: String, own: EntryTranslationSettings?): TranslationPrompt {
         fun rewrite(id: String?) = prompts.firstOrNull { it.id == id && it.rewrite }
-        return rewrite(own?.promptId) ?: rewrite(global) ?: rewrite(TranslationPrompt.FIX)
+        return rewrite(own?.improvePromptId) ?: rewrite(global) ?: rewrite(TranslationPrompt.FIX)
             ?: TranslationPrompt.FIX_PROMPT
     }
 }

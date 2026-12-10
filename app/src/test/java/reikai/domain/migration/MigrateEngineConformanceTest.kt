@@ -43,6 +43,7 @@ import reikai.domain.entry.signedKey
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.HideSeries
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.novel.NovelChapterRepository
@@ -69,6 +70,11 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.track.source.SourceTrackerDispatcher
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryAndSettingsCarry
+import reikai.domain.translate.GlossaryTerm
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
@@ -233,6 +239,20 @@ class MigrateEngineConformanceTest {
 
             outcome.sheetCarries shouldBe listOf(TARGET to SHEET.toPortable()).takeIf { notes }.orEmpty()
         }
+
+    @ParameterizedTest(name = "{0} with notes {1}")
+    @MethodSource("enginesWithNotes")
+    fun `the notes option carries the translation glossary and settings onto the target`(
+        engine: MigrateEngine,
+        notes: Boolean,
+    ) = runTest {
+        val flags = if (notes) setOf(Flag.NOTES) else emptySet()
+
+        val outcome = engine.migrate(Setup(), replace = true, flags = flags)
+
+        outcome.targetTranslation shouldBe
+            ((listOf(TERM) to TRANSLATION).takeIf { notes } ?: (emptyList<GlossaryTerm>() to null))
+    }
 
     // The merge group
 
@@ -654,6 +674,8 @@ class MigrateEngineConformanceTest {
         const val COLOR = 0x123456
         const val BROWSE_BASE = 10_000L
         val SHEET = CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList())
+        val TERM = GlossaryTerm("레온", "Leon")
+        val TRANSLATION = EntryTranslationSettings(promptId = "p", improvePromptId = "w")
 
         @JvmStatic
         fun engines() = listOf(MangaEngine(), NovelEngine())
@@ -772,6 +794,8 @@ class Outcome(
     val targetCustomInfo: EntryCustomInfo?,
     /** Each character sheet carry, the entry it went onto first. */
     val sheetCarries: List<Pair<Long, PortableSheet>>,
+    /** The target's translation glossary and its own translation settings. */
+    val targetTranslation: Pair<List<GlossaryTerm>, EntryTranslationSettings?>,
 ) {
     val targetSwap: Swap? get() = swap?.singleOrNull { it.favorite == true }
 
@@ -784,7 +808,7 @@ class Injected : RuntimeException("injected")
 private fun coverFile(dir: File, id: Long) = File(dir, "cover-$id")
 
 /** Records every write the harness observes, and whether it happened inside a transaction. */
-private class Recorder : Transactions {
+private class Recorder(private val type: StoredType) : Transactions {
     var entered = 0
     var completed = 0
     private var inside = false
@@ -806,6 +830,13 @@ private class Recorder : Transactions {
     private val history = mutableMapOf<Long, Hist>()
     val customInfo = CustomInfoStore()
     val characters = FakeCharacterRepository(MigrateEngineConformanceTest.SHEET)
+    private val glossary = FakeGlossaryRepository().apply {
+        stored[type to MigrateEngineConformanceTest.SOURCE] = listOf(MigrateEngineConformanceTest.TERM)
+    }
+    private val translationSettings = FakeEntryTranslationSettings().apply {
+        stored(type)[MigrateEngineConformanceTest.SOURCE] = MigrateEngineConformanceTest.TRANSLATION
+    }
+    val carryTranslation = GlossaryAndSettingsCarry(glossary, translationSettings)
     val coverDir: File = Files.createTempDirectory("migrate-covers").toFile().apply { deleteOnExit() }
 
     override suspend fun <T> run(block: suspend () -> T): T {
@@ -871,6 +902,8 @@ private class Recorder : Transactions {
         sessionMoves = sessionMoves,
         targetCustomInfo = customInfo.of(MigrateEngineConformanceTest.TARGET),
         sheetCarries = characters.carried,
+        targetTranslation = glossary.stored[type to MigrateEngineConformanceTest.TARGET].orEmpty() to
+            translationSettings.stored(type)[MigrateEngineConformanceTest.TARGET],
     )
 }
 
@@ -898,7 +931,7 @@ class MangaEngine : MigrateEngine {
         skipTargetRefresh: Boolean,
         targetId: Long,
     ): Outcome {
-        val rec = Recorder().apply {
+        val rec = Recorder(StoredType.MANGA).apply {
             seedCover(setup)
             customInfo.seed(setup, manga = true)
             seedHistory(setup)
@@ -1040,6 +1073,7 @@ class MangaEngine : MigrateEngine {
             hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
             carryCustomInfo = rec.customInfo.carry,
             carryCharacterSheet = CarryCharacterSheet(rec.characters),
+            carryTranslation = rec.carryTranslation,
         )
         val current = Manga.create().copy(
             id = MigrateEngineConformanceTest.SOURCE,
@@ -1111,7 +1145,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         skipTargetRefresh: Boolean,
         targetId: Long,
     ): Outcome {
-        val rec = Recorder().apply {
+        val rec = Recorder(StoredType.NOVELS).apply {
             seedCover(setup)
             customInfo.seed(setup, manga = false)
             seedHistory(setup)
@@ -1254,6 +1288,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
             hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
             carryCustomInfo = rec.customInfo.carry,
             carryCharacterSheet = CarryCharacterSheet(rec.characters),
+            carryTranslation = rec.carryTranslation,
         )
         val current = Novel.create().copy(
             id = MigrateEngineConformanceTest.SOURCE,

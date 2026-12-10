@@ -40,6 +40,6 @@ class ImproveEnglishTest {
     ) {
         val prompts = TranslationPrompt.BUILT_IN + TranslationPrompt("mine", "Mine", "text")
 
-        ImproveEnglish.wording(prompts, global, EntryTranslationSettings(promptId = own)).id shouldBe wording
+        ImproveEnglish.wording(prompts, global, EntryTranslationSettings(improvePromptId = own)).id shouldBe wording
     }
 }

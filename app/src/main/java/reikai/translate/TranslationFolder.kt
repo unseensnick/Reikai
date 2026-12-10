@@ -29,7 +29,7 @@ import tachiyomi.domain.storage.service.StorageManager
  * Translated chapters in the storage folder's `translations`, under the content type, the source and the series'
  * address there (hashed, so a title the source changes keeps its folder), one file per chapter and target language
  * named by the chapter's address, holding its units by cache key, beside one record per language of the chapters
- * translated whole.
+ * translated whole and the series' epochs (`series.json`).
  * A write merges into its file and lands whole (`replace`), under a lock per series folder every writer shares. Each
  * series folder's file names are listed once and kept, once a listing is trusted.
  */
@@ -142,6 +142,47 @@ class TranslationFolder(
                 .forEach { it.delete() }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
+        }
+    }
+
+    override suspend fun updateEpochs(
+        series: TranslatedSeries,
+        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
+    ) = locked(series) {
+        val found = seriesDir(series, make = false)
+        val kept = if (found == null) SeriesEpochs() else epochsIn(found)
+        val next = change(kept)
+        // One there but unreadable is left: replaced, it would lose the epochs the files beside it are keyed by
+        if (kept == null || next == null || next == kept) return@locked
+        val dir = found ?: seriesDir(series, make = true) ?: return@locked
+        try {
+            dir.replace(context, EPOCHS) {
+                it.write(json.encodeToString(SeriesEpochs.serializer(), next).toByteArray())
+            }
+            namesIn(dir)?.add(EPOCHS)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Writing a series' epochs to the storage folder failed" }
+        }
+    }
+
+    /** [dir]'s epochs, none when it keeps none or the file is corrupt, null when they could not be read. */
+    private fun epochsIn(dir: UniFile): SeriesEpochs? {
+        if (EPOCHS !in (namesIn(dir) ?: return null)) return SeriesEpochs()
+        val text = try {
+            // Listed but not found now: unreadable, and listed afresh next time, as readFile does
+            val file = dir.findFile(EPOCHS) ?: run {
+                synchronized(names) { names.remove(dir.uri.toString()) }
+                return null
+            }
+            file.openInputStream().use { it.readBytes().decodeToString() }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "A series' epochs could not be read" }
+            return null
+        }
+        return try {
+            json.decodeFromString(SeriesEpochs.serializer(), text)
+        } catch (_: SerializationException) {
+            SeriesEpochs()
         }
     }
 
@@ -324,6 +365,7 @@ class TranslationFolder(
 
         // Never a chapter's file, which is named by a hash
         private const val FINISHED = "finished."
+        private const val EPOCHS = "series.json"
         private const val JSON = ".json"
 
         private fun hashed(address: String) = Hash.sha256(address).take(HASH_LENGTH)

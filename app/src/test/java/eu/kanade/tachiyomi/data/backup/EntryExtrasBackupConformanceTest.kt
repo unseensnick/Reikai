@@ -12,7 +12,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
-import reikai.data.backup.TranslationBackup
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
@@ -32,6 +31,7 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.translationBackup
 import tachiyomi.domain.manga.model.Manga
 
 /** Each creator writes a series' character sheet, translation glossary and translation settings with its entry. */
@@ -75,7 +75,7 @@ class EntryExtrasBackupConformanceTest {
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
         characters = characters,
-        translationBackup = TranslationBackup(glossary, settings),
+        translationBackup = translationBackup(glossary, settings),
         manualOrder = FakeLibraryManualOrderRepository(),
         mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
         chapterRepository = mockk(),
@@ -98,7 +98,7 @@ class EntryExtrasBackupConformanceTest {
         libraryHides = FakeLibraryHiddenRepository(),
         tombstones = NoChapterTombstoneRepository,
         characters = characters,
-        translationBackup = TranslationBackup(glossary, settings),
+        translationBackup = translationBackup(glossary, settings),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(),
         novelChapterRepository = mockk(),

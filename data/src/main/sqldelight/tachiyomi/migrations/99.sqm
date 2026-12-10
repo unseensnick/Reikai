@@ -1,0 +1,89 @@
+-- The eight per-type translation tables become four keyed by content type (0 a manga, 1 a novel) and the series'
+-- row id, their rows copied over. A series' Improve English wording gets its own column, so picking it no longer
+-- replaces the translating prompt; it starts unset, following the global one.
+CREATE TABLE translation_glossary(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin INTEGER NOT NULL,
+    locked INTEGER NOT NULL,
+    uses INTEGER,
+    PRIMARY KEY(content_type, entry_id, source)
+);
+
+CREATE TABLE translation_series(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    prompt_id TEXT,
+    learn_names INTEGER,
+    epoch TEXT,
+    source_language TEXT,
+    fix_english INTEGER,
+    improve_prompt_id TEXT,
+    PRIMARY KEY(content_type, entry_id)
+);
+
+CREATE TABLE translation_chapter(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url)
+);
+
+CREATE TABLE translation_fix(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    fix INTEGER NOT NULL,
+    PRIMARY KEY(content_type, entry_id, scope, key)
+);
+
+INSERT INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, uses)
+SELECT 0, manga_id, source, target, kind, origin, locked, uses FROM manga_translation_glossary;
+INSERT INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, uses)
+SELECT 1, novel_id, source, target, kind, origin, locked, uses FROM novel_translation_glossary;
+
+INSERT INTO translation_series(content_type, entry_id, prompt_id, learn_names, epoch, source_language, fix_english)
+SELECT 0, manga_id, prompt_id, learn_names, epoch, source_language, fix_english FROM manga_translation_settings;
+INSERT INTO translation_series(content_type, entry_id, prompt_id, learn_names, epoch, source_language, fix_english)
+SELECT 1, novel_id, prompt_id, learn_names, epoch, source_language, fix_english FROM novel_translation_settings;
+
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
+SELECT 0, manga_id, chapter_url, epoch FROM manga_chapter_translation;
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
+SELECT 1, novel_id, chapter_url, epoch FROM novel_chapter_translation;
+
+INSERT INTO translation_fix(content_type, entry_id, scope, key, fix)
+SELECT 0, manga_id, scope, key, fix FROM manga_translation_fix;
+INSERT INTO translation_fix(content_type, entry_id, scope, key, fix)
+SELECT 1, novel_id, scope, key, fix FROM novel_translation_fix;
+
+DROP TABLE manga_translation_glossary;
+DROP TABLE novel_translation_glossary;
+DROP TABLE manga_translation_settings;
+DROP TABLE novel_translation_settings;
+DROP TABLE manga_chapter_translation;
+DROP TABLE novel_chapter_translation;
+DROP TABLE manga_translation_fix;
+DROP TABLE novel_translation_fix;
+
+-- The cascade the dropped tables' foreign keys gave
+CREATE TRIGGER translation_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM translation_glossary WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_series WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_chapter WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_fix WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER translation_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM translation_glossary WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_series WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_chapter WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_fix WHERE content_type = 1 AND entry_id = old._id;
+END;

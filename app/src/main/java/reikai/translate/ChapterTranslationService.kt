@@ -79,6 +79,7 @@ class ChapterTranslationService(
     // A series' own change, of either type; null for one that reaches every series (a switch written for all novels)
     private val seriesChanges: Flow<EntryId?> = merge(
         seriesChanged,
+        seriesSettings.restored,
         glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) },
         NovelTranslation.switched.map { id -> if (id == NovelTranslation.EVERY_NOVEL) null else EntryId.Novel(id) },
     )
@@ -117,14 +118,18 @@ class ChapterTranslationService(
      * their finished mark until each is translated again.
      */
     suspend fun retranslate(series: EntryId) {
-        settings.renewEpoch(series.storedType, series.rawId)
-        seriesChanged.tryEmit(series)
         val owner = when (series) {
             is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries(series, it.source, it.url) }
             is EntryId.Manga -> mangas.getMangaByIds(listOf(series.rawId)).firstOrNull()?.let {
                 TranslatedSeries(series, it.source.toString(), it.url)
             }
         }
+        if (owner == null) {
+            val _ = settings.renewEpoch(series.storedType, series.rawId)
+        } else {
+            seriesSettings.renewEpoch(owner)
+        }
+        seriesChanged.tryEmit(series)
         if (owner != null) storage.dropFinished(owner)
     }
 
@@ -136,8 +141,8 @@ class ChapterTranslationService(
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val bySeries = chapters.groupBy { it.series }
-        bySeries.forEach { (series, own) ->
-            settings.renewChapterEpochs(series.storedType, series.rawId, own.map { it.chapterUrl })
+        bySeries.values.forEach { own ->
+            seriesSettings.renewChapterEpochs(own.first().owner, own.map { it.chapterUrl })
         }
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
@@ -167,6 +172,18 @@ class ChapterTranslationService(
     /** The language [series] is in, null to follow the global Translate from; its text is translated again. */
     suspend fun setSourceLanguage(series: EntryId, language: String?) {
         settings.setSourceLanguage(series.storedType, series.rawId, language)
+        seriesChanged.tryEmit(series)
+    }
+
+    /**
+     * [series]' own Improve English: [on] null to follow the global one, and [wording] the rewrite prompt it uses, null
+     * keeping the one it has. Apart from its translating prompt ([setPrompt]); following the global Improve follows
+     * its wording too.
+     */
+    suspend fun setImprove(series: EntryId, on: Boolean?, wording: String?) {
+        val (type, id) = series.storedType to series.rawId
+        settings.setFixEnglish(type, id, on)
+        if (wording != null || on == null) settings.setImprovePrompt(type, id, wording)
         seriesChanged.tryEmit(series)
     }
 
@@ -284,7 +301,7 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        val novelSettings = seriesSettings.of(EntryId.Novel(novel.id))
+        val novelSettings = seriesSettings.of(TranslatedSeries(EntryId.Novel(novel.id), novel.source, novel.url))
         // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
         // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)

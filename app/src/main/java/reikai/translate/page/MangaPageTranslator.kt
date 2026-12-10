@@ -166,7 +166,7 @@ class MangaPageTranslator(
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
-        val own = seriesSettings.of(series)
+        val own = seriesSettings.of(translated.owner)
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)

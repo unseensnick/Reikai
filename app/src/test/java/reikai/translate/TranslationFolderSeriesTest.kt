@@ -145,4 +145,25 @@ class TranslationFolderSeriesTest {
 
         (before to folder.finished(listOf(one, two), "en")) shouldBe (mapOf(7L to "One") to mapOf(8L to "Two"))
     }
+
+    @Test
+    fun `a series' epochs are read back from its folder, none where it keeps none`() = runTest {
+        val manga = chapter(EntryId.Manga(1L)).owner
+        val novel = chapter(EntryId.Novel(1L)).owner
+
+        folder.updateEpochs(manga) { SeriesEpochs("series", mapOf("/c/1" to "chapter")) }
+
+        listOf(newFolder().keptEpochs(manga), newFolder().keptEpochs(novel)) shouldBe
+            listOf(SeriesEpochs("series", mapOf("/c/1" to "chapter")), SeriesEpochs())
+    }
+}
+
+/** What [series]' folder keeps of its epochs, null when it could not be read; nothing is written. */
+suspend fun TranslationFiles.keptEpochs(series: TranslatedSeries): SeriesEpochs? {
+    var kept: SeriesEpochs? = null
+    updateEpochs(series) {
+        kept = it
+        null
+    }
+    return kept
 }

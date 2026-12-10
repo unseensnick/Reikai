@@ -1,20 +1,29 @@
 package reikai.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
+import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryTerm
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettings
 import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.translationBackup
+import reikai.translate.SeriesEpochs
+import reikai.translate.TranslatedSeries
 
 /** A series' glossary and its own translation settings through a backup, both types. */
 class TranslationBackupTest {
@@ -28,7 +37,7 @@ class TranslationBackupTest {
                 put(type.stored, 1, GlossaryTerm("미라", "Mira", learned = true, uses = 2))
             }
             val backup = type.backup()
-            TranslationBackup(
+            translationBackup(
                 written,
                 FakeEntryTranslationSettings(),
             ).writeGlossary(listOf(1L to backup), type.stored) {
@@ -36,10 +45,8 @@ class TranslationBackupTest {
             }
             val device = FakeGlossaryRepository().apply { put(type.stored, 9, GlossaryTerm("레온", "Reon")) }
 
-            TranslationBackup(
-                device,
-                FakeEntryTranslationSettings(),
-            ).restoreGlossary(type.afterTheWire(backup), type.stored, 9)
+            translationBackup(device, FakeEntryTranslationSettings())
+                .restoreGlossary(type.afterTheWire(backup), type.stored, 9)
 
             device.terms(type.stored, 9).sortedBy { it.source } shouldBe listOf(
                 GlossaryTerm("레온", "Reon"),
@@ -49,7 +56,9 @@ class TranslationBackupTest {
 
     @ParameterizedTest
     @EnumSource(WireType::class)
-    fun `a series' translation settings fill only what the device has not set`(type: WireType) = runTest {
+    fun `a series' translation settings fill only what the device has not set, its folder's epochs too`(
+        type: WireType,
+    ) = runTest {
         val written = FakeEntryTranslationSettings().apply {
             stored(type.stored)[1] = EntryTranslationSettings(
                 "p",
@@ -60,34 +69,102 @@ class TranslationBackupTest {
                 fixEnglish = true,
                 groupFix = mapOf("g" to false, "h" to true),
                 chapterFix = mapOf("/a" to true),
+                improvePromptId = "w",
             )
         }
         val backup = type.backup()
-        TranslationBackup(FakeGlossaryRepository(), written)
+        translationBackup(FakeGlossaryRepository(), written)
             .writeSettings(listOf(1L to backup as BackupTranslationSettingsFields), type.stored) { it }
         val device = FakeEntryTranslationSettings().apply {
-            stored(type.stored)[9] = EntryTranslationSettings(
-                epoch = "mine",
-                chapterEpochs = mapOf("/a" to "mine"),
-                groupFix = mapOf("g" to true),
-            )
+            stored(type.stored)[9] = EntryTranslationSettings(groupFix = mapOf("g" to true))
+        }
+        // The epochs a cleared database lost, which the folder kept
+        val owner = TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s")
+        val folder = FakeEpochFiles().apply {
+            kept[owner] = SeriesEpochs("folder's", mapOf("/a" to "mine", "/c" to "folder's"))
         }
 
-        TranslationBackup(FakeGlossaryRepository(), device)
-            .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, type.stored, 9)
+        translationBackup(FakeGlossaryRepository(), device, folder)
+            .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, owner)
 
-        device.stored(type.stored)[9] shouldBe EntryTranslationSettings(
+        val expected = EntryTranslationSettings(
             "p",
             true,
-            "mine",
-            mapOf("/a" to "mine", "/b" to "theirs"),
+            "folder's",
+            mapOf("/a" to "mine", "/b" to "theirs", "/c" to "folder's"),
             "ja",
             fixEnglish = true,
             groupFix = mapOf("g" to true, "h" to true),
             chapterFix = mapOf("/a" to true),
+            improvePromptId = "w",
         )
+        device.stored(type.stored)[9] shouldBe expected
+        folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
     }
 
+    @Test
+    fun `the glossary and settings fields keep their numbers on the wire`() {
+        val written = BackupManga(source = 1L, url = "/m").apply {
+            glossary = listOf(BackupGlossaryTerm("s", "t", "k", true, false, 3))
+            translationSettings = BackupTranslationSettings(
+                "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w",
+            )
+        }
+        val pinned = PinnedEntry(
+            1L,
+            "/m",
+            listOf(PinnedTerm("s", "t", "k", true, false, 3)),
+            PinnedSettings(
+                "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w",
+            ),
+        )
+
+        val readAsPinned = ProtoBuf.decodeFromByteArray(
+            PinnedEntry.serializer(),
+            ProtoBuf.encodeToByteArray(BackupManga.serializer(), written),
+        )
+        val readAsBackup = ProtoBuf.decodeFromByteArray(
+            BackupManga.serializer(),
+            ProtoBuf.encodeToByteArray(PinnedEntry.serializer(), pinned),
+        )
+
+        readAsPinned shouldBe pinned
+        (readAsBackup.glossary.map { it.toTerm() } to readAsBackup.translationSettings?.toSettings()) shouldBe
+            (written.glossary.map { it.toTerm() } to written.translationSettings?.toSettings())
+    }
+
+    /** The numbers a backup already written carries: 710 and 711 on the entry, then each field's own. */
+    @Serializable
+    private data class PinnedEntry(
+        @ProtoNumber(1) val source: Long,
+        @ProtoNumber(2) val url: String,
+        @ProtoNumber(710) val glossary: List<PinnedTerm>,
+        @ProtoNumber(711) val settings: PinnedSettings,
+    )
+
+    @Serializable
+    private data class PinnedTerm(
+        @ProtoNumber(1) val source: String,
+        @ProtoNumber(2) val target: String,
+        // A field at its default is left off the wire, as the backup's own term leaves it
+        @ProtoNumber(3) val kind: String = "",
+        @ProtoNumber(4) val learned: Boolean = false,
+        @ProtoNumber(5) val locked: Boolean = false,
+        @ProtoNumber(6) val uses: Int? = null,
+    )
+
+    @Serializable
+    private data class PinnedSettings(
+        @ProtoNumber(1) val promptId: String,
+        @ProtoNumber(2) val learnNames: Boolean,
+        @ProtoNumber(3) val epoch: String,
+        @ProtoNumber(4) val chapterEpochs: Map<String, String>,
+        @ProtoNumber(5) val sourceLanguage: String,
+        @ProtoNumber(6) val fixEnglish: Boolean,
+        @ProtoNumber(7) val groupFix: Map<String, Boolean>,
+        @ProtoNumber(8) val chapterFix: Map<String, Boolean>,
+        @ProtoNumber(9) val improvePromptId: String,
+    )
     enum class WireType(val stored: StoredType) {
         MANGA(StoredType.MANGA) {
             override fun backup() = BackupManga(source = 1L, url = "/m")

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
@@ -80,7 +81,19 @@ interface TranslationFiles {
 
     /** Fires when a record of chapters translated whole changes. */
     val finishedChanges: Flow<Unit> get() = emptyFlow()
+
+    /**
+     * Hands [change] [series]' epochs as its folder keeps them (none when it keeps none, null when they could not be
+     * read) and keeps what it answers, unless that is null or the copy could not be read; all under the folder's lock.
+     */
+    suspend fun updateEpochs(series: TranslatedSeries, change: suspend (SeriesEpochs?) -> SeriesEpochs?) {
+        val _ = change(SeriesEpochs())
+    }
 }
+
+/** A series' epoch and its chapters' own by chapter url, which key every unit of theirs. */
+@Serializable
+data class SeriesEpochs(val epoch: String? = null, val chapters: Map<String, String> = emptyMap())
 
 /** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
 data class ChapterJobSpec(
