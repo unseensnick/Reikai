@@ -225,7 +225,12 @@ class PageErase(
             maxOf(0, minOf(union.right, o.right) - maxOf(union.left, o.left)) *
                 maxOf(0, minOf(union.bottom, o.bottom) - maxOf(union.top, o.top)) > 0.3 * maxOf(1, o.area)
         }
-        if (onto || union.area > 2 * maxOf(modelArea, t.area)) return t to false
+        // The lines the box already holds part of are its own text, so reaching the rest of them is never too far: a
+        // box over only a column's foot, kept short of it, has its bubble judged without its text, as art
+        val held = (listOf(t) + start.map(::line)).let { b ->
+            Box(b.minOf { it.left }, b.minOf { it.top }, b.maxOf { it.right }, b.maxOf { it.bottom })
+        }
+        if (onto || union.area > 2 * maxOf(modelArea, held.area)) return t to false
         t =
             Box(
                 maxOf(0, union.left),

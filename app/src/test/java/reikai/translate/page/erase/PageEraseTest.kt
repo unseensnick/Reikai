@@ -56,6 +56,29 @@ class PageEraseTest {
         outlineTaken shouldBe 0
     }
 
+    @Test
+    fun `a raw bubble boxed over only the foot of its column is still a bubble`() {
+        // A tall bubble with a column down its left side; the model's box covers the column's lower third and runs on
+        // below and to the right of it, and SAM's shape leaves the column out, as on a real page
+        val bubble = { x: Int, y: Int -> hypot((x - 200) / 90.0, (y - 200) / 150.0) }
+        val column = { x: Int, y: Int -> x in 150 until 170 && y in 120 until 290 }
+        val core = mask { x, y -> column(x, y) }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            if (bubble(x, y) in 1.0..1.05 || (column(x, y) && (x / 4 + y / 4) % 2 == 0)) 20 else 245
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ ->
+            mask { x, y -> bubble(x, y) < 1.0 && !(x < 185 && y in 105 until 305) }
+        }
+
+        val result = erase.run(listOf(EraseRegion(Box(375, 575, 575, 750), "くせーし！", "Damn it!")))
+
+        val outlineTaken = count { x, y -> bubble(x, y) in 1.0..1.05 && result.erase[y * width + x] }
+        result.letters.single().bubble shouldBe 1
+        outlineTaken shouldBe 0
+    }
+
     @ParameterizedTest(name = "under the last line: {0}")
     @CsvSource("paper, 0", "art, -1")
     fun `a bubble's last line SAM's shape left out is erased only on the bubble's paper`(under: String, left: Int) {

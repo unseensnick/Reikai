@@ -7,7 +7,7 @@
 set -euo pipefail
 
 url="https://github.com/unseensnick/reikai-models/releases/download/test-pages-3/test-pages-3.zip"
-sha256="5df1ee3792e75f665090b5b4442016c353e93b12a3b4597c7564415726814b76"
+sha256="469d6b852b1b945139715869e769a350f00465bf1632a04fc5a14be4dd754580"
 dir="${1:?dir}"
 
 mkdir -p "$dir"
