@@ -1532,7 +1532,7 @@ open class WebGpuViewer(
             return
         }
 
-        // RK: a page translated on the phone is drawn from its translation (MangaReaderTranslation)
+        // RK: a page translated on the phone is drawn from its translation (MangaReaderPages)
         val translated = activity.viewModel.pageTranslation.image(page.page)
         val stream = translated?.inputStream() ?: page.page.stream?.invoke() ?: run {
             synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }

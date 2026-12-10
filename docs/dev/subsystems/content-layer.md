@@ -32,6 +32,7 @@ Each surface is at a different depth; the depth table in [.claude/rules/content-
 | Browse, sources | One engine for the four multi-source lists, one catalogue screen, `NovelSource` over four kinds | [browse-and-sources.md](browse-and-sources.md) |
 | Migrate | One flow (`EntryMigrationListViewModel` and the config screen) over two adapters | [migrate.md](migrate.md) |
 | Merged series | One group store and stitch over both types | [merged-series.md](merged-series.md) |
+| Translation | One `TranslationRun`, `TranslationQueue`, `TranslationActions`, storage and engine set over both types; the part stays per type behind `TranslationSubject` and `QueueSubject` (a novel's text units, a manga's pages read, erased, filled and lettered) | [translation.md](translation.md), [manga-page-translation.md](manga-page-translation.md) |
 
 ### Capability slots
 
