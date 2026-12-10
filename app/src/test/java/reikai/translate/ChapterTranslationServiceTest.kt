@@ -9,6 +9,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -140,10 +142,14 @@ class ChapterTranslationServiceTest {
         page = "", scanlator = null,
     )
 
+    private val modelsChanged = MutableSharedFlow<Unit>()
+
     private val engines = object : EngineSelection {
         override fun selected() = selected
 
         override fun backup() = backup
+
+        override val modelsChanged = this@ChapterTranslationServiceTest.modelsChanged
     }
 
     private fun TestScope.service() = ChapterTranslator(
@@ -425,6 +431,24 @@ class ChapterTranslationServiceTest {
             runCurrent()
 
             service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
+        }
+
+    @Test
+    fun `a language model landing or failing wakes the reader and the queue without restarting a running chapter`() =
+        runTest {
+            val service = service()
+            runCurrent()
+            val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
+            var woken = 0
+            val watching = launch { service.changes.collect { woken++ } }
+            runCurrent()
+
+            modelsChanged.emit(Unit)
+            runCurrent()
+            watching.cancel()
+
+            woken shouldBe 1
+            (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe before
         }
 
     @ParameterizedTest(name = "engine reads a prompt {0}: menu {1}")

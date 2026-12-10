@@ -39,13 +39,12 @@ class NovelQueueSubject(
     override val offered = true
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
-        val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Done
+        val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
                 service.run(planned, caller).toOutcome()
             }
-            is ChapterTranslationService.Planned.Skip ->
-                skippedPlan(planned.status)
+            is ChapterTranslationService.Planned.Skip -> QueuePlan.Skipped(planned.status)
         }
     }
 

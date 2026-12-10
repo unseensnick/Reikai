@@ -289,9 +289,15 @@ class TranslationQueue(
             var roles = emptySet<EngineRole>()
             val outcome = try {
                 when (val plan = planOf(entry)) {
-                    QueuePlan.Done -> ChapterOutcome.Done
+                    QueuePlan.Gone -> ChapterOutcome.Done
                     is QueuePlan.Held -> return settle(entry, QueueState.Held(plan.reason))
-                    is QueuePlan.Failed -> ChapterOutcome.Failed(plan.code)
+                    // Both types' one rule: wait on a model on its way, fail on one that could not be fetched, else end
+                    is QueuePlan.Skipped -> when ((plan.status as? TranslationStatus.Original)?.reason) {
+                        TranslationStatus.Reason.DOWNLOADING -> return settle(entry, QueueState.Held(HoldReason.MODELS))
+                        TranslationStatus.Reason.LANGUAGE_MODEL_FAILED ->
+                            ChapterOutcome.Failed(ErrorCode.MODEL_DOWNLOAD_FAILED)
+                        else -> ChapterOutcome.Done
+                    }
                     is QueuePlan.Run -> {
                         roles = plan.roles
                         plan.run(caller)
@@ -328,7 +334,7 @@ class TranslationQueue(
     // too while an engine the plan uses charges for a chapter nobody asked for
     private suspend fun planOf(entry: QueueEntry): QueuePlan {
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
-        val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Done
+        val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
         val asked = entries.value[entry.key]?.asked == true
         if (plan is QueuePlan.Run && !asked && engines.billing(plan.roles) != null) {
             return QueuePlan.Held(HoldReason.CHARGES)

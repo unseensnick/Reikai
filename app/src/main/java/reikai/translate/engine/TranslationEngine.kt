@@ -49,10 +49,13 @@ interface TranslationEngine {
 enum class Readiness {
     READY,
 
-    /** A model is being fetched; the engine says where it stands as that changes ([EngineSelection.modelsChanged]). */
+    /** A model is being fetched; the engine says when the fetch ends ([EngineSelection.modelsChanged]). */
     DOWNLOADING,
 
-    /** A model.s download failed; it is fetched again only once asked ([EngineSelection.retryModels]). */
+    /**
+     * A model's download failed; it is left alone for a while ([reikai.domain.reader.ChapterRetryCooldown]) unless
+     * asked ([EngineSelection.retryModels]).
+     */
     FAILED,
 
     /** The engine cannot translate this pair at all. */

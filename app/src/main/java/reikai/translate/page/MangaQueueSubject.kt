@@ -31,7 +31,6 @@ import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
 import reikai.translate.engine.EngineRole
-import reikai.translate.skippedPlan
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -64,11 +63,10 @@ class MangaQueueSubject(
     override val offered get() = preferences.translateMangaPages().get()
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
-        val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Done
+        val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
         val manga = mangas.getMangaById(chapter.mangaId)
         return when (val plan = translator.plan(manga, chapter)) {
-            is MangaPageTranslator.Plan.Skip ->
-                skippedPlan(plan.status)
+            is MangaPageTranslator.Plan.Skip -> QueuePlan.Skipped(plan.status)
             // Held, not dropped, while the page models are still on their way
             is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
                 QueuePlan.Held(HoldReason.MODELS)

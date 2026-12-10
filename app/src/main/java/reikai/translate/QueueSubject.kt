@@ -44,23 +44,18 @@ sealed interface QueuePlan {
     /** Translated by [run] with the engines of [roles], whose charging holds an entry nobody asked for. */
     class Run(val roles: Set<EngineRole>, val run: suspend (TranslationCaller) -> ChapterOutcome) : QueuePlan
 
-    /** Nothing to translate: the series is not translated, or the chapter is gone or in the target language. */
-    data object Done : QueuePlan
+    /** The chapter is gone, so there is nothing to translate. */
+    data object Gone : QueuePlan
 
     /** Not yet, for [reason]; kept and planned again at the next [TranslationQueue.wake]. */
     data class Held(val reason: HoldReason) : QueuePlan
 
-    /** Failed for [code] before any part was read: a language model it needs could not be downloaded. */
-    data class Failed(val code: ErrorCode) : QueuePlan
+    /**
+     * Planned to show as its original, for [status], as the chapter's own plan says; the queue alone decides what
+     * that means for an entry, so both types answer it alike.
+     */
+    data class Skipped(val status: TranslationStatus) : QueuePlan
 }
-
-/** What the queue does with a chapter planned to show as its original, [status]: wait on a model, fail, or end. */
-internal fun skippedPlan(status: TranslationStatus): QueuePlan =
-    when ((status as? TranslationStatus.Original)?.reason) {
-        TranslationStatus.Reason.DOWNLOADING -> QueuePlan.Held(HoldReason.MODELS)
-        TranslationStatus.Reason.LANGUAGE_MODEL_FAILED -> QueuePlan.Failed(ErrorCode.MODEL_DOWNLOAD_FAILED)
-        else -> QueuePlan.Done
-    }
 
 /** How a chapter's run ended in the queue. */
 sealed interface ChapterOutcome {

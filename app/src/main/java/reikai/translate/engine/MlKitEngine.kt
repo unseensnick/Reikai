@@ -1,5 +1,6 @@
 package reikai.translate.engine
 
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
@@ -10,11 +11,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import reikai.domain.reader.ChapterRetryCooldown
+import reikai.domain.reader.ChapterRetryCooldown.mayRetryUnprompted
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.ModelsState
 import reikai.translate.mlkit.MlKitTranslator
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Google's on-device translation: free, offline once a language's model is on the device, plain text only (every
@@ -25,6 +29,8 @@ class MlKitEngine(
     private val translator: MlKitTranslator,
     private val preferences: TranslationPreferences,
     private val scope: CoroutineScope,
+    // Monotonic uptime, which a failed fetch is timed by; a test passes its scheduler's
+    private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : TranslationEngine {
 
     override val id = ID
@@ -44,6 +50,8 @@ class MlKitEngine(
     val modelsChanged: Flow<Unit>
         field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+    private val failures = ConcurrentHashMap<String, ChapterRetryCooldown.Failure>()
+
     override fun isConfigured() = translator.included
 
     override fun settings() = listOf(
@@ -55,13 +63,15 @@ class MlKitEngine(
         if (!translator.supports(from) || !translator.supports(to)) return Readiness.UNSUPPORTED
         val missing = listOf(from, to).filterNot { translator.isDownloaded(it) }
         if (missing.isEmpty()) return Readiness.READY
-        // Not fetched again until asked ([retryModels]), or every chapter waiting on it would retry it in a loop
-        if (missing.any { models.value[it] == ModelsState.FAILED }) return Readiness.FAILED
+        // Left alone for a while after it failed, or every chapter its failure woke would fetch it again at once
+        if (missing.any { models.value[it] == ModelsState.FAILED && !mayRetryUnprompted(failures[it], now()) }) {
+            return Readiness.FAILED
+        }
         missing.forEach(::fetch)
         return Readiness.DOWNLOADING
     }
 
-    /** A failed language model is fetched again as a chapter next asks for it. */
+    /** A failed language model is fetched again as a chapter next asks for it, without waiting out the cooldown. */
     fun retryModels() = models.update { all -> all.filterValues { it != ModelsState.FAILED } }
 
     override suspend fun translate(request: TranslationRequest): TranslationResult = try {
@@ -80,7 +90,7 @@ class MlKitEngine(
         }
         if (!started) return
         scope.launch {
-            val now = try {
+            val ended = try {
                 translator.download(language, preferences.modelsWifiOnly().get())
                 ModelsState.READY
             } catch (e: CancellationException) {
@@ -88,9 +98,11 @@ class MlKitEngine(
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Downloading the $language translation model failed" }
+                // Before the state, so a FAILED that readiness sees always has its time
+                failures[language] = ChapterRetryCooldown.Failure(now(), e.message)
                 ModelsState.FAILED
             }
-            models.update { it + (language to now) }
+            models.update { it + (language to ended) }
             modelsChanged.tryEmit(Unit)
         }
     }

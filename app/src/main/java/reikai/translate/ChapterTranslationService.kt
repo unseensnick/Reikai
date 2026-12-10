@@ -88,15 +88,16 @@ class ChapterTranslationService(
     private val snapshots = preferences.changes().onStart { emit(Unit) }.map { planning.global() }
 
     // The manga slot apart, since a page setting decides no novel's answers
-    private val globalChanges: Flow<Unit> = merge(
-        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {},
-        // A model that lands translates the chapters shown as their original while it was fetched; one that fails says so
-        engines.modelsChanged,
-    )
+    private val globalChanges: Flow<Unit> =
+        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {}
     private val mangaChanges: Flow<Unit> = snapshots.map { it.manga }.distinctUntilChanged().drop(1).map {}
 
-    /** Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for. */
-    override val changes: Flow<Unit> = merge(globalChanges, mangaChanges, seriesChanges.map {})
+    /**
+     * Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for, and
+     * a language model landing or failing. The model changes no running chapter's answers, so it moves no
+     * [settingsVersion], which would restart every chapter the queue is running.
+     */
+    override val changes: Flow<Unit> = merge(globalChanges, mangaChanges, seriesChanges.map {}, engines.modelsChanged)
 
     private val globalVersion = AtomicLong()
     private val mangaVersion = AtomicLong()

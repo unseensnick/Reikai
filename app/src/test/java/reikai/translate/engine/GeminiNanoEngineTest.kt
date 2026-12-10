@@ -7,11 +7,13 @@ import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.reader.ChapterRetryCooldown.RETRY_COOLDOWN_MS
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
 
@@ -31,7 +33,7 @@ class GeminiNanoEngineTest {
         offered: Boolean,
     ) = runTest {
         val nano = mockk<GeminiNano>(relaxed = true) { coEvery { status() } returns status }
-        val engine = GeminiNanoEngine(nano, backgroundScope)
+        val engine = GeminiNanoEngine(nano, backgroundScope) { 0L }
 
         (engine.readiness("ko", "en") to engine.isAvailable()) shouldBe (readiness to offered)
     }
@@ -40,7 +42,7 @@ class GeminiNanoEngineTest {
     fun `a phone whose AICore fails to answer cannot translate, rather than failing the caller`() = runTest {
         val nano = mockk<GeminiNano> { coEvery { status() } throws IllegalStateException("AICore is not installed") }
 
-        GeminiNanoEngine(nano, backgroundScope).readiness("ko", "en") shouldBe Readiness.UNSUPPORTED
+        GeminiNanoEngine(nano, backgroundScope) { 0L }.readiness("ko", "en") shouldBe Readiness.UNSUPPORTED
     }
 
     @Test
@@ -55,7 +57,7 @@ class GeminiNanoEngineTest {
                 firstArg<String>().substringAfterLast("\n")
             }
         }
-        val engine = GeminiNanoEngine(nano, backgroundScope)
+        val engine = GeminiNanoEngine(nano, backgroundScope) { 0L }
 
         val results = listOf("가", "나").map { text ->
             async { engine.translate(TranslationRequest(listOf(text), "ko", "en")) }
@@ -71,7 +73,7 @@ class GeminiNanoEngineTest {
             coEvery { status() } returns NanoStatus.DOWNLOADABLE
             coEvery { download() } returns false
         }
-        val engine = GeminiNanoEngine(nano, this)
+        val engine = GeminiNanoEngine(nano, this) { testScheduler.currentTime }
 
         val _ = engine.readiness("ko", "en")
         runCurrent()
@@ -81,6 +83,26 @@ class GeminiNanoEngineTest {
         runCurrent()
 
         (failed to asked) shouldBe (Readiness.FAILED to Readiness.DOWNLOADING)
+        coVerify(exactly = 2) { nano.download() }
+    }
+
+    @Test
+    fun `a failed model is left alone for the cooldown, then followed again at the next ask`() = runTest {
+        val nano = mockk<GeminiNano> {
+            coEvery { status() } returns NanoStatus.DOWNLOADING
+            coEvery { download() } returns false
+        }
+        val engine = GeminiNanoEngine(nano, this) { testScheduler.currentTime }
+        val _ = engine.readiness("ko", "en")
+        runCurrent()
+
+        advanceTimeBy(RETRY_COOLDOWN_MS - 1)
+        val inside = engine.readiness("ko", "en")
+        advanceTimeBy(1)
+        val after = engine.readiness("ko", "en")
+        runCurrent()
+
+        (inside to after) shouldBe (Readiness.FAILED to Readiness.DOWNLOADING)
         coVerify(exactly = 2) { nano.download() }
     }
 }

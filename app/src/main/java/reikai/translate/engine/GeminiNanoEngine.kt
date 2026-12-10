@@ -1,5 +1,6 @@
 package reikai.translate.engine
 
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
@@ -13,6 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import reikai.domain.reader.ChapterRetryCooldown
+import reikai.domain.reader.ChapterRetryCooldown.mayRetryUnprompted
 import reikai.translate.ModelsState
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
@@ -24,7 +27,12 @@ import tachiyomi.i18n.MR
  * translate. A small on-device model keeps neither tags nor a JSON contract, so each paragraph is its own plain
  * prompt, and AICore answers one prompt at a time, refusing a second as busy.
  */
-class GeminiNanoEngine(private val nano: GeminiNano, private val scope: CoroutineScope) : TranslationEngine {
+class GeminiNanoEngine(
+    private val nano: GeminiNano,
+    private val scope: CoroutineScope,
+    // Monotonic uptime, which a failed fetch is timed by; a test passes its scheduler's
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+) : TranslationEngine {
 
     override val id = ID
     override val name = "Gemini Nano"
@@ -40,6 +48,8 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
     val modelsChanged: Flow<Unit>
         field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+    @Volatile private var failure: ChapterRetryCooldown.Failure? = null
+
     // One prompt in flight for the whole app: the reader, its prefetch and the queue all share this engine
     private val oneAtATime = Mutex()
 
@@ -52,8 +62,10 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
     override suspend fun readiness(from: String, to: String): Readiness = when (status()) {
         NanoStatus.AVAILABLE -> Readiness.READY
         // A download AICore started on its own is followed too, so the chapter waiting on it learns when it lands
-        NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> if (models.value == ModelsState.FAILED) {
-            // Not fetched again until asked ([retryModels]), or every chapter waiting on it would retry it in a loop
+        NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> if (
+            models.value == ModelsState.FAILED && !mayRetryUnprompted(failure, now())
+        ) {
+            // Left alone for a while after it failed, or every chapter its failure woke would fetch it again at once
             Readiness.FAILED
         } else {
             Readiness.DOWNLOADING.also { fetch() }
@@ -84,13 +96,13 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
         return oneAtATime.withLock { nano.generate(prompt) }.trim()
     }
 
-    /** A failed model is fetched again as a chapter next asks for it. */
+    /** A failed model is fetched again as a chapter next asks for it, without waiting out the cooldown. */
     fun retryModels() = models.update { if (it == ModelsState.FAILED) ModelsState.MISSING else it }
 
     private fun fetch() {
         if (models.getAndUpdate { ModelsState.DOWNLOADING } == ModelsState.DOWNLOADING) return
         scope.launch {
-            val now = try {
+            val ended = try {
                 // AICore answers false for a download it could not finish, which is a failure as much as a throw
                 if (nano.download()) ModelsState.READY else ModelsState.FAILED
             } catch (e: CancellationException) {
@@ -100,7 +112,9 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
                 logcat(LogPriority.WARN, e) { "Downloading Gemini Nano failed" }
                 ModelsState.FAILED
             }
-            models.value = now
+            // Before the state, so a FAILED that readiness sees always has its time
+            if (ended == ModelsState.FAILED) failure = ChapterRetryCooldown.Failure(now(), null)
+            models.value = ended
             modelsChanged.tryEmit(Unit)
         }
     }

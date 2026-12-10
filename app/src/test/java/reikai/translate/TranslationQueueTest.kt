@@ -24,8 +24,10 @@ import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelRepository
@@ -106,6 +108,7 @@ class TranslationQueueTest {
         var on = true
         var waiting = false
         var heldFor = emptySet<Long>()
+        var skippedAs: TranslationStatus? = null
         var pages: suspend (TranslationCaller) -> ChapterOutcome = { ChapterOutcome.Done }
         var unitWord = ""
 
@@ -115,6 +118,7 @@ class TranslationQueueTest {
             override val offered = true
             override suspend fun plan(entry: QueueEntry) = when {
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
+                skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
                 type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
                 else -> QueuePlan.Run(roles) { caller -> translator.translate(specFor(entry), caller).toOutcome() }
             }
@@ -725,5 +729,43 @@ class TranslationQueueTest {
         val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
 
         file.load().map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("skips")
+    fun `a chapter planned as its original waits on a model coming, fails on one not fetched, else leaves`(
+        reason: TranslationStatus.Reason,
+        queued: List<QueueState>,
+        failed: List<QueueState>,
+    ) = runTest {
+        specs.skippedAs = TranslationStatus.Original(reason)
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+
+        queue.run()
+
+        queue.queued.value.map { it.state } shouldBe queued
+        queue.failed.value.map { it.state } shouldBe failed
+    }
+
+    companion object {
+        @JvmStatic
+        fun skips() = listOf(
+            Arguments.of(
+                TranslationStatus.Reason.DOWNLOADING,
+                listOf(QueueState.Held(HoldReason.MODELS)),
+                emptyList<QueueState>(),
+            ),
+            Arguments.of(
+                TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
+                emptyList<QueueState>(),
+                listOf(QueueState.Failed.of(TranslationResult.ErrorCode.MODEL_DOWNLOAD_FAILED)),
+            ),
+            Arguments.of(
+                TranslationStatus.Reason.UNSUPPORTED_LANGUAGE,
+                emptyList<QueueState>(),
+                emptyList<QueueState>(),
+            ),
+        )
     }
 }
