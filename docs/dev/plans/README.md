@@ -6,4 +6,5 @@ The template and the rule for what earns a plan live in [.claude/rules/roadmap-p
 
 ## Open plans
 
+- [translation-stability.md](translation-stability.md): one owner per translation fact (setup, chapter state, storage, model resources), with the roadmap's Next batch around it.
 - [anime-mvp.md](anime-mvp.md): anime as a third, lighter content type, starting with Aniyomi extensions and an outside video player.

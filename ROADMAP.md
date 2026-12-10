@@ -10,7 +10,7 @@ The owner's gate list for 0.6.0: the cut waits for each of these.
 
 ## Next batch
 
-The owner's choice to do together, after the 0.6.0 gate: local volumes' open choices (Local files) and the three translation items marked _batch_ below.
+The owner's choice to do together, after the 0.6.0 gate: local volumes' open choices (Local files) and the three translation items marked _batch_ below, with the translation rework that steadies them. [Plan](docs/dev/plans/translation-stability.md).
 
 ## Later
 
