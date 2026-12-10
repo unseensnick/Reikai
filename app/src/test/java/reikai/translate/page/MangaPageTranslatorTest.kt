@@ -226,6 +226,23 @@ class MangaPageTranslatorTest {
         every { (this@mockk as ReadsImages).runsLocally } returns true
     }
 
+    @ParameterizedTest(name = "{0} x {1} is read at 1/{2}")
+    @CsvSource(
+        "1200, 1800, 1",
+        "1600, 2400, 1",
+        "3200, 4800, 2",
+        "800, 12000, 1",
+        "800, 40000, 2",
+        "20000, 20000, 16",
+    )
+    fun `a page is decoded small enough to fit a phone, a long strip kept at its width`(
+        width: Int,
+        height: Int,
+        sample: Int,
+    ) {
+        MangaPageTranslator.sampleOf(width, height) shouldBe sample
+    }
+
     private companion object {
         val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)

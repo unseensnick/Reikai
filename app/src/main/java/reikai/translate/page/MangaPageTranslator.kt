@@ -372,12 +372,20 @@ class MangaPageTranslator(
     }
 
     private fun decode(bytes: ByteArray): Raster {
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = sampleOf(bounds.outWidth, bounds.outHeight)
+        }
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             ?: error("A page image could not be decoded")
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return Raster(bitmap.width, bitmap.height, pixels)
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        return Raster(width, height, pixels)
     }
 
     private fun encode(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use { out ->
@@ -400,6 +408,22 @@ class MangaPageTranslator(
         // In a led reader's page key, so its pages are never taken for the same engine's whole-page reads
         private const val LED = "led"
         private const val IMPROVED = "improved"
+
+        /**
+         * How many times smaller a page [width] by [height] is decoded, a power of two: within [MAX_WIDTH] across, so a
+         * long strip keeps its width, and [MAX_PIXELS] in all, so a page that only claims to be huge cannot exhaust
+         * the heap the erase needs about 33 bytes a pixel of.
+         */
+        internal fun sampleOf(width: Int, height: Int): Int {
+            var sample = 1
+            while (width / sample > MAX_WIDTH || width.toLong() * height / (sample.toLong() * sample) > MAX_PIXELS) {
+                sample *= 2
+            }
+            return sample
+        }
+
+        private const val MAX_WIDTH = 1600
+        private const val MAX_PIXELS = 16_000_000L
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90
