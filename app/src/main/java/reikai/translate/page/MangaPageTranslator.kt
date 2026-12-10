@@ -42,6 +42,7 @@ import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.AiEngine
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
@@ -100,6 +101,8 @@ class MangaPageTranslator(
             val readKey: String = "",
             /** Whether [reader] is led by the phone's detector and only transcribes, for the text engine to translate. */
             val led: Boolean = false,
+            /** The engines reading and translating the pages use, which decide whether they may charge. */
+            val roles: Set<EngineRole> = EngineRole.TEXT_WITH_BACKUP,
             /** Whether reading the pages may charge, when only a chapter asked for is read ([AskedChapters]). */
             val paid: Boolean = false,
             /** [PageMode.OVERLAID] for a scanlation in the reading language, whose leftover original text is cleaned. */
@@ -201,6 +204,13 @@ class MangaPageTranslator(
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
         val checks = reader != null && !cleans && pages.checkReadings && models.checksReady()
+        // A reader translating as it reads leaves the text engine only a cleaned page, unless rewritten; any other
+        // chapter's name is still translated by the text engine and its backup once its pages are
+        val roles = when {
+            reader == null -> EngineRole.TEXT_WITH_BACKUP
+            cleans && rewriteSpec == null -> setOf(EngineRole.IMAGE_READER)
+            else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
+        }
         return Plan.Run(
             translated,
             engineFrom,
@@ -213,7 +223,8 @@ class MangaPageTranslator(
             // Not the font or the pipeline: a page drawn again asks nothing again
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
-            engines.mangaPagesCharge(),
+            roles,
+            engines.billing(roles) != null,
             mode,
             names,
             rewrite,

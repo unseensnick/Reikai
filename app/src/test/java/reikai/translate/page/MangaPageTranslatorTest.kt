@@ -21,6 +21,7 @@ import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationStatus
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
@@ -177,6 +178,30 @@ class MangaPageTranslatorTest {
         shown shouldBe expected
     }
 
+    // A reader that translates as it reads leaves the text engine only the chapter's name, which a cleaned chapter
+    // keeps as written
+    @ParameterizedTest(name = "{0}, {1}, improve {2}: {3}")
+    @CsvSource(
+        "phone, ja, false, TEXT BACKUP",
+        "engine, ko, false, IMAGE_READER TEXT BACKUP",
+        "engine, en, false, IMAGE_READER",
+        "local, ja, false, IMAGE_READER TEXT BACKUP",
+        "engine, en, true, IMAGE_READER TEXT BACKUP",
+    )
+    fun `the engines a chapter's pages may bill are the ones its reader uses`(
+        reader: String,
+        language: String,
+        improve: Boolean,
+        roles: String,
+    ) = runTest {
+        every { engine.takesPrompt } returns true
+        val fix = TranslationPrompt.FIX.takeIf { improve }.orEmpty()
+
+        val plan = planned(true, true, true, language, reader, improve = fix) as MangaPageTranslator.Plan.Run
+
+        plan.roles shouldBe roles.split(' ').map(EngineRole::valueOf).toSet()
+    }
+
     @Test
     fun `a series' own rewrite prompt gives way to the translate prompt, as a page is never polished`() = runTest {
         val settings = mockk<EntryTranslationSettings>(relaxed = true) {
@@ -209,7 +234,7 @@ class MangaPageTranslatorTest {
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings = mockk<SeriesTranslationSettings> { coEvery { of(any()) } returns settingsOfSeries }
-        val engines = mockk<TranslationEngines> { every { mangaPagesCharge() } returns false }
+        val engines = mockk<TranslationEngines> { every { billing(any()) } returns null }
         val translator = MangaPageTranslator(
             mockk(), planning, settings, titles, mockk(), mockk(), mockk(), engines, mockk(), glossary,
         )

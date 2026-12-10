@@ -6,7 +6,10 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -108,6 +111,26 @@ class TranslationEnginesTest {
         )
 
         (engines.inUse() != null) shouldBe inUse
+    }
+
+    @Test
+    fun `a key typed into the picked engine is a change in what charges, though no plan setting changed`() = runTest {
+        preferences.engineId().set(CustomHttpEngine.ID)
+        preferences.customHttpUrl().set("http://pc/translate")
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk { every { included } returns false },
+            mockk { every { included } returns false },
+            backgroundScope,
+        )
+        val changed = backgroundScope.async { engines.chargeChanges.first() }
+        runCurrent()
+
+        preferences.customHttpApiKey().set("key")
+        runCurrent()
+
+        changed.isCompleted shouldBe true
     }
 
     @Test

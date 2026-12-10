@@ -66,6 +66,9 @@ interface TranslationFiles {
     /** Deletes [chapter]'s stored translations in every language; false when some could not be deleted. */
     suspend fun delete(chapter: TranslatedChapter): Boolean = true
 
+    /** Takes [chapter]'s finished mark away in every language, leaving its files. */
+    suspend fun unfinish(chapter: TranslatedChapter) = Unit
+
     /** Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. */
     suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = Unit
 

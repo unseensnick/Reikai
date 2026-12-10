@@ -49,6 +49,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
 import reikai.translate.TranslationPlanning
 import reikai.translate.engine.AiEngine
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
 import reikai.translate.engine.ListedModel
 import reikai.translate.engine.Readiness
@@ -146,7 +147,10 @@ data object SettingsTranslationScreen : SearchableSettings {
         // Read off the main thread as any translation setting changes, since the page reader's engine may be built
         val charges by produceState(false to false, prefs) {
             prefs.changes().onStart { emit(Unit) }.collect {
-                value = withIOContext { (engines.billingEngine() != null) to engines.mangaPagesCharge() }
+                value = withIOContext {
+                    (engines.billing(EngineRole.TEXT_WITH_BACKUP) != null) to
+                        (engines.billing(EngineRole.entries.toSet()) != null)
+                }
             }
         }
         val freeOnly = stringResource(MR.strings.translation_free_engines_only)

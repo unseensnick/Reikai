@@ -168,11 +168,20 @@ class TranslationFolder(
         val whole = listed.filter { file -> file.name?.let { isChapterFile(base, it) } == true }
             .map { file -> file.delete().also { if (it) namesIn(dir)?.remove(file.name) } }
             .all { it }
+        unfinish(dir, base)
+        whole
+    }
+
+    override suspend fun unfinish(chapter: TranslatedChapter) = locked(chapter.owner) {
+        seriesDir(chapter.owner, make = false)?.let { unfinish(it, fileBase(chapter)) }
+        Unit
+    }
+
+    private fun unfinish(dir: UniFile, base: String) {
         namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { to ->
             val held = finishedIn(dir, to) ?: return@forEach
             if (base in held) writeFinished(dir, to, held - base)
         }
-        whole
     }
 
     private suspend fun <T> locked(series: TranslatedSeries, block: suspend () -> T): T {

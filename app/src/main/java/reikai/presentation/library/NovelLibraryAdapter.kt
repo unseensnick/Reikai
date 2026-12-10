@@ -23,12 +23,12 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.merge.groupedSourceIdsOf
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.track.toUiTrack
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.library.novels.NovelLibraryViewModel
-import reikai.translate.Billing
 import reikai.translate.TranslationActions
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -65,17 +65,11 @@ class NovelLibraryAdapter(
 
     override val contentType = ContentType.NOVELS
 
-    // Counted over each series' own list, so a merged series counts a chapter its sources share once
     override val translation = EntryLibraryTranslation(
-        contentType,
+        StoredType.NOVELS,
         translationActions,
         appScope,
         members = { model.state.value.memberIdsFor(it) },
-        offered = { translationActions.isOn },
-        billed = { translationActions.billingEngine?.let(::Billing) },
-        chapters = { ids -> translationActions.chaptersOf(ids).let { it.downloaded to it.notDownloaded } },
-        queue = translationActions::translate,
-        deleteAll = translationActions::deleteAll,
     )
 
     // The custom-interval axis follows the novel smart-update restrictions, as manga's follows its own.

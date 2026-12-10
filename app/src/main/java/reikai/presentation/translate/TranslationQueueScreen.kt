@@ -52,9 +52,9 @@ import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.translate.ChapterKey
-import reikai.translate.QueueFailure
+import reikai.translate.QueueEntry
+import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
-import reikai.translate.TranslationTask
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
@@ -70,7 +70,7 @@ data class WaitingChapter(
     val key: ChapterKey,
     val name: String,
     val translatingNow: Boolean,
-    val failure: QueueFailure? = null,
+    val failure: QueueState.Failed? = null,
 )
 
 @Immutable
@@ -98,7 +98,7 @@ class TranslationQueueScreenModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TranslationQueueState> =
         combine(queue.queued, queue.running, queue.paused, queue.failed) { queued, running, paused, failed ->
-            val rows = rows(running.toList() + queued + failed, running.mapTo(HashSet()) { it.key })
+            val rows = rows(queued + failed, running)
             TranslationQueueState(rows, paused, hasFailed = failed.isNotEmpty())
         }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
@@ -129,7 +129,7 @@ class TranslationQueueScreenModel(
         appScope.launch { queue.clear() }
     }
 
-    private suspend fun rows(tasks: List<TranslationTask>, now: Set<ChapterKey>): List<WaitingSeries> {
+    private suspend fun rows(tasks: List<QueueEntry>, now: Set<ChapterKey>): List<WaitingSeries> {
         if (tasks.isEmpty()) return emptyList()
         val titles = mutableMapOf<EntryId, String>()
         val names = mutableMapOf<ChapterKey, String>()
@@ -157,10 +157,10 @@ class TranslationQueueScreenModel(
 
 /**
  * [tasks] by series in the order they were first met, a manga and a novel of one id apart, each series' chapters in
- * reading order, those translating [now] marked; a chapter listed twice (queued and running) shows once.
+ * reading order, those translating [now] marked; a chapter listed twice shows once.
  */
 internal fun waitingSeries(
-    tasks: List<TranslationTask>,
+    tasks: List<QueueEntry>,
     now: Set<ChapterKey>,
     titles: Map<EntryId, String>,
     names: Map<ChapterKey, String>,
@@ -169,7 +169,7 @@ internal fun waitingSeries(
         series,
         titles[series].orEmpty(),
         own.sortedBy { it.sourceOrder }.map {
-            WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now, it.failure)
+            WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now, it.state as? QueueState.Failed)
         },
     )
 }
@@ -280,7 +280,7 @@ private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) ->
 }
 
 @Composable
-private fun failureText(failure: QueueFailure): String = when (failure) {
-    is QueueFailure.Engine -> stringResource(MR.strings.translation_queue_failed_because, engineErrorText(failure.code))
-    QueueFailure.PagesMissing -> stringResource(MR.strings.translation_queue_pages_missing)
+private fun failureText(failure: QueueState.Failed): String = when (val code = failure.code) {
+    null -> stringResource(MR.strings.translation_queue_pages_missing)
+    else -> stringResource(MR.strings.translation_queue_failed_because, engineErrorText(code))
 }

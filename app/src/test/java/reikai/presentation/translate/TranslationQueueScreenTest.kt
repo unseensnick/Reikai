@@ -13,8 +13,8 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.presentation.ComposeTestHost
 import reikai.translate.ChapterKey
-import reikai.translate.QueueFailure
-import reikai.translate.TranslationTask
+import reikai.translate.QueueEntry
+import reikai.translate.QueueState
 
 /** The translation queue lists what waits by series, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)
@@ -27,11 +27,11 @@ class TranslationQueueScreenTest {
     fun `chapters are grouped by series in reading order, a manga apart from a novel, the running one once`() {
         val manga = StoredType.MANGA
         val tasks = listOf(
-            TranslationTask(id = 1, seriesId = 1, chapterId = 12, sourceOrder = 2),
-            TranslationTask(id = 2, seriesId = 1, chapterId = 12, sourceOrder = 0, type = manga),
-            TranslationTask(id = 3, seriesId = 1, chapterId = 11, sourceOrder = 1),
+            QueueEntry(id = 1, seriesId = 1, chapterId = 12, sourceOrder = 2),
+            QueueEntry(id = 2, seriesId = 1, chapterId = 12, sourceOrder = 0, type = manga),
+            QueueEntry(id = 3, seriesId = 1, chapterId = 11, sourceOrder = 1),
         )
-        val running = TranslationTask(id = 0, seriesId = 1, chapterId = 12, sourceOrder = 2)
+        val running = QueueEntry(id = 0, seriesId = 1, chapterId = 12, sourceOrder = 2)
         val novel = { id: Long -> ChapterKey(StoredType.NOVELS, id) }
 
         val series = waitingSeries(
@@ -96,7 +96,7 @@ class TranslationQueueScreenTest {
                         EntryId.Novel(1),
                         "A",
                         listOf(
-                            WaitingChapter(failed, "One", false, QueueFailure.PagesMissing),
+                            WaitingChapter(failed, "One", false, QueueState.Failed.of(null)),
                             WaitingChapter(ChapterKey(StoredType.NOVELS, 12), "Two", false),
                         ),
                     ),

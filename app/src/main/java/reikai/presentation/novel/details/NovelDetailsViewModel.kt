@@ -188,9 +188,9 @@ import reikai.presentation.novel.selectChaptersForDownloadAction
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
-import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationActions
+import reikai.translate.toPicked
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -1754,7 +1754,7 @@ class NovelDetailsViewModel(
     fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) {
         dismissDialog()
         // The picker is modal, so the engine billing now is the one the ask named.
-        val asked = translationActions.billingEngine.takeIf { mode != EpubTextMode.ORIGINAL }
+        val asked = translationActions.billing(StoredType.NOVELS)?.engine.takeIf { mode != EpubTextMode.ORIGINAL }
         appScope.launchIO {
             NovelEpubExportWorker.start(
                 context,
@@ -1783,7 +1783,9 @@ class NovelDetailsViewModel(
 
     /** True when exporting [run] in [mode] must be asked about first, which [exportAsk] then holds. */
     fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode): Boolean {
-        val engine = translationActions.billingEngine.takeIf { mode != EpubTextMode.ORIGINAL } ?: return false
+        val engine =
+            translationActions.billing(StoredType.NOVELS)?.engine.takeIf { mode != EpubTextMode.ORIGINAL }
+                ?: return false
         val count = run?.let { exportCounted.indexOf(it.lastId) - exportCounted.indexOf(it.firstId) + 1 }
             ?: exportCounted.size
         dismissDialog()
@@ -1841,22 +1843,16 @@ class NovelDetailsViewModel(
     }
 
     /** Translate, Translate again and Delete translation for picked chapters; a merged series shares the switch. */
-    val translationVerbs = ChapterTranslationVerbs<NovelChapter>(
+    val translationVerbs = ChapterTranslationVerbs.of<NovelChapter>(
+        translationActions,
+        StoredType.NOVELS,
         viewModelScope,
         appScope,
         snackbarHostState,
         context,
         ::clearSelection,
-        billing = { translationActions.billingEngine?.let(::Billing) },
-        queue = { chapters, again ->
-            val members = mergeGroup.relatedIds.asList()
-            if (again) {
-                translationActions.retranslate(chapters, members)
-            } else {
-                translationActions.translate(chapters, members)
-            }
-        },
-        forget = translationActions::delete,
+        members = { mergeGroup.relatedIds.asList() },
+        picked = { it.toPicked() },
     )
 
     /** Queues the chapters of the viewed list that are on the device, as Translate downloaded does. */

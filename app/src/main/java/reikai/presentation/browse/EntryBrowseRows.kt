@@ -16,8 +16,8 @@ import reikai.domain.source.listedManga
 import reikai.novel.host.NovelItem
 import reikai.presentation.browse.catalogue.EntryBrowseRow
 import reikai.presentation.browse.catalogue.EntryBrowseRowContent
-import reikai.presentation.browse.catalogue.mapState
 import reikai.presentation.novel.browse.NovelAddFlow
+import reikai.util.mapState
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga

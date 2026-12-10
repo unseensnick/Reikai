@@ -34,6 +34,8 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.EngineRole
+import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -52,6 +54,8 @@ class TranslationQueueTest {
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
         override var cacheKey = "9"
+        var charges = false
+        override val chargesPerUse get() = charges
         val requests = mutableListOf<List<String>>()
         var onRequest: (Int) -> Unit = {}
         var fail = false
@@ -87,43 +91,51 @@ class TranslationQueueTest {
     }
 
     private class Saved : TranslationQueueStore {
-        var tasks = emptyList<TranslationTask>()
+        var tasks = emptyList<QueueEntry>()
         var saves = 0
         override suspend fun load() = tasks
-        override suspend fun save(tasks: List<TranslationTask>) {
+        override suspend fun save(entries: List<QueueEntry>) {
             saves++
-            this.tasks = tasks
+            this.tasks = entries
         }
     }
 
-    private inner class Specs : ChapterSpecs {
+    private inner class Specs {
         lateinit var translator: ChapterTranslator
         var target = "en"
         var version = 0L
+        var on = true
         var waiting = false
         var heldFor = emptySet<Long>()
-        var pages: suspend (TranslationCaller) -> PagesOutcome = { PagesOutcome.Done }
-        var charging = false
-        var holdUnasked = false
+        var pages: suspend (TranslationCaller) -> ChapterOutcome = { ChapterOutcome.Done }
         var unitWord = ""
-        override fun settingsVersion(task: TranslationTask) = version
-        override fun charges(task: TranslationTask) = charging
-        override suspend fun planFor(task: TranslationTask) = when {
-            waiting || task.chapterId in heldFor || (holdUnasked && !task.asked) -> QueuePlan.Wait
-            task.series is EntryId.Manga -> QueuePlan.Pages(pages)
-            else -> QueuePlan.Translate { caller -> translator.translate(specFor(task), caller) }
+
+        fun subject(type: StoredType) = object : QueueSubject {
+            override val type = type
+            override val roles = EngineRole.TEXT_WITH_BACKUP
+            override val offered = true
+            override suspend fun plan(entry: QueueEntry) = when {
+                waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
+                type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
+                else -> QueuePlan.Run(roles) { caller -> translator.translate(specFor(entry), caller).toOutcome() }
+            }
+
+            override suspend fun switchOn(seriesIds: Collection<Long>) = error("Not the queue's")
+            override suspend fun series(seriesIds: Collection<Long>) = error("Not the queue's")
+            override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
+            override suspend fun allChapters(seriesIds: Collection<Long>) = error("Not the queue's")
         }
 
-        fun specFor(task: TranslationTask) = ChapterJobSpec(
+        fun specFor(entry: QueueEntry) = ChapterJobSpec(
             TranslatedChapter(
-                task.series,
-                task.chapterId,
+                entry.series,
+                entry.chapterId,
                 "src",
                 "Novel",
-                "Chapter ${task.chapterId}",
-                "/${task.chapterId}",
+                "Chapter ${entry.chapterId}",
+                "/${entry.chapterId}",
             ),
-            units = (1..4).map { "$unitWord${task.chapterId}-$it" },
+            units = (1..4).map { "$unitWord${entry.chapterId}-$it" },
             engine = engine,
             engineKey = engine.cacheKey,
             from = "ko",
@@ -142,26 +154,31 @@ class TranslationQueueTest {
 
     private var parallel = 1
 
-    private fun queue(scope: CoroutineScope) =
-        TranslationQueue(
-            specs.apply {
-                translator =
-                    ChapterTranslator(
-                        scope,
-                        TranslationStorage(cache, Folder()),
-                        FakeGlossaryRepository(),
-                        EchoedAnswers {
-                            null
-                        },
-                    )
-            },
+    private fun queue(scope: CoroutineScope): TranslationQueue {
+        specs.translator =
+            ChapterTranslator(
+                scope,
+                TranslationStorage(cache, Folder()),
+                FakeGlossaryRepository(),
+                EchoedAnswers {
+                    null
+                },
+            )
+        return TranslationQueue(
+            listOf(specs.subject(StoredType.NOVELS), specs.subject(StoredType.MANGA)),
             saved,
             paused,
             scope,
+            object : EngineSelection {
+                override fun selected() = engine
+            },
+            isOn = { specs.on },
+            settingsVersion = { specs.version },
             parallel = { parallel },
         ) {
             jobStarts++
         }
+    }
 
     private fun TestScope.queue() = queue(this)
 
@@ -226,9 +243,7 @@ class TranslationQueueTest {
     @Test
     fun `a free slot beside a failed chapter waits for work rather than spinning`() = runTest {
         parallel = 2
-        saved.tasks = listOf(
-            TranslationTask(1, 1, 99, 9, failure = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)),
-        )
+        saved.tasks = listOf(QueueEntry(1, 1, 99, 9, state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)))
         engine.gate = CompletableDeferred()
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
@@ -243,6 +258,23 @@ class TranslationQueueTest {
         runCurrent()
 
         dispatches shouldBeLessThan 1_000
+    }
+
+    @Test
+    fun `a chapter taken out while running is gone from the saved queue at once`() = runTest {
+        engine.gate = CompletableDeferred()
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val run = launch { queue.run() }
+        runCurrent()
+
+        queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10)))
+        runCurrent()
+        val savedNow = saved.tasks.map { it.chapterId }
+        engine.gate?.complete(Unit)
+        run.join()
+
+        savedNow shouldBe emptyList<Long>()
     }
 
     @Test
@@ -267,7 +299,7 @@ class TranslationQueueTest {
 
     @Test
     fun `a chapter held as nobody asked for it runs once a tap queues it again`() = runTest {
-        specs.holdUnasked = true
+        engine.charges = true
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
@@ -276,6 +308,62 @@ class TranslationQueueTest {
         queue.run()
 
         engine.requests.shouldNotBeEmpty()
+    }
+
+    // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent
+    @ParameterizedTest(name = "{0}: on {1}, engine charges {2}, asked {3}: held {4}")
+    @CsvSource(
+        "NOVELS, false, false, true, true",
+        "NOVELS, true, true, false, true",
+        "NOVELS, true, true, true, false",
+        "NOVELS, true, false, false, false",
+        "MANGA, false, false, true, true",
+        "MANGA, true, true, false, true",
+        "MANGA, true, true, true, false",
+        "MANGA, true, false, false, false",
+    )
+    fun `a queued chapter of either type is held while translation is off, or an engine charges unasked`(
+        type: StoredType,
+        on: Boolean,
+        charges: Boolean,
+        asked: Boolean,
+        held: Boolean,
+    ) = runTest {
+        specs.on = on
+        engine.charges = charges
+        var ran = false
+        specs.pages = {
+            ran = true
+            ChapterOutcome.Done
+        }
+        val queue = queue()
+        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L), asked = asked)
+
+        queue.run()
+
+        val sent = engine.requests.isNotEmpty() || ran
+        (queue.queued.value.map { it.state is QueueState.Held } to sent) shouldBe
+            (listOfNotNull(true.takeIf { held }) to !held)
+    }
+
+    @Test
+    fun `a wake plans held chapters again, never failed ones`() = runTest {
+        saved.tasks = listOf(QueueEntry(1, 1, 99, 9, state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)))
+        specs.waiting = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+
+        specs.waiting = false
+        queue.wake()
+        queue.run()
+
+        (
+            engine.requests.flatten().map {
+                it.substringBefore('-')
+            }.distinct() to queue.failed.value.map { it.chapterId }
+            )
+            .shouldBe(listOf("10") to listOf(99L))
     }
 
     @Test
@@ -348,7 +436,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         specs.pages = {
             if (pause) queue.pause()
-            if (pause) PagesOutcome.Stopped else PagesOutcome.Done
+            if (pause) ChapterOutcome.Stopped else ChapterOutcome.Done
         }
 
         queue.run()
@@ -405,7 +493,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
         runCurrent()
-        val kept = queue.failed.value.map { it.failure } to saved.tasks.map { it.failure }
+        val kept = queue.failed.value.map { it.state } to saved.tasks.map { it.state }
         val stillQueued = queue.queued.value.size
         queue.run()
 
@@ -413,7 +501,7 @@ class TranslationQueueTest {
         how.ask(queue)
         queue.run()
 
-        val failedOnce = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)
+        val failedOnce = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)
         kept.first shouldBe listOf(failedOnce)
         kept.second shouldBe listOf(failedOnce)
         stillQueued shouldBe 0
@@ -430,9 +518,9 @@ class TranslationQueueTest {
     ) = runTest {
         engine.fail = true
         engine.failure = code
-        specs.charging = charging
+        engine.charges = charging
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = true)
 
         queue.run()
 
@@ -451,14 +539,13 @@ class TranslationQueueTest {
         var ran = 0
         specs.pages = {
             ran++
-            PagesOutcome.Failed(error)
+            ChapterOutcome.Failed(error)
         }
 
         queue.run()
 
         ran shouldBe runs
-        queue.failed.value.map { it.failure } shouldBe
-            listOf(error?.let { QueueFailure.Engine(it) } ?: QueueFailure.PagesMissing)
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(error))
     }
 
     @Test
@@ -470,20 +557,18 @@ class TranslationQueueTest {
 
         queue.run()
 
-        queue.failed.value.map { it.failure } shouldBe
-            listOf(QueueFailure.Engine(TranslationResult.ErrorCode.BAD_ANSWER))
+        queue.failed.value.map { it.state } shouldBe
+            listOf(QueueState.Failed.of(TranslationResult.ErrorCode.BAD_ANSWER))
     }
 
     @Test
     fun `a failure saved under a code this version does not know reads as unknown`() {
-        QueueFailure.Engine("GONE_SINCE").code shouldBe TranslationResult.ErrorCode.UNKNOWN
+        QueueState.Failed("GONE_SINCE").code shouldBe TranslationResult.ErrorCode.UNKNOWN
     }
 
     @Test
     fun `a run counts only the chapters that failed during it, not ones saved failed before it`() = runTest {
-        saved.tasks = listOf(
-            TranslationTask(1, 1, 9, 0, failure = QueueFailure.Engine(TranslationResult.ErrorCode.UNKNOWN)),
-        )
+        saved.tasks = listOf(QueueEntry(1, 1, 9, 0, state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)))
         engine.fail = true
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
@@ -560,7 +645,7 @@ class TranslationQueueTest {
 
     @Test
     fun `a saved queue is shown once restored, before anything else touches it`() = runTest {
-        saved.tasks = listOf(TranslationTask(1, 1, 10, 1))
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1))
         val queue = queue()
 
         queue.restore()
@@ -611,25 +696,30 @@ class TranslationQueueTest {
     }
 
     @Test
-    fun `a queue saved before manga loads as novel chapters, and a novel's task saves as it was`(
-        @TempDir dir: File,
-    ) = runTest {
-        val saved = """[{"id":1,"novelId":5,"chapterId":10,"sourceOrder":2}]"""
-        File(dir, "translation_queue.json").writeText(saved)
-        val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+    fun `a saved queue keeps a chapter's failure, and loads a running or held one as queued`(@TempDir dir: File) =
+        runTest {
+            val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+            val failed = QueueEntry(1, 5, 10, 2, StoredType.MANGA, asked = true, state = QueueState.Failed.of(null))
+            saved.tasks = listOf(
+                failed,
+                QueueEntry(2, 5, 11, 3, state = QueueState.Running(1)),
+                QueueEntry(3, 5, 12, 4, state = QueueState.Held(HoldReason.CHARGES)),
+            )
+            val queue = queue()
 
-        val loaded = file.load().single()
-        file.save(listOf(loaded))
+            queue.enqueue(EntryId.Novel(5), listOf(13L to 5L))
+            runCurrent()
+            file.save(saved.tasks)
 
-        (loaded.series to loaded.key) shouldBe (EntryId.Novel(5) to ChapterKey(StoredType.NOVELS, 10))
-        File(dir, "translation_queue.json").readText() shouldBe saved
-    }
+            val loaded = file.load()
+            (loaded.first() to loaded.drop(1).map { it.state }) shouldBe (failed to List(3) { QueueState.Queued })
+        }
 
     @Test
     fun `one unreadable entry in the saved queue does not lose the rest`(@TempDir dir: File) = runTest {
         File(dir, "translation_queue.json").writeText(
-            """[{"id":1,"novelId":1,"chapterId":10,"sourceOrder":1},""" +
-                """{"id":2,"novelId":1,"chapterId":11,"sourceOrder":2,"type":"AUDIOBOOK"}]""",
+            """[{"id":1,"seriesId":1,"chapterId":10,"sourceOrder":1},""" +
+                """{"id":2,"seriesId":1,"chapterId":11,"sourceOrder":2,"type":"AUDIOBOOK"}]""",
         )
         val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
 

@@ -9,7 +9,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import reikai.domain.library.StoredType
 import reikai.translate.Billing
+import reikai.translate.PickedChapter
+import reikai.translate.TranslationActions
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -91,6 +94,44 @@ class ChapterTranslationVerbs<C>(
             appScope.launch { deleted = forget(chapters) }.join()
             if (!deleted) snackbar.showSnackbar(context.stringResource(MR.strings.translation_delete_failed))
         }
+    }
+
+    companion object {
+        /**
+         * [type]'s verbs through [actions], each chapter [picked] for the queue; [members] are read as a verb runs, so
+         * a merged series queued from any member shares its switch.
+         */
+        fun <C> of(
+            actions: TranslationActions,
+            type: StoredType,
+            scope: CoroutineScope,
+            appScope: CoroutineScope,
+            snackbar: SnackbarHostState,
+            context: Context,
+            clearSelection: () -> Unit,
+            members: () -> Collection<Long>,
+            picked: (C) -> PickedChapter,
+        ) = ChapterTranslationVerbs<C>(
+            scope,
+            appScope,
+            snackbar,
+            context,
+            clearSelection,
+            billing = { actions.billing(type) },
+            queue = { chapters, again ->
+                val chosen = chapters.map(picked)
+                if (again) {
+                    actions.translateAgain(
+                        type,
+                        chosen,
+                        members(),
+                    )
+                } else {
+                    actions.translate(type, chosen, members())
+                }
+            },
+            forget = { chapters -> actions.delete(type, chapters.map(picked)) },
+        )
     }
 }
 

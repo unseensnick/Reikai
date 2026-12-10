@@ -7,8 +7,12 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.mlkit.GeminiNano
@@ -36,17 +40,35 @@ interface EngineSelection {
      */
     fun pageReader(): TranslationEngine? = null
 
+    /** The engine that fills [role] now, or null when none is set up for it. */
+    fun engine(role: EngineRole): TranslationEngine? = when (role) {
+        EngineRole.IMAGE_READER -> pageReader()
+        EngineRole.TEXT -> selected()
+        EngineRole.BACKUP -> backup()
+    }
+
     /**
-     * The engine that would charge for translating text, null when none would: the picked one, or its backup, which a
-     * failure falls through to with no tap, so either charging makes text ask first.
+     * The first engine of [roles] that would charge, null when none would. Every role a translation uses counts, the
+     * backup too, since a failure falls through to it with no tap.
      */
-    fun billingEngine(): TranslationEngine? = listOfNotNull(selected(), backup()).firstOrNull { it.chargesPerUse }
+    fun billing(roles: Set<EngineRole>): TranslationEngine? = EngineRole.entries.filter { it in roles }
+        .firstNotNullOfOrNull { role -> engine(role)?.takeIf { it.chargesPerUse } }
+}
 
-    /** The engine that would charge for manga pages: the page reader, else what [billingEngine] gives. */
-    fun mangaBillingEngine(): TranslationEngine? = pageReader()?.takeIf { it.chargesPerUse } ?: billingEngine()
+/** What an engine does in a translation; declared in the order [EngineSelection.billing] names a charging one. */
+enum class EngineRole {
+    /** Reads a manga page's image, and translates as it reads unless the phone's detector leads it. */
+    IMAGE_READER,
+    TEXT,
 
-    /** Whether translating manga pages may charge, so a page that could cost is always asked for first. */
-    fun mangaPagesCharge(): Boolean = mangaBillingEngine() != null
+    /** Takes over a chapter [TEXT] fails. */
+    BACKUP,
+    ;
+
+    companion object {
+        /** A translation of text alone: a novel chapter's. */
+        val TEXT_WITH_BACKUP = setOf(TEXT, BACKUP)
+    }
 }
 
 /** Every translation engine, on one HTTP layer, and the one the settings picked. */
@@ -112,6 +134,16 @@ class TranslationEngines(
         onDevice?.modelsReady ?: emptyFlow(),
         gemini?.modelsReady ?: emptyFlow(),
     )
+
+    /**
+     * Emits when an engine starts or stops charging, which a key typed into Custom HTTP or Other does with no setting
+     * a plan reads changing. Collect off Main: the first read builds the engines.
+     */
+    val chargeChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
+        .map { EngineRole.entries.map { engine(it)?.chargesPerUse } }
+        .distinctUntilChanged()
+        .drop(1)
+        .map {}
 
     override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
 

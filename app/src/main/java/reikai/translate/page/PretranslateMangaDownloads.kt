@@ -27,6 +27,7 @@ class PretranslateMangaDownloads(
     private val downloadManager: DownloadManager,
     private val queue: TranslationQueue,
     private val engines: TranslationEngines,
+    private val subject: MangaQueueSubject,
 ) {
 
     fun watch(scope: CoroutineScope) {
@@ -36,7 +37,7 @@ class PretranslateMangaDownloads(
                 // An engine that charges per use spends only on a tap, never on a download
                 val translates = preferences.enabled().get() && preferences.translateDownloads().get() &&
                     TranslationSwitch.translates(download.manga.viewerFlags, preferences.translateMangaPages().get()) &&
-                    !engines.mangaPagesCharge()
+                    engines.billing(subject.roles) == null
                 if (translates) {
                     val _ = queue.enqueue(
                         EntryId.Manga(download.manga.id),

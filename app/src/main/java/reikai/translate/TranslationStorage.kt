@@ -39,6 +39,9 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
      */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean = chapters.map { files.delete(it) }.all { it }
 
+    /** Takes [chapters]' finished marks away, leaving their files, for chapters translated again. */
+    suspend fun unfinish(chapters: List<TranslatedChapter>) = chapters.forEach { files.unfinish(it) }
+
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
 

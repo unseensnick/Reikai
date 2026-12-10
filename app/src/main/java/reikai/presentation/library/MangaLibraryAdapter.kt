@@ -23,6 +23,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.merge.groupedSourceIdsOf
 import reikai.translate.TranslationActions
 import tachiyomi.domain.category.interactor.GetCategories
@@ -64,17 +65,10 @@ class MangaLibraryAdapter(
     override val contentType = ContentType.MANGA
 
     override val translation = EntryLibraryTranslation(
-        contentType,
+        StoredType.MANGA,
         translationActions,
         appScope,
         members = { model.state.value.memberIdsFor(it) },
-        // While Translate manga pages is on, since that fetches the page models a chapter needs
-        offered = { translationActions.translatesMangaPages },
-        billed = { translationActions.mangaBilling },
-        // Only chapters on the device: the queue reads a manga chapter's pages from there
-        chapters = { ids -> translationActions.mangaChaptersOnDevice(ids) to emptyList() },
-        queue = translationActions::translateManga,
-        deleteAll = translationActions::deleteAllManga,
     )
 
     override val settings: LibraryProviderSettings by lazy {

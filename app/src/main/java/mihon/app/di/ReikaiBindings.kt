@@ -40,13 +40,16 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
 import reikai.translate.ChapterLanguage
-import reikai.translate.ChapterSpecs
-import reikai.translate.NovelChapterTranslation
+import reikai.translate.ChapterTranslationService
+import reikai.translate.NovelQueueSubject
+import reikai.translate.QueueSubject
 import reikai.translate.TranslationJob
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
+import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
+import reikai.translate.page.MangaQueueSubject
 import reikai.translate.page.model.PageModels
 
 /**
@@ -74,14 +77,21 @@ object ReikaiBindings {
     @Provides
     fun providesChapterLanguage(mlKit: MlKitTranslator): ChapterLanguage = ChapterLanguage(mlKit::identify)
 
-    /** Novel translation's background queue, its pause kept in a preference and its job a WorkManager run. */
+    /** Each content type as the translation queue and actions reach it. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesQueueSubjects(novels: NovelQueueSubject, manga: MangaQueueSubject): List<QueueSubject> =
+        listOf(novels, manga)
+
+    /** Translation's background queue, its pause kept in a preference and its job a WorkManager run. */
     @Provides
     @SingleIn(AppScope::class)
     fun providesTranslationQueue(
-        specs: ChapterSpecs,
+        subjects: List<QueueSubject>,
         store: TranslationQueueStore,
         preferences: TranslationPreferences,
-        translation: NovelChapterTranslation,
+        translation: ChapterTranslationService,
+        engines: TranslationEngines,
         pageModels: PageModels,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
@@ -89,14 +99,20 @@ object ReikaiBindings {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
         val queue = TranslationQueue(
-            specs,
+            subjects,
             store,
             paused,
             scope,
+            engines,
+            isOn = { preferences.enabled().get() },
+            settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
         ) { TranslationJob.start(context) }
-        // A landed language model, page models included, or a changed setting is when a chapter held for either can go
-        scope.launch { merge(translation.changes, pageModels.landed).collect { queue.wake() } }
+        // What a held chapter waits on: a changed setting or a landed language model, the page models, or an engine
+        // starting or stopping to charge with no setting changed
+        scope.launch {
+            merge(translation.changes, pageModels.landed, engines.chargeChanges).collect { queue.wake() }
+        }
         return queue
     }
 

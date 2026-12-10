@@ -190,6 +190,7 @@ import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationActions
+import reikai.translate.page.toPicked
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -1813,22 +1814,16 @@ class MangaViewModel(
     fun selectedChapterRows(): List<ChapterList.Item> = successState?.selectedRows().orEmpty()
 
     /** Translate, Translate again and Delete translation for picked chapters; a merged series shares the switch. */
-    val translationVerbs = ChapterTranslationVerbs<Chapter>(
+    val translationVerbs = ChapterTranslationVerbs.of<Chapter>(
+        translationActions,
+        StoredType.MANGA,
         viewModelScope,
         appScope,
         snackbarHostState,
         context,
         { toggleAllSelection(false) },
-        billing = { translationActions.mangaBilling },
-        queue = { chapters, again ->
-            val members = mergeGroup.relatedIds.asList()
-            if (again) {
-                translationActions.retranslateManga(chapters, members)
-            } else {
-                translationActions.translateManga(chapters, members)
-            }
-        },
-        forget = translationActions::deleteManga,
+        members = { mergeGroup.relatedIds.asList() },
+        picked = { it.toPicked() },
     )
 
     // Only a downloaded chapter is queued: the queue reads a manga chapter's pages from its download

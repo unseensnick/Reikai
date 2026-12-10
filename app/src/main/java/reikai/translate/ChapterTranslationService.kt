@@ -37,6 +37,7 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.translate.NovelChapterTranslation.Translation
+import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
@@ -127,31 +128,27 @@ class ChapterTranslationService(
     }
 
     /**
-     * Deletes [chapters]' stored translations, so each is translated again as it is opened or queued: a new epoch
-     * first, so their units miss wherever they are still held, then their storage-folder files. An open reader
-     * redraws through [changes]. False when a file could not be deleted.
+     * Gives [chapters] new epochs, so each misses what is stored and is translated again as it is opened or queued,
+     * while its files stay until a new answer replaces them. Each loses its finished mark meanwhile, and an open
+     * reader redraws through [changes].
      */
-    suspend fun forget(chapters: List<NovelChapter>): Boolean {
-        if (chapters.isEmpty()) return true
-        val owners = novels.getByIds(chapters.map { it.novelId }.distinct()).associateBy { it.id }
-        return forgetTranslated(
-            chapters.mapNotNull { chapter ->
-                owners[chapter.novelId]?.let { translatedChapter(it, chapter) }
-            },
-        )
-    }
-
-    /** [forget] for chapters of either type, by where their translations are kept. */
-    suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
-        if (chapters.isEmpty()) return true
+    suspend fun renew(chapters: List<TranslatedChapter>) {
+        if (chapters.isEmpty()) return
         val bySeries = chapters.groupBy { it.series }
         bySeries.forEach { (series, own) ->
             settings.renewChapterEpochs(series.storedType, series.rawId, own.map { it.chapterUrl })
         }
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
-        // Before the delete, so the reader and the queue plan again under the new epoch rather than drop the chapter
+        // Before anything is deleted, so the reader and the queue plan again under the new epoch rather than drop it
         bySeries.keys.forEach { seriesChanged.tryEmit(it) }
+        storage.unfinish(chapters)
+    }
+
+    /** [renew]s [chapters], then deletes their storage-folder files; false when a file could not be deleted. */
+    suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
+        if (chapters.isEmpty()) return true
+        renew(chapters)
         return storage.delete(chapters)
     }
 
@@ -355,10 +352,10 @@ class ChapterTranslationService(
 
     override val readAheadIsFree get() = engines.selected()?.isOffline == true
 
-    override val paid get() = engines.billingEngine() != null
+    override val paid get() = engines.billing(EngineRole.TEXT_WITH_BACKUP) != null
 
     /** The engine that would charge for a chapter, null when none does. */
-    val billingEngine: String? get() = engines.billingEngine()?.name
+    val billingEngine: String? get() = engines.billing(EngineRole.TEXT_WITH_BACKUP)?.name
 
     override val bilingual get() = preferences.bilingual().get()
 

@@ -22,10 +22,10 @@ import java.io.File
 class TranslationQueueFile(context: Context) : TranslationQueueStore {
 
     private val file = File(context.filesDir, "translation_queue.json")
-    private val serializer = ListSerializer(TranslationTask.serializer())
+    private val serializer = ListSerializer(QueueEntry.serializer())
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun load(): List<TranslationTask> = withIOContext {
+    override suspend fun load(): List<QueueEntry> = withIOContext {
         val entries = try {
             if (file.exists()) json.parseToJsonElement(file.readText()).jsonArray else return@withIOContext emptyList()
         } catch (e: Exception) {
@@ -35,7 +35,7 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
         // Entry by entry, so one this version cannot read (a type a later one added) costs only itself
         entries.mapNotNull { entry ->
             try {
-                json.decodeFromJsonElement(TranslationTask.serializer(), entry)
+                json.decodeFromJsonElement(QueueEntry.serializer(), entry)
             } catch (e: SerializationException) {
                 logcat(LogPriority.WARN, e) { "A saved translation queue entry could not be read" }
                 null
@@ -43,10 +43,10 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
         }
     }
 
-    override suspend fun save(tasks: List<TranslationTask>) = withIOContext {
+    override suspend fun save(entries: List<QueueEntry>) = withIOContext {
         try {
             // Whole or not at all, since a cut-off file reads as an empty queue
-            if (tasks.isEmpty()) file.delete() else file.writeTextWhole(json.encodeToString(serializer, tasks))
+            if (entries.isEmpty()) file.delete() else file.writeTextWhole(json.encodeToString(serializer, entries))
             Unit
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "The translation queue could not be saved" }

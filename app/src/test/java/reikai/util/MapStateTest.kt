@@ -1,4 +1,4 @@
-package reikai.presentation.browse.catalogue
+package reikai.util
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +45,20 @@ class MapStateTest {
         collecting.cancel()
 
         seen shouldBe listOf(2, 6)
+    }
+
+    @Test
+    fun `a collector is not sent a mapped value equal to the last one`() = runTest {
+        val source = MutableStateFlow(1)
+        val seen = mutableListOf<Int>()
+        val collecting = launch { source.mapState { it % 2 }.collect { seen += it } }
+        advanceUntilIdle()
+
+        source.value = 3
+        advanceUntilIdle()
+        collecting.cancel()
+
+        seen shouldBe listOf(1)
     }
 
     @Test

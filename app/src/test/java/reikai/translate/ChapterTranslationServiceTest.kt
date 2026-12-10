@@ -104,7 +104,11 @@ class ChapterTranslationServiceTest {
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
         override suspend fun delete(chapter: TranslatedChapter): Boolean {
             deleted += chapter.chapterId
+            finished -= chapter.chapterId
             return true
+        }
+        override suspend fun unfinish(chapter: TranslatedChapter) {
+            finished -= chapter.chapterId
         }
     }
 
@@ -356,12 +360,25 @@ class ChapterTranslationServiceTest {
             val other = chapter.copy(id = 11L, url = "/c2")
             val _ = translate()
 
-            service().forget(listOf(chapter)) shouldBe true
+            service().forgetTranslated(listOf(translatedChapter(novel, chapter))) shouldBe true
             val _ = translate()
             val _ = service().translate(other, html("<p>가</p><p>나</p>"), mayTranslate = true) { true }
 
             (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
         }
+
+    @Test
+    fun `a chapter renewed keeps its files and loses its finished mark until it is translated again`() = runTest {
+        val _ = translate()
+        val finishedBefore = folder.finished.keys.toSet()
+
+        service().renew(listOf(translatedChapter(novel, chapter)))
+        val finishedAfter = folder.finished.keys.toSet()
+        val _ = translate()
+
+        (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
+        (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
+    }
 
     @Test
     fun `a chapter the engine fails is translated by the backup engine, which the line names`() = runTest {

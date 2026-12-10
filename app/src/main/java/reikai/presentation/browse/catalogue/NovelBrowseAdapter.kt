@@ -23,6 +23,7 @@ import reikai.presentation.novel.browse.NovelBrowseViewModel
 import reikai.presentation.novel.browse.NovelBulkFavoriteViewModel
 import reikai.presentation.novel.browse.NovelSavedSearchRun
 import reikai.presentation.novel.browse.SelectedNovel
+import reikai.util.mapState
 import tachiyomi.domain.library.model.LibraryDisplayMode
 
 /**

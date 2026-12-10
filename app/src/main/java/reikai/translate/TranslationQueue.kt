@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,143 +21,130 @@ import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
-import reikai.translate.ChapterTranslationResult.Original
-import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.EngineRole
+import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.util.mapState
 import tachiyomi.core.common.util.system.logcat
 
-/** A chapter waiting to be translated: the series it belongs to and its place in that series' reading order. */
+/** A chapter in the background queue: the series it belongs to, its place in that series' reading order, and where it is. */
 @Serializable
-data class TranslationTask(
+data class QueueEntry(
+    /** Its place in queuing order, which picks the series translated first. */
     val id: Long,
-    // The file's field has always been named novelId, and a task with no type is a novel's, so every saved queue loads
-    @SerialName("novelId") val seriesId: Long,
+    val seriesId: Long,
     val chapterId: Long,
     val sourceOrder: Long,
-    val priority: Int = 0,
     val type: StoredType = StoredType.NOVELS,
     /** Queued by a tap, which an engine that charges per use translates; any other is held while one would charge. */
     val asked: Boolean = false,
-    /** Why the chapter could not be translated; it stays listed, and is skipped until it is retried or queued again. */
-    val failure: QueueFailure? = null,
+    val state: QueueState = QueueState.Queued,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
     val key: ChapterKey get() = ChapterKey(type, chapterId)
 }
 
-/** Why a queued chapter could not be translated. */
+/** Where a queued chapter is. Only [Failed] is saved as itself; the rest load as [Queued], to be planned again. */
 @Serializable
-sealed interface QueueFailure {
-    /** The engine failed. Saved by name, so a code a later version drops reads as unknown rather than losing the queue. */
+sealed interface QueueState {
     @Serializable
-    @SerialName("engine")
-    data class Engine(@SerialName("code") val name: String) : QueueFailure {
-        constructor(code: ErrorCode) : this(code.name)
+    @SerialName("queued")
+    data object Queued : QueueState
 
-        val code: ErrorCode get() = ErrorCode.entries.firstOrNull { it.name == name } ?: ErrorCode.UNKNOWN
+    /**
+     * Being translated by [run], which only that run settles; [stopping] once taken off the queue, until the run ends
+     * or a queuing takes it back.
+     */
+    @Serializable
+    @SerialName("running")
+    data class Running(val run: Long, val stopping: Boolean = false) : QueueState
+
+    @Serializable
+    @SerialName("held")
+    data class Held(val reason: HoldReason) : QueueState
+
+    /**
+     * Not translated, kept listed and skipped until retried or queued again. Saved by the code's name, so one a later
+     * version drops reads as unknown rather than losing the entry; null when pages were left with no reason.
+     */
+    @Serializable
+    @SerialName("failed")
+    data class Failed(@SerialName("code") val name: String?) : QueueState {
+        val code: ErrorCode? get() = name?.let { name ->
+            ErrorCode.entries.firstOrNull { it.name == name }
+                ?: ErrorCode.UNKNOWN
+        }
+
+        companion object {
+            fun of(code: ErrorCode?) = Failed(code?.name)
+        }
     }
-
-    /** A manga chapter came back with some of its pages not translated. */
-    @Serializable
-    @SerialName("pages")
-    data object PagesMissing : QueueFailure
-}
-
-/** How a manga chapter's pages ended in the queue. */
-sealed interface PagesOutcome {
-    data object Done : PagesOutcome
-
-    data object Stopped : PagesOutcome
-
-    /** Some pages were left unanswered, the first for [error] when the engine said. */
-    data class Failed(val error: ErrorCode?) : PagesOutcome
 }
 
 /** Where the queue is kept across restarts. */
 interface TranslationQueueStore {
-    suspend fun load(): List<TranslationTask>
+    suspend fun load(): List<QueueEntry>
 
-    suspend fun save(tasks: List<TranslationTask>)
-}
-
-/** What the runner does with a task under the settings now. */
-sealed interface QueuePlan {
-    /** A novel chapter, which [run] translates through its job. */
-    class Translate(val run: suspend (TranslationCaller) -> ChapterTranslationResult) : QueuePlan
-
-    /** A manga chapter's pages, which [run] translates. */
-    class Pages(val run: suspend (TranslationCaller) -> PagesOutcome) : QueuePlan
-
-    /** Nothing to translate: the novel is not translated, or the chapter is in the target language already. */
-    data object Done : QueuePlan
-
-    /** Not yet: its language model is still downloading; it is kept and tried again at the next [TranslationQueue.wake]. */
-    data object Wait : QueuePlan
-}
-
-/** What the runner needs from the rest of the app: a task's job under the settings now, and those settings. */
-interface ChapterSpecs {
-    suspend fun planFor(task: TranslationTask): QueuePlan
-
-    /** Counts every change to a setting that decides [task]'s answers; a running chapter compares it per chunk. */
-    fun settingsVersion(task: TranslationTask): Long
-
-    /** Whether translating [task] now would be charged for, which rules out trying it again unasked. */
-    fun charges(task: TranslationTask): Boolean
+    suspend fun save(entries: List<QueueEntry>)
 }
 
 /**
- * The background queue: chapters to translate ahead of reading, which only pre-translation on download fills and
- * nothing interactive waits on (an opened chapter joins its chapter's job directly). A task names only its chapter;
- * the runner joins that chapter's job under the settings current when it starts, and a setting changed mid-chapter
- * stops the old job at its next chunk and starts the new one. Enqueueing never unpauses and never starts a paused
- * queue; [run] is the foreground job's body and returns once no task is runnable and none is in progress.
+ * The background queue: chapters to translate ahead of reading, which pre-translation on download and the Translate
+ * actions fill, and nothing interactive waits on (an opened chapter joins its chapter's job directly). Each chapter is
+ * one [QueueEntry], planned through its type's [QueueSubject] under the settings current when it starts; a setting
+ * changed mid-chapter stops the old job at its next chunk and starts the new one. Enqueueing never unpauses and never
+ * starts a paused queue; [run] is the foreground job's body and returns once no entry is runnable and none is running.
  */
 class TranslationQueue(
-    private val specs: ChapterSpecs,
+    subjects: List<QueueSubject>,
     private val store: TranslationQueueStore,
     private val pausedFlag: MutableStateFlow<Boolean>,
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
+    private val engines: EngineSelection,
+    /** Translation's switch; off holds every queued chapter, of every type. */
+    private val isOn: () -> Boolean,
+    /** Counts every change to a setting that decides a series' answers; a running chapter compares it per chunk. */
+    private val settingsVersion: (EntryId) -> Long,
     /** How many chapters [run] translates at once, read each time it takes one. */
-    private val parallel: () -> Int = { 1 },
+    private val parallel: () -> Int,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
+    private val subjects = subjects.associateBy { it.type }
     private val lock = Mutex()
     private val runner = Mutex()
     private var loaded = false
     private var nextId = 0L
-    private val tasks = mutableMapOf<ChapterKey, TranslationTask>()
 
-    // Under [lock]: whether a job has been started and its run has not yet ended, so an enqueue needs no job of its own
-    private var runDue = false
+    // Under [lock]: the last run token given, so a run settles only its own turn at a chapter
+    private var runs = 0L
 
-    // Under [lock]: chapters held for a language model, skipped until the next wake
-    private val waiting = mutableSetOf<ChapterKey>()
-    private var unsaved: List<TranslationTask>? = null
-    private var saver: Job? = null
-
-    /** The chapters still to translate, a failed one not among them. */
-    val queued: StateFlow<List<TranslationTask>>
-        field = MutableStateFlow(emptyList())
-
-    /** The chapters that could not be translated, each kept until it is retried or removed. */
-    val failed: StateFlow<List<TranslationTask>>
-        field = MutableStateFlow(emptyList())
-
-    // Bumped by a wake or a resume, which free a chapter without changing what is queued or running
-    private val pokes = MutableStateFlow(0)
-
-    /** The chapters being translated now; each stays in [queued] until it is done. */
-    val running: StateFlow<Set<TranslationTask>>
-        field = MutableStateFlow(emptySet())
-
-    val paused: StateFlow<Boolean> get() = pausedFlag
+    // Under [lock]: whether a job has been started and its run has not yet ended, so a change needs no job of its own
+    private var jobDue = false
 
     // Under [lock]: chapters that failed since the current run began, which its end tells the user about
     private var newFailures = 0
+    private var unsaved: List<QueueEntry>? = null
+    private var saver: Job? = null
+
+    // Every chapter once, in queuing order; written only under [lock], and every list below is a view of it
+    private val entries = MutableStateFlow<Map<ChapterKey, QueueEntry>>(emptyMap())
+
+    /** The chapters still to translate, running and held ones among them, a failed one or one taken off not. */
+    val queued: StateFlow<List<QueueEntry>> = entries.mapState { all -> all.values.filter { it.isQueued } }
+
+    /** The chapters that could not be translated, each kept until it is retried or removed. */
+    val failed: StateFlow<List<QueueEntry>> = entries.mapState { all ->
+        all.values.filter { it.state is QueueState.Failed }
+    }
+
+    /** The chapters being translated now. */
+    val running: StateFlow<Set<ChapterKey>> =
+        entries.mapState { all -> all.values.filter { it.state is QueueState.Running }.mapTo(HashSet()) { it.key } }
+
+    val paused: StateFlow<Boolean> get() = pausedFlag
 
     /** How many chapters failed during the last [run], however many were already failed when it began. */
     suspend fun failedInLastRun(): Int = lock.withLock { newFailures }
@@ -166,77 +152,53 @@ class TranslationQueue(
     /** The saved queue, read and shown, for a screen that opens before anything has touched the queue. */
     suspend fun restore() = edit { }
 
-    /** A setting or a language model changed: held chapters are tried again, starting a job if none runs. */
-    suspend fun wake() {
-        pokes.update { it + 1 }
-        val start = lock.withLock {
-            load()
-            waiting.clear()
-            (tasks.values.any { it.failure == null } && !pausedFlag.value && !runDue).also { if (it) runDue = true }
+    /** A setting, a language model, the page models or what charges changed: held chapters are planned again. */
+    suspend fun wake() = change { all ->
+        all.replaceAll { _, entry ->
+            if (entry.state is QueueState.Held) entry.copy(state = QueueState.Queued) else entry
         }
-        if (start) startJob()
     }
 
     /**
      * Queues [chapters] of [series] (chapter id to source order), skipping any already queued, which an [asked] queuing
-     * marks asked. Returns how many were added.
+     * marks asked. Returns how many were added: new, failed before, or taken off while running.
      */
     suspend fun enqueue(
         series: EntryId,
         chapters: List<Pair<Long, Long>>,
-        priority: Int = 0,
         asked: Boolean = false,
-    ): Int {
-        var freed = false
-        val (added, start) = edit {
-            val added = chapters.count { (chapterId, sourceOrder) ->
-                val task = TranslationTask(
-                    nextId + 1,
-                    series.rawId,
-                    chapterId,
-                    sourceOrder,
-                    priority,
-                    series.storedType,
-                    asked,
-                )
-                // A tap on a chapter held for want of one is the ask it waited for
-                if (asked) {
-                    tasks[task.key]?.let { held ->
-                        tasks[task.key] = held.copy(asked = true)
-                        if (waiting.remove(task.key)) freed = true
-                    }
-                }
-                // Queued again, a failed chapter is tried again
-                val failedBefore = tasks[task.key]?.takeIf { it.failure != null }
-                if (failedBefore != null) {
-                    tasks[task.key] = failedBefore.copy(failure = null)
-                    return@count true
-                }
-                if (task.key in tasks) return@count false
+    ): Int = change { all ->
+        chapters.count { (chapterId, sourceOrder) ->
+            val key = ChapterKey(series.storedType, chapterId)
+            val held = all[key]
+            if (held == null) {
                 nextId++
-                tasks[task.key] = task
-                true
+                all[key] = QueueEntry(nextId, series.rawId, chapterId, sourceOrder, series.storedType, asked)
+                return@count true
             }
-            ((added > 0 || freed) && !pausedFlag.value && !runDue).also { if (it) runDue = true }.let { added to it }
+            val now = when (val state = held.state) {
+                is QueueState.Failed -> QueueState.Queued
+                // Taken off mid-run and queued again, it carries on rather than starting over
+                is QueueState.Running -> if (state.stopping) state.copy(stopping = false) else null
+                // A tap on a chapter held for want of one is the ask it waited for
+                is QueueState.Held -> if (asked) QueueState.Queued else null
+                QueueState.Queued -> null
+            }
+            all[key] = held.copy(asked = held.asked || asked, state = now ?: held.state)
+            now != null && held.state !is QueueState.Held
         }
-        if (freed) pokes.update { it + 1 }
-        if (start) startJob()
-        return added
     }
 
-    suspend fun dequeue(chapters: Collection<ChapterKey>) = edit { chapters.forEach { tasks -= it } }
+    suspend fun dequeue(chapters: Collection<ChapterKey>) = edit { all -> chapters.forEach { all.drop(it) } }
 
-    suspend fun clear() = edit { tasks.clear() }
+    suspend fun clear() = edit { all -> all.keys.toList().forEach { all.drop(it) } }
 
     /** Tries [chapters] again if they failed, every failed one when null, starting a job if none runs. */
-    suspend fun retry(chapters: Collection<ChapterKey>? = null) {
-        val start = edit {
-            tasks.values.filter { it.failure != null && (chapters == null || it.key in chapters) }
-                .forEach { tasks[it.key] = it.copy(failure = null) }
-            (tasks.values.any { it.failure == null } && !pausedFlag.value && !runDue).also { if (it) runDue = true }
+    suspend fun retry(chapters: Collection<ChapterKey>? = null) = change { all ->
+        all.replaceAll { key, entry ->
+            val again = entry.state is QueueState.Failed && (chapters == null || key in chapters)
+            if (again) entry.copy(state = QueueState.Queued) else entry
         }
-        pokes.update { it + 1 }
-        if (start) startJob()
     }
 
     fun pause() {
@@ -245,29 +207,22 @@ class TranslationQueue(
 
     suspend fun resume() {
         pausedFlag.value = false
-        pokes.update { it + 1 }
-        if (lock.withLock {
-                load()
-                (tasks.values.any { it.failure == null } && !runDue).also { if (it) runDue = true }
-            }
-        ) {
-            startJob()
-        }
+        change { }
     }
 
     /**
      * The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked.
-     * A job that never reached [run] lets the next enqueue start one again; a run that ended has done so itself, and
-     * an enqueue since may already have started the next.
+     * A job that never reached [run] lets the next change start one again; a run that ended has done so itself, and a
+     * change since may already have started the next.
      */
     suspend fun onRunStopped(atTimeLimit: Boolean, ran: Boolean) {
         if (atTimeLimit) pause()
-        if (!ran) lock.withLock { runDue = false }
+        if (!ran) lock.withLock { jobDue = false }
     }
 
     /**
-     * Translates tasks, up to [parallel] chapters at once, until none is runnable (the queue empty or paused) and none
-     * is in progress; a second call while one runs returns.
+     * Translates chapters, up to [parallel] at once, until none is runnable (the queue empty, held or paused) and none
+     * is running; a second call while one runs returns.
      */
     suspend fun run() {
         if (!runner.tryLock()) return
@@ -275,148 +230,166 @@ class TranslationQueue(
         try {
             coroutineScope {
                 while (true) {
-                    // Only when every slot is taken, so a free one is used without giving way first
-                    if (running.value.size >= parallel().coerceAtLeast(1)) {
-                        combine(running, pokes) { now, _ -> now }.first { it.size < parallel().coerceAtLeast(1) }
-                    }
-                    // Decided under the lock an enqueue takes, so a task added after the last is taken starts a job
-                    val step = edit {
-                        val task = next()
-                        if (task != null) running.update { it + task }
-                        val over = task == null && running.value.isEmpty()
-                        if (over) runDue = false
-                        // As [queued] will show them, failed chapters out, so the wait below ends only on a change
-                        val queuedNow = tasks.filterValues { it.failure == null }.keys.toSet()
-                        Step(task, over, Seen(running.value, queuedNow, pokes.value))
+                    // Decided under the lock a change takes, so an entry queued after the last is taken starts a job
+                    val step = edit { all ->
+                        val running = all.values.count { it.state is QueueState.Running }
+                        val next = if (running < parallel().coerceAtLeast(1)) next(all) else null
+                        val taken = next?.copy(state = QueueState.Running(++runs))
+                        if (taken != null) all[taken.key] = taken
+                        val over = next == null && running == 0
+                        if (over) jobDue = false
+                        Step(taken, over, all.toMap() to pausedFlag.value)
                     }
                     if (step.over) break
-                    val task = step.task
-                    if (task == null) {
-                        // A slot is free and nothing can take it: look again once a chapter ends or one is queued
-                        combine(running, queued, pokes) { now, waiting, poked ->
-                            Seen(now, waiting.mapTo(HashSet()) { it.key }, poked)
-                        }.first { it != step.seen }
+                    val entry = step.entry
+                    if (entry == null) {
+                        // Nothing to take: look again once any entry changes, or the queue is paused or resumed
+                        combine(entries, pausedFlag, ::Pair).first { it != step.seen }
                         continue
                     }
                     launch {
                         try {
-                            translate(task)
+                            translate(entry)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             // Caught here, so one chapter's failure never cancels the others running beside it
-                            logcat(LogPriority.ERROR, e) { "The background queue failed on chapter ${task.chapterId}" }
+                            logcat(LogPriority.ERROR, e) { "The background queue failed on chapter ${entry.chapterId}" }
+                            settle(entry, QueueState.Failed.of(ErrorCode.UNKNOWN))
                         } finally {
-                            withContext(NonCancellable) { running.update { it - task } }
+                            // A run cancelled mid-chapter leaves it queued at its place, for the next job
+                            withContext(NonCancellable) { settle(entry, QueueState.Queued) }
                         }
                     }
                 }
             }
         } finally {
-            // A run cancelled mid-chapter takes no more tasks, so the next enqueue starts a job again
-            withContext(NonCancellable) { lock.withLock { runDue = false } }
+            // A run cancelled mid-chapter takes no more entries, so the next change starts a job again
+            withContext(NonCancellable) { lock.withLock { jobDue = false } }
             runner.unlock()
         }
     }
 
-    private data class Seen(val running: Set<TranslationTask>, val queued: Set<ChapterKey>, val pokes: Int)
+    private class Step(val entry: QueueEntry?, val over: Boolean, val seen: Pair<Map<ChapterKey, QueueEntry>, Boolean>)
 
-    private class Step(val task: TranslationTask?, val over: Boolean, val seen: Seen)
-
-    private suspend fun translate(task: TranslationTask) {
+    private suspend fun translate(entry: QueueEntry) {
         var retried = false
-
-        // Kept with why, unless it is worth one more try: a network fault on an engine that does not charge
-        suspend fun failedWith(failure: QueueFailure): Boolean {
-            val again = !retried && failure is QueueFailure.Engine && failure.code in RETRIED && !specs.charges(task)
-            if (again) {
-                retried = true
-            } else {
-                edit {
-                    tasks[task.key]?.let { tasks[task.key] = it.copy(failure = failure) }
-                    newFailures++
-                }
-            }
-            return again
-        }
         while (true) {
-            val settings = specs.settingsVersion(task)
+            val settings = settingsVersion(entry.series)
             val caller = TranslationCaller(canTranslate = true) {
-                !pausedFlag.value && queued.value.any { it.key == task.key } && specs.settingsVersion(task) == settings
+                !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
             }
-            val result = try {
-                val translate = when (val plan = specs.planFor(task)) {
-                    is QueuePlan.Translate -> plan.run
-                    is QueuePlan.Pages -> when (val outcome = plan.run(caller)) {
-                        PagesOutcome.Done -> break
-                        is PagesOutcome.Failed -> {
-                            val failure = outcome.error?.let { QueueFailure.Engine(it) } ?: QueueFailure.PagesMissing
-                            if (failedWith(failure)) continue else return
-                        }
-                        // Stopped short: kept at its place for a resume, or planned again under changed settings
-                        PagesOutcome.Stopped -> {
-                            if (pausedFlag.value) return
-                            if (specs.settingsVersion(task) != settings) continue
-                            break
-                        }
-                    }
-                    QueuePlan.Done -> break
-                    QueuePlan.Wait -> {
-                        lock.withLock { waiting += task.key }
-                        return
+            var roles = emptySet<EngineRole>()
+            val outcome = try {
+                when (val plan = planOf(entry)) {
+                    QueuePlan.Done -> ChapterOutcome.Done
+                    is QueuePlan.Held -> return settle(entry, QueueState.Held(plan.reason))
+                    is QueuePlan.Run -> {
+                        roles = plan.roles
+                        plan.run(caller)
                     }
                 }
-                translate(caller)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Translating chapter ${task.chapterId} in the background failed" }
-                if (failedWith(QueueFailure.Engine((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN))) continue
-                return
+                logcat(LogPriority.ERROR, e) { "Translating chapter ${entry.chapterId} in the background failed" }
+                ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }
-            if (result !is Original) break
-            if (result.reason == Reason.ENGINE_FAILED || result.reason == Reason.INCOMPLETE) {
-                // A chapter left partly unanswered failed the same way an unreadable answer does
-                val code =
-                    result.error ?: if (result.reason == Reason.INCOMPLETE) ErrorCode.BAD_ANSWER else ErrorCode.UNKNOWN
-                if (failedWith(QueueFailure.Engine(code))) continue
-                return
+            when (outcome) {
+                ChapterOutcome.Done -> return settle(entry, null)
+                ChapterOutcome.SettingsChanged -> continue
+                is ChapterOutcome.Failed -> {
+                    // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
+                    if (!retried && outcome.code in RETRIED && engines.billing(roles) == null) {
+                        retried = true
+                        continue
+                    }
+                    return settle(entry, QueueState.Failed.of(outcome.code))
+                }
+                ChapterOutcome.Stopped -> {
+                    if (pausedFlag.value) return settle(entry, QueueState.Queued)
+                    if (settingsVersion(entry.series) != settings) continue
+                    // Taken off meanwhile, it goes; queued again since, it waits its turn once more
+                    return settle(entry, QueueState.Queued)
+                }
             }
-            // Answered under settings changed meanwhile and not stored: planned again under the new ones
-            if (result.reason == Reason.SETTINGS_CHANGED) continue
-            if (result.reason != Reason.STOPPED) break
-            // Still in the queue at its place, so a resume picks the chapter up again
-            if (pausedFlag.value) return
-            if (specs.settingsVersion(task) == settings) break
         }
-        // Only its own task: one taken out and queued again meanwhile is a new task, translated after this ends
-        edit { if (tasks[task.key]?.id == task.id) tasks -= task.key }
     }
 
-    /** The highest priority, then the series queued first, then reading order. */
-    private fun next(): TranslationTask? {
-        if (pausedFlag.value) return null
-        val runnable = tasks.filter { (key, task) ->
-            task.failure == null && key !in waiting && running.value.none { it.key == key }
+    // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue; held
+    // too while an engine the plan uses charges for a chapter nobody asked for
+    private suspend fun planOf(entry: QueueEntry): QueuePlan {
+        if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
+        val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Done
+        val asked = entries.value[entry.key]?.asked == true
+        if (plan is QueuePlan.Run && !asked && engines.billing(plan.roles) != null) {
+            return QueuePlan.Held(HoldReason.CHARGES)
         }
-        val firstOfSeries = runnable.values.groupBy { it.series }.mapValues { (_, it) -> it.minOf { task -> task.id } }
-        return runnable.values.minWithOrNull(
-            compareByDescending<TranslationTask> { it.priority }
-                .thenBy { firstOfSeries.getValue(it.series) }
-                .thenBy { it.sourceOrder }
-                .thenBy { it.id },
+        return plan
+    }
+
+    private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
+
+    // Ends a running chapter's turn in [state], or takes it off when null; one taken off meanwhile goes whatever its
+    // end, and one its run already settled is left as it is
+    private suspend fun settle(entry: QueueEntry, state: QueueState?) = edit { all ->
+        val key = entry.key
+        val now = all[key]?.state as? QueueState.Running ?: return@edit
+        if (now.run != (entry.state as QueueState.Running).run) return@edit
+        when {
+            state == null || now.stopping -> all -= key
+            else -> {
+                all[key] = all.getValue(key).copy(state = state)
+                if (state is QueueState.Failed) newFailures++
+            }
+        }
+    }
+
+    /** The series queued first, then reading order. */
+    private fun next(all: Map<ChapterKey, QueueEntry>): QueueEntry? {
+        if (pausedFlag.value) return null
+        val runnable = all.values.filter { it.state == QueueState.Queued }
+        val firstOfSeries = runnable.groupBy { it.series }.mapValues { (_, own) -> own.minOf { it.id } }
+        return runnable.minWithOrNull(
+            compareBy<QueueEntry> { firstOfSeries.getValue(it.series) }.thenBy { it.sourceOrder }.thenBy { it.id },
         )
     }
 
-    private suspend fun <T> edit(block: () -> T): T = lock.withLock {
+    // A running chapter is only marked, so its run stops at its next chunk and a queuing meanwhile can take it back
+    private fun MutableMap<ChapterKey, QueueEntry>.drop(key: ChapterKey) {
+        val entry = get(key) ?: return
+        if (entry.state is QueueState.Running) {
+            put(
+                key,
+                entry.copy(state = entry.state.copy(stopping = true)),
+            )
+        } else {
+            remove(key)
+        }
+    }
+
+    /** [edit], then a job started for what it left runnable when none is. */
+    private suspend fun <T> change(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T {
+        var start = false
+        val result = edit { all ->
+            block(all).also {
+                start = !jobDue && !pausedFlag.value && all.values.any { it.state == QueueState.Queued }
+                if (start) jobDue = true
+            }
+        }
+        if (start) startJob()
+        return result
+    }
+
+    private suspend fun <T> edit(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T = lock.withLock {
         load()
-        val before = tasks.values.toList()
-        block().also {
-            val now = tasks.values.sortedBy { it.id }
-            queued.value = now.filter { it.failure == null }
-            failed.value = now.filter { it.failure != null }
+        val all = LinkedHashMap(entries.value)
+        block(all).also {
+            val before = saved(entries.value.values)
+            entries.value = all
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
-            if (now != before.sortedBy { it.id }) {
+            val now = saved(all.values)
+            if (now != before) {
                 unsaved = now
                 if (saver == null) saver = saveScope.launch { saveLatest() }
             }
@@ -437,10 +410,19 @@ class TranslationQueue(
 
     private suspend fun load() {
         if (loaded) return
-        store.load().forEach { tasks[it.key] = it }
-        nextId = tasks.values.maxOfOrNull { it.id } ?: 0L
+        entries.value = saved(store.load()).associateBy { it.key }
+        nextId = entries.value.values.maxOfOrNull { it.id } ?: 0L
         loaded = true
     }
+
+    private val QueueEntry.isQueued
+        get() = state !is QueueState.Failed && !isStopping
+
+    private val QueueEntry.isStopping get() = (state as? QueueState.Running)?.stopping == true
+
+    // A chapter taken off while running is left out, so a process death before its run stops cannot bring it back
+    private fun saved(entries: Collection<QueueEntry>) = entries.filter { !it.isStopping }
+        .map { if (it.state is QueueState.Failed) it else it.copy(state = QueueState.Queued) }
 
     private companion object {
         // Faults that may pass on their own; any other would fail the same way again
