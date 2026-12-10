@@ -44,6 +44,7 @@ A **substantial** piece of work still being designed or built gets one markdown 
 - **Key files**: the entry points a developer would open first. **Cite a path plus the symbol a reader can grep for (`LibraryViewModel.kt`, `applyGrouping`), never a line number.** A `:NNN` is stale the next time anything above it moves, and a stale one is worse than none because it reads as precise. The same holds in the body of a plan doc. (Conversation is different: an inline `file:line` you just read is the evidence a claim is grounded, and CLAUDE.md's cite-before-you-claim rule asks for it there.)
 - **Open questions**: what still needs deciding, each with its options.
 - **Decisions & tradeoffs**: the choices made and what was deliberately left out.
+- **Steps** (work spanning sessions): numbered steps, each sized to one session and marked done with its commit when it lands, the next one named, and a short "tried and failed" note per step. The plan is what a fresh session reads after `/clear`, so it holds what the chat would otherwise carry; it is deleted with the rest of the plan when the work lands.
 
 Naming: real descriptive names (`novel-reader.md`), never generated slugs. `docs/dev/plans/README.md` indexes every open plan with a one-line hook.
 
