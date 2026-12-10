@@ -25,10 +25,23 @@ class PageReaderTest {
             left.removeFirst() ?: throw TranslationFailure("HTTP 429", ErrorCode.RATE_LIMITED)
     }
 
-    /** A 720 x 1500 page; a part is encoded at the long side asked for. */
-    private object Page : PageImage {
-        override val width = 720
-        override val height = 1500
+    /**
+     * Answers by question: the page read with [whole], each red-box read in turn from [reads] (blank once they run
+     * out), and anything else, a close-up or a paired read, with the whole crop.
+     */
+    private class ByQuestion(private val whole: String, vararg reads: String) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        private val left = ArrayDeque(reads.toList())
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+            prompt.startsWith("List every") -> whole
+            prompt.startsWith("Read the Japanese") -> left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
+            else -> """{"box": [0, 0, 1000, 1000]}"""
+        }
+    }
+
+    /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for. */
+    private class Sheet(override val width: Int = 720, override val height: Int = 1500) : PageImage {
 
         override fun whole(maxSide: Int, maxPixels: Int) = EncodedImage(ByteArray(0), width, height)
 
@@ -45,8 +58,12 @@ class PageReaderTest {
         }
     }
 
-    private suspend fun read(engine: Engine, mode: PageMode = PageMode.OVERLAID, lines: List<Box> = emptyList()) =
-        PageReader(engine) { lines }.read(Page, mode, "Spanish")
+    private suspend fun read(
+        engine: ReadsImages,
+        mode: PageMode = PageMode.OVERLAID,
+        lines: List<Box> = emptyList(),
+        page: PageImage = Sheet(),
+    ) = PageReader(engine) { lines }.read(page, mode, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -260,6 +277,36 @@ class PageReaderTest {
         region.lettering shouldBe lettering
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "three lines of original | お前なんか/絶対選ばれなぃぞ！/くせーし！ | You're such a jerk! | Damn it!",
+            "four lines of original | お前なんか/絶対選ばれ/ないぞ！/くせーし! | Damn it! | Damn it!",
+            "the second bubble read as nothing | お前なんか/絶対/くせーし! | Damn it! | ",
+        ],
+    )
+    fun `a region read over two bubbles side by side is read a bubble at a time`(
+        case: String,
+        original: String,
+        english: String,
+        second: String?,
+    ) = runTest {
+        // Real answers for 01.jpg of the evidence: one region for the panel's two bubbles, whose lines do not pair up,
+        // and whose columns, 43 px apart at a page glyph of 22 px, are one block of the detector's text
+        val whole = """{"regions": [{"box": [461, 278, 950, 469], "text": "${original.replace("/", "\\n")}",""" +
+            """ "translation": "You'll never be chosen!\n$english"}]}"""
+        val engine = ByQuestion(
+            whole,
+            """{"text": "お前なんか絶対選ばれなぃぞ！", "translation": "I'd never pick someone like you!"}""",
+            """{"text": "${if (second == null) "" else "くせーし！"}", "translation": "${second.orEmpty()}"}""",
+        )
+
+        val regions = read(engine, PageMode.RAW, PAGE_01_LINES, Sheet(1000, 1414))
+
+        regions.map { it.lettering } shouldBe listOfNotNull("I'd never pick someone like you!", second)
+    }
+
     @Test
     fun `of two splits that repeat each other only the first goes`() = runTest {
         // A at 180..360 px across and C at 360..540, a missed line below each
@@ -280,6 +327,16 @@ class PageReaderTest {
     }
 
     companion object {
+        // The text detector's lines on 01.jpg of the evidence
+        private val PAGE_01_LINES = listOf(
+            Box(830, 87, 843, 157), Box(382, 183, 404, 304), Box(92, 218, 113, 304), Box(395, 404, 418, 513),
+            Box(357, 407, 378, 541), Box(668, 409, 685, 507), Box(693, 408, 709, 489), Box(718, 410, 733, 513),
+            Box(750, 477, 760, 495), Box(608, 483, 625, 577), Box(117, 613, 146, 621), Box(809, 749, 841, 1008),
+            Box(866, 750, 894, 1004), Box(64, 799, 100, 973), Box(128, 800, 164, 998), Box(191, 804, 225, 997),
+            Box(827, 1013, 842, 1024), Box(272, 1210, 410, 1247), Box(564, 1214, 715, 1251), Box(295, 1262, 369, 1294),
+            Box(596, 1266, 684, 1295),
+        )
+
         // The whole read's region A sits at 180..360 x 150..300 px; B, where present, far off at the bottom
         private val inside = Box(200, 160, 220, 260)
         private val far = Box(500, 1000, 520, 1100)

@@ -151,7 +151,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
     /**
      * [regions] with a caption read a line or two at a time joined ([LineRegions]), and each caption so joined read
      * again whole in one crop: its parts' English, read apart, can repeat a sentence or break off mid-way, and pasted
-     * together it would be lettered so. An answer that cannot be used keeps the parts' English.
+     * together it would be lettered so. An answer that cannot be used keeps the parts' English. A region over several
+     * blocks is split, and each block whose lines it could not hand out is read alone.
      */
     private suspend fun readJoined(
         page: PageImage,
@@ -160,8 +161,9 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         target: String,
     ): List<PageRegion> {
         val margin = 2 * TextBlocks.glyphOf(lines)
-        return LineRegions.joined(lines, regions, page.width, page.height).map { region ->
-            if (region in regions) region else reread(page, region, margin, target)
+        // A block split off with no text that the re-read finds none in goes; the missed-text pass tries it again
+        return LineRegions.joined(lines, regions, page.width, page.height).mapNotNull { region ->
+            if (region in regions) region else reread(page, region, margin, target).takeIf { it.lettering.isNotBlank() }
         }
     }
 

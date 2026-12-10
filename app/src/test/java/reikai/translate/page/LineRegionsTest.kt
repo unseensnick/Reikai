@@ -39,8 +39,8 @@ class LineRegionsTest {
     }
 
     @ParameterizedTest(name = "original {0}, English {1}")
-    @CsvSource(delimiter = '|', value = ["一/快 | One/Hurry | One;Hurry", "一快 | One Hurry | One Hurry"])
-    fun `a box over a caption's line and a sound effect is split, a line of each language for each`(
+    @CsvSource(delimiter = '|', value = ["一/快 | One/Hurry | One;Hurry", "一快 | One Hurry | ;"])
+    fun `a box over a caption's line and a sound effect is split, a line of each language each, or none`(
         original: String,
         english: String,
         letterings: String,
@@ -79,6 +79,11 @@ class LineRegionsTest {
                 "vertical columns",
                 listOf(Box(400, 300, 415, 340), Box(370, 300, 385, 340)),
                 listOf(Box(400, 300, 415, 340), Box(370, 300, 385, 340)),
+            ),
+            Arguments.of(
+                "one bubble's columns, evenly spaced wider than a line",
+                listOf(Box(100, 300, 115, 400), Box(140, 300, 155, 400), Box(180, 300, 195, 400)),
+                listOf(Box(90, 290, 205, 410)),
             ),
             Arguments.of(
                 "a line beside a bubble-sized region",
