@@ -566,11 +566,13 @@ class TranslationQueueTest {
     }
 
     @Test
-    fun `a run counts only the chapters that failed during it, not ones saved failed before it`() = runTest {
+    fun `a run counts only the chapters that failed during it, not ones saved or failed in an earlier run`() = runTest {
         saved.tasks = listOf(QueueEntry(1, 1, 9, 0, state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)))
         engine.fail = true
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        queue.enqueue(EntryId.Novel(1), listOf(20L to 2L))
 
         queue.run()
 

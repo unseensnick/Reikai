@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -28,6 +29,9 @@ class PageEraseParityTest {
         assumeTrue(root?.isDirectory == true, "RK_ERASE_PARITY is not a recorded folder")
         val report = root!!.listFiles()!!.filter { File(it, "gray.png").exists() }.sortedBy { it.name }.map(::compare)
         report.forEach(::println)
+
+        // A folder holding no recorded page would otherwise pass, comparing nothing
+        report.shouldNotBeEmpty()
 
         report.filter { !it.endsWith(" same") } shouldBe emptyList()
     }

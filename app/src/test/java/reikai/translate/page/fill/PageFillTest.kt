@@ -37,19 +37,21 @@ class PageFillTest {
 
     @Test
     fun `erased lettering on a bubble's paper is filled from that paper, without the model`() {
+        // Too dark for the plain-paper fill, so only the bubble's own paper keeps it from the model
+        val paper = 150
         val disk = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) < 120 }
         val text = { x: Int, y: Int -> x in 180 until 220 && y in 185 until 215 }
         val asked = Asked()
 
         val filled = PageFill(asked).run(
-            page { x, y -> if (text(x, y)) 20 else 240 },
+            page { x, y -> if (text(x, y)) 20 else paper },
             mask(text),
             IntArray(size * size) { if (disk(it % size, it / size)) 1 else 0 },
         )
 
         asked.sizes shouldBe emptyList()
         // The blend cuts its real value down to a whole one, as the spike's does
-        (filled.argb[200 * size + 200] and 0xFF) shouldBeIn 239..240
+        (filled.argb[200 * size + 200] and 0xFF) shouldBeIn paper - 1..paper
     }
 
     @Test

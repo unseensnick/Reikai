@@ -1,5 +1,6 @@
 package reikai.translate.page.letter
 
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -33,6 +34,9 @@ class LetteringParityTest {
             File(it, "lettering.json").exists()
         }.sortedBy { it.name }.map(::compare)
         report.forEach(::println)
+
+        // A folder holding no recorded page would otherwise pass, comparing nothing
+        report.shouldNotBeEmpty()
 
         report.filter { !it.endsWith(" same") } shouldBe emptyList()
     }

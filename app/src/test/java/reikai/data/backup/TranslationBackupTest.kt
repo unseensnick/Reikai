@@ -36,6 +36,7 @@ class TranslationBackupTest {
             val written = FakeGlossaryRepository().apply {
                 put(type.stored, 1, GlossaryTerm("레온", "Leon", "character"))
                 put(type.stored, 1, GlossaryTerm("미라", "Mira", learned = true, uses = 2))
+                put(type.stored, 1, GlossaryTerm("카이", "Kai", locked = true))
             }
             val backup = type.backup()
             translationBackup(
@@ -52,6 +53,7 @@ class TranslationBackupTest {
             device.terms(type.stored, 9).sortedBy { it.source } shouldBe listOf(
                 GlossaryTerm("레온", "Reon"),
                 GlossaryTerm("미라", "Mira", learned = true, uses = 2),
+                GlossaryTerm("카이", "Kai", locked = true),
             )
         }
 
@@ -63,7 +65,7 @@ class TranslationBackupTest {
         val written = FakeEntryTranslationSettings().apply {
             stored(type.stored)[1] = EntryTranslationSettings(
                 "p",
-                true,
+                learnNames = false,
                 "old",
                 mapOf("/a" to "theirs", "/b" to "theirs"),
                 "ja",
@@ -90,7 +92,7 @@ class TranslationBackupTest {
 
         val expected = EntryTranslationSettings(
             "p",
-            true,
+            learnNames = false,
             "folder's",
             mapOf("/a" to "mine", "/b" to "theirs", "/c" to "folder's"),
             "ja",
@@ -135,7 +137,8 @@ class TranslationBackupTest {
     @Test
     fun `the glossary and settings fields keep their numbers on the wire`() {
         val written = BackupManga(source = 1L, url = "/m").apply {
-            glossary = listOf(BackupGlossaryTerm("s", "t", "k", true, false, 3))
+            glossary =
+                listOf(BackupGlossaryTerm("s", "t", "k", true, false, 3), BackupGlossaryTerm("u", "v", locked = true))
             translationSettings = BackupTranslationSettings(
                 "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w",
             )
@@ -143,7 +146,7 @@ class TranslationBackupTest {
         val pinned = PinnedEntry(
             1L,
             "/m",
-            listOf(PinnedTerm("s", "t", "k", true, false, 3)),
+            listOf(PinnedTerm("s", "t", "k", true, false, 3), PinnedTerm("u", "v", locked = true)),
             PinnedSettings(
                 "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w",
             ),
