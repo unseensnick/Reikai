@@ -71,6 +71,24 @@ class TranslationFolderSafTest {
     }
 
     @Test
+    fun `a series' epochs the folder refused are not reported written`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().updateEpochs(chapter.owner) { SeriesEpochs("old") }
+        FakeSafProvider.onCall = { call, target ->
+            if (call in WRITES && target.name.startsWith("series.json")) error("write refused")
+        }
+        var written = false
+
+        folder().updateEpochs(chapter.owner, written = { written = true }) { SeriesEpochs("new") }
+
+        written shouldBe false
+    }
+
+    private companion object {
+        val WRITES = setOf("createDocument", "renameDocument")
+    }
+
+    @Test
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()

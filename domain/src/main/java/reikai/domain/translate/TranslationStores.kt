@@ -101,6 +101,15 @@ interface EntryTranslationSettingsRepository {
 
     /** Fills what the series has not set from [settings], as a restore does. */
     suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings)
+
+    /** Sets the series' epoch and the chapter epochs in [chapterEpochs], leaving its other chapters'. */
+    suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>)
+
+    /** Whether the storage folder may lack the series' epochs here: from before they change until it holds them. */
+    suspend fun isFolderBehind(type: StoredType, id: Long): Boolean
+
+    /** Marks the folder behind before the series' epochs change, and clears the mark once it holds them. */
+    suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean)
 }
 
 /** A series' own translation settings; null follows the global one. */

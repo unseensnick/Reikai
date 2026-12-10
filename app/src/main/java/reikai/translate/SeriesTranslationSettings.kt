@@ -14,8 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * A series' own translation settings, for either content type, so every rule that reads them asks one place. Its
  * epochs are kept in its storage folder too, the copy that outlives Clear database or a reinstall beside the files
- * they key: the database is filled from that copy while it holds none of the series' epochs, and the copy from the
- * database while the folder keeps none.
+ * they key. The two are matched up key by key, the folder's epoch winning, except while the database marks the folder
+ * behind: from before the database's epochs change until the folder holds them, so a crash or a failed folder write
+ * between the two never lets an older epoch in the folder win back.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -37,51 +38,54 @@ class SeriesTranslationSettings(
     /** [of], once its epochs and [owner]'s folder copy have been matched up this run. */
     suspend fun of(owner: TranslatedSeries): EntryTranslationSettings? {
         val series = owner.series
-        if (series !in synced) {
-            files.updateEpochs(owner) { kept ->
-                if (kept == null) return@updateEpochs null
-                synced += series
-                fill(series, kept)
-                epochsOf(series).takeIf { kept == SeriesEpochs() }
-            }
-        }
+        if (series !in synced) sync(owner, change = null)
         return of(series)
     }
 
     /** A new epoch for [owner], so every unit of it misses. */
-    suspend fun renewEpoch(owner: TranslatedSeries) = keepingEpochs(owner) {
+    suspend fun renewEpoch(owner: TranslatedSeries) = sync(owner) {
         val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId)
     }
 
     /** A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses. */
-    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>) = keepingEpochs(owner) {
+    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>) = sync(owner) {
         settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls)
     }
 
     /** Fills what [owner] has not set from a backup's [restored] settings. */
     suspend fun restore(owner: TranslatedSeries, restored: EntryTranslationSettings) {
-        keepingEpochs(owner) { settings.restore(owner.series.storedType, owner.series.rawId, restored) }
+        sync(owner) { settings.restore(owner.series.storedType, owner.series.rawId, restored) }
         this.restored.tryEmit(owner.series)
     }
 
-    // Under the folder's lock, the folder's epochs read in first, so a write never drops one only the folder held
-    private suspend fun keepingEpochs(owner: TranslatedSeries, change: suspend () -> Unit) {
-        files.updateEpochs(owner) { kept ->
-            kept?.let { fill(owner.series, it) }
-            change()
-            epochsOf(owner.series)
+    // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked
+    // behind, then the folder written; the mark is cleared only once the folder holds what the database does
+    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?) {
+        val series = owner.series
+        val type = series.storedType
+        var owed = false
+        files.updateEpochs(owner, written = { if (owed) settings.setFolderBehind(type, series.rawId, false) }) { kept ->
+            if (kept != null) {
+                val held = epochsOf(series)
+                owed = settings.isFolderBehind(type, series.rawId)
+                val matched = if (owed) held over kept else kept over held
+                if (matched != held) settings.setEpochs(type, series.rawId, matched.epoch, matched.chapters)
+                synced += series
+            }
+            if (change != null) {
+                settings.setFolderBehind(type, series.rawId, true)
+                owed = true
+                change()
+            }
+            if (kept == null) null else epochsOf(series)
         }
     }
 
-    // The database takes the folder's epochs only while it holds none of the series' own
-    private suspend fun fill(series: EntryId, kept: SeriesEpochs) {
-        if (kept == SeriesEpochs() || epochsOf(series) != SeriesEpochs()) return
-        settings.restore(
-            series.storedType,
-            series.rawId,
-            EntryTranslationSettings(epoch = kept.epoch, chapterEpochs = kept.chapters),
-        )
-    }
+    // This side's epoch and chapter epochs where it has them, [other]'s where it has none
+    private infix fun SeriesEpochs.over(other: SeriesEpochs) = SeriesEpochs(
+        epoch ?: other.epoch,
+        other.chapters + chapters,
+    )
 
     private suspend fun epochsOf(series: EntryId): SeriesEpochs =
         of(series).let { SeriesEpochs(it?.epoch, it?.chapterEpochs.orEmpty()) }

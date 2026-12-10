@@ -81,6 +81,22 @@ class TranslationRepositoriesTest {
         announced shouldBe listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L)
     }
 
+    @Test
+    fun `a glossary carried in a restore that rolls back announces nothing`() = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        val announced = mutableListOf<Pair<StoredType, Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            glossary.userTermsChanged.collect { announced += it }
+        }
+
+        database.transaction {
+            glossary.carry(StoredType.NOVELS, 1, listOf(GlossaryTerm("레온", "Leon")))
+            rollback()
+        }
+
+        announced shouldBe emptyList()
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a series has no epoch of its own on a fresh install until Retranslate makes one`(type: StoredType) = runTest {

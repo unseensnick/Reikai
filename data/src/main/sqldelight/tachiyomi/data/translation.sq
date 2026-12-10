@@ -60,6 +60,8 @@ CREATE TABLE translation_series(
     source_language TEXT,
     fix_english INTEGER,
     improve_prompt_id TEXT,
+    -- 1 while the storage folder may lack the epochs here: set before they change, cleared once the folder holds them
+    folder_behind INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(content_type, entry_id)
 );
 
@@ -178,6 +180,13 @@ UPDATE translation_series SET source_language = :language WHERE content_type = :
 
 setFixEnglish:
 UPDATE translation_series SET fix_english = :fix WHERE content_type = :contentType AND entry_id = :entryId;
+
+setFolderBehind:
+INSERT INTO translation_series(content_type, entry_id, folder_behind) VALUES (:contentType, :entryId, :behind)
+ON CONFLICT(content_type, entry_id) DO UPDATE SET folder_behind = excluded.folder_behind;
+
+folderBehind:
+SELECT folder_behind FROM translation_series WHERE content_type = :contentType AND entry_id = :entryId;
 
 seriesOf:
 SELECT entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id

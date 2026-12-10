@@ -146,22 +146,27 @@ class TranslationFolder(
 
     override suspend fun updateEpochs(
         series: TranslatedSeries,
+        written: suspend () -> Unit,
         change: suspend (SeriesEpochs?) -> SeriesEpochs?,
     ) = locked(series) {
         val found = seriesDir(series, make = false)
         val kept = if (found == null) SeriesEpochs() else epochsIn(found)
         val next = change(kept)
         // One there but unreadable is left: replaced, it would lose the epochs the files beside it are keyed by
-        if (kept == null || next == null || next == kept) return@locked
-        val dir = found ?: seriesDir(series, make = true) ?: return@locked
-        try {
-            dir.replace(context, EPOCHS) {
-                it.write(json.encodeToString(SeriesEpochs.serializer(), next).toByteArray())
+        if (kept == null || next == null) return@locked
+        if (next != kept) {
+            val dir = found ?: seriesDir(series, make = true) ?: return@locked
+            try {
+                dir.replace(context, EPOCHS) {
+                    it.write(json.encodeToString(SeriesEpochs.serializer(), next).toByteArray())
+                }
+                namesIn(dir)?.add(EPOCHS)
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Writing a series' epochs to the storage folder failed" }
+                return@locked
             }
-            namesIn(dir)?.add(EPOCHS)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Writing a series' epochs to the storage folder failed" }
         }
+        written()
     }
 
     /** [dir]'s epochs, none when it keeps none or the file is corrupt, null when they could not be read. */

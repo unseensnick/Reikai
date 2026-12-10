@@ -1,0 +1,10 @@
+-- A series' storage folder may lag its database epochs, marked until the folder holds them. Every series row starts
+-- marked, and a series with only chapter epochs is given a marked row: the folder used to be a copy written after the
+-- database, so it can only lag, and the mark makes the next read write it from the database rather than take its
+-- older epochs back.
+ALTER TABLE translation_series ADD COLUMN folder_behind INTEGER NOT NULL DEFAULT 0;
+
+UPDATE translation_series SET folder_behind = 1;
+
+INSERT OR IGNORE INTO translation_series(content_type, entry_id, folder_behind)
+SELECT DISTINCT content_type, entry_id, 1 FROM translation_chapter;

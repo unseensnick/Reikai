@@ -2,6 +2,7 @@ package reikai.data.translate
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -74,7 +75,8 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
     override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> =
         queries.glossary(type.toDbValue(), entryId, toTerm).awaitAsList()
 
-    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
+    // Announced once the enclosing transaction commits, so a carry a restore rolls back announces nothing
+    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) = database.transaction {
         queries.putTerm(
             type.toDbValue(),
             entryId,
@@ -85,7 +87,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
             term.locked.toLong(),
             term.uses?.toLong(),
         )
-        userTermsChanged.tryEmit(type to entryId)
+        afterCommit { userTermsChanged.tryEmit(type to entryId) }
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) {
@@ -95,9 +97,9 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
         }
     }
 
-    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
+    override suspend fun delete(type: StoredType, entryId: Long, source: String) = database.transaction {
         queries.deleteTerm(type.toDbValue(), entryId, source)
-        userTermsChanged.tryEmit(type to entryId)
+        afterCommit { userTermsChanged.tryEmit(type to entryId) }
     }
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
@@ -230,6 +232,20 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
                 settings.improvePromptId,
             )
         }
+
+    override suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>) =
+        database.transaction {
+            queries.ensureSeries(type.toDbValue(), id)
+            queries.setEpoch(epoch, type.toDbValue(), id)
+            chapterEpochs.forEach { (url, chapter) -> queries.setChapterEpoch(type.toDbValue(), id, url, chapter) }
+        }
+
+    override suspend fun isFolderBehind(type: StoredType, id: Long): Boolean =
+        queries.folderBehind(type.toDbValue(), id).awaitAsOneOrNull() == 1L
+
+    override suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean) {
+        queries.setFolderBehind(type.toDbValue(), id, behind.toLong())
+    }
 
     private class Fix(val seriesId: Long, val scope: Long, val key: String, val fix: Boolean)
 

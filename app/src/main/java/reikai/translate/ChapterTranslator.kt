@@ -111,10 +111,15 @@ interface TranslationFiles {
 
     /**
      * Hands [change] [series]' epochs as its folder keeps them (none when it keeps none, null when they could not be
-     * read) and keeps what it answers, unless that is null or the copy could not be read; all under the folder's lock.
+     * read) and keeps what it answers, unless that is null or the copy could not be read, then calls [written] once
+     * the folder holds it; all under the folder's lock.
      */
-    suspend fun updateEpochs(series: TranslatedSeries, change: suspend (SeriesEpochs?) -> SeriesEpochs?) {
-        val _ = change(SeriesEpochs())
+    suspend fun updateEpochs(
+        series: TranslatedSeries,
+        written: suspend () -> Unit = {},
+        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
+    ) {
+        if (change(SeriesEpochs()) != null) written()
     }
 }
 

@@ -100,6 +100,18 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             improvePromptId ?: settings.improvePromptId,
         )
     }
+
+    override suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>) =
+        update(type, id) { copy(epoch = epoch, chapterEpochs = this.chapterEpochs + chapterEpochs) }
+
+    /** Series whose storage folder the database marks behind, by type and id. */
+    val behind = mutableSetOf<Pair<StoredType, Long>>()
+
+    override suspend fun isFolderBehind(type: StoredType, id: Long) = (type to id) in behind
+
+    override suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean) {
+        if (behind) this.behind += type to id else this.behind -= type to id
+    }
 }
 
 /** Series' epochs in a storage folder, by series; a null copy could not be read. Nothing else is kept. */
@@ -110,10 +122,19 @@ class FakeEpochFiles : TranslationFiles {
 
     override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
 
-    override suspend fun updateEpochs(series: TranslatedSeries, change: suspend (SeriesEpochs?) -> SeriesEpochs?) {
+    /** Whether a write fails, as on a folder that cannot be written; reads still answer. */
+    var failsWrites = false
+
+    override suspend fun updateEpochs(
+        series: TranslatedSeries,
+        written: suspend () -> Unit,
+        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
+    ) {
         val copy = if (series in kept) kept[series] else SeriesEpochs()
         val next = change(copy)
-        if (copy != null && next != null) kept[series] = next
+        if (copy == null || next == null || (next != copy && failsWrites)) return
+        kept[series] = next
+        written()
     }
 }
 

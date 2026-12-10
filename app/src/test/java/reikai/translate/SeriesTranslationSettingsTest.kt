@@ -61,6 +61,34 @@ class SeriesTranslationSettingsTest {
     }
 
     @Test
+    fun `a renew the folder could not take wins on the next read, and the folder takes it then`() = runTest {
+        folder.kept[owner] = SeriesEpochs("old")
+        val _ = settings.of(owner)
+        folder.failsWrites = true
+        settings.renewEpoch(owner)
+        val renewed = database.stored(owner.series.storedType).getValue(owner.series.rawId).epoch
+        folder.failsWrites = false
+
+        val restarted = SeriesTranslationSettings(database, folder)
+
+        restarted.of(owner)?.epoch shouldBe renewed
+        folder.kept[owner] shouldBe SeriesEpochs(renewed)
+        database.behind shouldBe emptySet()
+    }
+
+    @Test
+    fun `a folder holding another epoch wins over the database while nothing marks it behind`() = runTest {
+        database.setEpochs(owner.series.storedType, owner.series.rawId, "mine", mapOf("/a" to "mine", "/b" to "mine"))
+        folder.kept[owner] = SeriesEpochs("theirs", mapOf("/a" to "theirs", "/c" to "theirs"))
+
+        val read = settings.of(owner)
+
+        (read?.epoch to read?.chapterEpochs) shouldBe
+            ("theirs" to mapOf("/a" to "theirs", "/b" to "mine", "/c" to "theirs"))
+        folder.kept[owner] shouldBe SeriesEpochs(read?.epoch, read?.chapterEpochs.orEmpty())
+    }
+
+    @Test
     fun `a restore tells open readers the series' settings changed`() = runTest {
         val told = mutableListOf<EntryId>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { settings.restored.collect { told += it } }
