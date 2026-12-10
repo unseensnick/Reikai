@@ -36,8 +36,6 @@ class NovelQueueSubject(
 
     override val roles = EngineRole.TEXT_WITH_BACKUP
 
-    override val offered = true
-
     override suspend fun plan(entry: QueueEntry): QueuePlan {
         val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {

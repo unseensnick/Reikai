@@ -104,6 +104,8 @@ class TranslationQueue(
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
     private val engines: EngineSelection,
+    /** Whether an engine of the roles charges now, which holds a chapter no tap queued. */
+    private val charges: (Set<EngineRole>) -> Boolean,
     /** Translation's switch; off holds every queued chapter, of every type. */
     private val isOn: () -> Boolean,
     /** Counts every change to a setting that decides a series' answers; a running chapter compares it per chunk. */
@@ -314,7 +316,7 @@ class TranslationQueue(
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
-                    if (!retried && outcome.code in RETRIED && engines.billing(roles) == null) {
+                    if (!retried && outcome.code in RETRIED && !charges(roles)) {
                         retried = true
                         continue
                     }
@@ -336,7 +338,7 @@ class TranslationQueue(
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
         val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
         val asked = entries.value[entry.key]?.asked == true
-        if (plan is QueuePlan.Run && !asked && engines.billing(plan.roles) != null) {
+        if (plan is QueuePlan.Run && !asked && charges(plan.roles)) {
             return QueuePlan.Held(HoldReason.CHARGES)
         }
         return plan

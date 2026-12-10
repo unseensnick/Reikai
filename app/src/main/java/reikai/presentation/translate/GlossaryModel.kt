@@ -41,8 +41,9 @@ import reikai.domain.translate.mergeNames
 import reikai.domain.translate.mergeProposals
 import reikai.translate.ChapterTranslationService
 import reikai.translate.SeriesTranslationSettings
-import reikai.translate.engine.EngineSelection
+import reikai.translate.TranslationPlanning
 import tachiyomi.core.common.preference.plusAssign
+import tachiyomi.core.common.util.lang.withIOContext
 
 /** One entry's glossary, grouped and searched. Writes go on [appScope], so leaving the page never cuts one off. */
 @AssistedInject
@@ -51,7 +52,7 @@ class GlossaryModel(
     private val glossary: GlossaryRepository,
     private val translation: ChapterTranslationService,
     private val preferences: TranslationPreferences,
-    private val engines: EngineSelection,
+    private val planning: TranslationPlanning,
     private val settings: SeriesTranslationSettings,
     private val characters: CharacterRepository,
     @AppCoroutineScope private val appScope: CoroutineScope,
@@ -139,7 +140,8 @@ class GlossaryModel(
     }
 
     private suspend fun reloadOwn() {
-        if (engines.selected()?.takesPrompt != true) return
+        // Off Main: the first read builds the engines
+        if (withIOContext { planning.global() }.engine?.engine?.takesPrompt != true) return
         val prompts = preferences.prompts().get()
         val held = settings.of(entry)
         val global = preferences.improveEnglish().get()

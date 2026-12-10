@@ -3,6 +3,13 @@ package reikai.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
@@ -49,7 +56,33 @@ class TranslationPlanning(
         /** Improve English's rewrite prompt where a series picks none, blank for off. */
         val improveEnglish: String = "",
         val manga: MangaGlobal = MangaGlobal(),
-    )
+    ) {
+        /**
+         * The first engine of [roles] that charges, null when none would. Every role a translation uses counts, the
+         * backup too, since a failure falls through to it with no tap.
+         */
+        fun billing(roles: Set<EngineRole>): SelectedEngine? = EngineRole.entries.filter { it in roles }
+            .firstNotNullOfOrNull { role -> engineFor(role)?.takeIf { it.charges } }
+
+        /**
+         * A manga chapter's engines. A reader translating as it reads leaves the text engine only a cleaned page's
+         * rewrite, when it [rewrites]; any other chapter's name still goes to the text engine and its backup.
+         */
+        fun mangaRoles(cleans: Boolean, rewrites: Boolean): Set<EngineRole> = when {
+            manga.reader !is PageReaderSetup.Engine -> EngineRole.TEXT_WITH_BACKUP
+            cleans && !rewrites -> setOf(EngineRole.IMAGE_READER)
+            else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
+        }
+
+        /** Whether a request may go to an engine off the phone, which the pacing settings then apply to. */
+        val paced: Boolean get() = EngineRole.entries.any { engineFor(it)?.engine?.isOffline == false }
+
+        private fun engineFor(role: EngineRole) = when (role) {
+            EngineRole.IMAGE_READER -> (manga.reader as? PageReaderSetup.Engine)?.selected
+            EngineRole.TEXT -> engine
+            EngineRole.BACKUP -> backup
+        }
+    }
 
     /** What only a manga plan reads: its type's switch, and how its pages are read and lettered. */
     data class MangaGlobal(
@@ -77,26 +110,50 @@ class TranslationPlanning(
     }
 
     // The key is read with the engine, since its model or address may change after
-    data class SelectedEngine(val engine: TranslationEngine, val key: String)
+    data class SelectedEngine(val engine: TranslationEngine, val key: String) {
+        // Read with the engine too, but left out of what a change compares: charging decides no answer, so a key
+        // typed restarts no chapter, and [chargeChanges] wakes the queue for it instead
+        val charges: Boolean = engine.chargesPerUse
+    }
 
-    fun global() = Global(
-        isOn = preferences.enabled().get(),
-        translateNovels = preferences.translateNovels().get(),
-        engine = engines.selected()?.let { SelectedEngine(it, it.cacheKey) },
-        backup = engines.backup()?.let { SelectedEngine(it, it.cacheKey) },
-        target = preferences.targetLanguage().get(),
-        prompts = preferences.prompts().get(),
-        promptId = preferences.promptId().get(),
-        chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
-        contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
-        sourceLanguage = preferences.sourceLanguage().get(),
-        improveEnglish = preferences.improveEnglish().get(),
-        manga = MangaGlobal(
-            translate = preferences.translateMangaPages().get(),
-            reader = pageReader(),
-            font = preferences.letteringFont().get(),
-        ),
-    )
+    /**
+     * The setup now. While translation is off it names no engine and builds none, so nothing reads one: the switch
+     * is read first.
+     */
+    fun global(): Global {
+        val isOn = preferences.enabled().get()
+        return Global(
+            isOn = isOn,
+            translateNovels = preferences.translateNovels().get(),
+            engine = if (isOn) engines.selected()?.let { SelectedEngine(it, it.cacheKey) } else null,
+            backup = if (isOn) engines.backup()?.let { SelectedEngine(it, it.cacheKey) } else null,
+            target = preferences.targetLanguage().get(),
+            prompts = preferences.prompts().get(),
+            promptId = preferences.promptId().get(),
+            chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
+            contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
+            sourceLanguage = preferences.sourceLanguage().get(),
+            improveEnglish = preferences.improveEnglish().get(),
+            manga = MangaGlobal(
+                translate = preferences.translateMangaPages().get(),
+                reader = if (isOn) pageReader() else PageReaderSetup.Phone,
+                font = preferences.letteringFont().get(),
+            ),
+        )
+    }
+
+    /**
+     * [global] as each translation setting is written, built off Main, since it may build the engines and checks
+     * whether Check readings' models are here.
+     */
+    val setup: Flow<Global> = preferences.changes().onStart { emit(Unit) }.map { global() }.flowOn(Dispatchers.IO)
+
+    /** Emits when an engine starts or stops charging, which a key typed into Custom HTTP or Other does. */
+    val chargeChanges: Flow<Unit> = setup
+        .map { setup -> EngineRole.entries.map { setup.billing(setOf(it)) != null } }
+        .distinctUntilChanged()
+        .drop(1)
+        .map {}
 
     private fun pageReader(): PageReaderSetup {
         val choice = preferences.pageReader().get()
@@ -111,7 +168,7 @@ class TranslationPlanning(
         val leads = when (preferences.pageBubbles().get()) {
             TranslationPreferences.BUBBLES_MODEL -> false
             TranslationPreferences.BUBBLES_PHONE -> true
-            else -> (engine as ReadsImages).runsLocally
+            else -> (engine as ReadsImages).ledByDefault
         }
         val checks = when {
             !preferences.pageCheckReadings().get() -> PageReaderSetup.Checks.OFF

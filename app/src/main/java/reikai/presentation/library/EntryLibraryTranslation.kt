@@ -21,7 +21,7 @@ class EntryLibraryTranslation(
     private fun ownIds(entries: Set<EntryId>) = entries.filter { it.storedType == type }.map { it.rawId }
 
     override val billing get() = actions.billing(type)
-    override val isOn get() = actions.offers(type)
+    override val isOn get() = actions.isOn
     override val translates get() = actions.hasEngine
 
     override suspend fun counts(entries: Set<EntryId>) =

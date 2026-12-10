@@ -21,8 +21,10 @@ import reikai.domain.library.StoredType
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.BrowseTitlesModel
 import reikai.translate.engine.EngineSelection
@@ -70,20 +72,27 @@ class TitleTranslatorTest {
     private var engine = Engine()
     private var engineSetUp = true
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        enabled().set(true)
         translateTitles().set(true)
         targetLanguage().set("en")
     }
     private val cache = Cache()
     private val settings = FakeEntryTranslationSettings()
     private val modelsReady = MutableSharedFlow<Unit>()
-    private val translator get() = TitleTranslator(
-        preferences,
-        object : EngineSelection {
+    private val translator: TitleTranslator get() {
+        val engines = object : EngineSelection {
             override fun selected() = engine.takeIf { engineSetUp }
-        },
+        }
+        return translatorOver(engines, mockk())
+    }
+
+    private fun translatorOver(engines: EngineSelection, novelSources: NovelSourceManager) = TitleTranslator(
+        preferences,
+        engines,
+        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)),
         TranslationStorage(cache, mockk()),
         mockk(),
-        mockk(),
+        novelSources,
         SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
         EchoedAnswers { null },
     )
@@ -302,16 +311,11 @@ class TitleTranslatorTest {
     }
 
     // A translator whose sources write in [language] but those [languages] names, without a source manager to ask
-    private fun translatorFor(language: String, languages: Map<String, String> = emptyMap()) = TitleTranslator(
-        preferences,
+    private fun translatorFor(language: String, languages: Map<String, String> = emptyMap()) = translatorOver(
         object : EngineSelection {
             override fun selected() = engine
             override val modelsChanged = this@TitleTranslatorTest.modelsReady
         },
-        TranslationStorage(cache, mockk()),
-        mockk(),
         mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
-        SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
-        EchoedAnswers { null },
     )
 }

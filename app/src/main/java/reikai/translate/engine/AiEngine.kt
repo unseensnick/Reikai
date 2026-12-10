@@ -98,7 +98,11 @@ class AiEngine(
     }
 
     // Ollama, and Other, which is how LM Studio is reached
-    override val runsLocally get() = preset == AiPreset.OLLAMA || preset == AiPreset.CUSTOM
+    override val ledByDefault get() = preset == AiPreset.OLLAMA || preset == AiPreset.CUSTOM
+
+    // Other counts as the user's own server too, so a qwen model there gets the sampling fields a hosted API may
+    // refuse; kept apart from [ledByDefault] so changing one never moves the other
+    private val sendsLocalSampling get() = preset == AiPreset.OLLAMA || preset == AiPreset.CUSTOM
 
     override val listsModels = true
 
@@ -144,7 +148,7 @@ class AiEngine(
                     }
                 }
             }
-            samplingOf(endpoint.model, runsLocally, IMAGE_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
+            samplingOf(endpoint.model, sendsLocalSampling, IMAGE_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
         }
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -177,7 +181,7 @@ class AiEngine(
         val body = buildJsonObject {
             put("model", endpoint.model)
             put("messages", engineJson.encodeToJsonElement(messages))
-            samplingOf(endpoint.model, runsLocally, TEXT_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
+            samplingOf(endpoint.model, sendsLocalSampling, TEXT_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
         }
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))

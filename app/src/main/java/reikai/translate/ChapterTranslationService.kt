@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import org.jsoup.Jsoup
@@ -86,7 +85,7 @@ class ChapterTranslationService(
     )
 
     // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
-    private val snapshots = preferences.changes().onStart { emit(Unit) }.map { planning.global() }
+    private val snapshots = planning.setup
 
     // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> =
@@ -210,7 +209,7 @@ class ChapterTranslationService(
      */
     suspend fun improveEnglish(series: EntryId, chapterUrl: String, group: String?): ImproveEnglish.Menu? {
         // Off Main: the first read builds the engines
-        if (withIOContext { engines.selected() }?.takesPrompt != true) return null
+        if (withIOContext { planning.global() }.engine?.engine?.takesPrompt != true) return null
         return ImproveEnglish.menu(seriesSettings.of(series), chapterUrl, group)
     }
 
@@ -381,12 +380,14 @@ class ChapterTranslationService(
 
     fun targetLanguage(): String = planning.target()
 
-    override val readAheadIsFree get() = engines.selected()?.isOffline == true
+    override val readAheadIsFree get() = planning.global().engine?.engine?.isOffline == true
 
-    override val paid get() = engines.billing(EngineRole.TEXT_WITH_BACKUP) != null
+    // Off names no engine, so it counts as charging: a reader's may-translate taken while off is never permission to
+    // pay once the switch comes on
+    override val paid get() = !isOn || billingEngine != null
 
     /** The engine that would charge for a chapter, null when none does. */
-    val billingEngine: String? get() = engines.billing(EngineRole.TEXT_WITH_BACKUP)?.name
+    val billingEngine: String? get() = planning.global().billing(EngineRole.TEXT_WITH_BACKUP)?.engine?.name
 
     override val bilingual get() = preferences.bilingual().get()
 

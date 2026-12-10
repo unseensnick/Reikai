@@ -59,9 +59,6 @@ class MangaQueueSubject(
     // Every role, since which of them a chapter uses is known only once its series is planned
     override val roles = EngineRole.entries.toSet()
 
-    // Translate manga pages fetches the page models a chapter needs
-    override val offered get() = preferences.translateMangaPages().get()
-
     override suspend fun plan(entry: QueueEntry): QueuePlan {
         val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
         val manga = mangas.getMangaById(chapter.mangaId)

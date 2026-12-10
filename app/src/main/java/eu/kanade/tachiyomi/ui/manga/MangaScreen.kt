@@ -150,7 +150,7 @@ fun MangaScreen(
 
     // RK --> the shared details body, over the adapter built above
     val hasEngine = translatesDetails()
-    val translatesPages = translationIsOn(mangaPages = true)
+    val translationOn = translationIsOn()
     // RK: tint the details screen from the cover color
     TachiyomiTheme(seedColor = successState.seedColor.takeIf { viewModel.themeCoverBased }) {
         EntryDetailsContent(
@@ -210,7 +210,7 @@ fun MangaScreen(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
-                ).takeIf { translatesPages },
+                ).takeIf { translationOn },
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
                 onOpenSourceSettings = successState.shownSource

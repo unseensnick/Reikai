@@ -69,7 +69,7 @@ class MangaSubjectTest {
         run(reader),
         emptyFlow(),
         1,
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
+        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
         TranslationStorage(mockk(), files).session(),
         shown = { _, _ -> },
         failed = {},

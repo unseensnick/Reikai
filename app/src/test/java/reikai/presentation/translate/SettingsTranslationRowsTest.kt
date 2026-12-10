@@ -30,7 +30,9 @@ import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationPlanning
+import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
@@ -82,9 +84,11 @@ class SettingsTranslationChargeNotesTest {
 
 private const val TEXT_ID = 50L
 
-/** An engine that translates nothing, for the settings to read where it runs and whether it charges. */
+/** An engine that translates nothing, for the settings to read where it runs and whether it charges; any reads pages. */
 private fun engine(offline: Boolean, charges: Boolean = false, id: Long = TEXT_ID): TranslationEngine =
-    object : TranslationEngine {
+    object : TranslationEngine, ReadsImages {
+        override val boxes = BoxStyle.PIXELS
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = ""
         override val id = id
         override val name = "Engine $id"
         override val requiresApiKey = charges
@@ -106,16 +110,16 @@ private fun translationRows(
     val preferences = TranslationPreferences(store).apply {
         enabled().set(true)
         engineId().set(TEXT_ID)
+        if (EngineRole.IMAGE_READER in others) pageReader().set(TranslationPreferences.PAGE_READER_AI)
     }
     val text = engine(offline = true)
     val roles = others + (EngineRole.TEXT to text)
     val engines = mockk<TranslationEngines>(relaxed = true) {
         coEvery { offered() } returns listOf(text)
         every { pageReaders } returns emptyMap()
+        every { selected() } returns text
+        every { backup() } returns roles[EngineRole.BACKUP]
         every { engine(any()) } answers { roles[firstArg()] }
-        every { billing(any()) } answers {
-            firstArg<Set<EngineRole>>().firstNotNullOfOrNull { roles[it]?.takeIf { engine -> engine.chargesPerUse } }
-        }
     }
     val graph = mockk<AppGraph>(relaxed = true) {
         every { translationPreferences } returns preferences

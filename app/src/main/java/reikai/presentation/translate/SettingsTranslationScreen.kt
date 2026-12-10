@@ -35,7 +35,6 @@ import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
@@ -142,18 +141,16 @@ data object SettingsTranslationScreen : SearchableSettings {
         val novels = showsContent(ContentType.NOVELS)
         val manga = showsContent(ContentType.MANGA)
         val mangaPagesOn by prefs.translateMangaPages().collectAsState()
-        // Read off the main thread as any translation setting changes, since the page reader's engine may be built
-        val facts by produceState(EngineFacts(), prefs) {
-            prefs.changes().onStart { emit(Unit) }.collect {
-                value = withIOContext {
-                    EngineFacts(
-                        titlesCharge = engines.billing(setOf(EngineRole.TEXT)) != null,
-                        chaptersCharge = engines.billing(EngineRole.TEXT_WITH_BACKUP) != null,
-                        pagesCharge = engines.billing(EngineRole.entries.toSet()) != null,
-                        paced = EngineRole.entries.any { engines.engine(it)?.isOffline == false },
-                        pageReader = planning.global().manga.reader,
-                    )
-                }
+        // The setup as any translation setting changes, read off the main thread by the flow itself
+        val facts by produceState(EngineFacts(), planning) {
+            planning.setup.collect { setup ->
+                value = EngineFacts(
+                    titlesCharge = setup.billing(setOf(EngineRole.TEXT)) != null,
+                    chaptersCharge = setup.billing(EngineRole.TEXT_WITH_BACKUP) != null,
+                    pagesCharge = setup.billing(EngineRole.entries.toSet()) != null,
+                    paced = setup.paced,
+                    pageReader = setup.manga.reader,
+                )
             }
         }
         // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter. Titles are

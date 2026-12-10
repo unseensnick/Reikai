@@ -45,6 +45,7 @@ import reikai.translate.ChapterTranslationService
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
 import reikai.translate.TranslationJob
+import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.TranslationEngines
@@ -93,6 +94,7 @@ object ReikaiBindings {
         preferences: TranslationPreferences,
         translation: ChapterTranslationService,
         engines: TranslationEngines,
+        planning: TranslationPlanning,
         pageModels: PageModels,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
@@ -105,6 +107,7 @@ object ReikaiBindings {
             paused,
             scope,
             engines,
+            charges = { roles -> planning.global().billing(roles) != null },
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
@@ -112,7 +115,7 @@ object ReikaiBindings {
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed
         scope.launch {
-            merge(translation.changes, pageModels.state.drop(1).map {}, engines.chargeChanges).collect { queue.wake() }
+            merge(translation.changes, pageModels.state.drop(1).map {}, planning.chargeChanges).collect { queue.wake() }
         }
         return queue
     }

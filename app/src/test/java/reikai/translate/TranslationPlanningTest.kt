@@ -3,21 +3,32 @@ package reikai.translate
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationPlanning.PageReaderSetup
+import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationEngines
+import reikai.util.mockIoDispatcher
 
 /** What reads manga pages, the one answer every place that asks reads. */
 class TranslationPlanningTest {
 
-    private val preferences = TranslationPreferences(EmittingPreferenceStore())
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
 
     private fun planning(reader: TranslationEngine?, text: TranslationEngine?, checksReady: Boolean = true) =
         TranslationPlanning(
@@ -34,7 +45,7 @@ class TranslationPlanningTest {
 
     private fun imageReader(local: Boolean) =
         mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
-            every { (this@mockk as ReadsImages).runsLocally } returns local
+            every { (this@mockk as ReadsImages).ledByDefault } returns local
         }
 
     // An engine reader is led by the phone's detector when the user says so, or, on Automatic, when it runs on
@@ -75,6 +86,51 @@ class TranslationPlanningTest {
                 PageReaderSetup.Reason.READS_NO_IMAGES -> "reads no images"
             }
         } shouldBe expected
+    }
+
+    @Test
+    fun `while translation is off the setup names no engine and builds none`() {
+        preferences.enabled().set(false)
+        preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+        var built = 0
+        val engines = object : EngineSelection {
+            override fun selected(): TranslationEngine? = imageReader(local = false).also { built++ }
+
+            override fun backup(): TranslationEngine? = imageReader(local = false).also { built++ }
+
+            override fun engine(role: EngineRole) = imageReader(local = false).also { built++ }
+        }
+
+        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)).global()
+
+        built shouldBe 0
+    }
+
+    @Test
+    fun `a key typed into the picked engine is a change in what charges, though no plan setting changed`() = runTest {
+        // The setup is built on IO, here the test's own scheduler
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            preferences.engineId().set(CustomHttpEngine.ID)
+            preferences.customHttpUrl().set("http://pc/translate")
+            val engines = TranslationEngines(
+                { mockk(relaxed = true) },
+                preferences,
+                mockk { every { included } returns false },
+                mockk { every { included } returns false },
+                backgroundScope,
+            )
+            val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+            val changed = backgroundScope.async { planning.chargeChanges.first() }
+            runCurrent()
+
+            preferences.customHttpApiKey().set("key")
+            runCurrent()
+
+            changed.isCompleted shouldBe true
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
     }
 
     @ParameterizedTest(name = "switched on {0}, models here {1}: {2}")

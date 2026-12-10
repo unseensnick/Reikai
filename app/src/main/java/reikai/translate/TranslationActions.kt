@@ -32,20 +32,18 @@ class TranslationActions(
     /** Whether an engine is set up, without which only deleting a translation is offered. */
     val hasEngine: Boolean get() = engines.inUse() != null
 
-    /** Whether [type]'s chapters are offered for translating. */
-    fun offers(type: StoredType): Boolean = isOn && subject(type).offered
-
     /**
      * What would charge for translating [type]'s chapters, and whether Check page readings may read some bubbles
      * again on a page reader that charges, a request each; null when nothing charges.
      */
     fun billing(type: StoredType): Billing? {
         val roles = subject(type).roles
-        val engine = engines.billing(roles) ?: return null
-        val reader = if (EngineRole.IMAGE_READER in roles) planning.global().manga.reader else null
+        val setup = planning.global()
+        val engine = setup.billing(roles) ?: return null
+        val reader = setup.manga.reader.takeIf { EngineRole.IMAGE_READER in roles }
         val rereads = reader is PageReaderSetup.Engine && reader.checks != PageReaderSetup.Checks.OFF &&
-            reader.selected.engine.chargesPerUse
-        return Billing(engine.name, rereads)
+            reader.selected.charges
+        return Billing(engine.engine.name, rereads)
     }
 
     /** [seriesIds]' chapters of [type] a Translate offers, split by whether they are on the device. */

@@ -76,7 +76,7 @@ class BrowseTitlesModel(
                 asking = false
                 delay(BATCH_WINDOW_MS)
                 // Once a batch, off Main: the first read builds the engines
-                if (!withIOContext { translator.enabled }) return@launch
+                val engine = withIOContext { translator.freeEngine() } ?: return@launch
                 // The latest first, so rows on screen are asked before older ones a failing engine left behind
                 val rows = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
                     .entries.toList().takeLast(MAX_BATCH)
@@ -86,7 +86,7 @@ class BrowseTitlesModel(
                 val asked = settingsChanges
                 val byLanguage = withIOContext { rows.entries.groupBy { translator.languageOf(it.value.source) } }
                 for ((from, group) in byLanguage) {
-                    val answers = withIOContext { translator.translate(group.map { it.value.title }, from) }
+                    val answers = withIOContext { translator.translate(group.map { it.value.title }, from, engine) }
                     // Asked under the settings before, so its answers would stay in that language or engine's
                     if (asked != settingsChanges) break
                     // Only to a row still showing the title asked about; one renamed meanwhile is asked again

@@ -754,8 +754,8 @@ class LibraryEngine(
     fun canExportSelection(): Boolean = singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS
 
     /**
-     * Whether Translate takes the selection: an engine set up, and every selected series a type that offers it, as the
-     * details page asks, so manga waits on Translate manga pages.
+     * Whether Translate takes the selection: translation on, an engine set up, and a translation for every selected
+     * series' type, as the details page asks.
      */
     fun canTranslateSelection(contentType: ContentType): Boolean {
         val translations = providersFor(contentType).owning(selection.value).map { it.translation }

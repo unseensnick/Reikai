@@ -47,7 +47,6 @@ import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
-import reikai.translate.engine.TranslationEngines
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.FreePageReader
@@ -75,7 +74,6 @@ class MangaPageTranslator(
     private val titles: TitleTranslator,
     private val models: PageModels,
     private val fonts: NovelFontManager,
-    private val engines: TranslationEngines,
     private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
 ) {
@@ -205,13 +203,7 @@ class MangaPageTranslator(
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
         val checks = byEngine?.checks == PageReaderSetup.Checks.ON && !cleans
-        // A reader translating as it reads leaves the text engine only a cleaned page, unless rewritten; any other
-        // chapter's name is still translated by the text engine and its backup once its pages are
-        val roles = when {
-            reader == null -> EngineRole.TEXT_WITH_BACKUP
-            cleans && rewriteSpec == null -> setOf(EngineRole.IMAGE_READER)
-            else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
-        }
+        val roles = global.mangaRoles(cleans, rewrites = rewriteSpec != null)
         storage.planPages(translated, to, decision, stamp)
         return Plan.Run(
             translated,
@@ -226,7 +218,7 @@ class MangaPageTranslator(
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             roles,
-            engines.billing(roles) != null,
+            global.billing(roles) != null,
             mode,
             names,
             rewrite,

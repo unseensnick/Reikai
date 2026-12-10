@@ -7,12 +7,8 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onStart
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.mlkit.GeminiNano
@@ -46,16 +42,12 @@ interface EngineSelection {
         EngineRole.TEXT -> selected()
         EngineRole.BACKUP -> backup()
     }
-
-    /**
-     * The first engine of [roles] that would charge, null when none would. Every role a translation uses counts, the
-     * backup too, since a failure falls through to it with no tap.
-     */
-    fun billing(roles: Set<EngineRole>): TranslationEngine? = EngineRole.entries.filter { it in roles }
-        .firstNotNullOfOrNull { role -> engine(role)?.takeIf { it.chargesPerUse } }
 }
 
-/** What an engine does in a translation; declared in the order [EngineSelection.billing] names a charging one. */
+/**
+ * What an engine does in a translation; declared in the order [reikai.translate.TranslationPlanning.Global.billing]
+ * names a charging one.
+ */
 enum class EngineRole {
     /** Reads a manga page's image, and translates as it reads unless the phone's detector leads it. */
     IMAGE_READER,
@@ -143,16 +135,6 @@ class TranslationEngines(
         onDevice?.retryModels()
         gemini?.retryModels()
     }
-
-    /**
-     * Emits when an engine starts or stops charging, which a key typed into Custom HTTP or Other does with no setting
-     * a plan reads changing. Collect off Main: the first read builds the engines.
-     */
-    val chargeChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
-        .map { EngineRole.entries.map { engine(it)?.chargesPerUse } }
-        .distinctUntilChanged()
-        .drop(1)
-        .map {}
 
     override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
 

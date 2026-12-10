@@ -134,6 +134,7 @@ class TranslationActionsTest {
         named: String?,
         rereads: Boolean,
     ) {
+        preferences.enabled().set(true)
         preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
         preferences.pageCheckReadings().set(checks)
         engine = engine("Picked", picked)

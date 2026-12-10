@@ -19,6 +19,7 @@ import reikai.translate.ChapterTranslationService.Companion.engineLanguage
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
+import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import tachiyomi.core.common.util.lang.withIOContext
@@ -34,6 +35,7 @@ import tachiyomi.domain.source.service.SourceManager
 class TitleTranslator(
     private val preferences: TranslationPreferences,
     private val engines: EngineSelection,
+    private val planning: TranslationPlanning,
     private val storage: TranslationStorage,
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
@@ -44,10 +46,11 @@ class TitleTranslator(
     val hasEngine: Boolean get() = engines.inUse() != null
 
     /**
-     * Whether browse titles are translated: the setting on and an engine set up that charges nothing, since browsing
-     * is never a tap asking to spend.
+     * The engine browse titles are translated by: the picked one with the setting on, while it charges nothing, since
+     * browsing is never a tap asking to spend; null otherwise. Off Main: the first read builds the engines.
      */
-    val enabled: Boolean get() = preferences.translateTitles().get() && engines.inUse()?.chargesPerUse == false
+    fun freeEngine(): TranslationEngine? =
+        planning.global().engine?.takeIf { preferences.translateTitles().get() && !it.charges }?.engine
 
     /** Emits as the engine, the target language or Translate titles changes, when every title shown is stale. */
     val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
@@ -81,6 +84,11 @@ class TitleTranslator(
     /** [texts] of a source in [from], by text; a text left out was not translated. */
     suspend fun translate(texts: Collection<String>, from: String): Map<String, String> {
         val engine = engines.inUse() ?: return emptyMap()
+        return translate(texts, from, engine)
+    }
+
+    /** [texts] by [engine], the one a caller already checked, so a batch never asks again per language. */
+    suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Map<String, String> {
         val to = preferences.targetOrDevice()
         // An engine on the device needs a language, and cannot find one from a title
         if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return emptyMap()

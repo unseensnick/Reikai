@@ -59,7 +59,7 @@ class ChapterTranslationServiceTest {
     private class Engine(override val name: String = "Engine", override var cacheKey: String = "9") :
         TranslationEngine {
         override val id = 9L
-        override val requiresApiKey = false
+        override var requiresApiKey = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
         var fail = false
@@ -434,14 +434,27 @@ class ChapterTranslationServiceTest {
     @MethodSource("changes")
     fun `a change moves a novel's settings version only when it decides that novel's answers`(change: Change) =
         runTest {
-            val service = service()
-            runCurrent()
-            val before = service.settingsVersion(EntryId.Novel(1))
+            // The setup is built on IO, here the test's own scheduler
+            mockIoDispatcher(StandardTestDispatcher(testScheduler))
+            try {
+                val service = service()
+                runCurrent()
+                val before = service.settingsVersion(EntryId.Novel(1))
 
-            change.apply(Changes(service, preferences, glossary, select = { selected = it }) { engine.cacheKey = it })
-            runCurrent()
+                val changes = Changes(
+                    service,
+                    preferences,
+                    glossary,
+                    select = { selected = it },
+                    charge = { engine.requiresApiKey = true },
+                ) { engine.cacheKey = it }
+                change.apply(changes)
+                runCurrent()
 
-            service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
+                service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
+            } finally {
+                unmockkStatic(Dispatchers::class)
+            }
         }
 
     @Test
@@ -461,6 +474,20 @@ class ChapterTranslationServiceTest {
             woken shouldBe 1
             (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe before
         }
+
+    // A reader's may-translate taken while off must not become permission to pay once the switch comes on
+    @ParameterizedTest(name = "translation on {0}, engine charges {1}: paid {2}")
+    @CsvSource("true, false, false", "true, true, true", "false, false, true")
+    fun `a chapter counts as paid while the engine charges, and while translation is off`(
+        on: Boolean,
+        charges: Boolean,
+        paid: Boolean,
+    ) = runTest {
+        preferences.enabled().set(on)
+        engine.requiresApiKey = charges
+
+        service().paid shouldBe paid
+    }
 
     @ParameterizedTest(name = "engine reads a prompt {0}: menu {1}")
     @CsvSource("true, true", "false, false")
@@ -602,39 +629,50 @@ class ChapterTranslationServiceTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["switch", "reader", "bubbles", "font", "checks"])
     fun `a page setting moves a manga's settings version and leaves a novel's`(setting: String) = runTest {
-        // An engine reads the pages, so who finds the bubbles and Check readings decide them
-        if (setting != "reader") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
-        val service = service()
-        runCurrent()
-        val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
+        // The setup is built on IO, here the test's own scheduler
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            // An engine reads the pages, so who finds the bubbles and Check readings decide them
+            if (setting != "reader") preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+            val service = service()
+            runCurrent()
+            val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
 
-        when (setting) {
-            "switch" -> preferences.translateMangaPages().set(true)
-            "reader" -> preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
-            "bubbles" -> preferences.pageBubbles().set(TranslationPreferences.BUBBLES_PHONE)
-            "font" -> preferences.letteringFont().set("Serif.ttf")
-            else -> preferences.pageCheckReadings().set(true)
+            when (setting) {
+                "switch" -> preferences.translateMangaPages().set(true)
+                "reader" -> preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+                "bubbles" -> preferences.pageBubbles().set(TranslationPreferences.BUBBLES_PHONE)
+                "font" -> preferences.letteringFont().set("Serif.ttf")
+                else -> preferences.pageCheckReadings().set(true)
+            }
+            runCurrent()
+
+            (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe
+                (before.first to before.second + 1)
+        } finally {
+            unmockkStatic(Dispatchers::class)
         }
-        runCurrent()
-
-        (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe
-            (before.first to before.second + 1)
     }
 
     @Test
     fun `Check readings' models landing is no page setting, so a later unrelated write keeps a manga's version`() =
         runTest {
-            preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
-            preferences.pageCheckReadings().set(true)
-            val service = service()
-            runCurrent()
-            val before = service.settingsVersion(EntryId.Manga(1))
+            mockIoDispatcher(StandardTestDispatcher(testScheduler))
+            try {
+                preferences.pageReader().set(TranslationPreferences.PAGE_READER_AI)
+                preferences.pageCheckReadings().set(true)
+                val service = service()
+                runCurrent()
+                val before = service.settingsVersion(EntryId.Manga(1))
 
-            modelsHere = true
-            preferences.requestDelayMs().set(2_000)
-            runCurrent()
+                modelsHere = true
+                preferences.requestDelayMs().set(2_000)
+                runCurrent()
 
-            service.settingsVersion(EntryId.Manga(1)) shouldBe before
+                service.settingsVersion(EntryId.Manga(1)) shouldBe before
+            } finally {
+                unmockkStatic(Dispatchers::class)
+            }
         }
 
     class Changes(
@@ -642,6 +680,7 @@ class ChapterTranslationServiceTest {
         val preferences: TranslationPreferences,
         val glossary: FakeGlossaryRepository,
         val select: (TranslationEngine?) -> Unit,
+        val charge: () -> Unit,
         val setEngineKey: (String) -> Unit,
     )
 
@@ -686,6 +725,11 @@ class ChapterTranslationServiceTest {
                 preferences.deepLApiKey().set("")
             },
             Change("a setting that decides no answer", 0) { preferences.requestDelayMs().set(2_000) },
+            // Charging decides no answer, so a key that makes the engine charge restarts no running chapter
+            Change("a key that makes the engine charge", 0) {
+                charge()
+                preferences.deepLApiKey().set("key")
+            },
         )
     }
 

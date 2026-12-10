@@ -115,7 +115,6 @@ class TranslationQueueTest {
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
-            override val offered = true
             override suspend fun plan(entry: QueueEntry) = when {
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
@@ -175,6 +174,7 @@ class TranslationQueueTest {
             object : EngineSelection {
                 override fun selected() = engine
             },
+            charges = { roles -> EngineRole.TEXT in roles && engine?.chargesPerUse == true },
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },

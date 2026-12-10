@@ -15,9 +15,6 @@ interface QueueSubject {
     /** Every role a chapter of this type may use, for asking before a tap queues one that may charge. */
     val roles: Set<EngineRole>
 
-    /** Whether this type's chapters are offered for translating while translation is on. */
-    val offered: Boolean
-
     /** What the runner does with [entry] under the settings now; translation's switch is checked before. */
     suspend fun plan(entry: QueueEntry): QueuePlan
 
