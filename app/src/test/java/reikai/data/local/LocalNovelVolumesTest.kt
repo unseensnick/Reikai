@@ -81,6 +81,7 @@ class LocalNovelVolumesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var appScope: CoroutineScope
     private val takenOut = mutableListOf<Long>()
+    private val removed = mutableListOf<Long>()
     private lateinit var root: File
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var novels: NovelRepositoryImpl
@@ -155,7 +156,10 @@ class LocalNovelVolumesTest {
             }
             coEvery { restore(any()) } returns true
             coEvery { finish(any()) } returns Unit
-            coEvery { await(any()) } returns emptyList()
+            coEvery { await(any()) } answers {
+                removed += firstArg<List<Long>>()
+                emptyList()
+            }
         }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
         combine = CombineLocalVolumes(
@@ -328,6 +332,33 @@ class LocalNovelVolumesTest {
 
         listOf(result is LocalMoveResult.Moved, File(root, "Kept/Kept 2.epub").exists(), books(KEPT), tombstones(KEPT))
             .shouldBe(listOf(true, false, listOf("Kept/Kept 1.epub"), emptyList<String>()))
+        removed shouldBe emptyList()
+    }
+
+    /** Its listing would fail on an empty folder and keep every row, so the delete drops them and the series leaves. */
+    @Test
+    fun `deleting every book drops its chapters and takes the series out of the library`() = runTest {
+        book("Kept/Kept 2.epub")
+        refresh(KEPT)
+
+        val result = onApp { combine.deleteVolumes(StoredType.NOVELS, KEPT, listOf("Kept 1.epub", "Kept 2.epub")) }
+
+        (result is LocalMoveResult.Moved) shouldBe true
+        books(KEPT) shouldBe emptyList()
+        removed shouldBe listOf(KEPT)
+    }
+
+    /** Every book the rows know of, but not one copied in since the last listing, which that listing finds. */
+    @Test
+    fun `deleting every listed book keeps a series whose folder holds one not yet listed`() = runTest {
+        book("Kept/Kept 2.epub")
+        refresh(KEPT)
+        book("Kept/Kept 3.epub")
+
+        val _ = onApp { combine.deleteVolumes(StoredType.NOVELS, KEPT, listOf("Kept 1.epub", "Kept 2.epub")) }
+
+        books(KEPT) shouldBe listOf("Kept/Kept 3.epub")
+        removed shouldBe emptyList()
     }
 
     /** What the kept state left behind would cost: the chapters of a book put back under its name come back read. */

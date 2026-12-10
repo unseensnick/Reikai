@@ -45,6 +45,13 @@ DELETE FROM chapter WHERE id = :id;
 deleteNovelChapter:
 DELETE FROM novel_chapters WHERE _id = :id;
 
+-- Every row of a local series whose last volume was deleted, which no listing can remove.
+deleteMangaChapters:
+DELETE FROM chapter WHERE manga_id = :ownerId;
+
+deleteNovelChapters:
+DELETE FROM novel_chapters WHERE novel_id = :ownerId;
+
 forgetMangaExtras {
     DELETE FROM manga_chapter_number_override WHERE manga_id = :ownerId AND url = :url;
     DELETE FROM manga_chapter_copy_mark WHERE manga_id = :ownerId AND url = :url;

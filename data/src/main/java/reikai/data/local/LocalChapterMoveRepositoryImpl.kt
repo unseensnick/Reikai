@@ -47,6 +47,13 @@ class LocalChapterMoveRepositoryImpl(
         }
     }
 
+    override suspend fun dropChapters(type: StoredType, entryId: Long) {
+        when (type) {
+            StoredType.NOVELS -> queries.deleteNovelChapters(entryId)
+            StoredType.MANGA -> queries.deleteMangaChapters(entryId)
+        }
+    }
+
     override suspend fun regroup(
         type: StoredType,
         series: Map<String, Long>,

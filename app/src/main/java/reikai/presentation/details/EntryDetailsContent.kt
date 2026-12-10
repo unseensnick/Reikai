@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -190,6 +191,12 @@ fun EntryDetailsContent(
     val shownIds = remember(shown.chapters.items) {
         shown.chapters.items.mapNotNull { (it as? EntryChapterListItem.Chapter)?.id }
     }
+    // Kept for the page, never stored. A folded volume's chapters stay in the list the selection verbs act on,
+    // as the header counts them and its tap selects them.
+    var collapsedVolumes by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val rows = remember(shown.chapters.items, collapsedVolumes) {
+        shown.chapters.items.foldedUnder(collapsedVolumes)
+    }
     // Read at tap time, so a row's lambdas stay the same instance while the rows change.
     val currentShownIds by rememberUpdatedState(shownIds)
     val shownChapterIds = remember { { currentShownIds } }
@@ -222,6 +229,11 @@ fun EntryDetailsContent(
         onFixMissing = { fixing = it },
         onForgetUnfinished = { forgetting = true }.takeIf { waitsForRepair },
         shownChapterIds = shownChapterIds,
+        rows = rows,
+        collapsedVolumes = collapsedVolumes,
+        onToggleVolume = { key ->
+            collapsedVolumes = if (key in collapsedVolumes) collapsedVolumes - key else collapsedVolumes + key
+        },
         // A picked volume hides the others' rows, so a selection among them would act out of sight.
         onPickVolume = {
             behavior.volumePicking.pick(state.entryId, it)
@@ -409,6 +421,9 @@ fun EntryDetailsContent(
     deletingVolumes?.let { keys ->
         DeleteVolumesDialog(
             volumes = volumesToDelete(structural, volumes, keys),
+            // As the series shows them, so Each its own offers its loose files one by one; a member folder gone
+            // from the local folder cannot be deleted, so the series cannot be emptied while one is missing.
+            seriesVolumes = (volumes ?: structural)?.chips?.map { it.key }?.takeIf { missing.isEmpty() },
             onDismissRequest = { deletingVolumes = null },
             onConfirm = { picked ->
                 deletingVolumes = null
@@ -433,6 +448,10 @@ private data class ChapterListExtras(
     val volumes: VolumeView?,
     // The chapter rows on screen after both, which the selection verbs act on.
     val shownChapterIds: () -> List<Long>,
+    // The list as drawn: those rows with every collapsed volume's folded under its header.
+    val rows: List<EntryChapterListItem>,
+    val collapsedVolumes: List<String>,
+    val onToggleVolume: (String) -> Unit,
     val onPickVolume: (String?) -> Unit,
     val onReorderVolumes: (() -> Unit)?,
     val onAddVolumes: (() -> Unit)?,
@@ -495,7 +514,7 @@ private fun EntryDetailsSmallContent(
     chrome: DetailsChrome,
 ) {
     val listState = rememberLazyListState()
-    val jumps = rememberEntryChapterJumps(listState, state)
+    val jumps = rememberEntryChapterJumps(listState, state, extras)
     val haptic = LocalHapticFeedback.current
     val onAddToLibrary = {
         behavior.toggleFavorite()
@@ -549,7 +568,7 @@ private fun EntryDetailsLargeContent(
     chrome: DetailsChrome,
 ) {
     val chapterListState = rememberLazyListState()
-    val jumps = rememberEntryChapterJumps(chapterListState, state)
+    val jumps = rememberEntryChapterJumps(chapterListState, state, extras)
     val haptic = LocalHapticFeedback.current
     val onAddToLibrary = {
         behavior.toggleFavorite()
@@ -612,7 +631,7 @@ private fun LazyListScope.chapterRegion(
         chapterSwipeStartAction,
         chapterSwipeEndAction,
         nav.perType.onOpenChapter,
-        extras.shownChapterIds,
+        extras,
     )
 }
 
@@ -889,14 +908,15 @@ private fun LazyListScope.entryChapterItems(
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
     onOpenChapter: (Long) -> Unit,
-    shownChapterIds: () -> List<Long>,
+    extras: ChapterListExtras,
 ) {
+    val shownChapterIds = extras.shownChapterIds
     // The row lambdas capture these and the typed chapter below, never the whole state, so a row whose
     // own values did not change skips recomposing when another row changes.
     val selectionMode = state.selectionMode
     val chaptersDownloadable = state.chaptersDownloadable
     items(
-        items = state.chapters.items,
+        items = extras.rows,
         key = { item ->
             when (item) {
                 is EntryChapterListItem.Missing -> "missing-${item.id}"
@@ -910,6 +930,8 @@ private fun LazyListScope.entryChapterItems(
             is EntryChapterListItem.Missing -> MissingChapterCountListItem(count = item.count)
             is EntryChapterListItem.Volume -> VolumeHeader(
                 volume = item,
+                collapsed = item.key in extras.collapsedVolumes,
+                onToggleCollapsed = { extras.onToggleVolume(item.key) },
                 onSelect = { behavior.toggleChapterBlock(item.chapterIds) },
                 onMarkRead = { read -> behavior.markChaptersRead(item.chapterIds, read) },
                 coverOf = { behavior.volumePicking.cover(state.entryId.storedType, item.series, item.key) },
@@ -977,11 +999,33 @@ private fun LazyListScope.entryChapterItems(
 
 /** The jumps over this screen's chapter rows, toasting when the Start/Resume chapter is not among them. */
 @Composable
-private fun rememberEntryChapterJumps(listState: LazyListState, state: EntryDetailsScreenState.Loaded): ChapterJumps {
+private fun rememberEntryChapterJumps(
+    listState: LazyListState,
+    state: EntryDetailsScreenState.Loaded,
+    extras: ChapterListExtras,
+): ChapterJumps {
     val context = LocalContext.current
-    return rememberChapterJumps(listState, state.chapters.items, state.resumeChapterId) {
-        context.toast(MR.strings.no_unread_chapter_in_list)
+    var jumpOnceUnfolded by remember { mutableStateOf(false) }
+    val jumps = rememberChapterJumps(listState, extras.rows, state.resumeChapterId) {
+        val folding = state.chapters.items.firstNotNullOfOrNull { item ->
+            (item as? EntryChapterListItem.Volume)?.key
+                ?.takeIf { it in extras.collapsedVolumes && state.resumeChapterId in item.chapterIds }
+        }
+        if (folding == null) {
+            context.toast(MR.strings.no_unread_chapter_in_list)
+        } else {
+            jumpOnceUnfolded = true
+            extras.onToggleVolume(folding)
+        }
     }
+    LaunchedEffect(extras.rows) {
+        if (!jumpOnceUnfolded) return@LaunchedEffect
+        jumpOnceUnfolded = false
+        // The jump counts the list's items from its last layout, which the unfolded rows reach a frame later.
+        withFrameNanos {}
+        jumps.toNextUnread()
+    }
+    return jumps
 }
 
 /** Compact row naming a paged novel's current page under the chapter header; opens the page selector sheet. */

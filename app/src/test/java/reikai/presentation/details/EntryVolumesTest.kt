@@ -26,6 +26,15 @@ class EntryVolumesTest {
         volumesToDelete(structural, null, listOf(looseKey, "Vol 1")).map { it.key } shouldBe listOf("Vol 1")
     }
 
+    @Test
+    fun `a collapsed volume keeps its header and folds its rows, up to the next volume`() {
+        val vol1 = EntryChapterListItem.Volume("Saga", "Vol 1", VolumeLabel.Number(1.0), listOf(1L, 2L), 0)
+        val vol2 = EntryChapterListItem.Volume("Saga", "Vol 2", VolumeLabel.Number(2.0), listOf(3L), 0)
+        val list = listOf(vol1, row(1, null), row(2, null), vol2, row(3, null))
+
+        list.foldedUnder(listOf("Vol 1")) shouldBe listOf(vol1, vol2, row(3, null))
+    }
+
     private fun row(id: Long, volume: ChapterVolume?, read: Boolean = false) = EntryChapterListItem.Chapter(
         id = id,
         name = volume?.let { "${it.prefix}Ch $id" } ?: "Chapter $id",

@@ -99,6 +99,7 @@ class LocalMovesUnderLockTest {
 
     // Counted here rather than by coVerify, which while Dispatchers is mocked also records its getters.
     private val takenOut = mutableListOf<List<Long>>()
+    private val removed = mutableListOf<List<Long>>()
     private lateinit var volumes: LocalVolumeRepositoryImpl
     private lateinit var journal: FlakyJournal
     private lateinit var appScope: CoroutineScope
@@ -197,7 +198,10 @@ class LocalMovesUnderLockTest {
             }
             coEvery { restore(any()) } returns true
             coEvery { finish(any()) } returns Unit
-            coEvery { await(any()) } returns emptyList()
+            coEvery { await(any()) } answers {
+                removed += firstArg<List<Long>>()
+                emptyList()
+            }
         }
         val mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Added }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
@@ -367,6 +371,33 @@ class LocalMovesUnderLockTest {
         val result = withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 2")) }
 
         (result is LocalMoveResult.Moved) to urls(KEPT) shouldBe (true to listOf("Kept/Vol 1/Ch 1"))
+        removed shouldBe emptyList()
+    }
+
+    /** Its listing would read as failed and keep every row, so the delete drops them and the series leaves. */
+    @Test
+    fun `deleting every volume drops its chapters and takes the series out of the library`() = runTest {
+        chapterFolder("Kept", "Vol 2", "Ch 2")
+        val _ = refreshed(KEPT)
+
+        val result = withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 1", "Vol 2")) }
+
+        (result is LocalMoveResult.Moved) shouldBe true
+        urls(KEPT) shouldBe emptyList()
+        removed shouldBe listOf(listOf(KEPT))
+    }
+
+    /** Every volume the rows know of, but not one copied in since the last listing, which that listing finds. */
+    @Test
+    fun `deleting every listed volume keeps a series whose folder holds one not yet listed`() = runTest {
+        chapterFolder("Kept", "Vol 2", "Ch 2")
+        val _ = refreshed(KEPT)
+        chapterFolder("Kept", "Vol 3", "Ch 3")
+
+        withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 1", "Vol 2")) }
+
+        urls(KEPT) shouldBe listOf("Kept/Vol 3/Ch 3")
+        removed shouldBe emptyList()
     }
 
     /** Only a novel book named like its series sits in the local folder itself; a manga volume never does. */

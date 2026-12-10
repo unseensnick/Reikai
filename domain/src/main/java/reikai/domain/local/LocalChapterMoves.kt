@@ -65,6 +65,12 @@ interface LocalChapterMoveRepository {
     )
 
     /**
+     * Deletes every chapter row of local series [entryId], whose last volume the user deleted: a listing of no
+     * files is refused as a failed one, so no sync would remove them.
+     */
+    suspend fun dropChapters(type: StoredType, entryId: Long)
+
+    /**
      * Writes [rename] in one transaction: the series' address, every chapter address it holds (a row's or a
      * kept state's, read inside the transaction and taken through [movedUrl]) with what is keyed by it, and its
      * volumes' saved order, labels and picked chip, which are keyed by folder and file names. Saved rows already

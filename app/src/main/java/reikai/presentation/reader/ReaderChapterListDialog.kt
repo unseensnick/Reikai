@@ -38,6 +38,7 @@ import reikai.presentation.components.readProgressLabel
 import reikai.presentation.details.EntryChapterListItem
 import reikai.presentation.details.VolumeHeader
 import reikai.presentation.details.duplicateIndexByKey
+import reikai.presentation.details.foldedUnder
 import reikai.presentation.details.volumeHeaders
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
@@ -76,7 +77,10 @@ fun ReaderChapterListDialog(
             return@AdaptiveSheet
         }
         // A local series split into volumes reads under a header per volume, as its details list does.
-        val listed = remember(rows) { rows.underVolumeHeaders() }
+        // Folded for as long as the sheet is open, never stored.
+        var collapsed by remember { mutableStateOf(emptyList<String>()) }
+        val headed = remember(rows) { rows.underVolumeHeaders() }
+        val listed = remember(headed, collapsed) { headed.foldedUnder(collapsed) }
         val orderedIds = remember(rows) { rows.map { it.id } }
         val rowsById = remember(rows) { rows.associateBy { it.id } }
         val listState = rememberLazyListState(
@@ -147,6 +151,10 @@ fun ReaderChapterListDialog(
                             volume = item.copy(
                                 readCount = item.chapterIds.count { readOverrides[it] ?: rowsById.getValue(it).read },
                             ),
+                            collapsed = item.key in collapsed,
+                            onToggleCollapsed = {
+                                collapsed = if (item.key in collapsed) collapsed - item.key else collapsed + item.key
+                            },
                             onSelect = { selection = EntrySelection.toggleBlock(selection, item.chapterIds) },
                             onMarkRead = { read -> markRead(item.chapterIds, read) },
                         )
@@ -157,7 +165,7 @@ fun ReaderChapterListDialog(
                     val read = readOverrides[row.id] ?: row.read
                     val bookmark = bookmarkOverrides[row.id] ?: row.bookmark
                     MangaChapterListItem(
-                        title = row.volume?.takeIf { listed.size > rows.size }?.titleOf(row.title) ?: row.title,
+                        title = row.volume?.takeIf { headed.size > rows.size }?.titleOf(row.title) ?: row.title,
                         date = chapterRowDate(row.dateUpload, undatedChapterDate),
                         readProgress = readProgressLabel(progressWhileUnread(row.progress, read)),
                         scanlator = row.subtitle,

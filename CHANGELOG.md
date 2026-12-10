@@ -29,7 +29,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Books and comics can be imported from Library -> ⋮ -> Import files, or by opening or sharing a file with Reikai.** Reikai copies them into its local folders, asking before it adds to a series you have or replaces a file.
 - **A novel can be saved as an EPUB file from its ⋮ menu, or several at once from a library selection.** Downloaded chapters go in with the cover, pictures and details, so an imported copy keeps them.
 - **Local manga can keep each volume in a folder of its own, with that volume's chapters inside.** A picture named cover or folder is the volume's cover, and other loose pictures read as an Extras chapter.
-- **A local series split into volumes lists its chapters under a header per volume, with chips to show one volume at a time.** A header shows the volume's cover and how much of it is read, selects it on a tap and marks it read with its button; the reader's chapter list is grouped the same way.
+- **A local series split into volumes lists its chapters under a header per volume, with chips to show one volume at a time.** A header shows the volume's cover and read count, selects it on a tap, folds it with its arrow and marks it read; the reader's chapter list matches.
 - **Picking a volume of a local series shows that volume's own cover, description and notes.** Each volume keeps its own notes, and backups carry them.
 - **A local series' volumes can be put in reading order and renamed from ⋮ -> Reorder volumes.** Chapters sorted by source are read in the new order; backups keep it.
 - **Local series can be combined into one series with volumes, with Combine as volumes on a library selection, and a volume split back out from ⋮ -> Split out volumes, without moving a file.** Read progress and each series' notes carry over, Add volumes can be searched, and each change offers Undo.
@@ -38,7 +38,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A local chapter whose file goes missing keeps its read progress until the file comes back, through renames, moves and backups.** Deleting a volume in the app drops it on purpose.
 - **A local series or volume whose folder was renamed outside the app can be linked to its new folder from the series' details page.** A combined series keeps refreshing and names the missing volume; nothing is picked for you.
 - **Local manga can show the files loose beside their volume folders as one volume, each as a volume of its own, or in no volume, from ⋮ -> Reorder volumes -> Loose files.** Backups keep the choice.
-- **A local series flags volumes that share a name, and ⋮ -> Delete volumes removes the copies you don't want.** Keep all names the later ones "Vol. 3 (2)" instead.
+- **A local series flags volumes that share a name, and ⋮ -> Delete volumes removes the volumes you don't want.** Keep all names the later ones "Vol. 3 (2)" instead; deleting every volume takes the series out of the library.
 - **Local series show their real language in the library, read from the book or comic itself.** It also counts for language search, grouping and Statistics, and `details.json` can set it.
 
 #### Fixed

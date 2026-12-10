@@ -383,6 +383,23 @@ fun <T> List<Pair<String, List<T>>>.volumeHeaders(
     EntryChapterListItem.Volume(volume.series, key, volume.label, rows.map(idOf), rows.count(isRead))
 }
 
+/**
+ * [this] with the rows under each volume header whose key is in [collapsed] left out, the header kept, for the
+ * details list and the reader's sheet. A volume's rows follow its header until the next one.
+ */
+fun <T> List<T>.foldedUnder(collapsed: Collection<String>): List<T> {
+    if (collapsed.isEmpty()) return this
+    var folding = false
+    return filter { item ->
+        if (item is EntryChapterListItem.Volume) {
+            folding = item.key in collapsed
+            true
+        } else {
+            !folding
+        }
+    }
+}
+
 /** Each volume's place among those showing its label, in this order, which tells a later one apart: its duplicate. */
 fun List<EntryChapterListItem.Volume>.duplicateIndexByKey(): Map<String, Int> =
     groupBy { it.label }.values.flatMap { same -> same.mapIndexed { i, it -> it.key to i } }.toMap()

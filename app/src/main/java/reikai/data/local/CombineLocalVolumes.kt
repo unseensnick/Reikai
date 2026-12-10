@@ -719,25 +719,27 @@ class CombineLocalVolumes(
     }
 
     /**
-     * Lists series [id]'s chapters again from its files. A failure leaves the list as it was, since the change it
-     * follows has landed: a novel left with no book throws, where manga's refresh catches its own.
+     * Lists series [id]'s chapters again from its files, answering whether it did. A failure leaves the list as it
+     * was, since the change it follows has landed: a novel left with no book throws, where manga's refresh catches
+     * its own. A folder with no chapter left fails the same way.
      */
-    private suspend fun relist(type: StoredType, id: Long) = try {
+    @IgnorableReturnValue
+    private suspend fun relist(type: StoredType, id: Long): Boolean = try {
         relistOrThrow(type, id)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         logcat(LogPriority.WARN, e) { "Listing local series $id again failed" }
+        false
     }
 
     // A local series merged with an online one is stitched again from the chapters this writes.
-    private suspend fun relistOrThrow(type: StoredType, id: Long) {
+    private suspend fun relistOrThrow(type: StoredType, id: Long): Boolean =
         reconcileMergedChapters.afterPass { relistUnreconciled(type, id) }
-    }
 
-    private suspend fun relistUnreconciled(type: StoredType, id: Long) {
-        if (type == StoredType.NOVELS) {
-            val novel = novelRepository.getById(id) ?: return
-            val source = novelSources.get(novel.source) ?: return
+    private suspend fun relistUnreconciled(type: StoredType, id: Long): Boolean = if (type == StoredType.NOVELS) {
+        val novel = novelRepository.getById(id)
+        val source = novel?.let { novelSources.get(it.source) }
+        if (novel != null && source != null) {
             val _ = refreshNovelFromSource(
                 novel,
                 source,
@@ -749,14 +751,15 @@ class CombineLocalVolumes(
                 novelDownloadManager = novelDownloadManager(),
                 manualFetch = true,
             )
-        } else {
-            val _ = updateMangaFromRemote(
-                mangaRepository.getMangaById(id),
-                fetchDetails = true,
-                fetchChapters = true,
-                manualFetch = true,
-            )
         }
+        novel != null && source != null
+    } else {
+        updateMangaFromRemote(
+            mangaRepository.getMangaById(id),
+            fetchDetails = true,
+            fetchChapters = true,
+            manualFetch = true,
+        ).isSuccess
     }
 
     /**
@@ -811,12 +814,16 @@ class CombineLocalVolumes(
     /**
      * Deletes series [id]'s volumes [keys], a manga volume folder with all it holds or a book, wherever the group
      * keeps it, for good, and lists the series again so their chapters leave it. Stops at the first that will not
-     * delete. A manga folder's loose chapters are no one thing to delete, and stop it too.
+     * delete. A manga folder's loose chapters are no one thing to delete, and stop it too. A series left with no
+     * chapter loses its rows here and leaves the library, since a listing of no files is refused as a failed one.
+     * Both must agree that nothing is left: the rows, since a failed listing looks empty too, and the listing,
+     * which finds a file copied in since the last one.
      */
     suspend fun deleteVolumes(type: StoredType, id: Long, keys: List<String>): LocalMoveResult = onAppResult {
         val series = series(type, listOf(id)).firstOrNull()
             ?: return@onAppResult LocalMoveResult.Failed(IllegalStateException("No folder"))
-        seriesLocks.withSeries(type, series.folder) {
+        var emptied = false
+        val result = seriesLocks.withSeries(type, series.folder) {
             val parent =
                 storageManager.localRoot(type)
                     ?: return@withSeries LocalMoveResult.Failed(IllegalStateException("No folder"))
@@ -836,16 +843,24 @@ class CombineLocalVolumes(
             } else {
                 units.values.map { (folder, volume) -> localChapterUrl(folder, VolumeOwner.LOOSE, volume) }
             }
+            val emptiedRows = failed == null &&
+                localChapterUrls(type, id, novelChapterRepository, chapterRepository).all {
+                    it in chapters || chapterVolumeUnit(type, it) in units.values
+                }
             val ownerRows = localVolumes.all(type).filter { (it.folder to it.volume) in units.values }
             // Their saved order and names would otherwise wait at those names for whatever is put there next.
             chapterMoves.forgetVolumes(type, id, series.folder, deleted, ownerRows, chapters)
             // The listing removes their rows and keeps their state, as for any file gone; the user chose to
             // delete these, so what is put at those names next starts unread.
-            relist(type, id)
+            emptied = !relist(type, id) && emptiedRows
+            if (emptied) chapterMoves.dropChapters(type, id)
             tombstones.forget(type, id, deleted.values.toList(), chapters)
             failed?.let { LocalMoveResult.Failed(IllegalStateException("Could not delete $it")) }
                 ?: LocalMoveResult.Moved
         }
+        // Outside the lock: the removal hands volumes back under each series' own.
+        if (emptied) removal(type).await(listOf(id))
+        result
     }
 
     /**

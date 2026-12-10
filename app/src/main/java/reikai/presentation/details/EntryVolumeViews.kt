@@ -44,6 +44,8 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.DragHandle
 import mihon.icons.materialsymbols.rounded.Edit
+import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
+import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import reikai.data.local.CombinableSeries
 import reikai.data.local.LocalFileNames
@@ -93,11 +95,13 @@ internal fun LazyListScope.volumeChipsItem(
     }
 }
 
-/** A volume's header: its label and read count; a tap selects its chapters, the button marks them read or
- *  unread. */
+/** A volume's header: its label and read count; a tap selects its chapters, the buttons fold its rows away and
+ *  mark them read or unread. */
 @Composable
 internal fun VolumeHeader(
     volume: EntryChapterListItem.Volume,
+    collapsed: Boolean,
+    onToggleCollapsed: () -> Unit,
     onSelect: () -> Unit,
     onMarkRead: (Boolean) -> Unit,
     coverOf: (suspend () -> Any?)? = null,
@@ -127,6 +131,18 @@ internal fun VolumeHeader(
                 stringResource(MR.strings.volume_read_count, volume.readCount, volume.chapterIds.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onToggleCollapsed) {
+            Icon(
+                imageVector = if (collapsed) {
+                    MaterialSymbols.Rounded.KeyboardArrowDown
+                } else {
+                    MaterialSymbols.Rounded.KeyboardArrowUp
+                },
+                contentDescription = stringResource(
+                    if (collapsed) MR.strings.action_expand_category else MR.strings.action_collapse_category,
+                ),
             )
         }
         IconButton(onClick = { onMarkRead(!allRead) }) {
@@ -175,6 +191,9 @@ private fun DuplicateVolumesNotice(
 @Composable
 internal fun DeleteVolumesDialog(
     volumes: List<EntryChapterListItem.Volume>,
+    // Every volume the series shows, a loose one that cannot be offered included: ticking them all empties it.
+    // Null where no pick can empty it.
+    seriesVolumes: List<String>?,
     onDismissRequest: () -> Unit,
     onConfirm: (keys: List<String>) -> Unit,
 ) {
@@ -184,7 +203,15 @@ internal fun DeleteVolumesDialog(
         AlertDialog(
             onDismissRequest = { confirming = false },
             title = { Text(stringResource(MR.strings.action_delete_volumes)) },
-            text = { Text(pluralStringResource(MR.plurals.delete_volumes_confirm, picked.size, picked.size)) },
+            text = {
+                Text(
+                    if (seriesVolumes != null && picked.containsAll(seriesVolumes)) {
+                        stringResource(MR.strings.delete_volumes_all)
+                    } else {
+                        pluralStringResource(MR.plurals.delete_volumes_confirm, picked.size, picked.size)
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { onConfirm(volumes.map { it.key }.filter { it in picked }) }) {
                     Text(stringResource(MR.strings.action_delete))
