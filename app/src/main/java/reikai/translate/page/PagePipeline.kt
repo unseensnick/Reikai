@@ -91,7 +91,7 @@ internal class PagePipeline(
         val lines = Lettering(painter).lay(marks.letters, marks.labels, raster.gray(), raster.width, raster.height)
         val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
             .copy(Bitmap.Config.ARGB_8888, true)
-        painter.draw(bitmap, lines.lines)
+        painter.draw(bitmap, lines)
         return bitmap
     }
 

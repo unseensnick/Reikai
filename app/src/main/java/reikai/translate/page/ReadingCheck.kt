@@ -9,6 +9,7 @@ import reikai.translate.engine.AiEngine
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.Onnx
+import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -26,22 +27,16 @@ import kotlin.math.min
 internal class ReadingCheck(
     private val recogniser: TextRecogniser,
     private val mangaOcr: MangaOcr,
-    private val sessions: List<OrtSession>,
+    sessions: List<OrtSession>,
 ) : AutoCloseable {
 
-    // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a read still running
-    private val lock = Any()
-    private var closed = false
+    private val held = OpenSessions(sessions)
 
-    override fun close() = synchronized(lock) {
-        closed = true
-        sessions.forEach(OrtSession::close)
-    }
+    override fun close() = held.close()
 
     /** Whether both recognisers doubt [reading] of the lettering in [box] of [page], read along the detector's [lines]. */
     fun doubts(page: Raster, gray: IntArray, lines: List<Box>, box: Box, reading: String): Boolean =
-        synchronized(lock) {
-            check(!closed) { "The page models were closed" }
+        held.inside {
             val mine = linesIn(lines, box)
             val recognised = recogniser.read(page, mine)
             val read = if (mine.isEmpty()) {
@@ -67,7 +62,7 @@ internal class ReadingCheck(
 
         fun retranslate(target: String) = "Transcribe the Japanese text in the middle of this manga crop exactly, " +
             "character by character, small kana and long vowel marks included, then translate it into $target. " +
-            "Reply with only a JSON object, with no other text: {\"original\": \"...\", \"translation\": \"...\"}."
+            "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: {\"original\": \"...\", \"translation\": \"...\"}."
 
         /** The check when [checks], or null when it is off or its files will not open, which never stops a page. */
         fun openIf(checks: Boolean, fileOf: (PageModel) -> File): ReadingCheck? = if (checks) {

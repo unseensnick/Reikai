@@ -23,17 +23,12 @@ import kotlin.coroutines.CoroutineContext
 internal class FreePageReader(
     private val detector: TextDetector,
     private val ocr: MangaOcr,
-    private val sessions: List<OrtSession>,
+    sessions: List<OrtSession>,
 ) : PageReading {
 
-    // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a read still running
-    private val lock = Any()
-    private var closed = false
+    private val held = OpenSessions(sessions)
 
-    override fun close() = synchronized(lock) {
-        closed = true
-        sessions.forEach(OrtSession::close)
-    }
+    override fun close() = held.close()
 
     /**
      * The page's regions and the detector's [Detection.core], which the erase reads to find lettering; read one page
@@ -44,8 +39,7 @@ internal class FreePageReader(
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        return synchronized(lock) {
-            check(!closed) { "The page models were closed" }
+        return held.inside {
             val found = detector.detect(page)
             val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block ->
                 region(block, gray, w, h, context)

@@ -7,6 +7,25 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
+/**
+ * A reader's open sessions, which its work runs [inside]: ONNX Runtime frees a closed session's memory at once, so a
+ * close waits for work still running, and work after the close fails rather than read freed memory.
+ */
+internal class OpenSessions(private val sessions: List<AutoCloseable>) : AutoCloseable {
+    private val lock = Any()
+    private var closed = false
+
+    fun <T> inside(block: () -> T): T = synchronized(lock) {
+        check(!closed) { "The page models were closed" }
+        block()
+    }
+
+    override fun close() = synchronized(lock) {
+        closed = true
+        sessions.forEach(AutoCloseable::close)
+    }
+}
+
 /** ONNX Runtime's one environment, its telemetry switched off before any model opens. */
 internal object Onnx {
 

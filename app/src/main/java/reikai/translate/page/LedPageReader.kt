@@ -3,6 +3,7 @@ package reikai.translate.page
 import ai.onnxruntime.OrtSession
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Onnx
+import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -19,22 +20,17 @@ import kotlin.math.min
  * the text engine. A small local model reads a page this way far better than it finds the bubbles itself.
  */
 internal class LedPageReader(
-    private val session: OrtSession,
+    session: OrtSession,
     private val engine: ReadsImages,
     /** Check readings, or null while it is off. */
     private val readingCheck: ReadingCheck? = null,
 ) : PageReading {
     private val detector = TextDetector(session)
 
-    // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a detection still running
-    private val lock = Any()
-    private var closed = false
+    private val held = OpenSessions(listOf(session))
 
     override fun close() {
-        synchronized(lock) {
-            closed = true
-            session.close()
-        }
+        held.close()
         readingCheck?.close()
     }
 
@@ -42,8 +38,7 @@ internal class LedPageReader(
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        val (found, blocks) = synchronized(lock) {
-            check(!closed) { "The page models were closed" }
+        val (found, blocks) = held.inside {
             val found = detector.detect(page)
             found to TextBlocks.of(gray, found.lines, w, h)
         }

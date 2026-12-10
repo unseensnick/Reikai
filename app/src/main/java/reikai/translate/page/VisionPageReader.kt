@@ -3,6 +3,7 @@ package reikai.translate.page
 import ai.onnxruntime.OrtSession
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Onnx
+import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -14,7 +15,7 @@ import java.io.File
  * text detector still runs, for the lettering mask the erase reads and the lines [PageReader] finds missed text by.
  */
 internal class VisionPageReader(
-    private val session: OrtSession,
+    session: OrtSession,
     private val engine: ReadsImages,
     private val mode: PageMode,
     /** The language the engine is asked to translate into, by its English name. */
@@ -24,23 +25,15 @@ internal class VisionPageReader(
 ) : PageReading {
     private val detector = TextDetector(session)
 
-    // ONNX Runtime frees a closed session's memory at once, so a close must never overlap a detection still running
-    private val lock = Any()
-    private var closed = false
+    private val held = OpenSessions(listOf(session))
 
     override fun close() {
-        synchronized(lock) {
-            closed = true
-            session.close()
-        }
+        held.close()
         readingCheck?.close()
     }
 
     override suspend fun read(page: Raster): PageRead {
-        val found = synchronized(lock) {
-            check(!closed) { "The page models were closed" }
-            detector.detect(page)
-        }
+        val found = held.inside { detector.detect(page) }
         val image = RasterPageImage(page)
         val regions = PageReader(engine) { found.lines }.read(image, mode, target)
         return PageRead(readingCheck?.let { checked(it, page, image, found.lines, regions) } ?: regions, found.core)

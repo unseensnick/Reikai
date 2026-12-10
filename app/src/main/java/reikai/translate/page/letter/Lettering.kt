@@ -31,7 +31,7 @@ class Lettering(private val measure: Measure) {
      * The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks, [gray] the filled page's
      * grey levels, which show where open paper runs on past a bubble's shape.
      */
-    fun lay(letters: List<Letter>, labels: IntArray, gray: IntArray, width: Int, height: Int): Laid {
+    fun lay(letters: List<Letter>, labels: IntArray, gray: IntArray, width: Int, height: Int): List<LetterLine> {
         val page = Page(labels, gray, width, height)
         // A blank answer has nothing to letter, and as a plan it would pull a matching plate's size down to the floor
         val plans = letters.indices.mapNotNull { i ->
@@ -47,17 +47,8 @@ class Lettering(private val measure: Measure) {
                 75.0,
             )
         }
-        val placed = plans.indices.map { i -> plans[i].letter to place(plans[i], shared[i], typical, letters, page) }
-        val lettered = placed.filter { it.second.isNotEmpty() }.map { it.first }
-        return Laid(placed.flatMap { it.second }, letters.filter { l -> lettered.none { it === l } })
+        return plans.indices.flatMap { i -> place(plans[i], shared[i], typical, letters, page) }
     }
-
-    /**
-     * The [lines] to draw, in drawing order, and the [unlettered] regions: a blank answer, a bubble with no shape left
-     * to letter in, or a word wider than the page at the smallest size. Their originals are erased, so the caller
-     * decides what they show.
-     */
-    class Laid(val lines: List<LetterLine>, val unlettered: List<Letter>)
 
     /** Where one letter may go, and the largest size that fits there. */
     private class Plan(val letter: Letter, val area: Area, val centreY: Double, val oneLine: Boolean, val fit: Int)

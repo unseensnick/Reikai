@@ -8,6 +8,7 @@ import kotlinx.serialization.json.doubleOrNull
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlocks
 import kotlin.math.max
@@ -346,7 +347,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
 
     private fun JsonObject.flag(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull == true
 
-    private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+    private fun JsonObject.text(key: String) = this[key]?.stringOrNull().orEmpty()
 
     private fun boxShape(image: EncodedImage) = when (engine.boxes) {
         BoxStyle.PIXELS -> "\"box\": [x0, y0, x1, y1]" to "box in pixels of this ${image.width}x${image.height} image"
@@ -360,7 +361,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val ask = when (mode) {
             PageMode.RAW ->
                 "List every text region on this manga page (speech bubbles, captions, sound effects), with its " +
-                    "original text and its translation into $target."
+                    "original text and its translation into $target. $SOUND_EFFECTS"
             // By block, not by place: asked for every place characters show, Qwen3-VL gave a region per word
             PageMode.OVERLAID ->
                 "On this manga page English lettering was drawn over the original Japanese text, which was " +
@@ -400,13 +401,13 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             "translation into $target of its own part only, so that read in order the two parts make the " +
             "sentence. If the red box holds no such text (only Latin letters, or a drawing), give it empty " +
             "strings. Set same_bubble to true when both boxes sit inside one speech bubble, and then give together " +
-            "the translation of all of that bubble's text read in order. Reply with only JSON: {\"red\": {\"text\": " +
-            "\"...\", \"translation\": \"...\"}, \"blue\": {\"text\": \"...\", \"translation\": \"...\"}, " +
-            "\"same_bubble\": false, \"together\": \"...\"}."
+            "the translation of all of that bubble's text read in order. $SOUND_EFFECTS Reply with only JSON: " +
+            "{\"red\": {\"text\": \"...\", \"translation\": \"...\"}, \"blue\": {\"text\": \"...\", " +
+            "\"translation\": \"...\"}, \"same_bubble\": false, \"together\": \"...\"}."
     } else {
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
-            "$target. If it holds no such text, give empty strings. Reply with only JSON: {\"text\": \"...\", " +
-            "\"translation\": \"...\"}."
+            "$target. If it holds no such text, give empty strings. $SOUND_EFFECTS Reply with only JSON: " +
+            "{\"text\": \"...\", \"translation\": \"...\"}."
     }
 
     companion object {
@@ -414,6 +415,10 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         private const val WHOLE_SIDE = 1568
         private const val WHOLE_PIXELS = 1_150_000
         private const val CROP_SIDE = 1000
+
+        // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
+        internal const val SOUND_EFFECTS =
+            "Translate a sound effect as the sound itself, with no explanation in brackets."
 
         private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
             "original text, which was never erased. It has a red box and a blue box. For each box give the English " +
