@@ -2,14 +2,16 @@
 // the engine contract and its result codes, with a request object, a tag capability and learned names added.
 package reikai.translate.engine
 
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+
 /** A translation service. Engines receive plain strings only; the kernel owns what a chapter's markup becomes. */
 interface TranslationEngine {
     val id: Long
     val name: String
     val requiresApiKey: Boolean
 
-    /** A network engine: its requests are paced by the shared HTTP layer. */
-    val isRateLimited: Boolean
+    /** On the device; an engine that is not is a network one, whose requests the shared HTTP layer paces. */
     val isOffline: Boolean
 
     /** How a unit's numbered tags travel through this engine. */
@@ -115,3 +117,13 @@ sealed interface TranslationResult {
 
 /** A request that failed in a way [TranslationResult.Error] reports. */
 class TranslationFailure(message: String, val code: TranslationResult.ErrorCode) : Exception(message)
+
+/**
+ * Logs [e] as [what] failing; a [TranslationFailure] by its code alone, since its message is the server's own text,
+ * which can quote the key sent, and logcat reaches the crash-log dump users attach to bug reports.
+ */
+fun Any.logTranslationFailure(e: Exception, what: () -> String) = if (e is TranslationFailure) {
+    logcat(LogPriority.ERROR) { "${what()} (${e.code})" }
+} else {
+    logcat(LogPriority.ERROR, e, what)
+}

@@ -22,7 +22,7 @@ class MlKitEngineTest {
     private val translator = mockk<MlKitTranslator> {
         every { included } returns true
         every { supports(any()) } answers { firstArg<String>() != "xx" }
-        coEvery { downloaded() } returns setOf("en")
+        coEvery { isDownloaded(any()) } answers { firstArg<String>() == "en" }
         coEvery { download(any(), any()) } coAnswers { landed.await() }
     }
     private val preferences = TranslationPreferences(EmittingPreferenceStore())
@@ -44,7 +44,7 @@ class MlKitEngineTest {
 
     @Test
     fun `a pair whose models are on the device is ready`() = runTest {
-        coEvery { translator.downloaded() } returns setOf("en", "ko")
+        coEvery { translator.isDownloaded(any()) } returns true
 
         MlKitEngine(translator, preferences, this).readiness("ko", "en") shouldBe Readiness.READY
     }

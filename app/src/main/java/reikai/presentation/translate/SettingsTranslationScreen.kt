@@ -282,7 +282,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         valueText = { "$it ms" },
                         valueRange = 0..5_000 step 250,
                         // Only a network engine is paced
-                        visible = engine?.isRateLimited == true,
+                        visible = engine?.isOffline == false,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.parallelChapters(),
@@ -295,7 +295,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_request_timeout),
                         valueText = { "$it s" },
                         valueRange = 30..300 step 30,
-                        visible = engine?.isRateLimited == true,
+                        visible = engine?.isOffline == false,
                     ),
                 ),
             ),

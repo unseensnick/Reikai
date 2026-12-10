@@ -1,9 +1,14 @@
 package reikai.translate
 
+import android.media.MediaScannerConnection
 import com.hippo.unifile.UniFile
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -23,10 +28,17 @@ class TranslationFolderSeriesTest {
     lateinit var root: File
 
     @BeforeEach
-    fun stubStatics() = stubUniFileStatics()
+    fun stubStatics() {
+        stubUniFileStatics()
+        mockkStatic(MediaScannerConnection::class)
+        every { MediaScannerConnection.scanFile(any(), any(), any(), any()) } just Runs
+    }
 
     @AfterEach
-    fun restoreStatics() = unstubUniFileStatics()
+    fun restoreStatics() {
+        unstubUniFileStatics()
+        unmockkStatic(MediaScannerConnection::class)
+    }
 
     private val folder by lazy { newFolder() }
 
@@ -63,11 +75,23 @@ class TranslationFolderSeriesTest {
             folder.writePage(manga, "en", 4, "new", byteArrayOf(4))
 
             val kept = listOf(folder.readPage(manga, "en", 3, "old"), folder.readPage(manga, "en", 3, "new"))
-            folder.delete(manga)
+            folder.delete(listOf(manga))
 
             kept.map { it?.toList() } shouldBe listOf(null, listOf<Byte>(2))
             folder.readPage(manga, "en", 4, "new") shouldBe null
         }
+
+    @Test
+    fun `kept pages are hidden from gallery apps, after Clear translations too`() = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        folder.writePage(manga, "en", 0, "k", byteArrayOf(1))
+        val first = File(root, ".nomedia").exists()
+
+        folder.clearAll()
+        folder.writePage(manga, "en", 0, "k", byteArrayOf(1))
+
+        (first to File(root, ".nomedia").exists()) shouldBe (true to true)
+    }
 
     @Test
     fun `a finished chapter keeps its translated name until its translation is deleted`() = runTest {
@@ -78,7 +102,7 @@ class TranslationFolderSeriesTest {
         folder.finish(two, "en", null)
         val before = folder.finished(listOf(one, two), "en")
 
-        folder.delete(one)
+        folder.delete(listOf(one))
 
         before shouldBe mapOf(7L to "One", 8L to "")
         folder.finished(listOf(one, two), "en") shouldBe mapOf(8L to "")

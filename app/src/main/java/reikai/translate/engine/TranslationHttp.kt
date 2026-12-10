@@ -55,7 +55,7 @@ class TranslationHttp(
     suspend fun call(engine: TranslationEngine, request: Request): String {
         var attempt = 0
         while (true) {
-            if (engine.isRateLimited) paced(engine.id)
+            if (!engine.isOffline) paced(engine.id)
             val (code, body) = try {
                 withIOContext { clientFor(timeout()).newCall(request).execute().use { it.code to it.body.string() } }
             } catch (e: IOException) {

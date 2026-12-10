@@ -63,11 +63,11 @@ interface TranslationFiles {
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean = true
 
-    /** Deletes [chapter]'s stored translations in every language; false when some could not be deleted. */
-    suspend fun delete(chapter: TranslatedChapter): Boolean = true
+    /** Deletes [chapters]' stored translations in every language; false when some could not be deleted. */
+    suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
-    /** Takes [chapter]'s finished mark away in every language, leaving its files. */
-    suspend fun unfinish(chapter: TranslatedChapter) = Unit
+    /** Takes [chapters]' finished marks away in every language, leaving their files. */
+    suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
 
     /** Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. */
     suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = Unit

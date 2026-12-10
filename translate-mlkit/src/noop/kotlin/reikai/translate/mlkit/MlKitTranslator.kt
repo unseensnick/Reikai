@@ -12,6 +12,8 @@ class MlKitTranslator(scope: CoroutineScope) {
 
     suspend fun downloaded(): Set<String> = emptySet()
 
+    suspend fun isDownloaded(language: String): Boolean = false
+
     suspend fun download(language: String, wifiOnly: Boolean): Unit = error("Not in this build")
 
     suspend fun delete(language: String) = Unit

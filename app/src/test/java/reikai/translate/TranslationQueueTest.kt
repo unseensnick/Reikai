@@ -50,7 +50,6 @@ class TranslationQueueTest {
         override val id = 9L
         override val name = "Fake"
         override val requiresApiKey = false
-        override val isRateLimited = false
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
         override var cacheKey = "9"

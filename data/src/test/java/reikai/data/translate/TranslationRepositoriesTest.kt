@@ -212,11 +212,15 @@ class TranslationRepositoriesTest {
     @Test
     fun `the cache evicts the least recently used past its cap`() = runTest {
         val cache = TranslationCacheRepositoryImpl(database)
-        val megabyte = "x".repeat(1024 * 1024)
+        // A 64 MB cap holds 256 of these; 261 pass it, and one eviction batch (200) takes the 200 stalest exactly
+        val unit = "x".repeat(256 * 1024)
+        val old = (0..200).map { "old$it" }
+        cache.put(old.associateWith { unit })
+        database.translationQueries.touch(1L, old)
+        cache.get(listOf("old0"))
 
-        (0 until 66).forEach { cache.put(mapOf("k$it" to megabyte)) }
+        cache.put((0 until 60).associate { "new$it" to unit })
 
-        cache.get(listOf("k0")) shouldBe emptyMap()
-        cache.get(listOf("k65")) shouldNotBe emptyMap<String, String>()
+        cache.get(listOf("old0", "old1", "new59")).keys shouldBe setOf("old0", "new59")
     }
 }

@@ -37,10 +37,10 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
      * Deletes [chapters]' files in the storage folder; false when some could not be deleted. Their units in the cache
      * are left to age out, since a caller gives the chapters a new epoch first, which no key held there has.
      */
-    suspend fun delete(chapters: List<TranslatedChapter>): Boolean = chapters.map { files.delete(it) }.all { it }
+    suspend fun delete(chapters: List<TranslatedChapter>): Boolean = files.delete(chapters)
 
     /** Takes [chapters]' finished marks away, leaving their files, for chapters translated again. */
-    suspend fun unfinish(chapters: List<TranslatedChapter>) = chapters.forEach { files.unfinish(it) }
+    suspend fun unfinish(chapters: List<TranslatedChapter>) = files.unfinish(chapters)
 
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)

@@ -21,7 +21,6 @@ internal fun JsonElement.answerText(): String =
  */
 abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : TranslationEngine {
 
-    override val isRateLimited = true
     override val isOffline = false
 
     protected abstract val maxBatchCount: Int

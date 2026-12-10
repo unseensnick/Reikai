@@ -48,4 +48,28 @@ class TranslationFolderSafTest {
 
         folder().read(chapter, "en")["a"] shouldBe "A"
     }
+
+    @Test
+    fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        val storage = TranslationStorage(mockk(), folder)
+        val one = listOf(TranslatedChapter(EntryId.Manga(1), 10, "2", "A", "C", "/a/1"))
+        val three = (1..3).map { TranslatedChapter(EntryId.Manga(1), 20L + it, "2", "B", "C$it", "/b/$it") }
+        (one + three).forEach {
+            folder.write(it, "en", mapOf("u" to "U"))
+            folder.finish(it, "en", null)
+        }
+        var listings = 0
+        FakeSafProvider.listingFault = {
+            listings++
+            null
+        }
+
+        storage.delete(one)
+        val forOne = listings
+        storage.delete(three)
+
+        listings - forOne shouldBe forOne
+    }
 }

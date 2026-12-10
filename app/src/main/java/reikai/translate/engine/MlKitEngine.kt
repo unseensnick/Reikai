@@ -25,7 +25,6 @@ class MlKitEngine(
     override val id = ID
     override val name = "ML Kit"
     override val requiresApiKey = false
-    override val isRateLimited = false
     override val isOffline = true
     override val tags = TagHandling.NONE
 
@@ -43,7 +42,7 @@ class MlKitEngine(
 
     override suspend fun readiness(from: String, to: String): Readiness {
         if (!translator.supports(from) || !translator.supports(to)) return Readiness.UNSUPPORTED
-        val missing = listOf(from, to).filter { it !in translator.downloaded() }
+        val missing = listOf(from, to).filterNot { translator.isDownloaded(it) }
         if (missing.isEmpty()) return Readiness.READY
         missing.forEach(::fetch)
         return Readiness.DOWNLOADING

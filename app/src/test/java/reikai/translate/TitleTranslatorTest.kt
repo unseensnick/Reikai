@@ -39,7 +39,6 @@ class TitleTranslatorTest {
         override val id = 9L
         override val name = "Engine"
         override val requiresApiKey = false
-        override val isRateLimited = false
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
         var readiness = Readiness.READY

@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
 import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
@@ -33,10 +32,10 @@ import reikai.translate.TranslationRun
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.logTranslationFailure
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.PageMode
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
@@ -229,7 +228,7 @@ class MangaReaderPages(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Page translation failed" }
+            logTranslationFailure(e) { "Page translation failed" }
             if (caller.wanted()) failures.update { it + (id to failure((e as? TranslationFailure)?.code)) }
             return
         }

@@ -49,7 +49,6 @@ class ChapterTranslationServiceTest {
         TranslationEngine {
         override val id = 9L
         override val requiresApiKey = false
-        override val isRateLimited = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
         var fail = false
@@ -102,13 +101,13 @@ class ChapterTranslationServiceTest {
         }
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
-        override suspend fun delete(chapter: TranslatedChapter): Boolean {
-            deleted += chapter.chapterId
-            finished -= chapter.chapterId
+        override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
+            deleted += chapters.map { it.chapterId }
+            finished -= chapters.map { it.chapterId }.toSet()
             return true
         }
-        override suspend fun unfinish(chapter: TranslatedChapter) {
-            finished -= chapter.chapterId
+        override suspend fun unfinish(chapters: List<TranslatedChapter>) {
+            finished -= chapters.map { it.chapterId }.toSet()
         }
     }
 

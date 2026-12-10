@@ -23,6 +23,10 @@ android {
 dependencies {
     implementation(libs.kotlinx.coroutines.core)
 
+    testImplementation(libs.bundles.test)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testRuntimeOnly(libs.junit.platform.launcher)
+
     if (Config.includeMlKit) {
         implementation(libs.mlkit.translate)
         implementation(libs.mlkit.language.id)

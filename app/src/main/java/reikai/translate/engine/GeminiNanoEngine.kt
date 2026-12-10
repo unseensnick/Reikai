@@ -23,7 +23,6 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
     override val id = ID
     override val name = "Gemini Nano"
     override val requiresApiKey = false
-    override val isRateLimited = false
     override val isOffline = true
     override val tags = TagHandling.NONE
 
@@ -39,16 +38,9 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
 
     override fun settings() = listOf(EngineSetting.Note(MR.strings.pref_translation_nano_note))
 
-    // AICore runs it only on the phones Google lists; elsewhere it answers that the feature is not found
-    override suspend fun isAvailable() = try {
-        nano.status() != NanoStatus.UNAVAILABLE
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        false
-    }
+    override suspend fun isAvailable() = status() != NanoStatus.UNAVAILABLE
 
-    override suspend fun readiness(from: String, to: String): Readiness = when (nano.status()) {
+    override suspend fun readiness(from: String, to: String): Readiness = when (status()) {
         NanoStatus.AVAILABLE -> Readiness.READY
         // A download AICore started on its own is followed too, so the chapter waiting on it learns when it lands
         NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> Readiness.DOWNLOADING.also { fetch() }
@@ -61,6 +53,15 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
         throw e
     } catch (e: Exception) {
         TranslationResult.Error(e.message ?: e.javaClass.simpleName)
+    }
+
+    // AICore runs it only on the phones Google lists; elsewhere it throws, and a restored Nano selection still asks
+    private suspend fun status() = try {
+        nano.status()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        NanoStatus.UNAVAILABLE
     }
 
     private suspend fun ask(text: String, request: TranslationRequest): String {

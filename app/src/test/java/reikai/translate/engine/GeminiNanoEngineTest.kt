@@ -35,6 +35,13 @@ class GeminiNanoEngineTest {
     }
 
     @Test
+    fun `a phone whose AICore fails to answer cannot translate, rather than failing the caller`() = runTest {
+        val nano = mockk<GeminiNano> { coEvery { status() } throws IllegalStateException("AICore is not installed") }
+
+        GeminiNanoEngine(nano, backgroundScope).readiness("ko", "en") shouldBe Readiness.UNSUPPORTED
+    }
+
+    @Test
     fun `two chapters translating at once ask the model one prompt at a time`() = runTest {
         var inFlight = 0
         var most = 0

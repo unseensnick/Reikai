@@ -41,7 +41,6 @@ class ChapterTranslatorTest {
     ) : TranslationEngine {
         override val id = 9L
         override val requiresApiKey = false
-        override val isRateLimited = false
         override val isOffline = true
         override var cacheKey = "fake"
         val requests = mutableListOf<List<String>>()

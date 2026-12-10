@@ -25,6 +25,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.logTranslationFailure
 import reikai.util.mapState
 import tachiyomi.core.common.util.system.logcat
 
@@ -292,7 +293,7 @@ class TranslationQueue(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Translating chapter ${entry.chapterId} in the background failed" }
+                logTranslationFailure(e) { "Translating chapter ${entry.chapterId} in the background failed" }
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }
             when (outcome) {

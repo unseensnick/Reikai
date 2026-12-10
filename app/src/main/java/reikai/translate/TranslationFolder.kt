@@ -66,13 +66,10 @@ class TranslationFolder(
     }
 
     override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =
-        chapters.groupBy { lockKey(it.owner) }.values.flatMap { own ->
-            locked(own.first().owner) {
-                val dir = seriesDir(own.first().owner, make = false) ?: return@locked emptyList()
-                val held = finishedIn(dir, to).orEmpty()
-                own.mapNotNull { chapter -> held[fileBase(chapter)]?.let { chapter.chapterId to it } }
-            }
-        }.toMap()
+        perSeries(chapters, absent = emptyList()) { dir, own ->
+            val held = finishedIn(dir, to).orEmpty()
+            own.mapNotNull { chapter -> held[fileBase(chapter)]?.let { chapter.chapterId to it } }
+        }.flatten().toMap()
 
     override suspend fun dropFinished(series: TranslatedSeries) = locked(series) {
         val dir = seriesDir(series, make = false) ?: return@locked
@@ -154,34 +151,45 @@ class TranslationFolder(
         val whole = root == null || root.listOrNull(context)?.map { it.delete() }?.all { it } == true
         // Only once the files are gone, so nothing a list read meanwhile kept outlives the clear
         synchronized(dirs) { dirs.clear() }
+        hiddenRoot = null
         synchronized(names) { names.clear() }
         synchronized(finishedRecords) { finishedRecords.clear() }
         finishedChanges.tryEmit(Unit)
         whole
     }
 
-    /** By the chapter's own file names, and its mark goes from every record. */
-    override suspend fun delete(chapter: TranslatedChapter): Boolean = locked(chapter.owner) {
-        val dir = seriesDir(chapter.owner, make = false) ?: return@locked true
-        val base = fileBase(chapter)
-        val listed = dir.listOrNull(context) ?: return@locked false
-        val whole = listed.filter { file -> file.name?.let { isChapterFile(base, it) } == true }
-            .map { file -> file.delete().also { if (it) namesIn(dir)?.remove(file.name) } }
-            .all { it }
-        unfinish(dir, base)
-        whole
+    /** By the chapters' own file names, and their marks go from every record. */
+    override suspend fun delete(chapters: List<TranslatedChapter>): Boolean =
+        perSeries(chapters, absent = true) { dir, own ->
+            val bases = own.mapTo(mutableSetOf(), ::fileBase)
+            val listed = dir.listOrNull(context) ?: return@perSeries false
+            val whole = listed
+                .filter { file -> file.name?.let { name -> bases.any { isChapterFile(it, name) } } == true }
+                .map { file -> file.delete().also { if (it) namesIn(dir)?.remove(file.name) } }
+                .all { it }
+            unfinish(dir, bases)
+            whole
+        }.all { it }
+
+    override suspend fun unfinish(chapters: List<TranslatedChapter>) {
+        perSeries(chapters, absent = Unit) { dir, own -> unfinish(dir, own.mapTo(mutableSetOf(), ::fileBase)) }
     }
 
-    override suspend fun unfinish(chapter: TranslatedChapter) = locked(chapter.owner) {
-        seriesDir(chapter.owner, make = false)?.let { unfinish(it, fileBase(chapter)) }
-        Unit
-    }
-
-    private fun unfinish(dir: UniFile, base: String) {
+    // A whole set at once, since each record write lists the folder over SAF again
+    private fun unfinish(dir: UniFile, bases: Set<String>) {
         namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { to ->
             val held = finishedIn(dir, to) ?: return@forEach
-            if (base in held) writeFinished(dir, to, held - base)
+            if (bases.any { it in held }) writeFinished(dir, to, held - bases)
         }
+    }
+
+    /** [block] once per series of [chapters], under its lock, over its folder; [absent] where it has none. */
+    private suspend fun <T> perSeries(
+        chapters: List<TranslatedChapter>,
+        absent: T,
+        block: (UniFile, List<TranslatedChapter>) -> T,
+    ): List<T> = chapters.groupBy { lockKey(it.owner) }.values.map { own ->
+        locked(own.first().owner) { seriesDir(own.first().owner, make = false)?.let { block(it, own) } ?: absent }
     }
 
     private suspend fun <T> locked(series: TranslatedSeries, block: suspend () -> T): T {
@@ -246,8 +254,19 @@ class TranslationFolder(
     // Folders found, by root and then type, source and address, kept so a lookup lists each level once per run
     private val dirs = mutableMapOf<String, UniFile>()
 
+    // The root known to hold a .nomedia, so kept pages stay out of gallery apps at one lookup per root and clear
+    @Volatile private var hiddenRoot: String? = null
+
     private fun seriesDir(owner: TranslatedSeries, make: Boolean): UniFile? {
         val root = storageManager.getTranslationsDirectory() ?: return null
+        if (make && hiddenRoot != root.uri.toString()) {
+            try {
+                DiskUtil.createNoMediaFile(root, context)
+                hiddenRoot = root.uri.toString()
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "The translations folder could not be hidden from gallery apps" }
+            }
+        }
         val path = listOf(
             owner.series.storedType.name.lowercase(),
             DiskUtil.buildValidFilename(owner.source),

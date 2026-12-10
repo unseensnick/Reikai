@@ -39,7 +39,6 @@ class TranslationRunTest {
         override val id = 9L
         override val name = "Engine"
         override val requiresApiKey = false
-        override val isRateLimited = false
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
         override val cacheKey = "engine"
