@@ -50,10 +50,14 @@ internal class LedPageReader(
             // A drawing or English the detector took for text reads as nothing, or as no Japanese
             if (!JAPANESE_TEXT.containsMatchIn(text)) return@mapNotNull null
             val read = text.replace("\n", "")
-            val doubts = readingCheck?.doubts(page, gray, block.lines, block.box, read)
-            if (doubts != null) checked++
-            if (doubts == true) doubted++
-            val original = if (doubts == true) ReadingCheck.transcribe(engine, image, block.box) ?: read else read
+            val vote = readingCheck?.vote(page, gray, block.lines, block.box)
+            if (vote != null) checked++
+            val doubting = vote?.takeIf { it(read) > 0 }
+            if (doubting != null) doubted++
+            val again = doubting?.let { v ->
+                ReadingCheck.transcribe(engine, image, block.box)?.takeIf { ReadingCheck.better(it, read, v) }
+            }
+            val original = again ?: read
             PageRegion(block.box.onPage(w, h), original = original, lettering = "", letterBox = null)
         }
         if (readingCheck != null) ReadingCheck.logged(checked, doubted)

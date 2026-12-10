@@ -35,27 +35,39 @@ class ReadingCheckTest {
         PageRegion(PageBox(0.1f, top, 0.3f, top + 0.1f), original, lettering, letterBox = null)
 
     @Test
-    fun `only a doubted translated region takes its re-read, and one the re-read misses keeps its own`() =
+    fun `a doubted translated region takes its re-read only when the recognisers doubt the re-read less`() =
         runTest {
             val doubted = region(0.1f, "サイファー", "Cipher")
             val missed = region(0.3f, "ちがう", "Wrong")
-            val trusted = region(0.5f, "海へ", "To the sea")
-            val untranslated = region(0.7f, "ゴゴゴ", "")
+            val noBetter = region(0.5f, "くせーし！", "Damn it!")
+            val trusted = region(0.7f, "海へ", "To the sea")
+            val untranslated = region(0.8f, "ゴゴゴ", "")
             val reread = mutableListOf<Int>()
+            // How many characters of a reading both recognisers read another way
+            val suspects = mapOf("サイファー" to 1, "ちがう" to 1, "くせーし！" to 1, "くやーっ!" to 1)
 
             val checked = ReadingCheck.checkedRegions(
-                listOf(doubted, missed, trusted, untranslated),
+                listOf(doubted, missed, noBetter, trusted, untranslated),
                 Page.width,
                 Page.height,
-                doubts = { _, text -> text != "海へ" },
+                vote = { { text -> suspects[text] ?: 0 } },
             ) { box ->
                 reread += box.top
-                if (box.top == 40) "サーファー" to "Surfer" else null
+                when (box.top) {
+                    40 -> "サーファー" to "Surfer"
+                    200 -> "くやーっ!" to "Kuya-!"
+                    else -> null
+                }
             }
 
-            checked shouldBe
-                listOf(doubted.copy(original = "サーファー", lettering = "Surfer"), missed, trusted, untranslated)
-            reread shouldBe listOf(40, 120)
+            checked shouldBe listOf(
+                doubted.copy(original = "サーファー", lettering = "Surfer"),
+                missed,
+                noBetter,
+                trusted,
+                untranslated,
+            )
+            reread shouldBe listOf(40, 120, 200)
         }
 
     @ParameterizedTest(name = "{0}")

@@ -53,7 +53,7 @@ internal class VisionPageReader(
             regions,
             page.width,
             page.height,
-            doubts = { box, text -> check.doubts(page, gray, lines, box, text) },
+            vote = { box -> check.vote(page, gray, lines, box) },
         ) { box -> ReadingCheck.retranslate(engine, image, box, target) }
     }
 

@@ -10,10 +10,6 @@ import java.text.Normalizer
  */
 internal object ReadingVote {
 
-    /** Whether [recogniser] and [mangaOcr] both doubt [vision]'s reading of the same lettering. */
-    fun doubts(vision: String, recogniser: String, mangaOcr: String): Boolean =
-        suspects(vision, recogniser, mangaOcr).isNotEmpty()
-
     /** The characters of [vision], as [normalized], that both recognisers read another way. */
     fun suspects(vision: String, recogniser: String, mangaOcr: String): List<Int> {
         val read = normalized(vision)

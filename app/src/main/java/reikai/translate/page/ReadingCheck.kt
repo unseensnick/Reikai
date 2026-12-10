@@ -34,20 +34,24 @@ internal class ReadingCheck(
 
     override fun close() = held.close()
 
-    /** Whether both recognisers doubt [reading] of the lettering in [box] of [page], read along the detector's [lines]. */
-    fun doubts(page: Raster, gray: IntArray, lines: List<Box>, box: Box, reading: String): Boolean =
-        held.inside {
+    /**
+     * The vote on the lettering in [box] of [page], read along the detector's [lines]: how many characters of a
+     * reading of it both recognisers read another way.
+     */
+    fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box): (String) -> Int {
+        val (recognised, read) = held.inside {
             val mine = linesIn(lines, box)
             val recognised = recogniser.read(page, mine)
-            val read = if (mine.isEmpty()) {
+            recognised to if (mine.isEmpty()) {
                 mangaOcr.read(gray, page.width, box.grown(MARGIN, page.width, page.height))
             } else {
                 TextBlock(box, mine).crops(page.width, page.height).joinToString("") {
                     mangaOcr.read(gray, page.width, it)
                 }
             }
-            ReadingVote.doubts(reading, recognised, read)
         }
+        return { reading -> ReadingVote.suspects(reading, recognised, read).size }
+    }
 
     companion object {
         // The detector's lines a box holds: those whose middle lies within it, give or take this many pixels
@@ -109,26 +113,32 @@ internal class ReadingCheck(
         }
 
         /**
-         * [regions] of a [width] by [height] page with each translated one whose original [doubts] read [again], the
-         * original and English both replaced; a region the re-read cannot answer keeps its first reading.
+         * [regions] of a [width] by [height] page with each translated one whose original the [vote] doubts read
+         * [again], the original and English both replaced when the re-read is [better]; else it keeps its first.
          */
         suspend fun checkedRegions(
             regions: List<PageRegion>,
             width: Int,
             height: Int,
-            doubts: (Box, String) -> Boolean,
+            vote: (Box) -> (String) -> Int,
             again: suspend (Box) -> Pair<String, String>?,
         ): List<PageRegion> {
             val checked = regions.filter { it.lettering.isNotBlank() && JAPANESE_TEXT.containsMatchIn(it.original) }
             var doubted = 0
             return regions.map { region ->
                 val box = region.box.inPixels(width, height)
-                if (region !in checked || !doubts(box, region.original)) return@map region
+                if (region !in checked) return@map region
+                val suspects = vote(box)
+                if (suspects(region.original) == 0) return@map region
                 doubted++
                 val (original, english) = again(box) ?: return@map region
+                if (!better(original, region.original, suspects)) return@map region
                 region.copy(original = original, lettering = english)
             }.also { logged(checked.size, doubted) }
         }
+
+        /** Whether the vote, as [suspects], doubts the re-read [again] less than [first]: a re-read can misread too. */
+        fun better(again: String, first: String, suspects: (String) -> Int) = suspects(again) < suspects(first)
 
         /** The engine's second transcription of [box], or null when it reads no Japanese there or fails. */
         suspend fun transcribe(engine: ReadsImages, image: PageImage, box: Box): String? = orNull {
