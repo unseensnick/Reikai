@@ -60,7 +60,7 @@ class TitleTranslator(
         .distinctUntilChanged().drop(1).map { }
 
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */
-    val modelsReady: Flow<Unit> get() = engines.modelsReady
+    val modelsChanged: Flow<Unit> get() = engines.modelsChanged
 
     /**
      * The language [source]'s titles are written in, as the engines take it. For one [series] its own language or

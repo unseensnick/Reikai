@@ -36,6 +36,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
+import reikai.translate.ModelsState
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.RunPlan
@@ -56,7 +57,6 @@ import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
-import reikai.translate.page.model.PageModelsState
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -155,12 +155,12 @@ class MangaReaderPagesTest {
     }
 
     // Where the page models stand; anything but READY leaves them missing
-    private val models = MutableStateFlow(PageModelsState.READY)
+    private val models = MutableStateFlow(ModelsState.READY)
 
     private fun TestScope.translator(planned: MangaPageTranslator.Plan = run) =
         mockk<MangaPageTranslator> {
             coEvery { plan(any(), any()) } returns planned
-            every { modelsReady() } answers { models.value == PageModelsState.READY }
+            every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
             every { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
@@ -260,7 +260,7 @@ class MangaReaderPagesTest {
     @ParameterizedTest(name = "models {0}: {1}")
     @CsvSource("DOWNLOADING, DOWNLOADING", "MISSING, MODELS_MISSING", "FAILED, MODELS_FAILED")
     fun `with the page models missing the chapter says where their download stands and no page is read`(
-        state: PageModelsState,
+        state: ModelsState,
         reason: TranslationStatus.Reason,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
@@ -277,12 +277,12 @@ class MangaReaderPagesTest {
     @Test
     fun `a chapter waiting on a download that fails says so, rather than waiting on it for good`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
-        models.value = PageModelsState.DOWNLOADING
+        models.value = ModelsState.DOWNLOADING
         val translation = pages(translator(), scope)
         translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
         advanceUntilIdle()
 
-        models.value = PageModelsState.FAILED
+        models.value = ModelsState.FAILED
         advanceUntilIdle()
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_FAILED)

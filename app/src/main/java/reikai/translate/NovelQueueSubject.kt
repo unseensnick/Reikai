@@ -45,7 +45,7 @@ class NovelQueueSubject(
                 service.run(planned, caller).toOutcome()
             }
             is ChapterTranslationService.Planned.Skip ->
-                if (planned.status == DOWNLOADING) QueuePlan.Held(HoldReason.MODELS) else QueuePlan.Done
+                skippedPlan(planned.status)
         }
     }
 
@@ -75,10 +75,6 @@ class NovelQueueSubject(
 
     override suspend fun allChapters(seriesIds: Collection<Long>) =
         chapters.getByNovelIds(seriesIds.toList()).values.flatten().map { it.toPicked() }
-
-    private companion object {
-        val DOWNLOADING = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
-    }
 }
 
 fun NovelChapter.toPicked() = PickedChapter(id, novelId, sourceOrder, name, url)

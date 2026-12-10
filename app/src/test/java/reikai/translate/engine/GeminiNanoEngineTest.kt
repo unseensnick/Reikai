@@ -2,10 +2,12 @@ package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -61,5 +63,24 @@ class GeminiNanoEngineTest {
 
         results shouldBe listOf(TranslationResult.Success(listOf("가")), TranslationResult.Success(listOf("나")))
         most shouldBe 1
+    }
+
+    @Test
+    fun `a download AICore could not finish reads failed rather than fetching again, until asked`() = runTest {
+        val nano = mockk<GeminiNano> {
+            coEvery { status() } returns NanoStatus.DOWNLOADABLE
+            coEvery { download() } returns false
+        }
+        val engine = GeminiNanoEngine(nano, this)
+
+        val _ = engine.readiness("ko", "en")
+        runCurrent()
+        val failed = engine.readiness("ko", "en")
+        engine.retryModels()
+        val asked = engine.readiness("ko", "en")
+        runCurrent()
+
+        (failed to asked) shouldBe (Readiness.FAILED to Readiness.DOWNLOADING)
+        coVerify(exactly = 2) { nano.download() }
     }
 }

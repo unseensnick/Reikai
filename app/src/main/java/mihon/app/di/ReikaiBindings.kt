@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
@@ -108,10 +109,10 @@ object ReikaiBindings {
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
         ) { TranslationJob.start(context) }
-        // What a held chapter waits on: a changed setting or a landed language model, the page models, or an engine
-        // starting or stopping to charge with no setting changed
+        // What a held chapter waits on: a changed setting, any change of where a language model or the page models
+        // stand (a failed download too), or an engine starting or stopping to charge with no setting changed
         scope.launch {
-            merge(translation.changes, pageModels.landed, engines.chargeChanges).collect { queue.wake() }
+            merge(translation.changes, pageModels.state.drop(1).map {}, engines.chargeChanges).collect { queue.wake() }
         }
         return queue
     }

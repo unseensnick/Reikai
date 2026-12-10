@@ -165,6 +165,7 @@ class TranslationPlanning(
             when (engine.readiness(from, to)) {
                 Readiness.READY -> null
                 Readiness.DOWNLOADING -> TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+                Readiness.FAILED -> TranslationStatus.Original(TranslationStatus.Reason.LANGUAGE_MODEL_FAILED)
                 Readiness.UNSUPPORTED -> TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
             }
 

@@ -31,8 +31,11 @@ interface EngineSelection {
     /** The engine that takes over a chapter the picked one fails, or null when none is set up. */
     fun backup(): TranslationEngine? = null
 
-    /** Emits when an engine's model lands, so a chapter shown as its original meanwhile is translated. */
-    val modelsReady: Flow<Unit> get() = emptyFlow()
+    /** Emits as an engine's model fetch ends, landed or failed, so a chapter waiting on it is planned again. */
+    val modelsChanged: Flow<Unit> get() = emptyFlow()
+
+    /** Lets a model whose download failed be fetched again as a chapter next asks for it. */
+    fun retryModels() = Unit
 
     /**
      * The engine that reads manga pages, always one that [ReadsImages]; null for the phone's own models, and for an
@@ -130,10 +133,15 @@ class TranslationEngines(
     /** [all] but the engines this phone cannot run, as the settings offer them. */
     suspend fun offered(): List<TranslationEngine> = all.filter { it.isAvailable() }
 
-    override val modelsReady: Flow<Unit> = merge(
-        onDevice?.modelsReady ?: emptyFlow(),
-        gemini?.modelsReady ?: emptyFlow(),
+    override val modelsChanged: Flow<Unit> = merge(
+        onDevice?.modelsChanged ?: emptyFlow(),
+        gemini?.modelsChanged ?: emptyFlow(),
     )
+
+    override fun retryModels() {
+        onDevice?.retryModels()
+        gemini?.retryModels()
+    }
 
     /**
      * Emits when an engine starts or stops charging, which a key typed into Custom HTTP or Other does with no setting

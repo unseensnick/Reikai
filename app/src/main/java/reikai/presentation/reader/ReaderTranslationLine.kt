@@ -18,7 +18,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.icerock.moko.resources.StringResource
+import mihon.app.di.appGraph
 import org.jsoup.Jsoup
 import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.translate.TranslationLanguageDialog
@@ -99,6 +102,7 @@ fun ReaderTranslationLine(
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null
             Reason.MODELS_MISSING -> pageModelsFetch(failed = false)
             Reason.MODELS_FAILED -> pageModelsFetch(failed = true)
+            Reason.LANGUAGE_MODEL_FAILED -> languageModelRetry(onRetry)
             Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to
                 (MR.strings.translation_change_language to { picking = true })
             Reason.NOT_ASKED, Reason.STOPPED ->
@@ -116,6 +120,22 @@ fun ReaderTranslationLine(
             TextButton(onClick = improve) { Text(stringResource(MR.strings.improve_language, language)) }
         }
     }
+}
+
+/**
+ * The line for a language model whose download failed: Retry lets the engine fetch it again, then asks for the
+ * chapter, which starts that fetch. The engines are read only here, so a line never in this state needs no graph.
+ */
+@Composable
+private fun languageModelRetry(onRetry: () -> Unit): Pair<String, Pair<StringResource, () -> Unit>> {
+    val context = LocalContext.current
+    val engines = remember { context.appGraph.translationEngines }
+    return stringResource(MR.strings.translation_model_failed) to (
+        MR.strings.action_retry to {
+            engines.retryModels()
+            onRetry()
+        }
+        )
 }
 
 /** Improve [language] for the chapter on screen, its scanlation group and its series, each On, Off or Default. */

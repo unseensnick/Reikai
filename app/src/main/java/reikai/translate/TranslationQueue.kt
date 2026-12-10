@@ -162,13 +162,15 @@ class TranslationQueue(
 
     /**
      * Queues [chapters] of [series] (chapter id to source order), skipping any already queued, which an [asked] queuing
-     * marks asked. Returns how many were added: new, failed before, or taken off while running.
+     * marks asked. Returns how many were added: new, failed before, or taken off while running. A tap fetches a
+     * language model whose download failed again, as [retry] does.
      */
     suspend fun enqueue(
         series: EntryId,
         chapters: List<Pair<Long, Long>>,
         asked: Boolean = false,
     ): Int = change { all ->
+        if (asked) engines.retryModels()
         chapters.count { (chapterId, sourceOrder) ->
             val key = ChapterKey(series.storedType, chapterId)
             val held = all[key]
@@ -194,8 +196,12 @@ class TranslationQueue(
 
     suspend fun clear() = edit { all -> all.keys.toList().forEach { all.drop(it) } }
 
-    /** Tries [chapters] again if they failed, every failed one when null, starting a job if none runs. */
+    /**
+     * Tries [chapters] again if they failed, every failed one when null, starting a job if none runs. A language model
+     * whose download failed is fetched again, since a chapter that failed for it would otherwise fail at once.
+     */
     suspend fun retry(chapters: Collection<ChapterKey>? = null) = change { all ->
+        engines.retryModels()
         all.replaceAll { key, entry ->
             val again = entry.state is QueueState.Failed && (chapters == null || key in chapters)
             if (again) entry.copy(state = QueueState.Queued) else entry
@@ -285,6 +291,7 @@ class TranslationQueue(
                 when (val plan = planOf(entry)) {
                     QueuePlan.Done -> ChapterOutcome.Done
                     is QueuePlan.Held -> return settle(entry, QueueState.Held(plan.reason))
+                    is QueuePlan.Failed -> ChapterOutcome.Failed(plan.code)
                     is QueuePlan.Run -> {
                         roles = plan.roles
                         plan.run(caller)

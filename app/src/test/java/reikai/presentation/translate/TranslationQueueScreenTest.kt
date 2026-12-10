@@ -23,10 +23,10 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.presentation.ComposeTestHost
 import reikai.translate.ChapterKey
+import reikai.translate.ModelsState
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
 import reikai.translate.page.model.PageModels
-import reikai.translate.page.model.PageModelsState
 
 /** The translation queue lists what waits by series, each chapter removable. */
 @RunWith(RobolectricTestRunner::class)
@@ -132,7 +132,7 @@ class TranslationQueueScreenTest {
                 LocalContext provides QueueGraphed(ApplicationProvider.getApplicationContext(), models),
             ) {
                 ComposeTestHost {
-                    TranslationQueueContent(TranslationQueueState(models = PageModelsState.FAILED), {
+                    TranslationQueueContent(TranslationQueueState(models = ModelsState.FAILED), {
                     }, {}, {}, {}, {}, {})
                 }
             }

@@ -8,44 +8,14 @@ import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
 /**
- * A reader's open sessions, which its work runs [inside]: ONNX Runtime frees a closed session's memory at once, so a
- * close waits for work still running, and work after the close fails rather than read freed memory.
+ * ONNX Runtime's one environment, its telemetry switched off before any model opens. A session is opened only
+ * through [reikai.translate.page.PagePipeline], which closes it.
  */
-internal class OpenSessions(private val sessions: List<AutoCloseable>) : AutoCloseable {
-    private val lock = Any()
-    private var closed = false
-
-    fun <T> inside(block: () -> T): T = synchronized(lock) {
-        check(!closed) { "The page models were closed" }
-        block()
-    }
-
-    override fun close() = synchronized(lock) {
-        closed = true
-        sessions.forEach(AutoCloseable::close)
-    }
-}
-
-/** ONNX Runtime's one environment, its telemetry switched off before any model opens. */
 internal object Onnx {
 
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
     fun session(model: File): OrtSession = env.createSession(model.path)
-
-    /**
-     * [build] handed a way to open sessions and the list of those it opened, which it keeps to close later; if it
-     * throws, every session it opened is closed before the error goes on.
-     */
-    inline fun <T> opening(build: (open: (File) -> OrtSession, opened: List<OrtSession>) -> T): T {
-        val opened = mutableListOf<OrtSession>()
-        try {
-            return build({ session(it).also(opened::add) }, opened)
-        } catch (e: Exception) {
-            opened.forEach(OrtSession::close)
-            throw e
-        }
-    }
 
     fun floats(values: FloatArray, vararg shape: Long): OnnxTensor =
         OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape)

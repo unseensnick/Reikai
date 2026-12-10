@@ -50,7 +50,7 @@ class BrowseTitlesModel(
                 askAgain()
             }
         }
-        viewModelScope.launch { translator.modelsReady.collect { askAgain() } }
+        viewModelScope.launch { translator.modelsChanged.collect { askAgain() } }
     }
 
     /** A row of [source] came on screen with [title], or its title changed while it was. */

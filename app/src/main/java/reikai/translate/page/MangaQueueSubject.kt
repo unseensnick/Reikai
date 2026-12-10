@@ -30,8 +30,8 @@ import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
-import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineRole
+import reikai.translate.skippedPlan
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -68,7 +68,7 @@ class MangaQueueSubject(
         val manga = mangas.getMangaById(chapter.mangaId)
         return when (val plan = translator.plan(manga, chapter)) {
             is MangaPageTranslator.Plan.Skip ->
-                if (plan.status == DOWNLOADING) QueuePlan.Held(HoldReason.MODELS) else QueuePlan.Done
+                skippedPlan(plan.status)
             // Held, not dropped, while the page models are still on their way
             is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
                 QueuePlan.Held(HoldReason.MODELS)
@@ -155,10 +155,6 @@ class MangaQueueSubject(
         is PartResult.Failed -> result.code
         is PartResult.Partial -> result.error
         is PartResult.Whole -> null
-    }
-
-    private companion object {
-        val DOWNLOADING = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
     }
 }
 

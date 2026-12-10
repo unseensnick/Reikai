@@ -2323,9 +2323,11 @@
     <string name="translation_error_language">the engine can't translate this language</string>
     <string name="translation_error_too_long">the text is too long for the engine</string>
     <string name="translation_error_unavailable">the engine's server is down</string>
+    <string name="translation_error_model">the language model could not be downloaded</string>
     <string name="translation_error_bad_answer">the engine's answer couldn't be read</string>
     <string name="translation_no_engine">Pick a translation engine in settings</string>
     <string name="translation_downloading">Downloading the language model</string>
+    <string name="translation_model_failed">The language model could not be downloaded</string>
     <string name="translation_unsupported">This engine can't translate this language</string>
     <string name="translation_untranslated">Shown untranslated</string>
     <string name="pref_translation_enabled">Use translation</string>

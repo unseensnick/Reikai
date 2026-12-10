@@ -378,11 +378,13 @@ data object SettingsTranslationScreen : SearchableSettings {
         watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         var result by remember(engine.id) { mutableStateOf<String?>(null) }
         var running by remember(engine.id) { mutableStateOf(false) }
         val sample = stringResource(MR.strings.translation_test_sample)
         val testing = stringResource(MR.strings.translation_testing)
         val downloading = stringResource(MR.strings.translation_downloading)
+        val modelFailed = stringResource(MR.strings.translation_model_failed)
         val unsupported = stringResource(MR.strings.translation_unsupported)
         val reasons = ErrorCode.entries.associateWith {
             stringResource(MR.strings.translation_test_failed, engineErrorText(it))
@@ -397,9 +399,13 @@ data object SettingsTranslationScreen : SearchableSettings {
             result = testing
             scope.launchIO {
                 val to = prefs.targetOrDevice()
+                // A tap is an ask, so a language model whose download failed is fetched again; read here, not in
+                // composition, so drawing the row needs no graph
+                context.appGraph.translationEngines.retryModels()
                 val answer = try {
                     when (engine.readiness("en", to)) {
                         Readiness.DOWNLOADING -> downloading
+                        Readiness.FAILED -> modelFailed
                         Readiness.UNSUPPORTED -> unsupported
                         Readiness.READY -> when (
                             val r = engine.translate(TranslationRequest(listOf(sample), "en", to))

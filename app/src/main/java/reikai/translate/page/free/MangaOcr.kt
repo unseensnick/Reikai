@@ -41,10 +41,10 @@ internal class MangaOcr(
     companion object {
         const val SIZE = 224
 
-        /** manga-ocr over the model files [fileOf] gives, its sessions opened through [open]. */
-        fun open(open: (File) -> OrtSession, fileOf: (PageModel) -> File) = MangaOcr(
-            open(fileOf(PageModel.MANGA_OCR_ENCODER)),
-            open(fileOf(PageModel.MANGA_OCR_DECODER)),
+        /** manga-ocr over sessions [session] opens and the vocabulary file [fileOf] gives. */
+        fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File) = MangaOcr(
+            session(PageModel.MANGA_OCR_ENCODER),
+            session(PageModel.MANGA_OCR_DECODER),
             fileOf(PageModel.MANGA_OCR_VOCAB).readLines(),
         )
         private const val START = 2

@@ -49,6 +49,9 @@ sealed interface TranslationStatus {
         /** The manga page models' download failed. */
         MODELS_FAILED,
 
+        /** An engine's language model could not be downloaded; it is fetched again on Retry. */
+        LANGUAGE_MODEL_FAILED,
+
         /** The engine cannot translate between these two languages. */
         UNSUPPORTED_LANGUAGE,
 

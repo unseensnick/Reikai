@@ -49,8 +49,11 @@ interface TranslationEngine {
 enum class Readiness {
     READY,
 
-    /** A model is being fetched; the engine says so once it is ready ([EngineSelection.modelsReady]). */
+    /** A model is being fetched; the engine says where it stands as that changes ([EngineSelection.modelsChanged]). */
     DOWNLOADING,
+
+    /** A model.s download failed; it is fetched again only once asked ([EngineSelection.retryModels]). */
+    FAILED,
 
     /** The engine cannot translate this pair at all. */
     UNSUPPORTED,
@@ -112,6 +115,9 @@ sealed interface TranslationResult {
         TEXT_TOO_LONG,
         SERVICE_UNAVAILABLE,
         BAD_ANSWER,
+
+        /** A language model the engine needs could not be downloaded. */
+        MODEL_DOWNLOAD_FAILED,
     }
 }
 

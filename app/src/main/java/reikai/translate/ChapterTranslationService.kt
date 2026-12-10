@@ -90,8 +90,8 @@ class ChapterTranslationService(
     // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> = merge(
         snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {},
-        // A model that lands translates the chapters shown as their original while it was fetched
-        engines.modelsReady,
+        // A model that lands translates the chapters shown as their original while it was fetched; one that fails says so
+        engines.modelsChanged,
     )
     private val mangaChanges: Flow<Unit> = snapshots.map { it.manga }.distinctUntilChanged().drop(1).map {}
 

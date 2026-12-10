@@ -8,8 +8,6 @@ import logcat.logcat
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.MangaOcr
-import reikai.translate.page.free.Onnx
-import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -24,31 +22,19 @@ import kotlin.math.min
  * ([ReadingVote]), and a region they both doubt read again by the engine from a close crop, told nothing of what
  * they read. Open for one batch beside its reader, about 140 MB held until it is closed.
  */
-internal class ReadingCheck(
-    private val recogniser: TextRecogniser,
-    private val mangaOcr: MangaOcr,
-    sessions: List<OrtSession>,
-) : AutoCloseable {
-
-    private val held = OpenSessions(sessions)
-
-    override fun close() = held.close()
+internal class ReadingCheck(private val recogniser: TextRecogniser, private val mangaOcr: MangaOcr) {
 
     /**
      * The vote on the lettering in [box] of [page], read along the detector's [lines]: how many characters of a
      * reading of it both recognisers read another way.
      */
     fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box): (String) -> Int {
-        val (recognised, read) = held.inside {
-            val mine = linesIn(lines, box)
-            val recognised = recogniser.read(page, mine)
-            recognised to if (mine.isEmpty()) {
-                mangaOcr.read(gray, page.width, box.grown(MARGIN, page.width, page.height))
-            } else {
-                TextBlock(box, mine).crops(page.width, page.height).joinToString("") {
-                    mangaOcr.read(gray, page.width, it)
-                }
-            }
+        val mine = linesIn(lines, box)
+        val recognised = recogniser.read(page, mine)
+        val read = if (mine.isEmpty()) {
+            mangaOcr.read(gray, page.width, box.grown(MARGIN, page.width, page.height))
+        } else {
+            TextBlock(box, mine).crops(page.width, page.height).joinToString("") { mangaOcr.read(gray, page.width, it) }
         }
         return { reading -> ReadingVote.suspects(reading, recognised, read).size }
     }
@@ -68,30 +54,32 @@ internal class ReadingCheck(
             "character by character, small kana and long vowel marks included, then translate it into $target. " +
             "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: {\"original\": \"...\", \"translation\": \"...\"}."
 
-        /** The check when [checks], or null when it is off or its files will not open, which never stops a page. */
-        fun openIf(checks: Boolean, fileOf: (PageModel) -> File): ReadingCheck? = if (checks) {
-            runCatching { open(fileOf) }
-                .onFailure { logcat(LogPriority.WARN) { "Check readings could not open: ${it.javaClass.simpleName}" } }
-                .getOrNull()
-        } else {
-            null
+        /**
+         * The check when [checks], or null when it is off or its files will not open, which never stops a page. An
+         * Error (out of memory) goes on: the page would only meet it again.
+         */
+        fun openIf(checks: Boolean, session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File): ReadingCheck? {
+            if (!checks) return null
+            return try {
+                open(session, fileOf)
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN) { "Check readings could not open: ${e.javaClass.simpleName}" }
+                null
+            }
         }
 
         // Counts only: a page's text never goes in the log
         fun logged(checked: Int, doubted: Int) =
             logcat(LogPriority.INFO) { "Check readings: $doubted of $checked regions read again" }
 
-        /** The check over the model files [fileOf] gives. */
-        fun open(fileOf: (PageModel) -> File): ReadingCheck = Onnx.opening { open, opened ->
-            ReadingCheck(
-                TextRecogniser(
-                    open(fileOf(PageModel.TEXT_RECOGNISER)),
-                    fileOf(PageModel.TEXT_RECOGNISER_CHARACTERS).readLines(),
-                ),
-                MangaOcr.open(open, fileOf),
-                opened,
-            )
-        }
+        /** The check over sessions [session] opens and the files [fileOf] gives. */
+        fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File) = ReadingCheck(
+            TextRecogniser(
+                session(PageModel.TEXT_RECOGNISER),
+                fileOf(PageModel.TEXT_RECOGNISER_CHARACTERS).readLines(),
+            ),
+            MangaOcr.open(session, fileOf),
+        )
 
         /** The lines of [lines] whose middle lies in [box], give or take [MARGIN]. */
         fun linesIn(lines: List<Box>, box: Box): List<Box> = lines.filter {

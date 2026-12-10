@@ -53,11 +53,11 @@ import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.translate.ChapterKey
 import reikai.translate.HoldReason
+import reikai.translate.ModelsState
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
 import reikai.translate.page.model.PageModels
-import reikai.translate.page.model.PageModelsState
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
@@ -85,7 +85,7 @@ data class TranslationQueueState(
     val paused: Boolean = false,
     val hasFailed: Boolean = false,
     /** Where the page models stand while a manga chapter waits on them and no download is fetching them. */
-    val models: PageModelsState? = null,
+    val models: ModelsState? = null,
 )
 
 @Inject
@@ -113,7 +113,7 @@ class TranslationQueueScreenModel(
             val rows = rows(queued + failed, running)
             val waiting = queued.any { it.type == StoredType.MANGA && it.state == QueueState.Held(HoldReason.MODELS) }
             // Held on page models no download is fetching, it would wait for good, so the screen offers the fetch
-            val stuck = models == PageModelsState.MISSING || models == PageModelsState.FAILED
+            val stuck = models == ModelsState.MISSING || models == ModelsState.FAILED
             TranslationQueueState(rows, paused, failed.isNotEmpty(), models.takeIf { waiting && stuck })
         }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
@@ -235,7 +235,7 @@ fun TranslationQueueContent(
                 }
             },
         )
-        state.models?.let { PageModelsRow(failed = it == PageModelsState.FAILED) }
+        state.models?.let { PageModelsRow(failed = it == ModelsState.FAILED) }
         if (state.series.isEmpty()) {
             EmptyScreen(stringRes = MR.strings.translation_queue_nothing)
             return@Column

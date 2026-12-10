@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
+import reikai.translate.ModelsState
 import reikai.translate.PartResult
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationProgress
@@ -39,7 +40,6 @@ import reikai.translate.engine.logTranslationFailure
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.PageMode
-import reikai.translate.page.model.PageModelsState
 import tachiyomi.domain.manga.model.Manga
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
@@ -190,9 +190,9 @@ class MangaReaderPages(
         val planned = translator.plan(manga, chapter.chapter)
         if (planned !is MangaPageTranslator.Plan.Run || translator.modelsReady()) return planned
         val reason = when (translator.modelsState.first()) {
-            PageModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
-            PageModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED
-            PageModelsState.DOWNLOADING, PageModelsState.READY -> TranslationStatus.Reason.DOWNLOADING
+            ModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
+            ModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED
+            ModelsState.DOWNLOADING, ModelsState.READY -> TranslationStatus.Reason.DOWNLOADING
         }
         return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason))
     }

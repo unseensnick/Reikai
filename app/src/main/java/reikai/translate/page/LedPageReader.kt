@@ -2,8 +2,6 @@ package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
 import reikai.translate.engine.ReadsImages
-import reikai.translate.page.free.Onnx
-import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -27,21 +25,12 @@ internal class LedPageReader(
 ) : PageReading {
     private val detector = TextDetector(session)
 
-    private val held = OpenSessions(listOf(session))
-
-    override fun close() {
-        held.close()
-        readingCheck?.close()
-    }
-
     override suspend fun read(page: Raster): PageRead {
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        val (found, blocks) = held.inside {
-            val found = detector.detect(page)
-            found to TextBlocks.of(gray, found.lines, w, h)
-        }
+        val found = detector.detect(page)
+        val blocks = TextBlocks.of(gray, found.lines, w, h)
         val image = RasterPageImage(page)
         var checked = 0
         var doubted = 0
@@ -92,10 +81,11 @@ internal class LedPageReader(
         private const val OUTLINE_GAP = 6
         private const val CROP_SIDE = 768
 
-        fun open(fileOf: (PageModel) -> File, engine: ReadsImages, checks: Boolean) = LedPageReader(
-            Onnx.session(fileOf(PageModel.TEXT_DETECTOR)),
-            engine,
-            ReadingCheck.openIf(checks, fileOf),
-        )
+        fun open(
+            session: (PageModel) -> OrtSession,
+            fileOf: (PageModel) -> File,
+            engine: ReadsImages,
+            checks: Boolean,
+        ) = LedPageReader(session(PageModel.TEXT_DETECTOR), engine, ReadingCheck.openIf(checks, session, fileOf))
     }
 }

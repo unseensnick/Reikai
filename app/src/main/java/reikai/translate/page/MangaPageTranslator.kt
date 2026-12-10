@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -27,6 +28,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslationService
 import reikai.translate.GlossarySwap
+import reikai.translate.ModelsState
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SeriesTranslationSettings
@@ -51,8 +53,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
+import reikai.translate.page.model.PageModel
 import reikai.translate.page.model.PageModels
-import reikai.translate.page.model.PageModelsState
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -244,7 +246,7 @@ class MangaPageTranslator(
     fun modelsReady(): Boolean = models.missingBytes() == 0L
 
     /** Where the page models stand, which a chapter waiting on them shows. */
-    val modelsState: Flow<PageModelsState> get() = models.state
+    val modelsState: Flow<ModelsState> get() = models.state
 
     /** One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. */
     fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray) =
@@ -281,11 +283,12 @@ class MangaPageTranslator(
         val reader = (run.reader as? ReadsImages)?.let {
             GatedImages(it, gate.isOpen, ImageAnswers(session, run.readKey))
         }
-        val open: () -> PageReading = when {
-            reader == null -> { -> FreePageReader.open(models::fileOf) }
-            run.led -> { -> LedPageReader.open(models::fileOf, reader, run.checks) }
-            else -> { ->
-                VisionPageReader.open(models::fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
+        val fileOf = models::fileOf
+        val open: ((PageModel) -> OrtSession) -> PageReading = when {
+            reader == null -> { s -> FreePageReader.open(s, fileOf) }
+            run.led -> { s -> LedPageReader.open(s, fileOf, reader, run.checks) }
+            else -> { s ->
+                VisionPageReader.open(s, fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
             }
         }
         val reads = pipeline(run).read(open, parts.size, { decode(parts[it].read()) }) {

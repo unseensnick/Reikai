@@ -2,8 +2,6 @@ package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
 import reikai.translate.engine.ReadsImages
-import reikai.translate.page.free.Onnx
-import reikai.translate.page.free.OpenSessions
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -25,15 +23,8 @@ internal class VisionPageReader(
 ) : PageReading {
     private val detector = TextDetector(session)
 
-    private val held = OpenSessions(listOf(session))
-
-    override fun close() {
-        held.close()
-        readingCheck?.close()
-    }
-
     override suspend fun read(page: Raster): PageRead {
-        val found = held.inside { detector.detect(page) }
+        val found = detector.detect(page)
         val image = RasterPageImage(page)
         val regions = PageReader(engine) { found.lines }.read(image, mode, target)
         return PageRead(readingCheck?.let { checked(it, page, image, found.lines, regions) } ?: regions, found.core)
@@ -58,13 +49,19 @@ internal class VisionPageReader(
     }
 
     companion object {
-        fun open(fileOf: (PageModel) -> File, engine: ReadsImages, mode: PageMode, target: String, checks: Boolean) =
-            VisionPageReader(
-                Onnx.session(fileOf(PageModel.TEXT_DETECTOR)),
-                engine,
-                mode,
-                target,
-                ReadingCheck.openIf(checks && mode == PageMode.RAW, fileOf),
-            )
+        fun open(
+            session: (PageModel) -> OrtSession,
+            fileOf: (PageModel) -> File,
+            engine: ReadsImages,
+            mode: PageMode,
+            target: String,
+            checks: Boolean,
+        ) = VisionPageReader(
+            session(PageModel.TEXT_DETECTOR),
+            engine,
+            mode,
+            target,
+            ReadingCheck.openIf(checks && mode == PageMode.RAW, session, fileOf),
+        )
     }
 }

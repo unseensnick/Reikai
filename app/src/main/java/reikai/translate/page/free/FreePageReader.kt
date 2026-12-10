@@ -20,15 +20,7 @@ import kotlin.coroutines.CoroutineContext
  * lines, [TextBlocks] groups them into what is read as one, and manga-ocr reads each block's crops in order. A block
  * with no Japanese in its reading is art the detector took for text. The regions come back untranslated.
  */
-internal class FreePageReader(
-    private val detector: TextDetector,
-    private val ocr: MangaOcr,
-    sessions: List<OrtSession>,
-) : PageReading {
-
-    private val held = OpenSessions(sessions)
-
-    override fun close() = held.close()
+internal class FreePageReader(private val detector: TextDetector, private val ocr: MangaOcr) : PageReading {
 
     /**
      * The page's regions and the detector's [Detection.core], which the erase reads to find lettering; read one page
@@ -39,13 +31,9 @@ internal class FreePageReader(
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        return held.inside {
-            val found = detector.detect(page)
-            val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block ->
-                region(block, gray, w, h, context)
-            }
-            PageRead(regions, found.core)
-        }
+        val found = detector.detect(page)
+        val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block -> region(block, gray, w, h, context) }
+        return PageRead(regions, found.core)
     }
 
     private fun region(block: TextBlock, gray: IntArray, w: Int, h: Int, context: CoroutineContext): PageRegion? {
@@ -58,9 +46,8 @@ internal class FreePageReader(
     }
 
     companion object {
-        /** The reader over the model files [fileOf] gives, about 120 MB held until it is closed. */
-        fun open(fileOf: (PageModel) -> File): FreePageReader = Onnx.opening { open, opened ->
-            FreePageReader(TextDetector(open(fileOf(PageModel.TEXT_DETECTOR))), MangaOcr.open(open, fileOf), opened)
-        }
+        /** The reader over sessions [session] opens, about 120 MB held for the batch, and the files [fileOf] gives. */
+        fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File) =
+            FreePageReader(TextDetector(session(PageModel.TEXT_DETECTOR)), MangaOcr.open(session, fileOf))
     }
 }

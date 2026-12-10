@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -10,6 +11,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
+import java.io.File
 
 class ReadingCheckTest {
 
@@ -100,4 +102,10 @@ class ReadingCheckTest {
         runTest {
             ReadingCheck.transcribe(Engine(answer), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe read.orEmpty()
         }
+
+    @Test
+    fun `an Error opening Check readings reaches the caller rather than reading the page unchecked`() {
+        // An Error (out of memory) is no missing file: swallowed, the next page's models open into the same shortage
+        shouldThrow<OutOfMemoryError> { ReadingCheck.openIf(true, { throw OutOfMemoryError() }) { File("unused") } }
+    }
 }

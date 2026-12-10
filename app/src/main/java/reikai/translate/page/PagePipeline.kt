@@ -41,14 +41,18 @@ internal class PagePipeline(
     /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
     class Drawing(val raster: suspend () -> Raster, val regions: List<PageRegion>, val core: BooleanArray)
 
-    /** Reads [count] pages by what [open] gives; a failure that [ends] the batch is every later page's, unread. */
+    /**
+     * Reads [count] pages by the reader [open] builds over the sessions it is handed, all closed after the batch; a
+     * failure that [ends] the batch is every later page's, unread.
+     */
     suspend fun read(
-        open: () -> PageReading,
+        open: (session: (PageModel) -> OrtSession) -> PageReading,
         count: Int,
         page: suspend (Int) -> Raster,
         ends: (Exception) -> Boolean,
     ): List<Result<PageRead>> = work.withLock {
-        open().use { reader ->
+        sessions { session ->
+            val reader = open(session)
             var end: Exception? = null
             (0 until count).map { i ->
                 end?.let { return@map Result.failure<PageRead>(it) }
@@ -61,16 +65,16 @@ internal class PagePipeline(
     suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>): List<Result<Bitmap>> = work.withLock {
         val rasters = pages.map { attempt { it.raster() } }
         if (!wanted()) throw Stopped()
-        val erased = sessions(PageModel.SAM_ENCODER, PageModel.SAM_DECODER) { (encoder, decoder) ->
-            val sam = Sam(encoder, decoder)
+        val erased = sessions { session ->
+            val sam = Sam(session(PageModel.SAM_ENCODER), session(PageModel.SAM_DECODER))
             pages.zip(rasters).map { (w, raster) ->
                 currentCoroutineContext().ensureActive()
                 raster.then { erase(sam, w, it) }
             }
         }
         if (!wanted()) throw Stopped()
-        val filled = sessions(PageModel.LAMA) { (session) ->
-            val fill = PageFill(Lama(session)::fill)
+        val filled = sessions { session ->
+            val fill = PageFill(Lama(session(PageModel.LAMA))::fill)
             rasters.zip(erased).map { (raster, marks) ->
                 currentCoroutineContext().ensureActive()
                 raster.then { r -> marks.getOrThrow().let { fill.run(r, it.erase, it.labels) } }
@@ -95,18 +99,27 @@ internal class PagePipeline(
         return bitmap
     }
 
-    /** [block] over sessions opened on [models], all closed after it, whatever it ends with. */
-    private suspend fun <T> sessions(vararg models: PageModel, block: suspend (List<OrtSession>) -> T): T {
-        val opened = mutableListOf<OrtSession>()
-        try {
-            models.forEach { opened += Onnx.session(fileOf(it)) }
-            return block(opened)
-        } finally {
-            opened.forEach(OrtSession::close)
-        }
-    }
+    // The only way a session is opened, so every one is closed with its batch
+    private suspend fun <T> sessions(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
+        sessions({ Onnx.session(fileOf(it)) }, block)
 
     companion object {
+        /**
+         * [block] handed a way to open sessions through [open], every one it opened closed after it, whatever it ends
+         * with: an Error (out of memory opening the next model) too, or the sessions before it stay held.
+         */
+        internal suspend fun <S : AutoCloseable, T> sessions(
+            open: (PageModel) -> S,
+            block: suspend (session: (PageModel) -> S) -> T,
+        ): T {
+            val opened = mutableListOf<S>()
+            try {
+                return block { open(it).also(opened::add) }
+            } finally {
+                opened.forEach(AutoCloseable::close)
+            }
+        }
+
         /** A region as the erase takes it: its box in thousandths of the page, rounded as the spike rounded it. */
         fun eraseRegion(region: PageRegion) = EraseRegion(
             box = region.box.thousandths(),

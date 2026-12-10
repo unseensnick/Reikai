@@ -306,7 +306,7 @@ class TitleTranslatorTest {
         preferences,
         object : EngineSelection {
             override fun selected() = engine
-            override val modelsReady = this@TitleTranslatorTest.modelsReady
+            override val modelsChanged = this@TitleTranslatorTest.modelsReady
         },
         TranslationStorage(cache, mockk()),
         mockk(),

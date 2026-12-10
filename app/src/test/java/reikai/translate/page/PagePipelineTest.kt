@@ -1,12 +1,15 @@
 package reikai.translate.page
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.image.Raster
+import reikai.translate.page.model.PageModel
 
 /** A batch of pages read by one reader, each page's failure its own. */
 class PagePipelineTest {
@@ -20,8 +23,6 @@ class PagePipelineTest {
             if (index == failing) error("page $index failed")
             return PageRead(emptyList(), BooleanArray(0))
         }
-
-        override fun close() = Unit
     }
 
     @ParameterizedTest(name = "the failure ends the batch {0}: read {1}, failed {2}")
@@ -35,9 +36,31 @@ class PagePipelineTest {
         val pipeline = PagePipeline({ mockk() }, mockk(), raw = true, Mutex())
 
         // Each page's index is its width, so the reader can tell them apart
-        val results = pipeline.read({ reader }, 3, { Raster(it, 1, IntArray(it)) }) { ends }
+        val results = pipeline.read({ _ -> reader }, 3, { Raster(it, 1, IntArray(it)) }) { ends }
 
         reader.read shouldBe read.split('|').map(String::toInt)
         results.indices.filter { results[it].isFailure } shouldBe failed.split('|').map(String::toInt)
+    }
+
+    private class Session : AutoCloseable {
+        var closed = false
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    @Test
+    fun `an Error while a reader opens its models closes the sessions it already opened`() = runTest {
+        val detector = Session()
+
+        val _ = shouldThrow<OutOfMemoryError> {
+            PagePipeline.sessions({ if (it == PageModel.TEXT_DETECTOR) detector else throw OutOfMemoryError() }) {
+                it(PageModel.TEXT_DETECTOR)
+                it(PageModel.MANGA_OCR_ENCODER)
+            }
+        }
+
+        detector.closed shouldBe true
     }
 }

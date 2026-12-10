@@ -2,12 +2,18 @@ package reikai.translate.engine
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import reikai.translate.ModelsState
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
 import tachiyomi.core.common.util.system.logcat
@@ -26,13 +32,16 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
     override val isOffline = true
     override val tags = TagHandling.NONE
 
-    val modelsReady: SharedFlow<Unit>
-        field = MutableSharedFlow(extraBufferCapacity = 1)
+    /** Where the model this engine fetched stands: missing until a fetch starts, then on its way, landed or failed. */
+    val models: StateFlow<ModelsState>
+        field = MutableStateFlow(ModelsState.MISSING)
+
+    /** Emits as a fetch ends, landed or failed, so a chapter waiting on it is planned again; see [MlKitEngine]. */
+    val modelsChanged: Flow<Unit>
+        field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     // One prompt in flight for the whole app: the reader, its prefetch and the queue all share this engine
     private val oneAtATime = Mutex()
-
-    @Volatile private var fetching = false
 
     override fun isConfigured() = nano.included
 
@@ -43,7 +52,12 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
     override suspend fun readiness(from: String, to: String): Readiness = when (status()) {
         NanoStatus.AVAILABLE -> Readiness.READY
         // A download AICore started on its own is followed too, so the chapter waiting on it learns when it lands
-        NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> Readiness.DOWNLOADING.also { fetch() }
+        NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> if (models.value == ModelsState.FAILED) {
+            // Not fetched again until asked ([retryModels]), or every chapter waiting on it would retry it in a loop
+            Readiness.FAILED
+        } else {
+            Readiness.DOWNLOADING.also { fetch() }
+        }
         NanoStatus.UNAVAILABLE -> Readiness.UNSUPPORTED
     }
 
@@ -70,19 +84,24 @@ class GeminiNanoEngine(private val nano: GeminiNano, private val scope: Coroutin
         return oneAtATime.withLock { nano.generate(prompt) }.trim()
     }
 
+    /** A failed model is fetched again as a chapter next asks for it. */
+    fun retryModels() = models.update { if (it == ModelsState.FAILED) ModelsState.MISSING else it }
+
     private fun fetch() {
-        if (fetching) return
-        fetching = true
+        if (models.getAndUpdate { ModelsState.DOWNLOADING } == ModelsState.DOWNLOADING) return
         scope.launch {
-            try {
-                if (nano.download()) modelsReady.tryEmit(Unit)
+            val now = try {
+                // AICore answers false for a download it could not finish, which is a failure as much as a throw
+                if (nano.download()) ModelsState.READY else ModelsState.FAILED
             } catch (e: CancellationException) {
+                models.value = ModelsState.MISSING
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Downloading Gemini Nano failed" }
-            } finally {
-                fetching = false
+                ModelsState.FAILED
             }
+            models.value = now
+            modelsChanged.tryEmit(Unit)
         }
     }
 
