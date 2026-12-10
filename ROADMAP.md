@@ -6,7 +6,11 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head.
+- **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head, the translation rework included, with a minified nightly run of each translation surface.
+
+## Next batch
+
+The owner's choice to do together, after the 0.6.0 gate: local volumes' open choices (Local files) and the three translation items marked _batch_ below.
 
 ## Later
 
@@ -18,11 +22,14 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Local files
 
-- **Local volumes: the open choices** `[S]` - a menu on each volume chip or its actions kept in ⋮, collapsing a volume, what a combined series' leftover `details.json` and `ComicInfo.xml` become (carried over, set aside or kept), and whether deleting every volume takes the series out of the library. [Doc](docs/dev/subsystems/local-novels.md).
+- **Local volumes: the open choices** `[S]` _batch_ - a menu on each volume chip or its actions kept in ⋮, collapsing a volume, what a combined series' leftover `details.json` and `ComicInfo.xml` become (carried over, set aside or kept), and whether deleting every volume takes the series out of the library. [Doc](docs/dev/subsystems/local-novels.md).
 
 ### Translation
 
 - **Translation UX review** `[M]` - walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
+- **Manga page quality, the rest** `[M]` _batch_ - small sound effects left in the original, lettering that crosses a bubble outline, an exclamation still sometimes romanised, and a device check of the Check page readings vote. [Doc](docs/dev/subsystems/manga-page-translation.md).
+- **Translation audit leftovers** `[M]` _batch_ - the low findings the rework did not reach: editors closing on rotation, a prompt deleted with no confirm, glossary edits applied out of order, a deleted learned name learned again, a merged manga queuing a copy not downloaded, a Custom HTTP engine's own headers unredacted, Other sending local-only sampling to a hosted server, and tests that cannot fail. [Doc](docs/dev/subsystems/translation.md).
+- **Page pipeline speed and memory on low-end phones** `[M]` _batch_ - the whole-page median blur (about 1 s a page on a Galaxy A22), a tall webtoon strip squeezed into SAM's 1024 square, webtoon tiling, text-block masks held per bubble, and the image code's restated helpers (box grow and clamp, union, median). [Doc](docs/dev/subsystems/manga-page-translation.md).
 
 ### Anime
 
