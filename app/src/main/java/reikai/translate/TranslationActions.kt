@@ -53,13 +53,15 @@ class TranslationActions(
     /**
      * Queues [picked], first turning on translation for every series in [members] that would not translate; a merged
      * series passes all its members, which share the switch. Each is queued as a reader in [scope] opens it
-     * ([QueueSubject.translatedAs]), so the queue, the run and an open reader name one chapter. Returns how many
-     * chapters were added.
+     * ([QueueSubject.translatedAs]), so the queue, the run and an open reader name one chapter. [agreed] is the
+     * engine the user was asked about and agreed to pay ([billing]), null when nothing was asked: only it may charge
+     * for them. Returns how many chapters were added.
      */
     suspend fun translate(
         type: StoredType,
         picked: List<PickedChapter>,
         members: Collection<Long>,
+        agreed: String?,
         scope: MergeScope = MergeScope.Group,
     ): Int {
         if (picked.isEmpty()) return 0
@@ -67,7 +69,7 @@ class TranslationActions(
         // A source chip's reader opens the row's own copy, so it is queued as itself
         val queued = if (scope == MergeScope.Group) subject(type).translatedAs(picked) else picked
         return queued.groupBy { it.seriesId }.entries.sumOf { (seriesId, own) ->
-            queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, asked = true)
+            queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, tap = true, agreed)
         }
     }
 
@@ -79,10 +81,11 @@ class TranslationActions(
         type: StoredType,
         picked: List<PickedChapter>,
         members: Collection<Long>,
+        agreed: String?,
         scope: MergeScope = MergeScope.Group,
     ): Int {
         service.renew(locate(type, withCopies(type, picked, scope)))
-        return translate(type, picked, members, scope)
+        return translate(type, picked, members, agreed, scope)
     }
 
     /** Deletes [picked]'s translations, taking them off the queue too; false when a file could not be deleted. */

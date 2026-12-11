@@ -57,7 +57,7 @@ class SeriesTranslationSettings(
     /** Fills what [owner] has not set from a backup's [restored] settings. */
     suspend fun restore(owner: TranslatedSeries, restored: EntryTranslationSettings) {
         sync(owner) { settings.restore(owner.series.storedType, owner.series.rawId, restored) }
-        this.restored.tryEmit(owner.series)
+        this.restored.emit(owner.series)
     }
 
     // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked

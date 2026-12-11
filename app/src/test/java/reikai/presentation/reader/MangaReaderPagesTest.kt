@@ -127,7 +127,7 @@ class MangaReaderPagesTest {
     private val changes = MutableSharedFlow<Replan>()
 
     // The chapters a tap queued, as the queue holds them
-    private val queuedAsks = MutableStateFlow(emptySet<ChapterKey>())
+    private val queuedAsks = MutableStateFlow(emptyMap<ChapterKey, String>())
 
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
@@ -137,6 +137,9 @@ class MangaReaderPagesTest {
 
     // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
     private var chargingNow = false
+
+    // The engine a plan that charges names, which a reader tap and the queue agree to
+    private val chargingEngine = "Claude"
 
     private inner class Subject(
         val planned: MangaPageTranslator.Plan.Run,
@@ -179,7 +182,8 @@ class MangaReaderPagesTest {
         mockk<MangaPageTranslator> {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
-            every { chargesNow(any()) } answers { chargingNow || firstArg<MangaPageTranslator.Plan.Run>().paid }
+            every { chargesNow(any()) } answers
+                { chargingNow || firstArg<MangaPageTranslator.Plan.Run>().billing != null }
             every { modelsState } returns models
             every { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
@@ -206,7 +210,7 @@ class MangaReaderPagesTest {
             translatorOfUnits,
         )
         val runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queuedAsks)
+        val asked = AskedChapters(StoredType.MANGA, queuedAsks) { chargingEngine }
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(scope, this, translator, runs, replans, asked, StandardTestDispatcher(testScheduler))
@@ -270,7 +274,7 @@ class MangaReaderPagesTest {
         // Unasked under a charging engine only the kept pages are drawn, else the run draws the rest; a page the
         // run cannot read is never drawn
         kept = if (paid) (0 until drawn).associateWith { byteArrayOf(5) } else emptyMap()
-        val translation = pages(translator(run.copy(paid = paid)), scope)
+        val translation = pages(translator(run.copy(billing = chargingEngine.takeIf { paid })), scope)
         val chapter = chapter(pages = 2).apply { if (drawn < 2) pages!!.last().stream = null }
 
         translation.follow(listOf(chapter)) { Manga.create() }
@@ -317,7 +321,7 @@ class MangaReaderPagesTest {
     fun `an engine that charges draws only kept pages until Translate, then reads the rest`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         kept = mapOf(0 to byteArrayOf(5))
-        val translation = pages(translator(run.copy(paid = true)), scope)
+        val translation = pages(translator(run.copy(billing = chargingEngine)), scope)
         val chapter = chapter(pages = 2)
 
         translation.follow(listOf(chapter)) { Manga.create() }
@@ -358,7 +362,7 @@ class MangaReaderPagesTest {
         val scope = CoroutineScope(coroutineContext + Job())
         // Waiting, an engine that charges drew only the page kept then; else the reader translated both itself
         kept = mapOf(0 to byteArrayOf(5))
-        val translation = pages(translator(run.copy(paid = waiting)), scope)
+        val translation = pages(translator(run.copy(billing = chargingEngine.takeIf { waiting })), scope)
         val chapter = chapter(pages = 2)
         translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
@@ -381,9 +385,9 @@ class MangaReaderPagesTest {
     fun `a chapter a tap queued is translated in the open reader under an engine that charges`(whileShown: Boolean) =
         runTest {
             val scope = CoroutineScope(coroutineContext + Job())
-            val translation = pages(translator(run.copy(paid = true)), scope)
+            val translation = pages(translator(run.copy(billing = chargingEngine)), scope)
             val chapter = chapter(pages = 2)
-            val queued = setOf(ChapterKey(StoredType.MANGA, 7))
+            val queued = mapOf(ChapterKey(StoredType.MANGA, 7) to chargingEngine)
             if (!whileShown) queuedAsks.value = queued
 
             translation.follow(listOf(chapter)) { Manga.create() }
@@ -398,7 +402,7 @@ class MangaReaderPagesTest {
     @Test
     fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
-        val translation = pages(translator(run.copy(paid = true)), scope)
+        val translation = pages(translator(run.copy(billing = chargingEngine)), scope)
         // Online pages load only as the reader nears them, so this one is still queued
         val chapter = chapter(pages = 1).apply { pages!!.single().status = Page.State.Queue }
 

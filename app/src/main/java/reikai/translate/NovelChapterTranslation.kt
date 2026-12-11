@@ -95,8 +95,11 @@ interface NovelChapterTranslation {
     /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
     val readAheadIsFree: Boolean
 
-    /** Whether the engine charges per use, when only a chapter the reader asked for is translated ([AskedChapters]). */
-    val paid: Boolean get() = false
+    /**
+     * The engine that charges per use for a chapter, by name, when only a chapter asked for on it is translated
+     * ([AskedChapters]); null when none charges.
+     */
+    val billing: String? get() = null
 
     /** Whether the reader shows each translated paragraph under its original; display only, so not in [replans]. */
     val bilingual: Boolean get() = false

@@ -35,6 +35,9 @@ class NovelQueueSubject(
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
         val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
+        // Before its text is prepared, which may fetch it from its source
+        val novel = novels.getById(chapter.novelId) ?: return QueuePlan.Gone
+        if (service.offByDefault(novel.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
                 // A novel chapter is one part, its text

@@ -58,7 +58,7 @@ import okhttp3.Headers
 import reikai.data.chapter.writeCopyMarkReport
 import reikai.domain.library.ContentType
 import reikai.domain.novel.NovelPreferences
-import reikai.domain.novel.NovelTranslation
+import reikai.domain.translate.TranslationSwitch
 import reikai.presentation.settings.bypassPreferenceItems
 import reikai.presentation.settings.forgetAllWebStorage
 import reikai.util.applyWebContentsDebugging
@@ -373,7 +373,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     onClick = {
                         scope.launch {
                             val success = context.appGraph.resetEntryViewerFlags.await() // RK: both content types
-                            NovelTranslation.announce(NovelTranslation.EVERY_NOVEL) // RK: translation's switch too
+                            TranslationSwitch.announce(null) // RK: translation's switch too
                             val message = if (success) {
                                 MR.strings.pref_reset_viewer_flags_success
                             } else {

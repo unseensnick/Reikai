@@ -12,7 +12,10 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Billing
 
-/** Translate on chosen chapters: an engine that charges asks first however few they are, a free one queues them. */
+/**
+ * Translate on chosen chapters: an engine that charges asks first however few they are and queues them agreed to the
+ * engine it named, a free one queues them at once agreed to none.
+ */
 class ChapterTranslationVerbsTest {
 
     @ParameterizedTest(name = "billing {0}: asks {1}")
@@ -22,7 +25,7 @@ class ChapterTranslationVerbsTest {
         asks: Boolean,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
-        val queued = mutableListOf<List<Long>>()
+        val queued = mutableListOf<Pair<List<Long>, String?>>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
             scope,
@@ -30,8 +33,8 @@ class ChapterTranslationVerbsTest {
             mockk(relaxed = true),
             clearSelection = {},
             billing = { billing?.let(::Billing) },
-            queue = { chapters, _ ->
-                queued += chapters
+            queue = { chapters, _, agreed ->
+                queued += chapters to agreed
                 chapters.size
             },
             forget = { true },
@@ -40,8 +43,13 @@ class ChapterTranslationVerbsTest {
         verbs.translate(listOf(7L), again = false)
         advanceUntilIdle()
 
-        (verbs.asking.value != null) shouldBe asks
-        queued.isEmpty() shouldBe asks
+        val asked = verbs.asking.value != null
+        val queuedFirst = queued.isNotEmpty()
+        verbs.asking.value?.let(verbs::confirm)
+        advanceUntilIdle()
+
+        (asked to queuedFirst) shouldBe (asks to !asks)
+        queued shouldBe listOf(listOf(7L) to billing)
         scope.cancel()
     }
 }

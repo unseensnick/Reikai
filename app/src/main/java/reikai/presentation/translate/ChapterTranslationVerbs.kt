@@ -32,8 +32,11 @@ class ChapterTranslationVerbs<C>(
     private val clearSelection: () -> Unit,
     /** What would charge for these chapters, null when nothing does; read off Main, since it may check model files. */
     private val billing: suspend () -> Billing?,
-    /** Queues the chapters, deleting their translations first when again; how many were added. */
-    private val queue: suspend (chapters: List<C>, again: Boolean) -> Int,
+    /**
+     * Queues the chapters, deleting their translations first when again, agreeing to pay the engine named, null when
+     * none was asked about; how many were added.
+     */
+    private val queue: suspend (chapters: List<C>, again: Boolean, agreed: String?) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
     private val forget: suspend (chapters: List<C>) -> Boolean,
 ) {
@@ -53,7 +56,7 @@ class ChapterTranslationVerbs<C>(
                 scope.launch { snackbar.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue)) }
             else -> scope.launch {
                 when (val paid = billing()) {
-                    null -> queueNow(chapters, again)
+                    null -> queueNow(chapters, again, agreed = null)
                     else -> asking.value = Ask.Translate(chapters, again, paid)
                 }
             }
@@ -68,7 +71,7 @@ class ChapterTranslationVerbs<C>(
     fun confirm(ask: Ask<C>) {
         asking.value = null
         when (ask) {
-            is Ask.Translate -> queueNow(ask.chapters, ask.again)
+            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.engine)
             is Ask.Delete -> deleteNow(ask.chapters)
         }
     }
@@ -77,10 +80,10 @@ class ChapterTranslationVerbs<C>(
         asking.value = null
     }
 
-    private fun queueNow(chapters: List<C>, again: Boolean) {
+    private fun queueNow(chapters: List<C>, again: Boolean, agreed: String?) {
         scope.launch {
             var added = 0
-            appScope.launch { added = queue(chapters, again) }.join()
+            appScope.launch { added = queue(chapters, again, agreed) }.join()
             snackbar.showSnackbar(queuedMessage(context, added))
         }
     }
@@ -117,12 +120,12 @@ class ChapterTranslationVerbs<C>(
             context,
             clearSelection,
             billing = { withIOContext { actions.billing(type) } },
-            queue = { chapters, again ->
+            queue = { chapters, again, agreed ->
                 val chosen = chapters.map(picked)
                 if (again) {
-                    actions.translateAgain(type, chosen, members(), mergeScope())
+                    actions.translateAgain(type, chosen, members(), agreed, mergeScope())
                 } else {
-                    actions.translate(type, chosen, members(), mergeScope())
+                    actions.translate(type, chosen, members(), agreed, mergeScope())
                 }
             },
             forget = { chapters -> actions.delete(type, chapters.map(picked), mergeScope()) },

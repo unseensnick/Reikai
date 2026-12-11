@@ -30,7 +30,6 @@ import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
 import reikai.translate.chapterOutcome
-import reikai.translate.engine.EngineRole
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
@@ -57,12 +56,14 @@ class MangaQueueSubject(
 
     override val type = StoredType.MANGA
 
-    // Every role, since which of them a chapter uses is known only once its series is planned
-    override val roles = EngineRole.entries.toSet()
+    override val roles = MangaPageTranslator.ROLES
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
         val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
         val manga = mangas.getMangaById(chapter.mangaId)
+        if (TranslationSwitch.offByDefault(manga.viewerFlags, preferences.translateMangaPages().get())) {
+            return QueuePlan.Held(HoldReason.OFF)
+        }
         return when (val plan = translator.plan(manga, chapter)) {
             is MangaPageTranslator.Plan.Skip -> QueuePlan.Skipped(plan.status)
             // Held, not dropped, while the page models are still on their way

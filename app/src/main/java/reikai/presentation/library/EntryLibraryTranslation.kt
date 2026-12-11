@@ -27,12 +27,12 @@ class EntryLibraryTranslation(
     override suspend fun counts(entries: Set<EntryId>) =
         actions.chapters(type, ownIds(entries)).let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
 
-    override fun translate(entries: Set<EntryId>, all: Boolean, onQueued: (Int) -> Unit) {
+    override fun translate(entries: Set<EntryId>, all: Boolean, agreed: String?, onQueued: (Int) -> Unit) {
         val ids = members(ownIds(entries))
         appScope.launch {
             val split = actions.chapters(type, ownIds(entries))
             val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
-            onQueued(actions.translate(type, picked, ids))
+            onQueued(actions.translate(type, picked, ids, agreed))
         }
     }
 

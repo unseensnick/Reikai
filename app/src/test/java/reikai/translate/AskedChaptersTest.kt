@@ -7,34 +7,38 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.library.StoredType
 
 /**
- * An engine that charges per use translates only a manga chapter asked for, by a tap in the reader or one that queued
- * it; a free one translates any.
+ * An engine that charges per use translates only a manga chapter asked for on that engine, by a tap in the reader or
+ * one that queued it; a free one translates any, and a tap while nothing charged agrees to no engine.
  */
 class AskedChaptersTest {
 
-    @ParameterizedTest(name = "paid {0}, asked by {1} for {2} chapter {3}: manga chapter 7 translates {4}")
+    @ParameterizedTest(name = "{0} bills, asked by {1} on {2} for {3} chapter {4}: manga chapter 7 translates {5}")
     @CsvSource(
-        "false, nobody, MANGA, 7, true",
-        "true, nobody, MANGA, 7, false",
-        "true, the reader, MANGA, 8, false",
-        "true, the reader, MANGA, 7, true",
-        "true, the queue, MANGA, 7, true",
-        "true, the queue, NOVELS, 7, false",
+        ", nobody, , MANGA, 7, true",
+        "Claude, nobody, , MANGA, 7, false",
+        "Claude, the reader, Claude, MANGA, 8, false",
+        "Claude, the reader, Claude, MANGA, 7, true",
+        "Claude, the reader, DeepL, MANGA, 7, false",
+        "Claude, the reader, , MANGA, 7, false",
+        "Claude, the queue, Claude, MANGA, 7, true",
+        "Claude, the queue, DeepL, MANGA, 7, false",
+        "Claude, the queue, Claude, NOVELS, 7, false",
     )
-    fun `a chapter is translated by a free engine, and by one that charges once asked for`(
-        paid: Boolean,
+    fun `a chapter is translated by a free engine, and by one that charges once asked for on it`(
+        billing: String?,
         askedBy: String,
+        askedOn: String?,
         type: StoredType,
         askedFor: Long,
         translates: Boolean,
     ) {
-        val queued = MutableStateFlow(emptySet<ChapterKey>())
-        val chapters = AskedChapters(StoredType.MANGA, queued)
+        val queued = MutableStateFlow(emptyMap<ChapterKey, String>())
+        val chapters = AskedChapters(StoredType.MANGA, queued) { askedOn }
         when (askedBy) {
             "the reader" -> chapters.ask(askedFor)
-            "the queue" -> queued.value = setOf(ChapterKey(type, askedFor))
+            "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to askedOn!!)
         }
 
-        chapters.mayTranslate(7, paid) shouldBe translates
+        chapters.mayTranslate(7, billing) shouldBe translates
     }
 }

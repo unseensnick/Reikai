@@ -7,32 +7,40 @@ import reikai.domain.library.StoredType
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The chapters of [type] a reader may pay to translate, for manga and novels alike: an engine that charges per use
- * translates only those, never on open, ahead or in the background, so nothing spends without a tap. A tap is this
- * reader's own this session, or one that queued the chapter while the queue still holds it ([queued],
- * [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse, so its own tap never becomes
- * permission for the queue to pay.
+ * The chapters of [type] a reader may pay to translate, for manga and novels alike, each on the engine a tap agreed
+ * to: an engine that charges per use translates only those, never on open, ahead or in the background, and a tap on
+ * one engine is no permission to pay another. A tap is this reader's own this session, recorded for the engine
+ * [billing] names then, or one that queued the chapter while the queue still holds it ([queued],
+ * [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse.
  */
-class AskedChapters(private val type: StoredType, private val queued: StateFlow<Set<ChapterKey>>) {
-    private val asked = ConcurrentHashMap.newKeySet<Long>()
+class AskedChapters(
+    private val type: StoredType,
+    private val queued: StateFlow<Map<ChapterKey, String>>,
+    /** The engine that would charge for a chapter of [type] now, by name, null when none would. */
+    private val billing: () -> String?,
+) {
+    private val asked = ConcurrentHashMap<Long, String>()
 
+    // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
     fun ask(chapterId: Long) {
-        asked += chapterId
+        billing()?.let { asked[chapterId] = it }
     }
 
-    /** Whether [chapterId] may be sent to the engine: always to a free one, to a [paid] one only once asked. */
-    fun mayTranslate(chapterId: Long, paid: Boolean) =
-        !paid || chapterId in asked || ChapterKey(type, chapterId) in queued.value
+    /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
+    fun mayTranslate(chapterId: Long, billing: String?) = billing == null ||
+        asked[chapterId] == billing ||
+        queued.value[ChapterKey(type, chapterId)] == billing
 
-    /** Each chapter a tap queued since this was collected, for a reader showing it unasked to plan it again. */
+    /** Each chapter a tap queued, or agreed anew for, since this was collected, for a reader to plan it again. */
     val queuedAsks: Flow<Long> = flow {
         var before = own(queued.value)
         queued.collect { all ->
             val now = own(all)
-            (now - before).forEach { emit(it) }
+            now.filter { (id, engine) -> before[id] != engine }.keys.forEach { emit(it) }
             before = now
         }
     }
 
-    private fun own(keys: Set<ChapterKey>) = keys.filter { it.type == type }.mapTo(HashSet()) { it.chapterId }
+    private fun own(asks: Map<ChapterKey, String>) =
+        asks.filterKeys { it.type == type }.mapKeys { (key, _) -> key.chapterId }
 }

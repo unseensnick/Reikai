@@ -30,6 +30,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.novel.tts.NovelTtsSession
 import reikai.data.novel.tts.SystemTtsEngine
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
 import reikai.domain.manga.AdultContentChecker
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
@@ -63,7 +64,9 @@ import reikai.novel.source.NovelChapterTextLoader
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
+import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationQueue
 import reikai.translate.spokenLanguage
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -154,6 +157,7 @@ class ReadAloudSession(
     private val installer: LnPluginInstaller,
     private val chapterTextCache: NovelChapterTextCache,
     private val chapterTranslation: NovelChapterTranslation,
+    translationQueue: TranslationQueue,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val orderResolver: NovelReadingOrderResolver,
     private val progressSlot: NovelProgressSlot,
@@ -173,6 +177,10 @@ class ReadAloudSession(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val clock: Clock = Clock.System,
 ) {
+    // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
+    private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.billing }
+
+    private fun mayTranslate(chapterId: Long) = asked.mayTranslate(chapterId, chapterTranslation.billing)
 
     val state: StateFlow<ReadAloudSessionState>
         field = MutableStateFlow(ReadAloudSessionState())
@@ -468,7 +476,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await(), mayTranslate = !chapterTranslation.paid)
+                    textLoader.load(row, ownMode.await(), mayTranslate = mayTranslate(next))
                 }.also { prefetched = next }
             }
         }
@@ -484,7 +492,7 @@ class ReadAloudSession(
                 if (text != null && prefetched == chapterId) return text
             }
             // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            return textLoader.load(row, ownMode.await(), mayTranslate = !chapterTranslation.paid)
+            return textLoader.load(row, ownMode.await(), mayTranslate = mayTranslate(chapterId))
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */

@@ -167,6 +167,28 @@ class TranslationEnginesTest {
         (call.text() to call.header("X-Team")) shouldBe ("""{"q": ["가","나"], "to": "en"}""" to "novels")
     }
 
+    // A free server of the user's own may need a format header; a credential in any header means one that bills
+    @ParameterizedTest(name = "key \"{0}\", headers \"{1}\": charges {2}")
+    @CsvSource(
+        "'', '', false",
+        "'', Content-Type: application/json, false",
+        "'', Authorization: Bearer abc, true",
+        "'', x-api-key: abc, true",
+        "'', Content-Type: application/json|X-Auth-Token: abc, true",
+        "abc, Content-Type: application/json, true",
+    )
+    fun `a custom service charges when its key or a header carries a credential`(
+        key: String,
+        headers: String,
+        charges: Boolean,
+    ) = runTest {
+        preferences.customHttpApiKey().set(key)
+        // One header a line, written with | here
+        preferences.customHttpHeaders().set(headers.replace('|', '\n'))
+
+        CustomHttpEngine(http(), preferences).chargesPerUse shouldBe charges
+    }
+
     @Test
     fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest {
         preferences.customHttpUrl().set("https://mt.example/t?q={text}&sl={source}")

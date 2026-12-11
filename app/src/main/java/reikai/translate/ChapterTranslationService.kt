@@ -19,7 +19,6 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
-import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -81,7 +80,7 @@ class ChapterTranslationService(
         seriesChanged,
         seriesSettings.restored,
         glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) },
-        NovelTranslation.switched.map { id -> if (id == NovelTranslation.EVERY_NOVEL) null else EntryId.Novel(id) },
+        TranslationSwitch.switched,
     )
 
     // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
@@ -141,7 +140,7 @@ class ChapterTranslationService(
         } else {
             seriesSettings.renewEpoch(owner)
         }
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
         if (owner != null) storage.dropFinished(owner)
     }
 
@@ -159,7 +158,7 @@ class ChapterTranslationService(
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
         // Before anything is deleted, so the reader and the queue plan again under the new epoch rather than drop it
-        bySeries.keys.forEach { seriesChanged.tryEmit(it) }
+        bySeries.keys.forEach { seriesChanged.emit(it) }
         storage.unfinish(chapters)
     }
 
@@ -173,18 +172,18 @@ class ChapterTranslationService(
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {
         settings.setPrompt(series.storedType, series.rawId, promptId)
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
     }
 
     suspend fun setLearnNames(series: EntryId, learn: Boolean?) {
         settings.setLearnNames(series.storedType, series.rawId, learn)
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
     }
 
     /** The language [series] is in, null to follow the global Translate from; its text is translated again. */
     suspend fun setSourceLanguage(series: EntryId, language: String?) {
         settings.setSourceLanguage(series.storedType, series.rawId, language)
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
     }
 
     /**
@@ -196,7 +195,7 @@ class ChapterTranslationService(
         val (type, id) = series.storedType to series.rawId
         settings.setFixEnglish(type, id, on)
         if (wording != null || on == null) settings.setImprovePrompt(type, id, wording)
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
     }
 
     /** Whether Improve English rewrites [series]' chapters at [scope], null to follow the wider setting. */
@@ -207,7 +206,7 @@ class ChapterTranslationService(
             is ImproveEnglish.Scope.Group -> settings.setGroupFix(type, id, scope.name, on)
             is ImproveEnglish.Scope.Chapter -> settings.setChapterFix(type, id, scope.url, on)
         }
-        seriesChanged.tryEmit(series)
+        seriesChanged.emit(series)
     }
 
     override suspend fun improveEnglish(chapter: NovelChapter): ImproveEnglish.Menu? =
@@ -254,7 +253,8 @@ class ChapterTranslationService(
             is Planned.Job -> planned
         }
         // A caller let translate while nothing charged was let for that reason, so it stops once something does
-        val result = run(plan, TranslationCaller.lapsing(mayTranslate, freeAtStart = !paid, charges = { paid }, wanted))
+        val charges = { billing != null }
+        val result = run(plan, TranslationCaller.lapsing(mayTranslate, freeAtStart = !charges(), charges, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
@@ -389,13 +389,17 @@ class ChapterTranslationService(
 
     private fun translates(viewerFlags: Long, globalOn: Boolean) = TranslationSwitch.translates(viewerFlags, globalOn)
 
+    /** Whether a novel with [viewerFlags] is shown as its original only because Translate novels is off. */
+    fun offByDefault(viewerFlags: Long): Boolean =
+        TranslationSwitch.offByDefault(viewerFlags, preferences.translateNovels().get())
+
     fun targetLanguage(): String = planning.target()
 
     override val readAheadIsFree get() = planning.global().engine?.engine?.isOffline == true
 
-    // Off names no engine, so it counts as charging: a reader's may-translate taken while off is never permission to
-    // pay once the switch comes on
-    override val paid get() = !isOn || billingEngine != null
+    // Off names no engine, so it counts as charging on one no engine is named: a reader's may-translate taken while
+    // off is never permission to pay once the switch comes on
+    override val billing get() = if (!isOn) BILLING_WHILE_OFF else billingEngine
 
     /** The engine that would charge for a chapter, null when none does. */
     val billingEngine: String? get() = planning.global().billing(EngineRole.TEXT_WITH_BACKUP)?.engine?.name
@@ -411,6 +415,9 @@ class ChapterTranslationService(
 
     companion object {
         const val AUTO = "auto"
+
+        /** [billing] while translation is off: no engine's name, so no tap agrees to it. */
+        const val BILLING_WHILE_OFF = ""
 
         /** The language a novel's text is in when one is set: its [own] over the [global] Translate from, Detect at
          *  either ([AUTO]) giving null, for the source and the text to say. */

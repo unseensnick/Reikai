@@ -33,6 +33,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaQueueSubject
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -77,12 +78,14 @@ class TranslationActionsTest {
         Chapter.create().copy(id = 41, mangaId = 3, url = "/c41", name = "Chapter 41", sourceOrder = 41)
 
     private val novels = NovelQueueSubject(
-        chapters = mockk(),
-        prepared = mockk(),
+        // Chapter 10 of series 3, which follows its type's default
+        chapters = mockk { coEvery { getById(10) } returns chapter(10, 3) },
+        prepared = mockk(relaxed = true),
         service = service,
         novels = mockk {
             coEvery { getByIds(any()) } answers
                 { listOf(novelOff, novelOn, novelSibling).filter { it.id in firstArg<List<Long>>() } }
+            coEvery { getById(3) } returns novelSibling
         },
         setFlags = setFlags,
         downloads = mockk {
@@ -98,15 +101,18 @@ class TranslationActionsTest {
         mangas = mockk {
             coEvery { getMangaByIds(any()) } answers
                 { listOf(mangaOff, mangaOn, sibling).filter { it.id in firstArg<List<Long>>() } }
+            coEvery { getMangaById(3) } returns sibling
         },
-        chapters = mockk(),
+        chapters = mockk { coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10) },
         sources = mockk(),
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
         downloadProvider = mockk(),
-        translator = mockk(),
+        translator = mockk {
+            coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+        },
         runs = mockk(),
         preferences = preferences,
         setFlags = setMangaFlags,
@@ -187,25 +193,48 @@ class TranslationActionsTest {
     fun `translating a series shown as its original turns its own switch on, and queues each series' chapters`(
         type: StoredType,
     ) = runTest {
-        val _ = actions().translate(type, listOf(picked(10, 1), picked(20, 2)), members = listOf(1L, 2L))
+        val picked = listOf(picked(10, 1), picked(20, 2))
+        val _ = actions().translate(type, picked, members = listOf(1L, 2L), agreed = "Claude")
 
         switchedOn(type, 1)
-        coVerify { queue.enqueue(EntryId.of(type, 1), listOf(10L to 10L), asked = true) }
-        coVerify { queue.enqueue(EntryId.of(type, 2), listOf(20L to 20L), asked = true) }
+        coVerify { queue.enqueue(EntryId.of(type, 1), listOf(10L to 10L), tap = true, agreed = "Claude") }
+        coVerify { queue.enqueue(EntryId.of(type, 2), listOf(20L to 20L), tap = true, agreed = "Claude") }
     }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
     fun `translating again renews the chapter where it is kept, deleting nothing, and queues it`(type: StoredType) =
         runTest {
-            val _ = actions().translateAgain(type, listOf(picked(10, 2)), members = listOf(2L))
+            val _ = actions().translateAgain(type, listOf(picked(10, 2)), members = listOf(2L), agreed = null)
 
             coVerify {
                 service.renew(match { it.single().key == ChapterKey(type, 10) && it.single().chapterUrl == "/c10" })
             }
             coVerify(exactly = 0) { service.forgetTranslated(any()) }
-            coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), asked = true) }
+            coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), tap = true, agreed = null) }
         }
+
+    // Turning a type's default off holds its queued chapters, as the master switch does, rather than dropping them
+    @ParameterizedTest(name = "{0}, default on {1}: held {2}")
+    @CsvSource("NOVELS, false, true", "NOVELS, true, false", "MANGA, false, true", "MANGA, true, false")
+    fun `a queued chapter of a series following its type's default is held while that default is off`(
+        type: StoredType,
+        defaultOn: Boolean,
+        held: Boolean,
+    ) = runTest {
+        preferences.translateNovels().set(defaultOn)
+        preferences.translateMangaPages().set(defaultOn)
+        every { service.offByDefault(any()) } answers {
+            TranslationSwitch.offByDefault(firstArg(), preferences.translateNovels().get())
+        }
+        coEvery { service.plan(any(), any(), any()) } returns
+            ChapterTranslationService.Planned.Skip(TranslationStatus.Off)
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val plan = subject.plan(QueueEntry(1, 3, 10, 10, type))
+
+        plan shouldBe if (held) QueuePlan.Held(HoldReason.OFF) else QueuePlan.Skipped(TranslationStatus.Off)
+    }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
@@ -223,10 +252,10 @@ class TranslationActionsTest {
     @MethodSource("scopes")
     fun `a merged row is queued as the copy its reader opens`(type: StoredType, scope: MergeScope, queued: Long) =
         runTest {
-            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), scope)
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null, scope)
 
             val series = if (queued == 41L) 3L else 2L
-            coVerify { queue.enqueue(EntryId.of(type, series), listOf(queued to 40L), asked = true) }
+            coVerify { queue.enqueue(EntryId.of(type, series), listOf(queued to 40L), tap = true, agreed = null) }
         }
 
     /**
@@ -247,7 +276,7 @@ class TranslationActionsTest {
 
         val picked = listOf(picked(40, 2))
         val _ = if (again) {
-            actions().translateAgain(type, picked, listOf(2L, 3L), scope)
+            actions().translateAgain(type, picked, listOf(2L, 3L), agreed = null, scope)
         } else {
             actions().delete(type, picked, scope)
         }

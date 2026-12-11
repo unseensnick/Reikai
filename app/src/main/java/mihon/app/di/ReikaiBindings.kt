@@ -105,7 +105,7 @@ object ReikaiBindings {
             paused,
             scope,
             engines,
-            charges = { roles -> planning.global().billing(roles) != null },
+            billing = { roles -> planning.global().billing(roles)?.engine?.name },
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
@@ -113,7 +113,7 @@ object ReikaiBindings {
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter
         // finishing changes no other chapter's plan
-        scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake() } }
+        scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake(it) } }
         return queue
     }
 

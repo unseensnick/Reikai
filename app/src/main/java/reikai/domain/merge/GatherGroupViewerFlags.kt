@@ -3,6 +3,7 @@ package reikai.domain.merge
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.novel.NovelHistoryRepository
@@ -43,7 +44,10 @@ class GatherGroupViewerFlags(
                         lastReadAt(historyRepository.getHistoryByMangaId(id).map { it.readAt }),
                     )
                 },
-                write = mangaRepository::setViewerFlags,
+                write = { id, flag, mask ->
+                    mangaRepository.setViewerFlags(id, flag, mask)
+                        .also { if (mask == TranslationSwitch.MASK) TranslationSwitch.announce(EntryId.Manga(id)) }
+                },
             )
             ContentType.NOVELS -> gather(
                 novelMergeManager,
@@ -61,7 +65,7 @@ class GatherGroupViewerFlags(
                 },
                 write = { id, flag, mask ->
                     novelRepository.setViewerFlags(id, flag, mask)
-                        .also { if (mask == NovelTranslation.MASK) NovelTranslation.announce(id) }
+                        .also { if (mask == NovelTranslation.MASK) TranslationSwitch.announce(EntryId.Novel(id)) }
                 },
             )
             ContentType.ALL -> error("A group belongs to one content type")

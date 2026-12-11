@@ -38,8 +38,12 @@ data class QueueEntry(
     val chapterId: Long,
     val sourceOrder: Long,
     val type: StoredType = StoredType.NOVELS,
-    /** Queued by a tap, which an engine that charges per use translates; any other is held while one would charge. */
-    val asked: Boolean = false,
+    /**
+     * The charging engine a tap agreed to pay, by name, which alone may translate it; null when no tap agreed to one,
+     * so it is held while any engine its plan uses charges. A free tap agrees to no engine a later switch picks.
+     */
+    @SerialName("askedEngine")
+    val asked: String? = null,
     val state: QueueState = QueueState.Queued,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
@@ -104,8 +108,8 @@ class TranslationQueue(
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
     private val engines: EngineSelection,
-    /** Whether an engine of the roles charges now, which holds a chapter no tap queued. */
-    private val charges: (Set<EngineRole>) -> Boolean,
+    /** The engine of the roles that charges now, by name, null when none does; one no tap agreed to holds a chapter. */
+    private val billing: (Set<EngineRole>) -> String?,
     /** Translation's switch; off holds every queued chapter, of every type. */
     private val isOn: () -> Boolean,
     /** Counts every change to a setting that decides a series' answers; a running chapter compares it per chunk. */
@@ -144,11 +148,12 @@ class TranslationQueue(
     }
 
     /**
-     * The chapters a tap queued, while the queue still holds them to translate, which an open reader counts as asked
-     * for ([AskedChapters]); a failed one or one taken off is no longer asked.
+     * The engine a tap agreed to pay for each chapter the queue still holds to translate, which an open reader counts
+     * as asked for on that engine ([AskedChapters]); a failed one or one taken off is no longer asked.
      */
-    val asked: StateFlow<Set<ChapterKey>> =
-        entries.mapState { all -> all.values.filter { it.asked && it.isQueued }.mapTo(HashSet()) { it.key } }
+    val asked: StateFlow<Map<ChapterKey, String>> = entries.mapState { all ->
+        all.values.filter { it.isQueued }.mapNotNull { entry -> entry.asked?.let { entry.key to it } }.toMap()
+    }
 
     /** The chapters being translated now. */
     val running: StateFlow<Set<ChapterKey>> =
@@ -162,24 +167,33 @@ class TranslationQueue(
     /** The saved queue, read and shown, for a screen that opens before anything has touched the queue. */
     suspend fun restore() = edit { }
 
-    /** A setting, a language model, the page models or what charges changed: held chapters are planned again. */
-    suspend fun wake() = change { all ->
+    /**
+     * A setting, a language model, the page models or what charges changed: the held chapters [replan] reaches are
+     * planned again, but none held as off while translation still is.
+     */
+    suspend fun wake(replan: Replan) = change { all ->
+        val off = !isOn()
         all.replaceAll { _, entry ->
-            if (entry.state is QueueState.Held) entry.copy(state = QueueState.Queued) else entry
+            val state = entry.state as? QueueState.Held ?: return@replaceAll entry
+            val wakes = replan.reaches(entry.series) && !(off && state.reason == HoldReason.OFF)
+            if (wakes) entry.copy(state = QueueState.Queued) else entry
         }
     }
 
     /**
-     * Queues [chapters] of [series] (chapter id to source order), skipping any already queued, which an [asked] queuing
-     * marks asked. Returns how many were added: new, failed before, or taken off while running. A tap fetches a
-     * language model whose download failed again, as [retry] does.
+     * Queues [chapters] of [series] (chapter id to source order), skipping any already queued. A [tap] marks each asked
+     * for the engine it [agreed] to pay, null when nothing charged, and keeps an earlier agreement it does not replace.
+     * Returns how many were added: new, failed before, or taken off while running. A tap fetches a language model
+     * whose download failed again, as [retry] does.
      */
     suspend fun enqueue(
         series: EntryId,
         chapters: List<Pair<Long, Long>>,
-        asked: Boolean = false,
+        tap: Boolean = false,
+        agreed: String? = null,
     ): Int = change { all ->
-        if (asked) engines.retryModels()
+        val asked = agreed.takeIf { tap }
+        if (tap) engines.retryModels()
         chapters.count { (chapterId, sourceOrder) ->
             val key = ChapterKey(series.storedType, chapterId)
             val held = all[key]
@@ -193,10 +207,10 @@ class TranslationQueue(
                 // Taken off mid-run and queued again, it carries on rather than starting over
                 is QueueState.Running -> if (state.stopping) state.copy(stopping = false) else null
                 // A tap on a chapter held for want of one is the ask it waited for
-                is QueueState.Held -> if (asked) QueueState.Queued else null
+                is QueueState.Held -> if (tap) QueueState.Queued else null
                 QueueState.Queued -> null
             }
-            all[key] = held.copy(asked = held.asked || asked, state = now ?: held.state)
+            all[key] = held.copy(asked = asked ?: held.asked, state = now ?: held.state)
             now != null && held.state !is QueueState.Held
         }
     }
@@ -308,7 +322,7 @@ class TranslationQueue(
                         roles = plan.roles
                         // Run while nothing charged, it stops once something does, and its next plan holds it unless a
                         // tap queued it
-                        val charging = { charges(plan.roles) }
+                        val charging = { billing(plan.roles) != null }
                         val caller = TranslationCaller.lapsing(canTranslate = true, !charging(), charging) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
@@ -326,7 +340,7 @@ class TranslationQueue(
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
-                    if (!retried && outcome.code in RETRIED && !charges(roles)) {
+                    if (!retried && outcome.code in RETRIED && billing(roles) == null) {
                         retried = true
                         continue
                     }
@@ -343,13 +357,13 @@ class TranslationQueue(
     }
 
     // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue; held
-    // too while an engine the plan uses charges for a chapter nobody asked for
+    // too while an engine the plan uses charges that no tap agreed to, a free tap included
     private suspend fun planOf(entry: QueueEntry): QueuePlan {
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
         val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
-        val asked = entries.value[entry.key]?.asked == true
-        if (plan is QueuePlan.Run && !asked && charges(plan.roles)) {
-            return QueuePlan.Held(HoldReason.CHARGES)
+        if (plan is QueuePlan.Run) {
+            val engine = billing(plan.roles)
+            if (engine != null && engine != entries.value[entry.key]?.asked) return QueuePlan.Held(HoldReason.CHARGES)
         }
         return plan
     }

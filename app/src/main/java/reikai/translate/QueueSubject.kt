@@ -99,7 +99,7 @@ fun chapterOutcome(parts: Collection<PartResult>, expected: Int, wanted: Boolean
 
 /** Why a queued chapter waits. */
 enum class HoldReason {
-    /** Translation is switched off. */
+    /** Translation is switched off, or the series follows its type's default and that is off. */
     OFF,
 
     /** An engine it uses charges, and nobody asked for it. */

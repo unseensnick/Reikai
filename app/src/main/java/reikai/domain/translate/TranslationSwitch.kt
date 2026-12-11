@@ -1,5 +1,9 @@
 package reikai.domain.translate
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import reikai.domain.entry.EntryId
+
 /**
  * A series' own translation switch in its viewer flags, the same bits for a manga and a novel: on, off, or neither, to
  * follow its type's default ([TranslationPreferences.translateNovels], [TranslationPreferences.translateMangaPages]).
@@ -25,4 +29,19 @@ object TranslationSwitch {
 
     /** Whether a series with [flags] is translated, its own switch over its type's [default]. */
     fun translates(flags: Long, default: Boolean): Boolean = ofFlags(flags) ?: default
+
+    /** Whether a series with [flags] is shown as its original only because it follows its type's [default], off. */
+    fun offByDefault(flags: Long, default: Boolean): Boolean = ofFlags(flags) == null && !default
+
+    // Suspending rather than dropping past a buffer: a lost switch leaves a series' running chapter paying
+    private val written = MutableSharedFlow<EntryId?>(extraBufferCapacity = 64)
+
+    /** A series whose own switch was written, null for a write that reached every series, of either type. */
+    val switched: Flow<EntryId?> = written
+
+    /**
+     * Called by every writer of the switch's bits, both types: the viewer-flag interactors, a merged group's gather and
+     * hand-over, and Settings' reset (null). It stops a chapter of the series running in the queue or a reader.
+     */
+    suspend fun announce(series: EntryId?) = written.emit(series)
 }

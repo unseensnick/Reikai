@@ -50,7 +50,7 @@ class TranslationQueueTest {
 
     private class Engine : TranslationEngine {
         override val id = 9L
-        override val name = "Fake"
+        override var name = "Fake"
         override val requiresApiKey = false
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
@@ -177,7 +177,7 @@ class TranslationQueueTest {
             object : EngineSelection {
                 override fun selected() = engine
             },
-            charges = { roles -> EngineRole.TEXT in roles && engine?.chargesPerUse == true },
+            billing = { roles -> engine?.takeIf { EngineRole.TEXT in roles && it.chargesPerUse }?.name },
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
@@ -237,7 +237,7 @@ class TranslationQueueTest {
         runCurrent()
 
         specs.heldFor = emptySet()
-        queue.wake()
+        queue.wake(Replan.All)
         runCurrent()
         val startedWhileHeld = engine.requests.map { it.first().substringBefore('-') }.distinct()
         engine.gate?.complete(Unit)
@@ -310,40 +310,44 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
 
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = true)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = "Fake")
         queue.run()
 
         engine.requests.shouldNotBeEmpty()
     }
 
-    // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent
-    @ParameterizedTest(name = "{0}: on {1}, engine charges {2}, asked {3}: held {4}")
+    // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent. A tap agrees
+    // to the engine it was asked about, none when nothing charged, and pays no other
+    @ParameterizedTest(name = "{0}: on {1}, {2} charges, a tap agreed to {3}: held {4}")
     @CsvSource(
-        "NOVELS, false, false, true, true",
-        "NOVELS, true, true, false, true",
-        "NOVELS, true, true, true, false",
-        "NOVELS, true, false, false, false",
-        "MANGA, false, false, true, true",
-        "MANGA, true, true, false, true",
-        "MANGA, true, true, true, false",
-        "MANGA, true, false, false, false",
+        "NOVELS, false, , Fake, true",
+        "NOVELS, true, Fake, , true",
+        "NOVELS, true, Fake, Fake, false",
+        "NOVELS, true, Claude, Fake, true",
+        "NOVELS, true, , , false",
+        "MANGA, false, , Fake, true",
+        "MANGA, true, Fake, , true",
+        "MANGA, true, Fake, Fake, false",
+        "MANGA, true, Claude, Fake, true",
+        "MANGA, true, , , false",
     )
     fun `a queued chapter of either type is held while translation is off, or an engine charges unasked`(
         type: StoredType,
         on: Boolean,
-        charges: Boolean,
-        asked: Boolean,
+        charging: String?,
+        agreed: String?,
         held: Boolean,
     ) = runTest {
         specs.on = on
-        engine.charges = charges
+        engine.charges = charging != null
+        charging?.let { engine.name = it }
         var ran = false
         specs.pages = {
             ran = true
             ChapterOutcome.Done
         }
         val queue = queue()
-        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L), asked = asked)
+        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L), tap = true, agreed = agreed)
 
         queue.run()
 
@@ -352,17 +356,18 @@ class TranslationQueueTest {
             (listOfNotNull(true.takeIf { held }) to !held)
     }
 
-    // A key typed mid-chapter makes the engine charge: one nobody asked for stops at its next request and waits for a
-    // tap, while one a tap queued goes on, as it would be planned again anyway
-    @ParameterizedTest(name = "asked {0}: requests {1}, held {2}")
-    @CsvSource("false, 1, true", "true, 2, false")
-    fun `an engine starting to charge mid-chapter stops a chapter nobody asked for at its next request`(
-        asked: Boolean,
+    // A key typed mid-chapter makes the engine charge: one no tap agreed to pay it for, a free tap included, stops at
+    // its next request and waits, while one agreed for that engine goes on, as it would be planned again anyway
+    @ParameterizedTest(name = "a tap {0}, agreed to {1}: requests {2}, held {3}")
+    @CsvSource("false, , 1, true", "true, , 1, true", "true, Fake, 2, false")
+    fun `an engine starting to charge mid-chapter stops a chapter no tap agreed to pay it for at its next request`(
+        tap: Boolean,
+        agreed: String?,
         requests: Int,
         held: Boolean,
     ) = runTest {
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = asked)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = tap, agreed = agreed)
         engine.onRequest = { engine.charges = true }
 
         queue.run()
@@ -381,7 +386,7 @@ class TranslationQueueTest {
         queue.run()
 
         specs.waiting = false
-        queue.wake()
+        queue.wake(Replan.All)
         queue.run()
 
         (
@@ -390,6 +395,31 @@ class TranslationQueueTest {
             }.distinct() to queue.failed.value.map { it.chapterId }
             )
             .shouldBe(listOf("10") to listOf(99L))
+    }
+
+    enum class WakeCase(val replan: Replan, val off: Boolean, val onAtWake: Boolean, val wakes: Boolean) {
+        ITS_SERIES(Replan.Series(EntryId.Novel(1)), off = false, onAtWake = true, wakes = true),
+        ANOTHER_SERIES(Replan.Series(EntryId.Novel(2)), off = false, onAtWake = true, wakes = false),
+        ANOTHER_TYPE(Replan.Type(StoredType.MANGA), off = false, onAtWake = true, wakes = false),
+        OFF_STILL_OFF(Replan.All, off = true, onAtWake = false, wakes = false),
+        OFF_SWITCHED_ON(Replan.All, off = true, onAtWake = true, wakes = true),
+    }
+
+    // A wake that frees a held chapter starts a job for it; one that reaches none, or only a chapter still off, does not
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(WakeCase::class)
+    fun `a wake plans again only the held chapters it reaches`(case: WakeCase) = runTest {
+        specs.on = !case.off
+        specs.heldFor = setOf(10L)
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        val before = jobStarts
+
+        specs.on = case.onAtWake
+        queue.wake(case.replan)
+
+        (jobStarts - before) shouldBe if (case.wakes) 1 else 0
     }
 
     @Test
@@ -511,10 +541,10 @@ class TranslationQueueTest {
         QUEUED_AGAIN({ it.enqueue(EntryId.Novel(1), listOf(10L to 1L)) }),
     }
 
-    enum class AskedCase(val asked: Boolean, val after: suspend (TranslationQueue) -> Unit) {
-        QUEUED_BY_A_TAP(true, {}),
-        QUEUED_WITHOUT_ONE(false, {}),
-        FAILED(true, { it.run() }),
+    enum class AskedCase(val agreed: String?, val after: suspend (TranslationQueue) -> Unit) {
+        QUEUED_BY_A_TAP("Fake", {}),
+        QUEUED_WITHOUT_ONE(null, {}),
+        FAILED("Fake", { it.run() }),
     }
 
     @ParameterizedTest(name = "{0}")
@@ -522,14 +552,14 @@ class TranslationQueueTest {
     fun `a chapter counts as asked for while the queue holds it as a tap queued it`(case: AskedCase) = runTest {
         engine.fail = true
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = case.asked)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = case.agreed)
 
         case.after(queue)
 
         queue.asked.value shouldBe if (case == AskedCase.QUEUED_BY_A_TAP) {
-            setOf(ChapterKey(StoredType.NOVELS, 10L))
+            mapOf(ChapterKey(StoredType.NOVELS, 10L) to "Fake")
         } else {
-            emptySet()
+            emptyMap()
         }
     }
 
@@ -568,7 +598,7 @@ class TranslationQueueTest {
         engine.failure = code
         engine.charges = charging
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = true)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = "Fake")
 
         queue.run()
 
@@ -687,7 +717,7 @@ class TranslationQueueTest {
         queue.run()
 
         specs.waiting = false
-        queue.wake()
+        queue.wake(Replan.All)
         queue.run()
 
         (engine.requests.size to queue.queued.value) shouldBe (2 to emptyList())
@@ -749,7 +779,7 @@ class TranslationQueueTest {
     fun `a saved queue keeps a chapter's failure, and loads a running or held one as queued`(@TempDir dir: File) =
         runTest {
             val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
-            val failed = QueueEntry(1, 5, 10, 2, StoredType.MANGA, asked = true, state = QueueState.Failed.of(null))
+            val failed = QueueEntry(1, 5, 10, 2, StoredType.MANGA, asked = "Fake", state = QueueState.Failed.of(null))
             saved.tasks = listOf(
                 failed,
                 QueueEntry(2, 5, 11, 3, state = QueueState.Running(1)),

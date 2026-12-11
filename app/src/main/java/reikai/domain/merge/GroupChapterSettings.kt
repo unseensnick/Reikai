@@ -2,6 +2,8 @@ package reikai.domain.merge
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import reikai.domain.entry.EntryId
+import reikai.domain.translate.TranslationSwitch
 
 /**
  * A flag word a merged series keeps once (its chapter settings, and its reader flags through the
@@ -79,4 +81,16 @@ inline fun <E> E.withOwnerChapterFlags(members: Collection<E>, flagsOf: (E) -> L
     val owner = members.firstOrNull() ?: return this
     val flags = flagsOf(owner)
     return if (flags == flagsOf(this)) this else withFlags(flags)
+}
+
+/**
+ * A ViewerFlagSettings subclass's write, either type: [update] writes the members' reader flags, then each member's
+ * translate switch, which the flags carry, is announced as [series], or a chapter of it running would go on paying.
+ */
+fun viewerFlagWrite(
+    series: (Long) -> EntryId,
+    update: suspend (ids: List<Long>, flags: Long) -> Unit,
+): suspend (List<Long>, Long) -> Unit = { ids, flags ->
+    update(ids, flags)
+    ids.forEach { TranslationSwitch.announce(series(it)) }
 }

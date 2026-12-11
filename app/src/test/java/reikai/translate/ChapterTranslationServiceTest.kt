@@ -1,5 +1,6 @@
 package reikai.translate
 
+import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
@@ -502,17 +503,18 @@ class ChapterTranslationServiceTest {
     ) { engine.cacheKey = it }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
-    @ParameterizedTest(name = "translation on {0}, engine charges {1}: paid {2}")
-    @CsvSource("true, false, false", "true, true, true", "false, false, true")
-    fun `a chapter counts as paid while the engine charges, and while translation is off`(
+    // Off bills on no engine's name, so a reader's ask taken while off agrees to no engine the switch later brings
+    @ParameterizedTest(name = "translation on {0}, engine charges {1}: billed by {2}")
+    @CsvSource(nullValues = ["null"], value = ["true, false, null", "true, true, Engine", "false, false, ''"])
+    fun `a chapter is billed by the engine that charges, and by no engine's name while translation is off`(
         on: Boolean,
         charges: Boolean,
-        paid: Boolean,
+        billing: String?,
     ) = runTest {
         preferences.enabled().set(on)
         engine.requiresApiKey = charges
 
-        service().paid shouldBe paid
+        service().billing shouldBe billing
     }
 
     @ParameterizedTest(name = "engine reads a prompt {0}: menu {1}")
@@ -753,6 +755,10 @@ class ChapterTranslationServiceTest {
             },
             Change("another novel's own switch", 0, novel2) {
                 SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(2, false)
+            },
+            // Manga's switch announces as a novel's does, or its running chapter would go on paying
+            Change("a manga's own switch", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
+                SetMangaViewerFlags(mockk(relaxed = true)).awaitSetTranslation(1, false)
             },
             Change("the selected engine's model", 1, all) {
                 setEngineKey("9:other")

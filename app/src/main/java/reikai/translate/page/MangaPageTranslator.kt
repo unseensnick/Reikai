@@ -103,8 +103,9 @@ class MangaPageTranslator(
             val led: Boolean = false,
             /** The engines reading and translating the pages use, which decide whether they may charge. */
             val roles: Set<EngineRole> = EngineRole.TEXT_WITH_BACKUP,
-            /** Whether reading the pages may charge, when only a chapter asked for is read ([AskedChapters]). */
-            val paid: Boolean = false,
+            /** The engine that charges for reading the pages, by name, when only a chapter asked for on it is read
+             *  ([AskedChapters]); null when none charges. */
+            val billing: String? = null,
             /** [PageMode.OVERLAID] for a scanlation in the reading language, whose leftover original text is cleaned. */
             val mode: PageMode = PageMode.RAW,
             /**
@@ -218,7 +219,7 @@ class MangaPageTranslator(
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             roles,
-            global.billing(roles) != null,
+            global.billing(roles)?.engine?.name,
             mode,
             names,
             rewrite,
@@ -233,6 +234,13 @@ class MangaPageTranslator(
 
     /** Whether an engine [run] uses charges now, read again at each paid request rather than when it was planned. */
     fun chargesNow(run: Plan.Run): Boolean = planning.global().billing(run.roles) != null
+
+    /**
+     * The engine that would charge for a manga chapter now, by name, for a tap to agree to. A plan that charges bills
+     * this one ([Plan.Run.billing]): its roles are some of [ROLES], and the reader's role, first in billing's order, is
+     * in every plan that has a reading engine.
+     */
+    fun billing(): String? = planning.global().billing(ROLES)?.engine?.name
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
@@ -419,6 +427,9 @@ class MangaPageTranslator(
     companion object {
         /** Raised when a change to the pipeline changes the pixels it draws, so every kept page is drawn again. */
         const val PIPELINE_VERSION = 5
+
+        /** Every role a manga chapter may use; which of them one does is known only once its series is planned. */
+        val ROLES = EngineRole.entries.toSet()
 
         private const val JAPANESE = "ja"
 

@@ -225,11 +225,11 @@ class MangaReaderPages(
         if (pages.isEmpty()) return
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
-        val mayPay = asked.mayTranslate(id, plan.paid)
+        val mayPay = asked.mayTranslate(id, plan.billing)
         if (!mayPay) unasked.update { it + id }
         val current = { scope.isActive && plans.value[id] === plan }
         val charges = { translator.chargesNow(plan) }
-        val caller = TranslationCaller.lapsing(mayPay, freeAtStart = !plan.paid, charges, current)
+        val caller = TranslationCaller.lapsing(mayPay, freeAtStart = plan.billing == null, charges, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val subject = translator.subject(
             plan,

@@ -22,8 +22,11 @@ interface LibraryTranslation {
 
     suspend fun counts(entries: Set<EntryId>): TranslateCounts
 
-    /** Queues [entries]' downloaded chapters, or every chapter with [all]. */
-    fun translate(entries: Set<EntryId>, all: Boolean, onQueued: (Int) -> Unit)
+    /**
+     * Queues [entries]' downloaded chapters, or every chapter with [all], agreeing to pay the engine the dialog named
+     * ([agreed], null when none), which alone may charge for them.
+     */
+    fun translate(entries: Set<EntryId>, all: Boolean, agreed: String?, onQueued: (Int) -> Unit)
 
     /** Deletes every translation [entries]' chapters have. */
     fun deleteTranslations(entries: Set<EntryId>)

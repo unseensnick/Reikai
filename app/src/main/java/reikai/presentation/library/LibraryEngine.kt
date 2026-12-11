@@ -770,7 +770,7 @@ class LibraryEngine(
         // Off Main: counting reads every selected series' chapters and what is on the device, and the billing reads
         // whether Check readings' models are here
         viewModelScope.launchIO {
-            // Any type's engine that charges is named, so a mixed selection never hides what it would spend
+            // One engine that charges is named, and only it is agreed to: a type another engine bills stays held
             val billing = translations.mapNotNull { it.billing }.let { paid ->
                 paid.firstOrNull()?.copy(rereads = paid.any { it.rereads })
             }
@@ -780,10 +780,11 @@ class LibraryEngine(
         }
     }
 
-    fun translateEntries(entries: Set<EntryId>, all: Boolean) {
+    /** [agreed] is the engine the dialog named, which alone may charge; a type another engine bills stays held. */
+    fun translateEntries(entries: Set<EntryId>, all: Boolean, agreed: String?) {
         val live = stillSelected(entries)
         providers.owning(live).forEach { provider ->
-            provider.translation?.translate(live, all) { added ->
+            provider.translation?.translate(live, all, agreed) { added ->
                 viewModelScope.launch {
                     volumeMoves.snackbarHostState.showSnackbar(queuedMessage(context, added))
                 }

@@ -181,7 +181,7 @@ class NovelReaderViewModelHarness private constructor(
         engines = object : EngineSelection {
             override fun selected() = null
         },
-        charges = { false },
+        billing = { null },
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
@@ -623,6 +623,7 @@ class NovelReaderViewModelHarness private constructor(
             installer = installer,
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
+            translationQueue = translationQueue,
             downloadManagerProvider = { downloadManager },
             orderResolver = NovelReadingOrderResolver(
                 getNextNovelChapter,

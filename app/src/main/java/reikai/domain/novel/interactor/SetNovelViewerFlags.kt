@@ -2,10 +2,12 @@ package reikai.domain.novel.interactor
 
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
+import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelPageLayout
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
+import reikai.domain.translate.TranslationSwitch
 
 /**
  * Per-novel reader viewer-flag writes, the novel twin of
@@ -31,7 +33,7 @@ class SetNovelViewerFlags(
     /** Translates this novel or not whatever the global switch says, or follows it again when [on] is null. */
     suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
         val _ = novelRepository.setViewerFlags(id, NovelTranslation.flagOf(on), NovelTranslation.MASK)
-        NovelTranslation.announce(id)
+        TranslationSwitch.announce(EntryId.Novel(id))
     }
 
     /** Keeps [layout] for this novel, or follows the reading-mode setting again when it is null. */
