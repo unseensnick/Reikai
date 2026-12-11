@@ -349,6 +349,26 @@ class TranslationQueueTest {
             (listOfNotNull(true.takeIf { held }) to !held)
     }
 
+    // A key typed mid-chapter makes the engine charge: one nobody asked for stops at its next request and waits for a
+    // tap, while one a tap queued goes on, as it would be planned again anyway
+    @ParameterizedTest(name = "asked {0}: requests {1}, held {2}")
+    @CsvSource("false, 1, true", "true, 2, false")
+    fun `an engine starting to charge mid-chapter stops a chapter nobody asked for at its next request`(
+        asked: Boolean,
+        requests: Int,
+        held: Boolean,
+    ) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = asked)
+        engine.onRequest = { engine.charges = true }
+
+        queue.run()
+
+        engine.requests.size shouldBe requests
+        val heldForCharges = queue.queued.value.map { it.state == QueueState.Held(HoldReason.CHARGES) }
+        heldForCharges shouldBe listOfNotNull(true.takeIf { held })
+    }
+
     @Test
     fun `a wake plans held chapters again, never failed ones`() = runTest {
         saved.tasks = listOf(QueueEntry(1, 1, 99, 9, state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN)))

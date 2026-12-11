@@ -231,6 +231,9 @@ class MangaPageTranslator(
     private fun termsKey(spec: ChapterJobSpec) = spec.terms.filter { it.isUsers }.sortedBy { it.source }
         .joinToString("\u0001") { it.source + "\u0002" + it.target }
 
+    /** Whether an engine [run] uses charges now, read again at each paid request rather than when it was planned. */
+    fun chargesNow(run: Plan.Run): Boolean = planning.global().billing(run.roles) != null
+
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
 

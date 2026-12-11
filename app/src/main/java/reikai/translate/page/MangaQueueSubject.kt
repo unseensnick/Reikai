@@ -135,11 +135,11 @@ class MangaQueueSubject(
             }
             val subject = translator.subject(plan, parts, pages.size, shown = { _, _ -> }, failed = {})
             val run = runs.run(subject, caller)
-            if (!caller.wanted()) return ChapterOutcome.Stopped
-            // A page the engine left unanswered is not kept, so the chapter is not whole
-            if (run.parts.size < pages.size || run.parts.values.any { it !is PartResult.Whole }) {
-                return ChapterOutcome.Failed(run.parts.values.firstNotNullOfOrNull(::errorOf))
-            }
+            // Whole is done whether or not the caller still wants it: a key typed after the last page must not hold a
+            // finished chapter as charging. A page the engine left unanswered is not kept, so the chapter is not whole
+            val whole = run.parts.size == pages.size && run.parts.values.all { it is PartResult.Whole }
+            if (!whole && !caller.wanted()) return ChapterOutcome.Stopped
+            if (!whole) return ChapterOutcome.Failed(run.parts.values.firstNotNullOfOrNull(::errorOf))
         } finally {
             loader.recycle()
         }

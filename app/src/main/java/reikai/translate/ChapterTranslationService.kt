@@ -243,7 +243,8 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = run(plan, TranslationCaller(mayTranslate, wanted))
+        // A caller let translate while nothing charged was let for that reason, so it stops once something does
+        val result = run(plan, TranslationCaller.lapsing(mayTranslate, freeAtStart = !paid, charges = { paid }, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)

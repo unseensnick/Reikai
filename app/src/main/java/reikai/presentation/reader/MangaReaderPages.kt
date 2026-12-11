@@ -208,15 +208,17 @@ class MangaReaderPages(
         // them, so it waits for Translate unless every page turns out kept
         val mayPay = asked.mayTranslate(id, plan.paid)
         if (!mayPay) unasked.update { it + id }
-        val caller = TranslationCaller(mayPay) { scope.isActive && plans.value[id] === plan }
+        val current = { scope.isActive && plans.value[id] === plan }
+        val charges = { translator.chargesNow(plan) }
+        val caller = TranslationCaller.lapsing(mayPay, freeAtStart = !plan.paid, charges, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val subject = translator.subject(
             plan,
             parts.consumeAsFlow(),
             pages.size,
-            // A run a reset or a replan stopped part way lands nothing after it
-            shown = { index, bytes -> if (caller.wanted()) show(id, index, bytes) },
-            failed = { code -> if (caller.wanted()) failures.update { it + (id to failure(code)) } },
+            // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
+            shown = { index, bytes -> if (current()) show(id, index, bytes) },
+            failed = { code -> if (current()) failures.update { it + (id to failure(code)) } },
         )
         val run = appScope.async { runs.run(subject, caller) }
         try {
@@ -240,9 +242,11 @@ class MangaReaderPages(
             throw e
         } catch (e: Exception) {
             logTranslationFailure(e) { "Page translation failed" }
-            if (caller.wanted()) failures.update { it + (id to failure((e as? TranslationFailure)?.code)) }
+            if (current()) failures.update { it + (id to failure((e as? TranslationFailure)?.code)) }
             return
         }
+        // Stopped because the engine started charging: it waits for Translate like any chapter nobody asked for
+        if (mayPay && current() && !caller.wanted()) unasked.update { it + id }
         if (ended.parts.size == pages.size && ended.parts.values.all { it is PartResult.Whole }) {
             unasked.update { it - id }
         }

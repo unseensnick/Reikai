@@ -120,6 +120,9 @@ class MangaReaderPagesTest {
     private var failing: ErrorCode? = null
     private val partsMade = mutableListOf<Int>()
 
+    // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
+    private var chargingNow = false
+
     private inner class Subject(
         val planned: MangaPageTranslator.Plan.Run,
         override val parts: Flow<MangaPart>,
@@ -161,6 +164,7 @@ class MangaReaderPagesTest {
         mockk<MangaPageTranslator> {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
+            every { chargesNow(any()) } answers { chargingNow || firstArg<MangaPageTranslator.Plan.Run>().paid }
             every { modelsState } returns models
             every { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
@@ -308,6 +312,23 @@ class MangaReaderPagesTest {
         chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
         scope.cancel()
     }
+
+    @Test
+    fun `an engine that starts charging after the plan stops the chapter, which draws its kept pages and asks`() =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            kept = mapOf(0 to byteArrayOf(5))
+            chargingNow = true
+            val translation = pages(translator(run), scope)
+            val chapter = chapter(pages = 2)
+
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+
+            translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+            chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, false)
+            scope.cancel()
+        }
 
     @Test
     fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {

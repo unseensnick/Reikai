@@ -285,9 +285,6 @@ class TranslationQueue(
         var retried = false
         while (true) {
             val settings = settingsVersion(entry.series)
-            val caller = TranslationCaller(canTranslate = true) {
-                !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
-            }
             var roles = emptySet<EngineRole>()
             val outcome = try {
                 when (val plan = planOf(entry)) {
@@ -302,6 +299,12 @@ class TranslationQueue(
                     }
                     is QueuePlan.Run -> {
                         roles = plan.roles
+                        // Run while nothing charged, it stops once something does, and its next plan holds it unless a
+                        // tap queued it
+                        val charging = { charges(plan.roles) }
+                        val caller = TranslationCaller.lapsing(canTranslate = true, !charging(), charging) {
+                            !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
+                        }
                         plan.run(caller)
                     }
                 }

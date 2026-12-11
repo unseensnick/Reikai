@@ -349,6 +349,15 @@ class ChapterTranslationServiceTest {
             (TranslationStatus.Original(Reason.STOPPED) to true)
     }
 
+    @Test
+    fun `a chapter let translate while nothing charged stops once its engine starts charging`() = runTest {
+        engine.stop = { engine.requiresApiKey = true }
+
+        val result = service().translate(chapter, html((1..30).joinToString("") { "<p>가$it</p>" }), true) { true }
+
+        (result.status to engine.requests.size) shouldBe (TranslationStatus.Original(Reason.STOPPED) to 1)
+    }
+
     @ParameterizedTest(name = "global {0}, own {1}: translated {2}")
     @CsvSource("false, true, true", "true, false, false", "true, , true", "false, , false")
     fun `a novel's own switch wins over the global one`(global: Boolean, own: Boolean?, translates: Boolean) = runTest {

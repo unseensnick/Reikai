@@ -163,7 +163,18 @@ data class ChapterJobSpec(
 data class TranslationProgress(val done: Int, val total: Int)
 
 /** One caller of a job: whether it may pay for engine calls, and whether it still wants the chapter. */
-class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean)
+class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean) {
+    companion object {
+        /**
+         * A caller let translate because nothing charged ([freeAtStart]) stops wanting the chapter once an engine it
+         * uses charges, read live through [charges] at each paid request: a key typed mid-run must not leave a run
+         * nobody agreed to pay for paying. A caller that may not translate keeps [wanted], since it only shows what is
+         * kept. Each surface then plans again by its own ask rule.
+         */
+        fun lapsing(canTranslate: Boolean, freeAtStart: Boolean, charges: () -> Boolean, wanted: () -> Boolean) =
+            TranslationCaller(canTranslate) { wanted() && !(canTranslate && freeAtStart && charges()) }
+    }
+}
 
 /** A chapter's answers by unit text (fallback pieces included), what [TranslationSegments.rebuild] reads. */
 sealed interface ChapterTranslationResult {
