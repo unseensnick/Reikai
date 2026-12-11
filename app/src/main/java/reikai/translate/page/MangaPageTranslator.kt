@@ -219,7 +219,7 @@ class MangaPageTranslator(
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             roles,
-            global.billing(roles)?.engine?.name,
+            global.billing(roles),
             mode,
             names,
             rewrite,
@@ -236,11 +236,10 @@ class MangaPageTranslator(
     fun chargesNow(run: Plan.Run): Boolean = planning.global().billing(run.roles) != null
 
     /**
-     * The engine that would charge for a manga chapter now, by name, for a tap to agree to. A plan that charges bills
-     * this one ([Plan.Run.billing]): its roles are some of [ROLES], and the reader's role, first in billing's order, is
-     * in every plan that has a reading engine.
+     * Every engine that would charge for a manga chapter now, by name, for a tap to agree to. A plan bills some of
+     * them ([Plan.Run.billing], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
      */
-    fun billing(): String? = planning.global().billing(ROLES)?.engine?.name
+    fun billing(): String? = planning.global().billing(ROLES)
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L

@@ -27,9 +27,8 @@ class AskedChapters(
     }
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
-    fun mayTranslate(chapterId: Long, billing: String?) = billing == null ||
-        asked[chapterId] == billing ||
-        queued.value[ChapterKey(type, chapterId)] == billing
+    fun mayTranslate(chapterId: Long, billing: String?) = TranslationPlanning.covers(asked[chapterId], billing) ||
+        TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], billing)
 
     /** Each chapter a tap queued, or agreed anew for, since this was collected, for a reader to plan it again. */
     val queuedAsks: Flow<Long> = flow {

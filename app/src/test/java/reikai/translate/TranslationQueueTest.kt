@@ -326,6 +326,7 @@ class TranslationQueueTest {
         "MANGA, true, Fake, Fake, false",
         "MANGA, true, Claude, Fake, true",
         "MANGA, true, , , false",
+        "MANGA, true, Fake, Fake + Backup, false",
     )
     fun `a queued chapter of either type is held while translation is off, or an engine charges unasked`(
         type: StoredType,

@@ -105,7 +105,7 @@ object ReikaiBindings {
             paused,
             scope,
             engines,
-            billing = { roles -> planning.global().billing(roles)?.engine?.name },
+            billing = { roles -> planning.global().billing(roles) },
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },

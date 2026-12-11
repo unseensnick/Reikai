@@ -242,6 +242,19 @@ class TranslationRunTest {
     }
 
     @Test
+    fun `a chapter renewed mid-run reads no further part, though its caller still wants it`() = runTest {
+        val runs = runs()
+        engine.onRequest = { runs.stop(listOf(chapter.key)) }
+
+        val result = runs.run(Subject(listOf("a", "b")), always)
+
+        result.parts shouldBe mapOf(
+            "a" to PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name),
+            "b" to PartResult.Partial(emptyMap(), Reason.STOPPED),
+        )
+    }
+
+    @Test
     fun `a rate limit ends the rest of its own run, and only its own`() = runTest {
         val runs = runs()
         val failing = Subject(listOf("a", "b", "c"), failures = mapOf("a" to ErrorCode.RATE_LIMITED))

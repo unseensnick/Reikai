@@ -357,7 +357,9 @@ class TranslationQueue(
         val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
         if (plan is QueuePlan.Run) {
             val engine = billing(plan.roles)
-            if (engine != null && engine != entries.value[entry.key]?.asked) return QueuePlan.Held(HoldReason.CHARGES)
+            if (!TranslationPlanning.covers(entries.value[entry.key]?.asked, engine)) {
+                return QueuePlan.Held(HoldReason.CHARGES)
+            }
         }
         return plan
     }

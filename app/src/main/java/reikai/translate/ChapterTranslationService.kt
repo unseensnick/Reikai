@@ -157,6 +157,7 @@ class ChapterTranslationService(
         }
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
+        runs.stop(chapters.map { it.key })
         // Before anything is deleted, so the reader and the queue plan again under the new epoch rather than drop it
         bySeries.keys.forEach { seriesChanged.emit(it) }
         storage.unfinish(chapters)
@@ -402,7 +403,7 @@ class ChapterTranslationService(
     override val billing get() = if (!isOn) BILLING_WHILE_OFF else billingEngine
 
     /** The engine that would charge for a chapter, null when none does. */
-    val billingEngine: String? get() = planning.global().billing(EngineRole.TEXT_WITH_BACKUP)?.engine?.name
+    val billingEngine: String? get() = planning.global().billing(EngineRole.TEXT_WITH_BACKUP)
 
     override val bilingual get() = preferences.bilingual().get()
 

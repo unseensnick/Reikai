@@ -23,6 +23,7 @@ class AskedChaptersTest {
         "Claude, the queue, Claude, MANGA, 7, true",
         "Claude, the queue, DeepL, MANGA, 7, false",
         "Claude, the queue, Claude, NOVELS, 7, false",
+        "Claude, the reader, Claude + DeepL, MANGA, 7, true",
     )
     fun `a chapter is translated by a free engine, and by one that charges once asked for on it`(
         billing: String?,

@@ -157,8 +157,8 @@ class TranslationActionsTest {
         else -> coVerify(exactly = 1) { setMangaFlags.awaitSetTranslation(id, true) }
     }
 
-    // A failure falls through to the backup with no tap, so a backup that charges makes Translate ask too; a page
-    // reader is asked about first, and only for manga
+    // A failure falls through to the backup with no tap, so a backup that charges is named too, beside a main engine
+    // that charges, and agreeing to one alone is no consent for both; a page reader is named first, and only for manga
     @ParameterizedTest(name = "{0}: picked {1}, backup {2}, reader {3}, check readings {4}: {5}, rereads {6}")
     @CsvSource(
         nullValues = ["null"],
@@ -166,12 +166,14 @@ class TranslationActionsTest {
             "NOVELS, false, false, true, true, null, false",
             "NOVELS, true, false, false, false, Picked, false",
             "NOVELS, false, true, false, false, Backup, false",
-            "MANGA, true, false, true, false, Reader, false",
-            "MANGA, true, false, true, true, Reader, true",
+            "NOVELS, true, true, false, false, Picked + Backup, false",
+            "MANGA, false, false, true, false, Reader, false",
+            "MANGA, true, false, true, false, Reader + Picked, false",
+            "MANGA, false, false, true, true, Reader, true",
             "MANGA, true, false, false, true, Picked, false",
         ],
     )
-    fun `Translate names the engine that would charge for the type's chapters`(
+    fun `Translate names every engine that would charge for the type's chapters`(
         type: StoredType,
         picked: Boolean,
         backedUp: Boolean,

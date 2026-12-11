@@ -58,11 +58,15 @@ class TranslationPlanning(
         val manga: MangaGlobal = MangaGlobal(),
     ) {
         /**
-         * The first engine of [roles] that charges, null when none would. Every role a translation uses counts, the
-         * backup too, since a failure falls through to it with no tap.
+         * Every engine of [roles] that charges, by name in role order (joined by [BILLED_TOGETHER]), null when none
+         * would: what the ask names and what a tap agrees to. Every role a translation uses counts, the backup too,
+         * since a failure falls through to it with no tap, so agreeing to the main engine alone is no consent for it.
          */
-        fun billing(roles: Set<EngineRole>): SelectedEngine? = EngineRole.entries.filter { it in roles }
-            .firstNotNullOfOrNull { role -> engineFor(role)?.takeIf { it.charges } }
+        fun billing(roles: Set<EngineRole>): String? = EngineRole.entries.filter { it in roles }
+            .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.name }
+            .distinct()
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(BILLED_TOGETHER)
 
         /**
          * A manga chapter's engines. A reader translating as it reads leaves the text engine only a cleaned page's
@@ -246,6 +250,17 @@ class TranslationPlanning(
 
     companion object {
         const val MAX_CONTEXT = 10
+
+        /** Between the names of engines that charge for one translation, as the ask and a translated line show them. */
+        const val BILLED_TOGETHER = " + "
+
+        /**
+         * Whether a tap that [agreed] to the engines it was asked about may pay for [billing] ([Global.billing]'s
+         * names): every engine billed is one agreed to, so a tap agreeing to more covers a plan that uses fewer (a
+         * manga chapter's ask names all its roles, a cleaned page's plan only its reader).
+         */
+        fun covers(agreed: String?, billing: String?): Boolean = billing == null ||
+            (agreed != null && billing.split(BILLED_TOGETHER).all { it in agreed.split(BILLED_TOGETHER) })
 
         /**
          * The prompt an AI engine translates with: the series' own where it has one, else the global one. Never a

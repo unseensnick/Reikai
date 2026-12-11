@@ -149,7 +149,9 @@ class AiEngine(
                     }
                 }
             }
-            samplingOf(endpoint.model, sendsLocalSampling, IMAGE_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
+            fieldsOf(preset, endpoint.model, sendsLocalSampling, IMAGE_MAX_TOKENS).forEach { (key, value) ->
+                put(key, value)
+            }
         }
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -182,7 +184,9 @@ class AiEngine(
         val body = buildJsonObject {
             put("model", endpoint.model)
             put("messages", engineJson.encodeToJsonElement(messages))
-            samplingOf(endpoint.model, sendsLocalSampling, TEXT_MAX_TOKENS).forEach { (key, value) -> put(key, value) }
+            fieldsOf(preset, endpoint.model, sendsLocalSampling, TEXT_MAX_TOKENS).forEach { (key, value) ->
+                put(key, value)
+            }
         }
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -310,6 +314,25 @@ Also add "names" to the object: the proper names the strings contain (characters
                         put("top_k", 20)
                         put("repeat_penalty", 1.1)
                     }
+                }
+            }
+
+        /**
+         * What a request sends beyond its messages: a Qwen model's sampling ([samplingOf], which caps it already), else
+         * a cap on the answer's length where the preset's server documents both the field and a limit its models all
+         * take, so a runaway answer costs a bounded amount. Elsewhere none: a server rejects a cap above the model's own
+         * output limit, which on NVIDIA, Hugging Face, OpenRouter and Other varies by model, and fails every request.
+         */
+        fun fieldsOf(preset: AiPreset, model: String, local: Boolean, qwenMaxTokens: Int): Map<String, Number> =
+            samplingOf(model, local, qwenMaxTokens).ifEmpty {
+                when (preset) {
+                    // Reasoning counts toward it, hence the room; every GPT-5 model takes far more
+                    AiPreset.OPENAI -> mapOf("max_completion_tokens" to 16_000)
+                    // deepseek-chat's documented output limit, which the API refuses to be asked past
+                    AiPreset.DEEPSEEK -> mapOf("max_tokens" to 8_192)
+                    AiPreset.NVIDIA_NIM, AiPreset.OLLAMA, AiPreset.OPENROUTER, AiPreset.GEMINI, AiPreset.HUGGINGFACE,
+                    AiPreset.CUSTOM,
+                    -> emptyMap()
                 }
             }
 

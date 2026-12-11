@@ -172,6 +172,20 @@ class TranslationRun(
         val result = CompletableDeferred<PartResult>()
     }
 
+    // Under [jobs]: each plan running, by key, to its chapter and how many runs share it; and the plans [stop] ended
+    private val running = mutableMapOf<String, Pair<ChapterKey, Int>>()
+    private val stopped = mutableSetOf<String>()
+
+    /**
+     * Stops every run of [chapters] begun before, as their translation is renewed or deleted, so a manga page read
+     * goes no further whatever its callers want: each part pays for nothing more from its next paid call, those not
+     * yet started included. A run planned after keys its plan anew, so it is not stopped. Their text jobs are
+     * [ChapterTranslator.stop]ped beside this.
+     */
+    fun stop(chapters: Collection<ChapterKey>) = synchronized(jobs) {
+        stopped += running.filterValues { (chapter, _) -> chapter in chapters }.keys
+    }
+
     // The run that wrote it, so a second run of the chapter ending first leaves the first's
     private class Tally(val owner: Any, val done: Int, val parts: Int)
 
@@ -190,6 +204,9 @@ class TranslationRun(
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
         val owner = Any()
+        synchronized(jobs) {
+            running[plan.key] = chapter.key to (running[plan.key]?.second ?: 0) + 1
+        }
         tallies.update { it + (chapter.key to Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
@@ -231,6 +248,15 @@ class TranslationRun(
             }
         } finally {
             tallies.update { it.withOwn(chapter.key, owner) { null } }
+            synchronized(jobs) {
+                val runs = running.getValue(plan.key).second - 1
+                if (runs > 0) {
+                    running[plan.key] = chapter.key to runs
+                } else {
+                    running -= plan.key
+                    stopped -= plan.key
+                }
+            }
         }
         val finished = !plan.inReadingLanguage && seen.get() == subject.partCount &&
             results.values.all { it is PartResult.Whole }
@@ -286,7 +312,10 @@ class TranslationRun(
 
     private fun <P, R> start(subject: TranslationSubject<P, R>, parts: List<P>, own: Map<String, PartJob>) {
         val gate = SpendGate {
-            synchronized(jobs) { own.values.flatMap { it.callers } }.any { it.wanted() }
+            val callers = synchronized(jobs) {
+                if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers }
+            }
+            callers.any { it.wanted() }
         }
         appScope.launch {
             try {

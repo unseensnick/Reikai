@@ -44,7 +44,7 @@ class TranslationActions(
         val reader = setup.manga.reader.takeIf { EngineRole.IMAGE_READER in roles }
         val rereads = reader is PageReaderSetup.Engine && reader.checks != PageReaderSetup.Checks.OFF &&
             reader.selected.charges
-        return Billing(engine.engine.name, rereads)
+        return Billing(engine, rereads)
     }
 
     /** [seriesIds]' chapters of [type] a Translate offers, split by whether they are on the device. */

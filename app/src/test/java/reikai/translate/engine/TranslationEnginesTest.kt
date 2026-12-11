@@ -308,6 +308,38 @@ class TranslationEnginesTest {
         sent.single().text() shouldBe """{"q":["안녕"],"source":"ko","target":"en","format":"html","api_key":"lk"}"""
     }
 
+    // A refused field, or a cap above the model's own limit, fails every request, so only a documented one is sent
+    @ParameterizedTest(name = "{0}, model {1}: {2} {3}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "OPENAI, gpt-5.4-mini, max_completion_tokens, 16000",
+            "DEEPSEEK, deepseek-chat, max_tokens, 8192",
+            "OPENROUTER, openai/gpt-5.4-mini, null, null",
+            "GEMINI, gemini-flash-latest, null, null",
+            "CUSTOM, m, null, null",
+            "OPENAI, qwen3-32b, max_tokens, 8192",
+        ],
+    )
+    fun `an AI answer is capped where its server documents the field and the limit, or not at all`(
+        preset: AiPreset,
+        model: String,
+        field: String?,
+        cap: Int?,
+    ) = runTest {
+        preferences.aiPreset().set(preset.name)
+        preferences.aiBaseUrl(preset.name).set("http://host/v1")
+        preferences.aiApiKey(preset.name).set("k")
+        preferences.aiModel(preset.name).set(model)
+        answers += 200 to chat("""{"translations":["A"]}""")
+
+        val _ = AiEngine(http(), preferences).translate(request("가"))
+
+        val body = engineJson.parseToJsonElement(sent.single().text()).jsonObject
+        body.filterKeys { it.startsWith("max_") }.mapValues { it.value.jsonPrimitive.content.toInt() } shouldBe
+            listOfNotNull(field?.let { it to cap!! }).toMap()
+    }
+
     @Test
     fun `the AI engine sends the units as a JSON array under the contract`() = runTest {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)

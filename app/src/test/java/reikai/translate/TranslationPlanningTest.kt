@@ -133,6 +133,22 @@ class TranslationPlanningTest {
         }
     }
 
+    // A manga tap agrees to every engine its type may use, a cleaned page's plan bills only its reader
+    @ParameterizedTest(name = "agreed to {0}, billed {1}: covered {2}")
+    @CsvSource(
+        ", , true",
+        ", A, false",
+        "A, , true",
+        "A, A, true",
+        "A, B, false",
+        "A + B, A, true",
+        "A + B, B + A, true",
+        "A, A + B, false",
+    )
+    fun `a tap covers a bill whose every engine it agreed to`(agreed: String?, billing: String?, covered: Boolean) {
+        TranslationPlanning.covers(agreed, billing) shouldBe covered
+    }
+
     @ParameterizedTest(name = "switched on {0}, models here {1}: {2}")
     @CsvSource("false, true, OFF", "true, true, ON", "true, false, WAITING")
     fun `Check page readings runs only once its models are here, and waits for them until then`(
