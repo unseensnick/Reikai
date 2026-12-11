@@ -2,6 +2,8 @@ package reikai.presentation.details
 
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import reikai.translate.TranslatedChapter
 
 /**
@@ -19,6 +21,15 @@ data class DetailsChapterTranslation(
 
 /** Of a details list's chapters as they change, those translated whole, each to its name translated (blank for none). */
 typealias FinishedOf = (Flow<List<TranslatedChapter>>) -> Flow<Map<Long, String>>
+
+/**
+ * [finished] of each row's chapter where its translation is kept ([rows], row id to chapter: a row shown from a copy
+ * not on the device under the copy that is), by the row, for both types' details lists.
+ */
+fun FinishedOf.byRow(rows: Flow<List<Pair<Long, TranslatedChapter>>>): Flow<Map<Long, String>> =
+    combine(rows, this(rows.map { all -> all.map { it.second } })) { all, done ->
+        all.mapNotNull { (row, chapter) -> done[chapter.chapterId]?.let { row to it } }.toMap()
+    }
 
 /** The rows of [finished] chapters, each to its name translated, marked as translated whole. */
 internal fun EntryDetailsScreenState.withFinished(finished: Map<Long, String>): EntryDetailsScreenState {

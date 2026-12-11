@@ -21,7 +21,6 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterOutcome
 import reikai.translate.HoldReason
-import reikai.translate.PartResult
 import reikai.translate.PickedChapter
 import reikai.translate.QueueEntry
 import reikai.translate.QueuePlan
@@ -30,9 +29,11 @@ import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
+import reikai.translate.chapterOutcome
 import reikai.translate.engine.EngineRole
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.LocalSource
@@ -68,10 +69,28 @@ class MangaQueueSubject(
             is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
                 QueuePlan.Held(HoldReason.MODELS)
             } else {
-                QueuePlan.Run(plan.roles) { caller -> translateDownloaded(plan, entry, caller) }
+                QueuePlan.Run(plan.roles) { caller -> translateDownloaded(plan, chapter, manga, caller) }
             }
         }
     }
+
+    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
+        val copies = mangas.getMangaByIds(picked.map { it.seriesId }.distinct()).flatMap { owner ->
+            val group = mergedChapters.load(owner)
+            val ids = picked.filter { it.seriesId == owner.id }.mapTo(HashSet()) { it.id }
+            val rows = group.pooledChapters.filter { it.id in ids }
+            val flags = group.onDevice(rows, owner)
+            rows.mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }
+        }.toMap()
+        // Queued in the row's place in the reading order, which the copy's own list numbers differently
+        return picked.map { row -> copies[row.id]?.copy(sourceOrder = row.sourceOrder) ?: row }
+    }
+
+    // What a merged series has on the device, each chapter probed under its own member
+    private fun MergedChapterProvider.Group.onDevice(shown: List<Chapter>, anchor: Manga) =
+        groupFlags(shown) { pooled ->
+            downloadManager.downloadedChapterIds(pooled) { chapter -> mangaById[chapter.mangaId] ?: anchor }
+        }
 
     override suspend fun switchOn(seriesIds: Collection<Long>) {
         val default = preferences.translateMangaPages().get()
@@ -88,8 +107,7 @@ class MangaQueueSubject(
     override suspend fun chapters(seriesIds: Collection<Long>) = Split(
         mangas.getMangaByIds(seriesIds.distinct()).flatMap { manga ->
             val group = mergedChapters.load(manga)
-            val ownerOf = { chapter: Chapter -> group.mangaById[chapter.mangaId] ?: manga }
-            val onDisk = group.groupFlags(group.chapters) { downloadManager.downloadedChapterIds(it, ownerOf) }
+            val onDisk = group.onDevice(group.chapters, manga)
             group.chapters.filter { it.id in onDisk.downloadedIds }.map { it.toPicked() }
         },
         emptyList(),
@@ -100,11 +118,10 @@ class MangaQueueSubject(
 
     private suspend fun translateDownloaded(
         plan: MangaPageTranslator.Plan.Run,
-        entry: QueueEntry,
+        chapter: Chapter,
+        manga: Manga,
         caller: TranslationCaller,
     ): ChapterOutcome {
-        val chapter = chapters.getChapterById(entry.chapterId) ?: return ChapterOutcome.Done
-        val manga = mangas.getMangaById(chapter.mangaId)
         val source = sources.getOrStub(manga.source)
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
         // the reader
@@ -134,22 +151,11 @@ class MangaQueueSubject(
                 translator.part(plan, page.index, read(), read)
             }
             val subject = translator.subject(plan, parts, pages.size, shown = { _, _ -> }, failed = {})
-            val run = runs.run(subject, caller)
-            // Whole is done whether or not the caller still wants it: a key typed after the last page must not hold a
-            // finished chapter as charging. A page the engine left unanswered is not kept, so the chapter is not whole
-            val whole = run.parts.size == pages.size && run.parts.values.all { it is PartResult.Whole }
-            if (!whole && !caller.wanted()) return ChapterOutcome.Stopped
-            if (!whole) return ChapterOutcome.Failed(run.parts.values.firstNotNullOfOrNull(::errorOf))
+            // A page the engine left unanswered is not kept, so the chapter is not whole
+            return chapterOutcome(runs.run(subject, caller).parts.values, pages.size, caller.wanted())
         } finally {
             loader.recycle()
         }
-        return ChapterOutcome.Done
-    }
-
-    private fun errorOf(result: PartResult) = when (result) {
-        is PartResult.Failed -> result.code
-        is PartResult.Partial -> result.error
-        is PartResult.Whole -> null
     }
 }
 

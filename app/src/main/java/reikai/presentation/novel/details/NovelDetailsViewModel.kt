@@ -690,6 +690,7 @@ class NovelDetailsViewModel(
             downloadTargets = DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) {
                 it.novelId in installed
             },
+            onDeviceCopies = flags.copiesElsewhere,
         )
     }
 
@@ -776,7 +777,7 @@ class NovelDetailsViewModel(
                         flags.marks,
                         chapters.numberHints(),
                         gapRows.gapPresent(),
-                    ).also { loaded ->
+                    ).copy(onDeviceCopies = flags.copiesElsewhere).also { loaded ->
                         // Part of the shown list, so a page is fetched only while the page is on screen.
                         if (pageKey != null && isAnchorView && loaded.storedRows.isEmpty()) {
                             maybeFetchPage(viewNovel, pageKey, loaded.chapterFilters)
@@ -1853,6 +1854,7 @@ class NovelDetailsViewModel(
         ::clearSelection,
         members = { mergeGroup.relatedIds.asList() },
         picked = { it.toPicked() },
+        mergeScope = { mergeGroup.state.value.mergeScope },
     )
 
     /** Queues the chapters of the viewed list that are on the device, as Translate downloaded does. */
@@ -1967,6 +1969,9 @@ sealed interface NovelDetailsState {
         val servedNovel: Novel? = null,
         /** The copy each row's download fetches; only the All view moves one off a missing plugin. */
         val downloadTargets: DownloadTargets = DownloadTargets.OWN,
+        /** A row shown from a copy not on the device, to the copy that is, which its translation is kept under
+         *  ([GroupChapterFlags.copiesElsewhere]). */
+        val onDeviceCopies: Map<Long, NovelChapter> = emptyMap(),
         /** Every member of a merged series in group order, watched live, on the All view only; empty otherwise. */
         val groupNovels: List<Novel> = emptyList(),
         // Resolved (per-novel or global-default) chapter view settings.

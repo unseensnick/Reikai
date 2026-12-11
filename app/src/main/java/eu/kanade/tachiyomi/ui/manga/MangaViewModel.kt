@@ -473,7 +473,8 @@ class MangaViewModel(
             }.map { it to group }
         }
         .map { (mc, group) ->
-            val items = mc.chapters.toChapterListItems(mc.manga, mc.flags(), mc.mangaBySource, mc.downloadTargets)
+            val flags = mc.flags()
+            val items = mc.chapters.toChapterListItems(mc.manga, flags, mc.mangaBySource, mc.downloadTargets)
             val downloadedOnly = basePreferences.downloadedOnly.get()
             ChapterView(
                 merged = mc,
@@ -486,6 +487,7 @@ class MangaViewModel(
                     mc.mangaBySource.values.ifEmpty { listOf(mc.manga) },
                 ),
                 group = group,
+                onDeviceCopies = flags.copiesElsewhere,
             )
         }
 
@@ -603,6 +605,7 @@ class MangaViewModel(
             mergeServedManga = mc.servedManga,
             mergeServedSource = mc.servedSource,
             downloadTargets = mc.downloadTargets,
+            onDeviceCopies = view.onDeviceCopies,
             downloadFolderOwner = view.downloadFolderOwner,
             galleryMetadata = merge.galleryMetadata,
             relatedItems = extras.relatedItems,
@@ -1121,6 +1124,7 @@ class MangaViewModel(
         val numberHints: Map<Long, ChapterNumberHint.Hint>,
         val downloadFolderOwner: Manga?,
         val group: EntryMergeGroupHost.GroupState,
+        val onDeviceCopies: Map<Long, Chapter>,
     )
 
     private data class MergeInputs(
@@ -1824,6 +1828,7 @@ class MangaViewModel(
         { toggleAllSelection(false) },
         members = { mergeGroup.relatedIds.asList() },
         picked = { it.toPicked() },
+        mergeScope = { mergeGroup.state.value.mergeScope },
     )
 
     // Only a downloaded chapter is queued: the queue reads a manga chapter's pages from its download
@@ -2133,6 +2138,9 @@ class MangaViewModel(
             val mergeServedSource: Source? = null,
             // RK: the copy each row's download fetches (MergedChapters.downloadTargets)
             val downloadTargets: DownloadTargets = DownloadTargets.OWN,
+            // RK: a row shown from a copy not on the device, to the copy that is, which its translation is kept
+            // under (GroupChapterFlags.copiesElsewhere)
+            val onDeviceCopies: Map<Long, Chapter> = emptyMap(),
             // RK: whose folder Open folder opens, null hiding it and Clear downloads (downloadFolderOwner).
             val downloadFolderOwner: Manga? = null,
             // RK: the active source's raised gallery metadata (adult/metadata sources), drives the

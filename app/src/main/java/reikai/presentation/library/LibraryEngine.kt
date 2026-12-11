@@ -69,8 +69,8 @@ import reikai.presentation.components.chipUpdating
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.selection.SelectionStore
+import reikai.presentation.translate.queuedMessage
 import reikai.util.runCatchingCancellable
-import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.Preference
@@ -785,13 +785,7 @@ class LibraryEngine(
         providers.owning(live).forEach { provider ->
             provider.translation?.translate(live, all) { added ->
                 viewModelScope.launch {
-                    volumeMoves.snackbarHostState.showSnackbar(
-                        if (added == 0) {
-                            context.stringResource(MR.strings.translation_already_queued)
-                        } else {
-                            context.pluralStringResource(MR.plurals.translation_queued, added, added)
-                        },
-                    )
+                    volumeMoves.snackbarHostState.showSnackbar(queuedMessage(context, added))
                 }
             }
         }

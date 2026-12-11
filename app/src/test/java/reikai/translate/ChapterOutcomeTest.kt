@@ -1,0 +1,72 @@
+package reikai.translate
+
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.TranslationResult.ErrorCode
+
+/** How a queued chapter's run ends, the one rule both types' queue subjects answer with. */
+class ChapterOutcomeTest {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("runs")
+    fun `a run ends as its parts and its caller say`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        parts: List<PartResult>,
+        wanted: Boolean,
+        outcome: ChapterOutcome,
+    ) {
+        chapterOutcome(parts, expected = 2, wanted) shouldBe outcome
+    }
+
+    companion object {
+        private val whole = PartResult.Whole(emptyMap(), "engine")
+
+        private fun partial(reason: Reason, error: ErrorCode? = null) = PartResult.Partial(emptyMap(), reason, error)
+
+        @JvmStatic
+        fun runs() = listOf(
+            Arguments.of("every part whole is done", listOf(whole, whole), true, ChapterOutcome.Done),
+            Arguments.of("a part never reached fails with no reason", listOf(whole), true, ChapterOutcome.Failed(null)),
+            Arguments.of(
+                "settings changed under a part is tried again",
+                listOf(whole, partial(Reason.SETTINGS_CHANGED)),
+                true,
+                ChapterOutcome.SettingsChanged,
+            ),
+            Arguments.of("a part stopped stops", listOf(whole, partial(Reason.STOPPED)), true, ChapterOutcome.Stopped),
+            Arguments.of(
+                "a caller no longer wanting it stops a failed run",
+                listOf(whole, PartResult.Failed(ErrorCode.NETWORK_ERROR)),
+                false,
+                ChapterOutcome.Stopped,
+            ),
+            Arguments.of(
+                "a part the engine refused fails with its code",
+                listOf(whole, PartResult.Failed(ErrorCode.RATE_LIMITED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.RATE_LIMITED),
+            ),
+            Arguments.of(
+                "a part left partly blank fails as a bad answer",
+                listOf(whole, partial(Reason.INCOMPLETE)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.BAD_ANSWER),
+            ),
+            Arguments.of(
+                "an engine failure with no code fails as unknown",
+                listOf(whole, partial(Reason.ENGINE_FAILED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.UNKNOWN),
+            ),
+            Arguments.of(
+                "a part not asked for with nothing stored is done",
+                listOf(whole, partial(Reason.NOT_ASKED)),
+                true,
+                ChapterOutcome.Done,
+            ),
+        )
+    }
+}

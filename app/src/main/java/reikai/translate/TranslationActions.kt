@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.merge.MergeScope
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
@@ -51,12 +52,21 @@ class TranslationActions(
 
     /**
      * Queues [picked], first turning on translation for every series in [members] that would not translate; a merged
-     * series passes all its members, which share the switch. Returns how many chapters were added.
+     * series passes all its members, which share the switch. Each is queued as a reader in [scope] opens it
+     * ([QueueSubject.translatedAs]), so the queue, the run and an open reader name one chapter. Returns how many
+     * chapters were added.
      */
-    suspend fun translate(type: StoredType, picked: List<PickedChapter>, members: Collection<Long>): Int {
+    suspend fun translate(
+        type: StoredType,
+        picked: List<PickedChapter>,
+        members: Collection<Long>,
+        scope: MergeScope = MergeScope.Group,
+    ): Int {
         if (picked.isEmpty()) return 0
         subject(type).switchOn(members)
-        return picked.groupBy { it.seriesId }.entries.sumOf { (seriesId, own) ->
+        // A source chip's reader opens the row's own copy, so it is queued as itself
+        val queued = if (scope == MergeScope.Group) subject(type).translatedAs(picked) else picked
+        return queued.groupBy { it.seriesId }.entries.sumOf { (seriesId, own) ->
             queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, asked = true)
         }
     }
@@ -65,20 +75,33 @@ class TranslationActions(
      * Queues [picked] to be translated anew. Nothing kept is deleted first: a new epoch makes every kept answer miss,
      * and a part's file is replaced only once its new one is whole, so a run that fails loses nothing paid for.
      */
-    suspend fun translateAgain(type: StoredType, picked: List<PickedChapter>, members: Collection<Long>): Int {
-        service.renew(locate(type, picked))
-        return translate(type, picked, members)
+    suspend fun translateAgain(
+        type: StoredType,
+        picked: List<PickedChapter>,
+        members: Collection<Long>,
+        scope: MergeScope = MergeScope.Group,
+    ): Int {
+        service.renew(locate(type, withCopies(type, picked, scope)))
+        return translate(type, picked, members, scope)
     }
 
     /** Deletes [picked]'s translations, taking them off the queue too; false when a file could not be deleted. */
-    suspend fun delete(type: StoredType, picked: List<PickedChapter>): Boolean {
-        queue.dequeue(picked.map { ChapterKey(type, it.id) })
-        return service.forgetTranslated(locate(type, picked))
+    suspend fun delete(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Boolean =
+        forget(type, withCopies(type, picked, scope))
+
+    /** Deletes every translation [seriesIds]' chapters have; every copy is among them already. */
+    suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Boolean =
+        forget(type, subject(type).allChapters(seriesIds.distinct()))
+
+    private suspend fun forget(type: StoredType, chapters: List<PickedChapter>): Boolean {
+        queue.dequeue(chapters.map { ChapterKey(type, it.id) })
+        return service.forgetTranslated(locate(type, chapters))
     }
 
-    /** Deletes every translation [seriesIds]' chapters have. */
-    suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Boolean =
-        delete(type, subject(type).allChapters(seriesIds.distinct()))
+    // A row and the copy it is translated as in [scope], which may differ, since a translation may be kept under either;
+    // a source chip reaches only its own rows, never another source's translation
+    private suspend fun withCopies(type: StoredType, picked: List<PickedChapter>, scope: MergeScope) =
+        if (scope == MergeScope.Group) (picked + subject(type).translatedAs(picked)).distinctBy { it.id } else picked
 
     private fun subject(type: StoredType) = subjects.getValue(type)
 

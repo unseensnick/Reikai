@@ -6,13 +6,19 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.manga.MergedChapterProvider
+import reikai.domain.merge.ChapterUnit
+import reikai.domain.merge.MergeScope
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.NovelGroupChapters
@@ -28,6 +34,7 @@ import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.MangaQueueSubject
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
 
@@ -44,26 +51,44 @@ class TranslationActionsTest {
     private var backup: TranslationEngine? = null
     private var pageReader: TranslationEngine? = null
     private val preferences = TranslationPreferences(EmittingPreferenceStore())
-    private val groupChapters = mockk<GetNextNovelChapter>()
+    private val groupChapters = mockk<GetNextNovelChapter> {
+        // Series 2 merged with series 3, as the manga below
+        coEvery { groupChapters(any()) } answers {
+            if (firstArg<Long>() in setOf(2L, 3L)) {
+                val pooled = listOf(chapter(40, 2), chapter(41, 3))
+                NovelGroupChapters(pooled.take(1), listOf(ChapterUnit(40, 0, 0), ChapterUnit(41, 0, 1)), pooled)
+            } else {
+                NovelGroupChapters(emptyList())
+            }
+        }
+    }
 
     // Series 1 shown as its original, series 2 translated, of both types
     private val novelOff = Novel.create().copy(id = 1, viewerFlags = NovelTranslation.flagOf(false), url = "/n1")
     private val novelOn = Novel.create().copy(id = 2, viewerFlags = NovelTranslation.flagOf(true), url = "/n2")
+    private val novelSibling = Novel.create().copy(id = 3, url = "/n3")
     private val mangaOff = Manga.create().copy(id = 1, viewerFlags = TranslationSwitch.flagOf(false), url = "/m1")
     private val mangaOn = Manga.create().copy(id = 2, viewerFlags = TranslationSwitch.flagOf(true), url = "/m2")
+
+    // Series 2 merged with series 3, whose copy of chapter 40 (41) is the one on the device
+    private val sibling = Manga.create().copy(id = 3, url = "/m3")
+    private val mergedRow = Chapter.create().copy(id = 40, mangaId = 2, url = "/c40", name = "Chapter 40")
+    private val copyOnDevice =
+        Chapter.create().copy(id = 41, mangaId = 3, url = "/c41", name = "Chapter 41", sourceOrder = 41)
 
     private val novels = NovelQueueSubject(
         chapters = mockk(),
         prepared = mockk(),
         service = service,
         novels = mockk {
-            coEvery { getByIds(any()) } answers { listOf(novelOff, novelOn).filter { it.id in firstArg<List<Long>>() } }
+            coEvery { getByIds(any()) } answers
+                { listOf(novelOff, novelOn, novelSibling).filter { it.id in firstArg<List<Long>>() } }
         },
         setFlags = setFlags,
         downloads = mockk {
-            // Only chapter 10 is on the device
+            // Only chapter 10, and the merged row 40's copy 41, are on the device
             every { downloadedChapterIds(any<Novel>(), any()) } answers
-                { secondArg<List<NovelChapter>>().map { it.id }.filter { it == 10L }.toSet() }
+                { secondArg<List<NovelChapter>>().map { it.id }.filter { it == 10L || it == 41L }.toSet() }
         },
         groupChapters = groupChapters,
     )
@@ -72,17 +97,30 @@ class TranslationActionsTest {
         context = mockk(),
         mangas = mockk {
             coEvery { getMangaByIds(any()) } answers
-                { listOf(mangaOff, mangaOn).filter { it.id in firstArg<List<Long>>() } }
+                { listOf(mangaOff, mangaOn, sibling).filter { it.id in firstArg<List<Long>>() } }
         },
         chapters = mockk(),
         sources = mockk(),
-        downloadManager = mockk(),
+        downloadManager = mockk {
+            every { getDownloadedChapterIds(any(), any()) } answers
+                { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
+        },
         downloadProvider = mockk(),
         translator = mockk(),
         runs = mockk(),
         preferences = preferences,
         setFlags = setMangaFlags,
-        mergedChapters = mockk(),
+        mergedChapters = mockk {
+            coEvery { load(any()) } answers {
+                MergedChapterProvider.Group(
+                    mangaById = listOf(mangaOn, sibling).associateBy { it.id },
+                    chapters = listOf(mergedRow),
+                    sourceNameByMangaId = emptyMap(),
+                    stitch = listOf(ChapterUnit(40, unit = 0, copyOrder = 0), ChapterUnit(41, unit = 0, copyOrder = 1)),
+                    pooledChapters = listOf(mergedRow, copyOnDevice),
+                )
+            }
+        },
     )
 
     private fun actions(): TranslationActions {
@@ -177,6 +215,46 @@ class TranslationActionsTest {
         coVerify { queue.dequeue(listOf(ChapterKey(type, 10L))) }
     }
 
+    /**
+     * A merged row is queued as the reader opens it: the copy on the device under another source, so the queue, the
+     * run and an open reader name one chapter; a source chip's reader opens the row's own, so it is queued as itself.
+     */
+    @ParameterizedTest(name = "{0} in {1} scope")
+    @MethodSource("scopes")
+    fun `a merged row is queued as the copy its reader opens`(type: StoredType, scope: MergeScope, queued: Long) =
+        runTest {
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), scope)
+
+            val series = if (queued == 41L) 3L else 2L
+            coVerify { queue.enqueue(EntryId.of(type, series), listOf(queued to 40L), asked = true) }
+        }
+
+    /**
+     * What is kept may sit under the row or under its copy, so translating again and deleting reach both; a source
+     * chip reaches only its own row, never another source's translation.
+     */
+    @ParameterizedTest(name = "{0}, again {1}, {2} scope")
+    @MethodSource("verbs")
+    fun `translating again or deleting a merged row reaches the copies its scope reaches`(
+        type: StoredType,
+        again: Boolean,
+        scope: MergeScope,
+        reaches: List<Long>,
+    ) = runTest {
+        val reached = slot<List<TranslatedChapter>>()
+        coEvery { service.renew(capture(reached)) } returns Unit
+        coEvery { service.forgetTranslated(capture(reached)) } returns true
+
+        val picked = listOf(picked(40, 2))
+        val _ = if (again) {
+            actions().translateAgain(type, picked, listOf(2L, 3L), scope)
+        } else {
+            actions().delete(type, picked, scope)
+        }
+
+        reached.captured.map { it.key.chapterId } shouldBe reaches
+    }
+
     // Novels only: manga offers its chapters on the device alone, so has no online half to count
     @Test
     fun `a merged novel series counts its one unified list, not every source's copy`() = runTest {
@@ -194,4 +272,21 @@ class TranslationActionsTest {
         lastTextProgress = 0L, chapterNumber = id.toDouble(), sourceOrder = id,
         dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "", scanlator = null,
     )
+
+    companion object {
+        @JvmStatic
+        fun scopes() = StoredType.entries.flatMap { type ->
+            listOf(Arguments.of(type, MergeScope.Group, 41L), Arguments.of(type, MergeScope.Source, 40L))
+        }
+
+        @JvmStatic
+        fun verbs() = StoredType.entries.flatMap { type ->
+            listOf(true, false).flatMap { again ->
+                listOf(
+                    Arguments.of(type, again, MergeScope.Group, listOf(40L, 41L)),
+                    Arguments.of(type, again, MergeScope.Source, listOf(40L)),
+                )
+            }
+        }
+    }
 }

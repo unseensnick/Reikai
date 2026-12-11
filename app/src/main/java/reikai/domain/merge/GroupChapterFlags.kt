@@ -19,6 +19,7 @@ class GroupChapterFlags<T>(
 ) {
     val marks = GroupMarks.of(pooled, shown, stitch, id, read, bookmark)
     private val copies by lazy { CopyToOpen(scope, pooled, stitch, id, onDisk()) }
+    private val pooledById by lazy { pooled.associateBy(id) }
 
     /** The rows of [shown] that read as downloaded. */
     val downloadedIds: Set<Long> by lazy { shown.asSequence().filter(::isDownloaded).mapTo(HashSet(), id) }
@@ -28,6 +29,16 @@ class GroupChapterFlags<T>(
     fun isBookmarked(chapter: T): Boolean = marks.isBookmarked(id(chapter), bookmark(chapter))
 
     fun isDownloaded(chapter: T): Boolean = copies.isOnDisk(id(chapter))
+
+    /** The copy of [chapter] that [isDownloaded] counted, which a tap opens: its own, or another source's copy; null
+     *  with none on disk. */
+    fun copyOnDisk(chapter: T): T? = if (isDownloaded(chapter)) pooledById[copies.idOf(id(chapter))] else null
+
+    /** Each row of [shown] whose copy on disk is another chapter, by id, to that copy, which its translation is
+     *  queued as and kept under. */
+    val copiesElsewhere: Map<Long, T> by lazy {
+        shown.mapNotNull { row -> copyOnDisk(row)?.takeIf { id(it) != id(row) }?.let { id(row) to it } }.toMap()
+    }
 }
 
 /**

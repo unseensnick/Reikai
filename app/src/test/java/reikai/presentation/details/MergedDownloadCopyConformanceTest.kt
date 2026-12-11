@@ -24,6 +24,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
@@ -130,6 +131,18 @@ class MergedDownloadCopyConformanceTest {
             setOf(Copy.M_SHARED, Copy.A_SHARED)
     }
 
+    /**
+     * The queue translates the copy the reader opens, the one on the device, so a row shown from a copy that is not
+     * there shows the finish recorded on the one that is.
+     */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a row on the device only as another copy shows that copy's translation finished`(type: ContentType) =
+        runTest {
+            group(type, onDisk = setOf(Copy.A_SHARED)) { it.translatedName(Copy.M_SHARED) } shouldBe
+                "Opening, translated"
+        }
+
     /** The copies the group holds, by role; each type maps them to its own ids. M holds the most, so it
      *  is the stitch's first-ranked source and its copy of the shared chapter is the one shown. */
     private enum class Copy { M_SHARED, M_ONLY, M_LAST, A_SHARED, A_ONLY }
@@ -156,6 +169,14 @@ class MergedDownloadCopyConformanceTest {
 
         suspend fun runAction(action: DownloadAction): Set<Copy> = queuedAfter { behavior.runDownloadAction(action) }
 
+        /** [copy]'s row's name translated, once what is finished has been read; null while not finished. */
+        fun translatedName(copy: Copy): String? {
+            scheduler.advanceUntilIdle()
+            val shown = behavior.state.value as EntryDetailsScreenState.Loaded
+            return shown.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>()
+                .first { it.id == ids.getValue(copy) }.translatedName
+        }
+
         suspend fun cancel(copy: Copy): Set<Copy> {
             behavior.onChapterDownloadAction(ids.getValue(copy), ChapterDownloadAction.CANCEL)
             scheduler.advanceUntilIdle()
@@ -174,16 +195,23 @@ class MergedDownloadCopyConformanceTest {
         type: ContentType,
         alreadyQueued: Copy? = null,
         cancellable: Set<Copy> = emptySet(),
+        onDisk: Set<Copy> = emptySet(),
         probe: suspend (Group) -> T,
     ): T = when (type) {
-        ContentType.MANGA -> mangaGroup(alreadyQueued, cancellable, testScheduler, probe)
-        else -> novelGroup(alreadyQueued, cancellable, probe)
+        ContentType.MANGA -> mangaGroup(alreadyQueued, cancellable, testScheduler, onDisk, probe)
+        else -> novelGroup(alreadyQueued, cancellable, onDisk, probe)
+    }
+
+    // Only the shared chapter's copy on the device was translated whole, and its name with it
+    private fun finishedOnly(copy: Long): FinishedOf = { chapters ->
+        chapters.map { all -> all.filter { it.chapterId == copy }.associate { it.chapterId to "Opening, translated" } }
     }
 
     private suspend fun <T> mangaGroup(
         alreadyQueued: Copy?,
         cancellable: Set<Copy>,
         scheduler: TestCoroutineScheduler,
+        onDisk: Set<Copy> = emptySet(),
         probe: suspend (Group) -> T,
     ): T {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -211,7 +239,11 @@ class MergedDownloadCopyConformanceTest {
         val queued = ConcurrentHashMap.newKeySet<Long>()
         val cancelled = ConcurrentHashMap.newKeySet<Long>()
         val cancellableIds = cancellable.mapTo(HashSet(), ids::getValue)
+        val onDiskIds = onDisk.mapTo(HashSet(), ids::getValue)
         val downloads = detailsDownloadManager().apply {
+            every { getDownloadedChapterIds(any(), any()) } answers {
+                firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it in onDiskIds }
+            }
             every { getQueuedDownloadOrNull(any()) } answers {
                 val id = firstArg<Long>()
                 if (id in cancellableIds) mockk<Download>(relaxed = true) { every { chapter.id } returns id } else null
@@ -244,8 +276,14 @@ class MergedDownloadCopyConformanceTest {
             stitch = stitch,
         ).also { store.put("manga", it) }
         try {
-            val behavior =
-                MangaEntryAdapter(model, mockk(relaxed = true), noDuplicateMarking(), noVolumePicking(), noTagAliases())
+            val behavior = MangaEntryAdapter(
+                model,
+                mockk(relaxed = true),
+                noDuplicateMarking(),
+                noVolumePicking(),
+                noTagAliases(),
+                finishedOnly(ids.getValue(Copy.A_SHARED)),
+            )
             return probe(Group(behavior, behavior.settled(rows = 4), ids, queued, cancelled, scheduler))
         } finally {
             // The model stops reading before the database closes.
@@ -259,19 +297,22 @@ class MergedDownloadCopyConformanceTest {
     private suspend fun <T> TestScope.novelGroup(
         alreadyQueued: Copy?,
         cancellable: Set<Copy>,
+        onDisk: Set<Copy>,
         probe: suspend (Group) -> T,
     ): T =
         NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val m = harness.novel(FakeNovelSource("gone", "unregistered"))
             val a = harness.novel(harness.source("alpha"))
             // Titled, so the stitch pairs the two copies of the opening.
-            val ids = mapOf(
-                Copy.M_SHARED to harness.chapter(m, 1.0, name = "Opening").id,
-                Copy.M_ONLY to harness.chapter(m, 2.0, name = "Only gone has this").id,
-                Copy.A_SHARED to harness.chapter(a, 1.0, name = "Opening").id,
-                Copy.M_LAST to harness.chapter(m, 4.0, name = "Gone has this one too").id,
-                Copy.A_ONLY to harness.chapter(a, 3.0, name = "Only alpha has this").id,
+            val seeded = mapOf(
+                Copy.M_SHARED to harness.chapter(m, 1.0, name = "Opening"),
+                Copy.M_ONLY to harness.chapter(m, 2.0, name = "Only gone has this"),
+                Copy.A_SHARED to harness.chapter(a, 1.0, name = "Opening"),
+                Copy.M_LAST to harness.chapter(m, 4.0, name = "Gone has this one too"),
+                Copy.A_ONLY to harness.chapter(a, 3.0, name = "Only alpha has this"),
             )
+            val ids = seeded.mapValues { it.value.id }
+            onDisk.forEach { harness.download(seeded.getValue(it), "text") }
             harness.merge(m, a)
             val cancelled = ConcurrentHashMap.newKeySet<Long>()
             every { harness.downloadManager.cancelDownloads(any()) } answers {
@@ -293,6 +334,7 @@ class MergedDownloadCopyConformanceTest {
                     noDuplicateMarking(),
                     noVolumePicking(),
                     noTagAliases(),
+                    finishedOnly(ids.getValue(Copy.A_SHARED)),
                 )
             probe(Group(behavior, behavior.settled(rows = 4), ids, queued, cancelled, testScheduler))
         }

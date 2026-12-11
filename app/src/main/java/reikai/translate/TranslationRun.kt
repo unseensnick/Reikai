@@ -76,17 +76,28 @@ sealed interface PartRead<out R> {
 sealed interface PartResult {
     val answers: Map<String, String>
 
+    /** Why the part was not answered whole, when the engine said. */
+    val error: ErrorCode? get() = null
+
     data class Whole(override val answers: Map<String, String>, val engine: String) : PartResult
 
     data class Partial(
         override val answers: Map<String, String>,
         val reason: ChapterTranslationResult.Reason,
-        val error: ErrorCode? = null,
+        override val error: ErrorCode? = null,
     ) : PartResult
 
     data class Failed(val code: ErrorCode?) : PartResult {
         override val answers: Map<String, String> get() = emptyMap()
+
+        override val error: ErrorCode? get() = code
     }
+}
+
+/** A text job's result as one part's. */
+fun ChapterTranslationResult.toPart(): PartResult = when (this) {
+    is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error)
 }
 
 /** [parts] by part id; [name] is the chapter's name translated, for a chapter [finished] only. */
@@ -298,17 +309,10 @@ class TranslationRun(
         } finally {
             texts.update { it - keys.toSet() }
         }
-        return when (result) {
-            is ChapterTranslationResult.Translated -> PartResult.Whole(result.translations, result.engine)
-            is ChapterTranslationResult.Original -> PartResult.Partial(result.translations, result.reason, result.error)
-        }
+        return result.toPart()
     }
 
-    private fun fatalOf(result: PartResult): ErrorCode? = when (result) {
-        is PartResult.Failed -> result.code
-        is PartResult.Partial -> result.error
-        is PartResult.Whole -> null
-    }?.takeIf { it in FATAL }
+    private fun fatalOf(result: PartResult): ErrorCode? = result.error?.takeIf { it in FATAL }
 
     internal companion object {
         // Listeners act on each chapter alone, and one is rarely more than a few chapters behind

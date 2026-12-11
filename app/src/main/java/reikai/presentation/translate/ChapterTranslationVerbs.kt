@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import reikai.domain.library.StoredType
+import reikai.domain.merge.MergeScope
 import reikai.translate.Billing
 import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
@@ -80,13 +81,7 @@ class ChapterTranslationVerbs<C>(
         scope.launch {
             var added = 0
             appScope.launch { added = queue(chapters, again) }.join()
-            snackbar.showSnackbar(
-                if (added == 0) {
-                    context.stringResource(MR.strings.translation_already_queued)
-                } else {
-                    context.pluralStringResource(MR.plurals.translation_queued, added, added)
-                },
-            )
+            snackbar.showSnackbar(queuedMessage(context, added))
         }
     }
 
@@ -114,6 +109,7 @@ class ChapterTranslationVerbs<C>(
             clearSelection: () -> Unit,
             members: () -> Collection<Long>,
             picked: (C) -> PickedChapter,
+            mergeScope: () -> MergeScope,
         ) = ChapterTranslationVerbs<C>(
             scope,
             appScope,
@@ -124,16 +120,12 @@ class ChapterTranslationVerbs<C>(
             queue = { chapters, again ->
                 val chosen = chapters.map(picked)
                 if (again) {
-                    actions.translateAgain(
-                        type,
-                        chosen,
-                        members(),
-                    )
+                    actions.translateAgain(type, chosen, members(), mergeScope())
                 } else {
-                    actions.translate(type, chosen, members())
+                    actions.translate(type, chosen, members(), mergeScope())
                 }
             },
-            forget = { chapters -> actions.delete(type, chapters.map(picked)) },
+            forget = { chapters -> actions.delete(type, chapters.map(picked), mergeScope()) },
         )
     }
 }
@@ -156,4 +148,11 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
         )
         null -> Unit
     }
+}
+
+/** What a snackbar says once a Translate queued [added] chapters, on a details page and in the library alike. */
+fun queuedMessage(context: Context, added: Int): String = if (added == 0) {
+    context.stringResource(MR.strings.translation_already_queued)
+} else {
+    context.pluralStringResource(MR.plurals.translation_queued, added, added)
 }

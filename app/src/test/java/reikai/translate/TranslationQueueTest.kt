@@ -119,13 +119,16 @@ class TranslationQueueTest {
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
                 type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
-                else -> QueuePlan.Run(roles) { caller -> translator.translate(specFor(entry), caller).toOutcome() }
+                else -> QueuePlan.Run(roles) { caller ->
+                    chapterOutcome(listOf(translator.translate(specFor(entry), caller).toPart()), 1, caller.wanted())
+                }
             }
 
             override suspend fun switchOn(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun series(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun allChapters(seriesIds: Collection<Long>) = error("Not the queue's")
+            override suspend fun translatedAs(picked: List<PickedChapter>) = error("Not the queue's")
         }
 
         fun specFor(entry: QueueEntry) = ChapterJobSpec(

@@ -14,10 +14,7 @@ import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
 import reikai.novel.download.NovelDownloadCache
-import reikai.translate.ChapterTranslationResult.Original
-import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.EngineRole
-import reikai.translate.engine.TranslationResult.ErrorCode
 
 /** Novel chapters in the queue and the translation actions: each prepared as the reader prepares it ([PreparedChapters]). */
 @Inject
@@ -40,7 +37,8 @@ class NovelQueueSubject(
         val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
-                service.run(planned, caller).toOutcome()
+                // A novel chapter is one part, its text
+                chapterOutcome(listOf(service.run(planned, caller).toPart()), expected = 1, caller.wanted())
             }
             is ChapterTranslationService.Planned.Skip -> QueuePlan.Skipped(planned.status)
         }
@@ -72,19 +70,19 @@ class NovelQueueSubject(
 
     override suspend fun allChapters(seriesIds: Collection<Long>) =
         chapters.getByNovelIds(seriesIds.toList()).values.flatten().map { it.toPicked() }
+
+    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
+        val copies = picked.map { it.seriesId }.distinct().flatMap { id ->
+            val group = groupChapters.groupChapters(id)
+            val owners = novels.ownersOf(group.pooledChapters)
+            val flags = group.groupFlags { downloads.downloadedChapterIds(it, owners) }
+            val ids = picked.mapTo(HashSet()) { it.id }
+            group.pooledChapters.filter { it.id in ids }
+                .mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }
+        }.toMap()
+        // Queued in the row's place in the reading order, which the copy's own list numbers differently
+        return picked.map { row -> copies[row.id]?.copy(sourceOrder = row.sourceOrder) ?: row }
+    }
 }
 
 fun NovelChapter.toPicked() = PickedChapter(id, novelId, sourceOrder, name, url)
-
-/** How a novel chapter's run ends in the queue. */
-internal fun ChapterTranslationResult.toOutcome(): ChapterOutcome {
-    if (this !is Original) return ChapterOutcome.Done
-    return when (reason) {
-        // A chapter left partly unanswered failed the same way an unreadable answer does
-        Reason.ENGINE_FAILED -> ChapterOutcome.Failed(error ?: ErrorCode.UNKNOWN)
-        Reason.INCOMPLETE -> ChapterOutcome.Failed(error ?: ErrorCode.BAD_ANSWER)
-        Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
-        Reason.STOPPED -> ChapterOutcome.Stopped
-        Reason.NOT_ASKED -> ChapterOutcome.Done
-    }
-}

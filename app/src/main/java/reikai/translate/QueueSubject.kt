@@ -1,6 +1,7 @@
 package reikai.translate
 
 import reikai.domain.library.StoredType
+import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.TranslationResult.ErrorCode
 
@@ -29,6 +30,12 @@ interface QueueSubject {
 
     /** Every chapter of [seriesIds], for deleting their translations. */
     suspend fun allChapters(seriesIds: Collection<Long>): List<PickedChapter>
+
+    /**
+     * Each of [picked] as the reader opens it, which is what is queued and where its translation is kept: the copy on
+     * the device, another source's when a merged row's own is not there; itself when no copy is.
+     */
+    suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter>
 }
 
 /** A chapter a user picked, of the subject's type; [seriesId] is its own series, a merged member's included. */
@@ -66,6 +73,28 @@ sealed interface ChapterOutcome {
 
     /** Not translated whole, for [code] when the engine said; null when pages were left with no reason. */
     data class Failed(val code: ErrorCode?) : ChapterOutcome
+}
+
+/**
+ * How a queued chapter's run ends, one rule for both types: [parts] as the run left them, of the chapter's [expected],
+ * with whether its caller still [wanted] it at the end.
+ */
+fun chapterOutcome(parts: Collection<PartResult>, expected: Int, wanted: Boolean): ChapterOutcome {
+    // Whole is done whether or not the caller still wants it: a key typed after the last part must not hold a
+    // finished chapter as charging
+    if (parts.size == expected && parts.all { it is PartResult.Whole }) return ChapterOutcome.Done
+    val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
+    return when {
+        Reason.SETTINGS_CHANGED in reasons -> ChapterOutcome.SettingsChanged
+        !wanted || Reason.STOPPED in reasons -> ChapterOutcome.Stopped
+        // Only a caller that may not pay gets it, and it leaves nothing to retry
+        Reason.NOT_ASKED in reasons -> ChapterOutcome.Done
+        else -> ChapterOutcome.Failed(
+            parts.firstNotNullOfOrNull { it.error }
+                ?: ErrorCode.BAD_ANSWER.takeIf { Reason.INCOMPLETE in reasons }
+                ?: ErrorCode.UNKNOWN.takeIf { Reason.ENGINE_FAILED in reasons },
+        )
+    }
 }
 
 /** Why a queued chapter waits. */
