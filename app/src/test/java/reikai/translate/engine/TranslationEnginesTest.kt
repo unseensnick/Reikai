@@ -308,7 +308,7 @@ class TranslationEnginesTest {
         sent.single().text() shouldBe """{"q":["안녕"],"source":"ko","target":"en","format":"html","api_key":"lk"}"""
     }
 
-    // A refused field, or a cap above the model's own limit, fails every request, so only a documented one is sent
+    // A refused field, or a cap above the model's own limit, fails every request, so only one known to be taken is sent
     @ParameterizedTest(name = "{0}, model {1}: {2} {3}")
     @CsvSource(
         nullValues = ["null"],
@@ -316,12 +316,12 @@ class TranslationEnginesTest {
             "OPENAI, gpt-5.4-mini, max_completion_tokens, 16000",
             "DEEPSEEK, deepseek-chat, max_tokens, 8192",
             "OPENROUTER, openai/gpt-5.4-mini, null, null",
-            "GEMINI, gemini-flash-latest, null, null",
+            "GEMINI, gemini-flash-latest, max_tokens, 16000",
             "CUSTOM, m, null, null",
             "OPENAI, qwen3-32b, max_tokens, 8192",
         ],
     )
-    fun `an AI answer is capped where its server documents the field and the limit, or not at all`(
+    fun `an AI answer is capped where its server takes the field and the limit, or not at all`(
         preset: AiPreset,
         model: String,
         field: String?,

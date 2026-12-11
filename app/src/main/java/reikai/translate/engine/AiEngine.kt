@@ -330,8 +330,9 @@ Also add "names" to the object: the proper names the strings contain (characters
                     AiPreset.OPENAI -> mapOf("max_completion_tokens" to 16_000)
                     // deepseek-chat's documented output limit, which the API refuses to be asked past
                     AiPreset.DEEPSEEK -> mapOf("max_tokens" to 8_192)
-                    AiPreset.NVIDIA_NIM, AiPreset.OLLAMA, AiPreset.OPENROUTER, AiPreset.GEMINI, AiPreset.HUGGINGFACE,
-                    AiPreset.CUSTOM,
+                    // Measured: thinking counts toward it, and a cap past the model's limit is taken, not refused
+                    AiPreset.GEMINI -> mapOf("max_tokens" to 16_000)
+                    AiPreset.NVIDIA_NIM, AiPreset.OLLAMA, AiPreset.OPENROUTER, AiPreset.HUGGINGFACE, AiPreset.CUSTOM,
                     -> emptyMap()
                 }
             }
