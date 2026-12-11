@@ -18,8 +18,11 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import reikai.domain.entry.storedType
 import reikai.storage.IN_FLIGHT_SUFFIX
+import reikai.storage.SET_ASIDE_SUFFIX
+import reikai.storage.deleteFile
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
+import reikai.storage.recoverSetAside
 import reikai.storage.replace
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -145,22 +148,24 @@ class TranslationFolder(
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ): Boolean = locked(chapter.owner) {
-        if (!isCurrent()) return@locked false
-        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked true
-        val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked true
+    ): PageWrite = locked(chapter.owner) {
+        if (!isCurrent()) return@locked PageWrite.SUPERSEDED
+        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked PageWrite.NOT_STORED
+        val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked PageWrite.NOT_STORED
         namesIn(dir)?.add(pagesName(chapter, to))
         val name = pageName(index, key)
         try {
             pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
-            namesIn(pages)?.add(name)
-            pages.listOrNull(context).orEmpty()
-                .filter { it.name?.let { other -> other != name && other.startsWith("$index.") } == true }
-                .forEach { if (it.delete()) namesIn(pages)?.remove(it.name) }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
+            return@locked PageWrite.NOT_STORED
         }
-        true
+        namesIn(pages)?.add(name)
+        // The page's files under other keys; one left only costs space, so the page counts as kept either way
+        pages.listOrNull(context).orEmpty()
+            .filter { it.name?.let { other -> other != name && other.startsWith("$index.") } == true }
+            .forEach { if (it.delete()) namesIn(pages)?.remove(it.name) }
+        PageWrite.KEPT
     }
 
     override suspend fun updateEpochs(
@@ -244,6 +249,28 @@ class TranslationFolder(
             unfinish(dir, bases)
             whole
         }.all { it }
+
+    override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
+        perSeries(chapters, missing = Unit, unknown = Unit) { dir, own ->
+            val bases = own.mapTo(mutableSetOf(), ::fileBase)
+            deleteUnitsIn(dir) { it in bases }
+        }
+    }
+
+    override suspend fun deleteUnits(series: TranslatedSeries) = locked(series) {
+        seriesDir(series, make = false).dir?.let { dir -> deleteUnitsIn(dir) { true } } ?: Unit
+    }
+
+    // Units files only: a page stays until its new one is drawn, and the records and epochs are not a chapter's
+    private fun deleteUnitsIn(dir: UniFile, ofChapter: (String) -> Boolean) {
+        // Longest name first, so what a write left beside a file goes before it: a file deleted with its `.old` left
+        // behind would come back as the next listing recovers it
+        dir.listOrNull(context)?.sortedByDescending { it.name.orEmpty().length }?.forEach { file ->
+            val name = file.name ?: return@forEach
+            val base = UNITS_FILE.matchEntire(name)?.groupValues?.get(1) ?: return@forEach
+            if (ofChapter(base) && file.deleteFile()) namesIn(dir)?.remove(name)
+        }
+    }
 
     override suspend fun unfinish(chapters: List<TranslatedChapter>) {
         perSeries(chapters, missing = Unit, unknown = Unit) { dir, own ->
@@ -416,9 +443,10 @@ class TranslationFolder(
 
     // Null while the folder cannot be listed, a provider still loading say, and then nothing is kept: a listing read as
     // empty would let a write replace a file it never saw
+    // A file a write killed between its two renames left set aside is recovered as the folder is first listed
     private fun namesIn(dir: UniFile): MutableSet<String>? = synchronized(names) {
         names[dir.uri.toString()]
-            ?: dir.listOrNull(context)?.mapNotNullTo(mutableSetOf()) {
+            ?: dir.listOrNull(context)?.let(::recoverSetAside)?.mapNotNullTo(mutableSetOf()) {
                 it.name
             }?.also { names[dir.uri.toString()] = it }
     }
@@ -476,11 +504,15 @@ class TranslationFolder(
         fun isChapterFile(base: String, name: String): Boolean =
             name.startsWith("$base.") && FILE_TAIL.matches(name.substring(base.length))
 
-        private val FILE_TAIL =
-            Regex(
-                """\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*(?:\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?\.old|${Regex.escape(
-                    SET_ASIDE,
-                )})?|${Regex.escape(PAGES)})""",
-            )
+        private const val LANGUAGE_TAIL = """\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*"""
+
+        // A chapter's units file, or what a write left beside it
+        private val UNITS_TAIL = """\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?${Regex.escape(SET_ASIDE_SUFFIX)}|""" +
+            """${Regex.escape(SET_ASIDE)})?"""
+
+        private val FILE_TAIL = Regex("""$LANGUAGE_TAIL(?:$UNITS_TAIL|${Regex.escape(PAGES)})""")
+
+        // Any chapter's units file in a series folder, by its hashed name
+        private val UNITS_FILE = Regex("""([0-9a-fA-F]{$HASH_LENGTH})$LANGUAGE_TAIL$UNITS_TAIL""")
     }
 }

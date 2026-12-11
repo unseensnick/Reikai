@@ -13,12 +13,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationPrompt
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.KeptPage
+import reikai.translate.PageWrite
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
@@ -41,7 +43,7 @@ class MangaSubjectTest {
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val engine = mockk<TranslationEngine>(relaxed = true)
     private val written = mutableListOf<Int>()
-    private var refused = false
+    private var writes = PageWrite.KEPT
     private var kept: KeptPage = KeptPage.None
     private val files = object : TranslationFiles {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
@@ -54,7 +56,7 @@ class MangaSubjectTest {
             key: String,
             bytes: ByteArray,
             isCurrent: () -> Boolean,
-        ) = (!refused && isCurrent()).also { if (it) written += index }
+        ) = (if (isCurrent()) writes else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) written += index }
     }
 
     private fun run(reader: String) = MangaPageTranslator.Plan.Run(
@@ -165,9 +167,11 @@ class MangaSubjectTest {
         (applied as PartResult.Whole).engine shouldBe named
     }
 
-    @Test
-    fun `a page whose write a later plan refused is not counted done`() = runTest {
-        refused = true
+    // A page not kept is not done, or its chapter would be finished with the page missing
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(PageWrite::class)
+    fun `a page counts done only once the folder kept it`(write: PageWrite) = runTest {
+        writes = write
         val page = Answered(
             MangaPart(0, "k") { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
@@ -176,6 +180,10 @@ class MangaSubjectTest {
 
         val applied = subject("phone").apply(listOf(page), SpendGate { true }).single()
 
-        applied shouldBe PartResult.Partial(emptyMap(), Reason.SETTINGS_CHANGED)
+        applied shouldBe when (write) {
+            PageWrite.KEPT -> PartResult.Whole(emptyMap(), "Engine")
+            PageWrite.SUPERSEDED -> PartResult.Partial(emptyMap(), Reason.SETTINGS_CHANGED)
+            PageWrite.NOT_STORED -> PartResult.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
+        }
     }
 }

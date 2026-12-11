@@ -158,13 +158,45 @@ internal inline fun UniFile.replace(
     val placed = if (earlier == null) {
         part.rename(name)
     } else {
-        replaceFile(earlier, part, name, freeName("$name.old", names))
+        replaceFile(earlier, part, name, freeName(name + SET_ASIDE_SUFFIX, names))
     }
     if (!placed) {
         part.delete()
         throw IOException("Could not name $name in ${this.name}")
     }
     return part
+}
+
+/** What [replace] steps an earlier file aside as, "name.old" or "name (2).old", until its replacement holds the name. */
+const val SET_ASIDE_SUFFIX = ".old"
+
+private val SET_ASIDE = Regex("""^(.+?)(?: \((\d+)\))?${Regex.escape(SET_ASIDE_SUFFIX)}$""")
+
+/**
+ * [listed], one folder's listing, with what a [replace] killed between its two renames left recovered: a file set
+ * aside whose name nothing holds goes back under it, the newest of several, and one whose name holds the replacement is
+ * deleted, or a lookup would bring the older copy back once the name is deleted. Answers the listing as it now stands.
+ * Only for a folder whose own files are written through [replace] alone, since any "name.old" is taken for one.
+ */
+fun recoverSetAside(listed: List<UniFile>): List<UniFile> {
+    val asides = listed.mapNotNull { file -> SET_ASIDE.matchEntire(file.name.orEmpty())?.let { file to it } }
+    if (asides.isEmpty()) return listed
+    val names = listed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
+    val gone = mutableSetOf<UniFile>()
+    asides.groupBy { (_, match) -> match.groupValues[1].lowercase() }.values.forEach { sets ->
+        val name = sets.first().second.groupValues[1]
+        // By time first, since a free name is the lowest number free, not the next one
+        val newest = sets.maxWith(
+            compareBy({ (file, _) -> file.lastModified() }, { (_, match) -> match.groupValues[2].toIntOrNull() ?: 1 }),
+        ).first
+        val held = name.lowercase() in names
+        val kept = if (held) null else newest.takeIf { it.rename(name) }
+        // Only once the name holds a file, or a refused rename would delete the one copy left
+        if (!held && kept == null) return@forEach
+        sets.map { it.first }.filter { it !== kept && it.deleteFile() }.forEach { gone += it }
+        names += name.lowercase()
+    }
+    return listed.filter { it !in gone }
 }
 
 /**

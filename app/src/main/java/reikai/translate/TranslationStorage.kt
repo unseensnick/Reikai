@@ -56,6 +56,12 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
      */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean = files.delete(chapters)
 
+    /** Deletes [chapters]' units files, which no key misses into once their epochs are new; their pages stay. */
+    suspend fun deleteUnits(chapters: List<TranslatedChapter>) = files.deleteUnits(chapters)
+
+    /** Deletes the units files of every chapter of [series], once its epoch is new. */
+    suspend fun deleteUnits(series: TranslatedSeries) = files.deleteUnits(series)
+
     /** Takes [chapters]' finished marks away, leaving their files, for chapters translated again. */
     suspend fun unfinish(chapters: List<TranslatedChapter>) = files.unfinish(chapters)
 
@@ -89,8 +95,8 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
             files.readPage(chapter, to, index, key)
 
         /**
-         * Keeps page [index] of [chapter], made under [decision], while that is still the chapter's latest plan; false
-         * when a later plan or Clear translations meant it was not kept.
+         * Keeps page [index] of [chapter], made under [decision], while that is still the chapter's latest plan; dropped
+         * as [PageWrite.SUPERSEDED] after a later plan or Clear translations.
          */
         suspend fun writePage(
             chapter: TranslatedChapter,
@@ -99,12 +105,12 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
             key: String,
             decision: String,
             bytes: ByteArray,
-        ): Boolean = writing.withLock {
-            generation == since &&
-                files.writePage(chapter, to, index, key, bytes) {
-                    // A chapter never planned this run has no newer page to lose
-                    plannedPages[chapter.key to to]?.let { it.second == decision } ?: true
-                }
+        ): PageWrite = writing.withLock {
+            if (generation != since) return@withLock PageWrite.SUPERSEDED
+            files.writePage(chapter, to, index, key, bytes) {
+                // A chapter never planned this run has no newer page to lose
+                plannedPages[chapter.key to to]?.let { it.second == decision } ?: true
+            }
         }
 
         private suspend fun write(block: suspend () -> Unit) = writing.withLock { if (generation == since) block() }

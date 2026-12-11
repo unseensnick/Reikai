@@ -78,7 +78,7 @@ interface TranslationFiles {
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
      * under another key; unless [isCurrent] holds, asked under the series' lock, nothing is written or deleted and it
-     * answers false.
+     * answers [PageWrite.SUPERSEDED].
      */
     suspend fun writePage(
         chapter: TranslatedChapter,
@@ -87,13 +87,19 @@ interface TranslationFiles {
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ): Boolean = true
+    ): PageWrite = PageWrite.KEPT
 
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean = true
 
     /** Deletes [chapters]' stored translations in every language; false when some could not be deleted. */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
+
+    /** Deletes [chapters]' units files in every language, leaving their kept pages. */
+    suspend fun deleteUnits(chapters: List<TranslatedChapter>) = Unit
+
+    /** Deletes the units files of every chapter of [series], leaving their kept pages. */
+    suspend fun deleteUnits(series: TranslatedSeries) = Unit
 
     /** Takes [chapters]' finished marks away in every language, leaving their files. */
     suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
@@ -125,6 +131,17 @@ interface TranslationFiles {
     ) {
         if (change(SeriesEpochs()) != null) written()
     }
+}
+
+/** What became of a processed page handed to the storage folder. */
+enum class PageWrite {
+    KEPT,
+
+    /** A later plan or Clear translations replaced the run that made it, so it was dropped. */
+    SUPERSEDED,
+
+    /** The folder could not take it; the page is not done, or a chapter would be finished with it missing. */
+    NOT_STORED,
 }
 
 /** A processed page as the storage folder answers for it. */

@@ -74,8 +74,8 @@ class TranslationActions(
     }
 
     /**
-     * Queues [picked] to be translated anew. Nothing kept is deleted first: a new epoch makes every kept answer miss,
-     * and a part's file is replaced only once its new one is whole, so a run that fails loses nothing paid for.
+     * Queues [picked] to be translated anew. A new epoch makes every kept answer miss, so only units files no key reaches
+     * are deleted first, and a page's file is replaced only once its new one is whole, so a failed run loses nothing.
      */
     suspend fun translateAgain(
         type: StoredType,

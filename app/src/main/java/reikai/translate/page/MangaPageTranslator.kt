@@ -29,6 +29,7 @@ import reikai.translate.ChapterTranslationService
 import reikai.translate.GlossarySwap
 import reikai.translate.KeptPage
 import reikai.translate.ModelsState
+import reikai.translate.PageWrite
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SeriesTranslationSettings
@@ -338,9 +339,13 @@ class MangaPageTranslator(
         }
         suspend fun keep(i: Int, bytes: ByteArray): PartResult {
             val page = pages[i]
-            // Not kept when a later plan or Clear translations replaced it, so the chapter is not finished by it
-            if (!session.writePage(run.chapter, run.to, page.part.index, page.part.key, run.decision, bytes)) {
-                return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
+            // Not kept, the page is not done, so the chapter is not finished by it
+            when (session.writePage(run.chapter, run.to, page.part.index, page.part.key, run.decision, bytes)) {
+                PageWrite.KEPT -> Unit
+                // A later plan or Clear translations replaced the run
+                PageWrite.SUPERSEDED ->
+                    return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
+                PageWrite.NOT_STORED -> return PartResult.Failed(ErrorCode.STORAGE_FAILED).also { failed(it.code) }
             }
             shown(page.part.index, bytes)
             // A page whose text the text engine translated names the engines that answered it, its backup included

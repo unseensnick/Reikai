@@ -108,6 +108,15 @@ class ChapterTranslationServiceTest {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
         val dropped = mutableListOf<TranslatedSeries>()
+        val unitsDeleted = mutableListOf<Long>()
+        val seriesUnitsDeleted = mutableListOf<TranslatedSeries>()
+
+        override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
+            unitsDeleted += chapters.map { it.chapterId }
+        }
+        override suspend fun deleteUnits(series: TranslatedSeries) {
+            seriesUnitsDeleted += series
+        }
 
         // As the folder does, true only when the record changed
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
@@ -420,7 +429,7 @@ class ChapterTranslationServiceTest {
         }
 
     @Test
-    fun `a chapter renewed keeps its files and loses its finished mark until it is translated again`() = runTest {
+    fun `a chapter renewed is not deleted whole and loses its finished mark until it is translated again`() = runTest {
         val _ = translate()
         val finishedBefore = folder.finished.keys.toSet()
 
@@ -431,6 +440,30 @@ class ChapterTranslationServiceTest {
         (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
         (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
     }
+
+    // Losing the database would bring back the old epoch, which only the old files are keyed by
+    @ParameterizedTest(name = "folder takes the new epoch {0}")
+    @ValueSource(booleans = [true, false])
+    fun `Translate again deletes a chapter's units files only once its folder holds the new epoch`(takes: Boolean) =
+        runTest {
+            epochs.failsWrites = !takes
+
+            service().renew(listOf(translatedChapter(novel, chapter)))
+
+            folder.unitsDeleted shouldBe if (takes) listOf(chapter.id) else emptyList()
+        }
+
+    @ParameterizedTest(name = "folder takes the new epoch {0}")
+    @ValueSource(booleans = [true, false])
+    fun `Retranslate deletes a series' units files only once its folder holds the new epoch`(takes: Boolean) =
+        runTest {
+            epochs.failsWrites = !takes
+
+            service().retranslate(EntryId.Novel(novel.id))
+
+            folder.seriesUnitsDeleted shouldBe
+                if (takes) listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n")) else emptyList()
+        }
 
     @Test
     fun `a chapter the engine fails is translated by the backup engine, which the line names`() = runTest {

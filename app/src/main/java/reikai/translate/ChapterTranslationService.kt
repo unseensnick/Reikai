@@ -126,7 +126,7 @@ class ChapterTranslationService(
     /**
      * Gives [series] a new epoch, so each of its chapters (a manga's pages too, keyed by it) misses what is stored and
      * is translated again as it is opened or queued; an open novel reader redraws through [replans]. Its chapters lose
-     * their finished mark until each is translated again.
+     * their finished mark until each is translated again, and their units files once its folder holds the new epoch.
      */
     suspend fun retranslate(series: EntryId) {
         val owner = when (series) {
@@ -137,28 +137,35 @@ class ChapterTranslationService(
         }
         if (owner == null) {
             val _ = settings.renewEpoch(series.storedType, series.rawId)
-        } else {
-            seriesSettings.renewEpoch(owner)
+            seriesChanged.emit(series)
+            return
         }
+        // Only once the folder holds the new epoch, since losing the database would bring the old one back keyed to
+        // these, and before the replan, or the files a replanned reader writes under the new one would go too
+        if (seriesSettings.renewEpoch(owner)) storage.deleteUnits(owner)
         seriesChanged.emit(series)
-        if (owner != null) storage.dropFinished(owner)
+        storage.dropFinished(owner)
     }
 
     /**
      * Gives [chapters] new epochs, so each misses what is stored and is translated again as it is opened or queued,
-     * while its files stay until a new answer replaces them. Each loses its finished mark meanwhile, and an open
-     * reader redraws through [replans].
+     * its units files deleted once its folder holds them and its kept pages left until new ones replace them. Each
+     * loses its finished mark meanwhile, and an open reader redraws through [replans].
      */
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val bySeries = chapters.groupBy { it.series }
-        bySeries.values.forEach { own ->
+        // Only chapters whose folder holds the new epochs lose their units files: losing the database would bring the
+        // old ones back, keyed to those files
+        val renewed = bySeries.values.filter { own ->
             seriesSettings.renewChapterEpochs(own.first().owner, own.map { it.chapterUrl })
-        }
+        }.flatten()
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
         runs.stop(chapters.map { it.key })
-        // Before anything is deleted, so the reader and the queue plan again under the new epoch rather than drop it
+        // Before the replan, or the units a replanned reader writes under the new epoch would go too
+        storage.deleteUnits(renewed)
+        // Before anything else is deleted, so the reader and the queue plan again under the new epoch rather than drop it
         bySeries.keys.forEach { seriesChanged.emit(it) }
         storage.unfinish(chapters)
     }

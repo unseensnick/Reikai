@@ -112,6 +112,53 @@ class TranslationFolderSeriesTest {
         folder.readPage(manga, "en", 3, "k") shouldBe KeptPage.None
     }
 
+    // The one file of the kind on disk, as the folder hashes its names
+    private fun onDisk(suffix: String) = root.walk().single { it.name.endsWith(suffix) }
+
+    @Test
+    fun `a page the folder cannot take is not stored`() = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        folder.write(manga, "en", mapOf("a" to "A"))
+        val units = onDisk(".en.json")
+        File(units.parentFile, units.name.replace(".json", ".pages")).writeText("a file where the folder goes")
+
+        folder.writePage(manga, "en", 0, "k", byteArrayOf(1)) { true } shouldBe PageWrite.NOT_STORED
+    }
+
+    @Test
+    fun `a units file a write left set aside is read back after a restart`() = runTest {
+        val novel = chapter(EntryId.Novel(1L))
+        folder.write(novel, "en", mapOf("a" to "A"))
+        val units = onDisk(".en.json")
+        val _ = units.renameTo(File(units.path + ".old"))
+
+        newFolder().read(novel, "en") shouldBe mapOf("a" to "A")
+    }
+
+    @Test
+    fun `deleting a chapter's units leaves its pages, the records, the epochs and the other chapters`() = runTest {
+        val one = chapter(EntryId.Manga(1L))
+        val two = one.copy(chapterId = 8L, chapterUrl = "/c/2")
+        folder.write(one, "en", mapOf("a" to "A"))
+        // What a killed write left beside it
+        File(onDisk(".en.json").path + "_tmp").writeText("{}")
+        folder.write(one, "ja", mapOf("a" to "A"))
+        folder.write(two, "en", mapOf("b" to "B"))
+        val _ = folder.writePage(one, "en", 0, "k", byteArrayOf(1)) { true }
+        val _ = folder.finish(one, "en", "One")
+        folder.updateEpochs(one.owner) { SeriesEpochs("epoch") }
+
+        folder.deleteUnits(listOf(one))
+
+        val fresh = newFolder()
+        listOf(fresh.read(one, "en"), fresh.read(one, "ja"), fresh.read(two, "en")) shouldBe
+            listOf(emptyMap(), emptyMap(), mapOf("b" to "B"))
+        root.walk().count { it.name.endsWith("_tmp") } shouldBe 0
+        (fresh.readPage(one, "en", 0, "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
+        fresh.finished(listOf(one), "en") shouldBe mapOf(one.chapterId to "One")
+        fresh.keptEpochs(one.owner) shouldBe SeriesEpochs("epoch")
+    }
+
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
         override suspend fun put(entries: Map<String, String>) = Unit

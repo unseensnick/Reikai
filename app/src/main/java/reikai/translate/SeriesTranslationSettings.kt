@@ -44,9 +44,7 @@ class SeriesTranslationSettings(
     suspend fun matched(owner: TranslatedSeries): Matched {
         val series = owner.series
         // By what the sync read, never [synced] again, which a restore meanwhile may have emptied
-        return if (series in synced ||
-            sync(owner, change = null)
-        ) {
+        return if (series in synced || sync(owner, change = null).read) {
             Matched.Read(of(series))
         } else {
             Matched.FolderUnreadable
@@ -59,15 +57,16 @@ class SeriesTranslationSettings(
         data object FolderUnreadable : Matched
     }
 
-    /** A new epoch for [owner], so every unit of it misses. */
-    suspend fun renewEpoch(owner: TranslatedSeries) {
-        val _ = sync(owner) { val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId) }
-    }
+    /** A new epoch for [owner], so every unit of it misses; true once its folder holds it too. */
+    suspend fun renewEpoch(owner: TranslatedSeries): Boolean =
+        sync(owner) { val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId) }.held
 
-    /** A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses. */
-    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>) {
-        val _ = sync(owner) { settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls) }
-    }
+    /**
+     * A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses; true once its folder holds
+     * them too.
+     */
+    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>): Boolean =
+        sync(owner) { settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls) }.held
 
     /**
      * Fills what [owner] has not set from a backup's [restored] settings, in the database alone and with the folder not
@@ -90,14 +89,18 @@ class SeriesTranslationSettings(
 
     // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked
     // behind, then the folder written; the mark is cleared only once the folder holds what the database does. The
-    // database's writer is taken before the lock, the one order every caller takes them in, or two wait on each other.
-    // True when the folder's copy could be read and matched
-    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?): Boolean = transactions.run {
+    // database's writer is taken before the lock, the one order every caller takes them in, or two wait on each other
+    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?): Synced = transactions.run {
         val series = owner.series
         val type = series.storedType
         var owed = false
         var read = false
-        files.updateEpochs(owner, written = { if (owed) settings.setFolderBehind(type, series.rawId, false) }) { kept ->
+        var held = false
+        val written: suspend () -> Unit = {
+            held = true
+            if (owed) settings.setFolderBehind(type, series.rawId, false)
+        }
+        files.updateEpochs(owner, written) { kept ->
             if (kept != null) {
                 val held = epochsOf(series)
                 owed = settings.isFolderBehind(type, series.rawId)
@@ -113,8 +116,11 @@ class SeriesTranslationSettings(
             }
             if (kept == null) null else epochsOf(series)
         }
-        read
+        Synced(read, held)
     }
+
+    /** Whether a sync could read the folder's copy, and whether the folder then held what the database does. */
+    private class Synced(val read: Boolean, val held: Boolean)
 
     // This side's epoch and chapter epochs where it has them, [other]'s where it has none
     private infix fun SeriesEpochs.over(other: SeriesEpochs) = SeriesEpochs(
