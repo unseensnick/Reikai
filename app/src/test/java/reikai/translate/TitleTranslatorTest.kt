@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -51,6 +50,7 @@ class TitleTranslatorTest {
         // Titles from which the engine fails, those before them answered, as a later batch failing does
         var failsFrom: String? = null
         var echoes = emptySet<String>()
+        var blanks = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
         override suspend fun readiness(from: String, to: String) = readiness
@@ -59,7 +59,13 @@ class TitleTranslatorTest {
             requests += request.texts
             gate?.await()
             if (fail) return TranslationResult.Error("down")
-            val answers = request.texts.map { if (it in echoes) it else "${request.to.uppercase()} $it" }
+            val answers = request.texts.map {
+                when (it) {
+                    in echoes -> it
+                    in blanks -> ""
+                    else -> "${request.to.uppercase()} $it"
+                }
+            }
             val failing = request.texts.indexOf(failsFrom)
             if (failing >= 0) {
                 return TranslationResult.Partial(
@@ -137,13 +143,17 @@ class TitleTranslatorTest {
         (changes == 1) shouldBe stale
     }
 
-    @ParameterizedTest(name = "cached before: {0}")
-    @ValueSource(booleans = [false, true])
-    fun `a title handed back untranslated is not shown and is asked again`(cachedBefore: Boolean) = runTest {
+    @ParameterizedTest(name = "answered {0}, cached before: {1}")
+    @CsvSource("untranslated, false", "untranslated, true", "blank, false", "blank, true")
+    fun `a title answered untranslated or blank is not shown and is asked again`(
+        answered: String,
+        cachedBefore: Boolean,
+    ) = runTest {
+        val answer = if (answered == "blank") "" else "나"
         if (cachedBefore) {
-            cache.rows[listOf("title", engine.cacheKey, "ko", "en", Hash.sha256("나")).joinToString("|")] = "나"
+            cache.rows[listOf("title", engine.cacheKey, "ko", "en", Hash.sha256("나")).joinToString("|")] = answer
         }
-        engine.echoes = setOf("나")
+        if (answered == "blank") engine.blanks = setOf("나") else engine.echoes = setOf("나")
 
         val shown = translator.translate(listOf("가", "나"), "ko")
 

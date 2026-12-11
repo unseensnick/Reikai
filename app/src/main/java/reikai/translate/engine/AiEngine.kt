@@ -25,6 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
@@ -197,12 +198,26 @@ class AiEngine(
     companion object {
         const val ID = 2L
 
+        // Worded as it always was, so the translate contract is unchanged; a rewrite answers under the same JSON field
+        private const val TAGS = "Text such as <b1>...</b1> or <i2>...</i2> marks formatting: keep every such tag, " +
+            "with the same name and number, around the words that carry it in your translation, each one closed " +
+            "and nested as in the input."
+
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
 The input is a JSON array of strings. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one translated string per input string, in the same order.
-Text such as <b1>...</b1> or <i2>...</i2> marks formatting: keep every such tag, with the same name and number, around the words that carry it in your translation, each one closed and nested as in the input.
+$TAGS
 A string already in the target language is returned unchanged."""
+
+        /**
+         * [CONTRACT] for a rewrite (Improve), whose input is already in the target language: "returned unchanged"
+         * would contradict a prompt asking to smooth every line, so what changes is the prompt's to say.
+         */
+        const val REWRITE_CONTRACT = """
+
+The input is a JSON array of strings. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one rewritten string per input string, in the same order.
+$TAGS"""
 
         const val NAMES = """
 Also add "names" to the object: the proper names the strings contain (characters, places, families or households, organisations, events), each as {"source": the spelling in the input, "target": your spelling, "kind": "character", "place", "family", "organisation" or "event"}."""
@@ -275,7 +290,7 @@ Also add "names" to the object: the proper names the strings contain (characters
                     .replace("{TARGET_LANG}", languageName(request.to))
                     .replace("{TEXT}", ""),
             )
-            append(CONTRACT)
+            append(if (sameLanguage(request.from, request.to)) REWRITE_CONTRACT else CONTRACT)
             if (request.terms.isNotEmpty()) {
                 append("\nSpell these names as given:\n")
                 request.terms.forEach { (source, target) -> append(source).append(" = ").append(target).append('\n') }
@@ -352,10 +367,19 @@ Also add "names" to the object: the proper names the strings contain (characters
             return call()
         }
 
-        /** A chat answer's content, given as a string or as text parts (Gemini sends either). */
+        /**
+         * A chat answer's content, given as a string or as text parts (Gemini sends either). A refusal (OpenAI's
+         * `refusal`, a provider's content filter) is no unreadable answer: another model may take it, so it says so.
+         */
         private fun textOf(body: String): String {
-            val content = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("message")?.jsonObject?.get("content")
+            val choice = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            val message = choice?.get("message")?.jsonObject
+            if (!message?.get("refusal")?.stringOrNull().isNullOrBlank() ||
+                choice?.get("finish_reason")?.stringOrNull() == "content_filter"
+            ) {
+                throw TranslationFailure("The model declined to answer", ErrorCode.DECLINED)
+            }
+            val content = message?.get("content")
             requireNotNull(content) { "No message in the answer" }
             return when (content) {
                 is JsonPrimitive -> content.content

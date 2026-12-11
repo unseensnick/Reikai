@@ -97,11 +97,8 @@ class TitleTranslator(
         val session = storage.session()
         val stored = session.get(keys.values)
         // One cached before echoes were caught reads as unanswered, so the title is asked again
-        val found = echoes.dropFrom(
-            wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap(),
-            from,
-            to,
-        )
+        val cached = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
+        val found = answered(cached, from, to)
         val missing = wanted.filter { it !in found }
         if (missing.isEmpty()) return found
         // A batch that landed before a later one failed was paid for, so it is kept too
@@ -111,8 +108,12 @@ class TitleTranslator(
             is TranslationResult.Error -> return found
         }
         val landed = missing.zip(texts).mapNotNull { (text, answer) -> answer?.let { text to it } }.toMap()
-        val answered = echoes.dropFrom(landed, from, to)
+        val answered = answered(landed, from, to)
         session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
         return found + answered
     }
+
+    /** [answers] that answer their text: none blank where it has words, none its text handed back untranslated. */
+    private suspend fun answered(answers: Map<String, String>, from: String, to: String) =
+        echoes.dropFrom(answers.filter { (text, answer) -> TranslationSegments.answers(text, answer) }, from, to)
 }

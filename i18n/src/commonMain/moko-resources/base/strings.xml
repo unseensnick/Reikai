@@ -2325,6 +2325,7 @@
     <string name="translation_error_unavailable">the engine's server is down</string>
     <string name="translation_error_model">the language model could not be downloaded</string>
     <string name="translation_error_bad_answer">the engine's answer couldn't be read</string>
+    <string name="translation_error_declined">the model declined to answer this</string>
     <string name="translation_no_engine">Pick a translation engine in settings</string>
     <string name="translation_downloading">Downloading the language model</string>
     <string name="translation_model_failed">The language model could not be downloaded</string>

@@ -180,18 +180,35 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             CROP_SIDE,
             outlines = listOf(box),
         )
+        // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
+        // may rightly read as nothing, and is not paid for again
+        val needsAnswer = MissedText.hasOriginal(region.original)
+        val asked = engine.askAboutImage(crop.jpeg, missedPrompt(false, target)) {
+            !needsAnswer || answeredBy(region, it) != null
+        }
+        return answeredBy(region, asked) ?: region
+    }
+
+    /** Whether a missed block's [asked] answer can be read and translates any original text it found. */
+    private fun answersMissed(asked: String, paired: Boolean): Boolean {
         val answer = try {
-            AiEngine.answerObject(engine.askAboutImage(crop.jpeg, missedPrompt(false, target)))
+            AiEngine.answerObject(asked)
         } catch (_: IllegalArgumentException) {
-            return region
+            return false
         }
-        val text = answer.text("text")
-        val translation = answer.text("translation")
-        return if (MissedText.hasOriginal(text) && translation.isNotBlank()) {
-            region.copy(original = text, lettering = translation)
-        } else {
-            region
+        val red = (if (paired) answer["red"] as? JsonObject else answer) ?: return false
+        return !MissedText.hasOriginal(red.text("text")) || red.text("translation").isNotBlank()
+    }
+
+    /** [region] as a re-read [asked] reads it, or null when the answer cannot be read or leaves it unanswered. */
+    private fun answeredBy(region: PageRegion, asked: String): PageRegion? {
+        val answer = try {
+            AiEngine.answerObject(asked)
+        } catch (_: IllegalArgumentException) {
+            return null
         }
+        return region.copy(original = answer.text("text"), lettering = answer.text("translation"))
+            .takeUnless { MissedText.unanswered(it) || !MissedText.hasOriginal(it.original) }
     }
 
     /**
@@ -222,8 +239,11 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
                 CROP_SIDE,
                 outlines = boxes,
             )
-            // A request that fails fails the page, as a close-up's does; an answer that cannot be read skips the block
-            val asked = engine.askAboutImage(crop.jpeg, missedPrompt(near != null, target))
+            // A request that fails fails the page, as a close-up's does; an answer that cannot be read skips the block,
+            // and is asked again on Retry, as is one leaving original text untranslated
+            val asked = engine.askAboutImage(crop.jpeg, missedPrompt(near != null, target)) {
+                answersMissed(it, paired = near != null)
+            }
             val answer = try {
                 AiEngine.answerObject(asked)
             } catch (_: IllegalArgumentException) {

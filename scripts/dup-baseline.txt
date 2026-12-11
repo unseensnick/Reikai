@@ -147,7 +147,8 @@ app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/mai
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	750aff36b6561528
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	880892cb7cac9418
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	f15210d87539d1e3
-app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	51d1f5755ab7eb92
+app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	489852f92bd6ae4f
+app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	b08d4a1e455c4809
 app/src/main/java/reikai/presentation/stats/StatsLibrary.kt	app/src/main/java/reikai/translate/ChapterTranslationService.kt	5a9a118ca088e1b6
 data/src/main/java/reikai/data/library/updateerror/LibraryUpdateErrorRepositoryImpl.kt	data/src/main/java/reikai/data/novel/updateerror/NovelUpdateErrorRepositoryImpl.kt	2167c4310ae02d35
 data/src/main/java/reikai/data/novel/CustomNovelInfoRepositoryImpl.kt	data/src/main/java/tachiyomi/data/manga/CustomMangaInfoRepositoryImpl.kt	bd1092d3e0d0eb1d

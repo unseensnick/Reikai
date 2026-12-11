@@ -232,6 +232,7 @@ class TranslationEnginesTest {
         val content = engineJson.parseToJsonElement(sent.single().text()).jsonObject["messages"]!!.jsonArray
             .single().jsonObject["content"]!!.jsonArray
         answer shouldBe "seen"
+        sent.single().text() shouldNotContain "fallbacks"
         content.map { it.jsonObject["type"]!!.jsonPrimitive.content } shouldBe listOf("image", "text")
         content[0].jsonObject["source"]!!.jsonObject["data"]!!.jsonPrimitive.content shouldBe "AQID"
     }
@@ -251,14 +252,16 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a refusal from Claude fails the batch rather than being sent again a unit at a time`() = runTest {
+    fun `a refusal from Claude fails the batch, with no other model asked to answer under its key`() = runTest {
         preferences.claudeApiKey().set("ck")
         answers += 200 to """{"stop_reason":"refusal","content":[]}"""
 
         val result = ClaudeEngine(http(), preferences).translate(request("가", "나"))
 
-        (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.DECLINED
         sent.size shouldBe 1
+        sent.single().text() shouldNotContain "fallbacks"
+        sent.single().header("anthropic-beta") shouldBe null
     }
 
     @Test
@@ -458,6 +461,29 @@ class TranslationEnginesTest {
         ((result as TranslationResult.Error).code to sent.size) shouldBe (TranslationResult.ErrorCode.BAD_ANSWER to 1)
     }
 
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "OPENAI | a refusal | {\"choices\":[{\"message\":{\"content\":null,\"refusal\":\"I cannot help\"}}]}",
+            "OLLAMA | a refusal | {\"choices\":[{\"message\":{\"content\":null,\"refusal\":\"I cannot help\"}}]}",
+            "OPENAI | a content filter | {\"choices\":[{\"finish_reason\":\"content_filter\",\"message\":{\"content\":\"\"}}]}",
+        ],
+    )
+    fun `an AI model declining fails the batch as declined, sent nowhere again`(
+        preset: AiPreset,
+        case: String,
+        answer: String,
+    ) = runTest {
+        preferences.aiPreset().set(preset.name)
+        preferences.aiApiKey(preset.name).set("k")
+        answers += 200 to answer
+
+        val result = AiEngine(http(), preferences).translate(request("가", "나"))
+
+        ((result as TranslationResult.Error).code to sent.size) shouldBe (TranslationResult.ErrorCode.DECLINED to 1)
+    }
+
     // Two texts too long to share a batch, so each is a request of its own
     private val twoBatches = request("가".repeat(4_000), "나".repeat(4_000))
 
@@ -568,5 +594,13 @@ class TranslationEnginesTest {
         val instruction = AiEngine.instruction(request("가").copy(prompt = prose))
 
         instruction.substringAfter(prose) shouldContain AiEngine.CONTRACT.trim()
+    }
+
+    @Test
+    fun `a rewrite in its own language is asked to rewrite each line, with no rule to return any unchanged`() {
+        val instruction = AiEngine.instruction(TranslationRequest(listOf("He go home."), "en", "en"))
+
+        (instruction.contains(AiEngine.REWRITE_CONTRACT.trim()) to instruction.contains("unchanged")) shouldBe
+            (true to false)
     }
 }

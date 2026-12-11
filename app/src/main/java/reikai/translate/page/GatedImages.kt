@@ -14,8 +14,11 @@ internal class GatedImages(
     private val answers: ImageAnswers,
 ) : ReadsImages by engine {
 
-    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+        askAboutImage(jpeg, prompt) { true }
+
+    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
         if (!wanted()) throw Stopped()
-        return answers.of(jpeg, prompt) { engine.askAboutImage(jpeg, prompt) }
+        return answers.of(jpeg, prompt, usable) { engine.askAboutImage(jpeg, prompt) }
     }
 }

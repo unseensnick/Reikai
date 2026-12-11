@@ -11,10 +11,11 @@ import reikai.translate.TranslationStorage
 internal class ImageAnswers(private val session: TranslationStorage.Session, private val readKey: String) {
     private val asked = mutableSetOf<String>()
 
-    suspend fun of(jpeg: ByteArray, prompt: String, ask: suspend () -> String): String {
+    /** An answer [usable] refuses is neither kept nor replayed, so Retry asks that question again. */
+    suspend fun of(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean, ask: suspend () -> String): String {
         val key = Hash.sha256(listOf(readKey, Hash.sha256(jpeg), prompt).joinToString("\u0000"))
         // A question asked twice in one run is one whose answer could not be used, so the second time it goes out
-        if (asked.add(key)) session.get(listOf(key))[key]?.let { return it }
-        return ask().also { session.put(mapOf(key to it)) }
+        if (asked.add(key)) session.get(listOf(key))[key]?.takeIf(usable)?.let { return it }
+        return ask().also { if (usable(it)) session.put(mapOf(key to it)) }
     }
 }

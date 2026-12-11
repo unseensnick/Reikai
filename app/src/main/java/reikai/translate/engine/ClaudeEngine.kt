@@ -75,8 +75,6 @@ class ClaudeEngine(
         val system: String,
         val messages: List<Message>,
         @SerialName("output_config") val outputConfig: Effort,
-        // A refused request is answered by the model Anthropic routes it to, rather than failing the chapter
-        val fallbacks: String = "default",
     )
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
@@ -121,7 +119,6 @@ class ClaudeEngine(
                 }
             }
             putJsonObject("output_config") { put("effort", EFFORT) }
-            put("fallbacks", "default")
         }
         return textOf(http.call(this, post(body.toString())))
     }
@@ -130,20 +127,18 @@ class ClaudeEngine(
         .url(URL)
         .header("x-api-key", preferences.claudeApiKey().get())
         .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", FALLBACK_BETA)
         .post(json.toRequestBody("application/json".toMediaType()))
         .build()
 
     companion object {
         const val ID = 8L
-        const val DEFAULT_MODEL = "claude-opus-5-5"
-        private val RECOMMENDED = listOf("claude-haiku-5-5", "claude-sonnet-5-5", DEFAULT_MODEL)
+        const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        private val RECOMMENDED = listOf("claude-haiku-5-5", DEFAULT_MODEL, "claude-opus-5-5")
 
         private const val URL = "https://api.anthropic.com/v1/messages"
         private const val MODELS_URL = "https://api.anthropic.com/v1/models"
         private const val MODELS_LIMIT = 100
         private const val API_VERSION = "2026-10-21"
-        private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
         // Room for a batch's translations and the model's thinking; a cut-off answer is retried a unit at a time
         private const val MAX_TOKENS = 16_000
@@ -151,11 +146,15 @@ class ClaudeEngine(
         // Translating a batch needs little reasoning, so it is asked for no more than the model's default
         private const val EFFORT = "medium"
 
-        /** The text blocks of a Messages answer; a refusal fails the chapter rather than retrying. */
+        /**
+         * The text blocks of a Messages answer; a refusal fails the batch rather than retrying. No server-side
+         * fallback is asked for: another model's answer would be kept under this model's key, so the backup engine
+         * fills what a refusal leaves, under its own key and name.
+         */
         private fun textOf(body: String): String {
             val answer = engineJson.parseToJsonElement(body).jsonObject
             if (answer["stop_reason"]?.jsonPrimitive?.content == "refusal") {
-                throw TranslationFailure("Claude declined to answer", ErrorCode.BAD_ANSWER)
+                throw TranslationFailure("Claude declined to answer", ErrorCode.DECLINED)
             }
             return answer["content"]?.jsonArray.orEmpty()
                 .filter { it.jsonObject["type"]?.jsonPrimitive?.content == "text" }

@@ -203,8 +203,11 @@ class TranslationPlanning(
         prompt: TranslationPrompt,
         rewrite: Boolean,
     ): ChapterJobSpec {
-        val learnOn = own?.learnNames != false
+        // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
+        val learnOn = own?.learnNames != false && !rewrite
         val takesPrompt = selected.engine.takesPrompt
+        val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
+            .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -214,9 +217,17 @@ class TranslationPlanning(
             to = to,
             epoch = epochOf(own, chapter.chapterUrl),
             // Every use of the terms in a job (the swap, the AI's list, the keys) reads only these: a rewrite keeps the
-            // names set to be kept by the English fix, a translation swaps in those set to apply before it
-            terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
-                .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) },
+            // names set to be kept by the English fix, each also as its own spelling, since its text already holds
+            // that one; a translation swaps in those set to apply before it
+            terms = if (rewrite) {
+                (
+                    terms + terms.map {
+                        it.copy(source = it.target)
+                    }
+                    ).distinctBy { it.source }
+            } else {
+                terms
+            },
             prompt = prompt.text.takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
             chunkSize = global.chunkSize,

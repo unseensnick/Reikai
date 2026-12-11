@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -9,6 +10,8 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
@@ -26,8 +29,8 @@ class PageReaderTest {
     }
 
     /**
-     * Answers by question: the page read with [whole], each red-box read in turn from [reads] (blank once they run
-     * out), and anything else, a close-up or a paired read, with the whole crop.
+     * Answers by question: the page read with [whole], each red-box read, alone or paired, in turn from [reads] (blank
+     * once they run out), and anything else, a close-up, with the whole crop.
      */
     private class ByQuestion(private val whole: String, vararg reads: String) : ReadsImages {
         override val boxes = BoxStyle.XY_1000
@@ -35,7 +38,8 @@ class PageReaderTest {
 
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
             prompt.startsWith("List every") -> whole
-            prompt.startsWith("Read the Japanese") -> left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
+            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
+                left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
             else -> """{"box": [0, 0, 1000, 1000]}"""
         }
     }
@@ -201,6 +205,42 @@ class PageReaderTest {
         regions.map { it.lettering } shouldBe listOf("Engineers too")
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("blankRereads")
+    fun `Retry after a read answered blank asks that question again and replays the page read`(
+        case: String,
+        lines: List<Box>,
+        whole: String,
+        blank: String,
+        answered: String,
+        lettering: List<String>,
+        retried: List<String>,
+    ) = runTest {
+        val storage = TranslationStorage(
+            object : TranslationCacheRepository {
+                val rows = mutableMapOf<String, String>()
+                override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+                override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+                override suspend fun clear() = rows.clear()
+            },
+            mockk(relaxed = true),
+        )
+        val engine = ByQuestion(whole, blank, answered)
+        val asked = mutableListOf<String>()
+        val counted = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
+        }
+        suspend fun run() =
+            read(GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")), PageMode.RAW, lines)
+        val _ = run()
+        asked.clear()
+
+        val again = run()
+
+        (again.map { it.lettering } to asked) shouldBe (lettering to retried)
+    }
+
     @Test
     fun `a page read answered garbled is asked for once more`() = runTest {
         val engine = Engine(
@@ -344,6 +384,37 @@ class PageReaderTest {
         private const val B = """, {"box": [100, 900, 300, 950], "text": "行く", "translation": "Go"}"""
         private const val PAIR = """{"red": {"text": "だ", "translation": "on"},""" +
             """ "blue": {"text": "行く", "translation": "Come"}"""
+
+        @JvmStatic
+        fun blankRereads() = listOf(
+            Arguments.of(
+                "a region read again alone",
+                emptyList<Box>(),
+                """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "translation": ""}]}""",
+                """{"text": "お前", "translation": ""}""",
+                """{"text": "お前", "translation": "You"}""",
+                listOf("You"),
+                listOf("Read", "This"),
+            ),
+            Arguments.of(
+                "text the whole read left out",
+                listOf(far),
+                """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+                """{"text": "ダメ", "translation": ""}""",
+                """{"text": "ダメ", "translation": "No"}""",
+                listOf("Hola", "No"),
+                listOf("Read", "This"),
+            ),
+            Arguments.of(
+                "text the whole read left out beside a region",
+                listOf(below),
+                """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+                """{"red": {"text": "だ", "translation": ""}, "blue": {"text": "行く", "translation": "Come"}}""",
+                "$PAIR, \"same_bubble\": false}",
+                listOf("Come", "on"),
+                listOf("This", "This"),
+            ),
+        )
 
         @JvmStatic
         fun missedCases() = listOf(

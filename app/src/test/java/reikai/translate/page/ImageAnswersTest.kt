@@ -19,7 +19,7 @@ class ImageAnswersTest {
     private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
     private val asked = mutableListOf<String>()
 
-    private suspend fun ImageAnswers.ask(prompt: String) = of(ByteArray(1), prompt) {
+    private suspend fun ImageAnswers.ask(prompt: String) = of(ByteArray(1), prompt, { true }) {
         "answer ${asked.size}".also {
             asked +=
                 prompt
@@ -34,6 +34,18 @@ class ImageAnswersTest {
 
         (replayed to asked) shouldBe ("answer 0" to listOf("whole page"))
     }
+
+    @Test
+    fun `an answer a question cannot use, kept before it judged its answers, is asked again rather than replayed`() =
+        runTest {
+            val _ = ImageAnswers(storage.session(), "reader").of(ByteArray(1), "re-read", { true }) { "" }
+
+            val again = ImageAnswers(storage.session(), "reader").of(ByteArray(1), "re-read", { it.isNotBlank() }) {
+                "You"
+            }
+
+            again shouldBe "You"
+        }
 
     @Test
     fun `a question asked again in one run goes to the engine again`() = runTest {

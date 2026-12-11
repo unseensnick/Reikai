@@ -129,6 +129,9 @@ sealed interface TranslationResult {
         SERVICE_UNAVAILABLE,
         BAD_ANSWER,
 
+        /** The model or its provider declined the content, where another model may answer it. */
+        DECLINED,
+
         /** A language model the engine needs could not be downloaded. */
         MODEL_DOWNLOAD_FAILED,
     }

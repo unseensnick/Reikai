@@ -68,6 +68,7 @@ class ChapterTranslationServiceTest {
         val requests = mutableListOf<List<String>>()
         val learning = mutableListOf<Boolean>()
         val prompts = mutableListOf<String?>()
+        val terms = mutableListOf<List<Pair<String, String>>>()
         override var takesPrompt = true
         var stop: () -> Unit = {}
 
@@ -81,6 +82,7 @@ class ChapterTranslationServiceTest {
             requests += request.texts
             learning += request.learnNames
             prompts += request.prompt
+            terms += request.terms
             stop()
             if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(
@@ -813,6 +815,17 @@ class ChapterTranslationServiceTest {
         translate(html("<p>가나</p>"))
 
         engine.requests.flatten() shouldContain sent
+    }
+
+    @Test
+    fun `an improved chapter learns no names and keeps a kept name as written in English`() = runTest {
+        sourceLanguage = "en"
+        settings.setFixEnglish(StoredType.NOVELS, novel.id, true)
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("レオン", "Leon", uses = GlossaryUses.KEEP))
+
+        val _ = translate(html("<p>He met Leon.</p>"))
+
+        (engine.learning.last() to engine.terms.last()) shouldBe (false to listOf("Leon" to "Leon"))
     }
 
     @Test
