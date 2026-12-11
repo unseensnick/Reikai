@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.SpendGate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -411,6 +413,43 @@ class TranslationEnginesTest {
         val result = AiEngine(http(), preferences).translate(request("가", "나"))
 
         (result to sent.size) shouldBe (TranslationResult.Success(listOf("A", "B")) to 3)
+    }
+
+    @Test
+    fun `on an engine that charges, a batch answered unreadably fails rather than being sent again`() = runTest {
+        preferences.aiPreset().set(AiPreset.OPENAI.name)
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
+        answers += 200 to chat("{\"names\":[]}")
+
+        val result = AiEngine(http(), preferences).translate(request("가", "나"))
+
+        ((result as TranslationResult.Error).code to sent.size) shouldBe (TranslationResult.ErrorCode.BAD_ANSWER to 1)
+    }
+
+    // Two texts too long to share a batch, so each is a request of its own
+    private val twoBatches = request("가".repeat(4_000), "나".repeat(4_000))
+
+    @Test
+    fun `a batch the engine refuses keeps the batches answered before it`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to chat("""{"translations":["A"]}""")
+        answers += 401 to "{}"
+
+        val result = AiEngine(http(), preferences).translate(twoBatches) as TranslationResult.Partial
+
+        (result.texts to result.error?.code) shouldBe
+            (listOf("A", null) to TranslationResult.ErrorCode.API_KEY_INVALID)
+    }
+
+    @Test
+    fun `nobody wanting the rest sends no further batch, keeping those answered`() = runTest {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to chat("""{"translations":["A"]}""")
+        val engine = AiEngine(http(), preferences)
+
+        val result = withContext(SpendGate { sent.isEmpty() }) { engine.translate(twoBatches) }
+
+        (result to sent.size) shouldBe (TranslationResult.Partial(listOf("A", null), null) to 1)
     }
 
     @Test

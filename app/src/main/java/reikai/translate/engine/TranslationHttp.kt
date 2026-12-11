@@ -1,5 +1,6 @@
 package reikai.translate.engine
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import reikai.translate.SpendGate
 import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.IOException
@@ -56,6 +58,8 @@ class TranslationHttp(
         var attempt = 0
         while (true) {
             if (!engine.isOffline) paced(engine.id)
+            // After the pacing wait, which a pause can outlast
+            currentCoroutineContext()[SpendGate]?.check()
             val (code, body) = try {
                 withIOContext { clientFor(timeout()).newCall(request).execute().use { it.code to it.body.string() } }
             } catch (e: IOException) {

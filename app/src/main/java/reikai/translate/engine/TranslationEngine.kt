@@ -107,6 +107,16 @@ sealed interface TranslationResult {
 
     data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
 
+    /**
+     * Some of the texts answered, null for the rest, which [error] left, or nobody wanting them any more when it is
+     * null. What was answered was paid for, so it is kept.
+     */
+    data class Partial(
+        val texts: List<String?>,
+        val error: Error?,
+        val names: List<LearnedName> = emptyList(),
+    ) : TranslationResult
+
     enum class ErrorCode {
         UNKNOWN,
         NETWORK_ERROR,

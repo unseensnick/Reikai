@@ -34,16 +34,24 @@ class AiEngineAnswerTest {
             """[{"box":[55,673,494,708],"text":"減少生命財產的損害","translation":"Reduce the damage"}]"""
     }
 
-    @ParameterizedTest(name = "{0}")
-    @CsvSource("length, 2", "stop, 1")
-    fun `an answer cut at its cap is asked for once more`(finish: String, asks: Int) = runTest {
+    // A charging engine's cut-off answer fails rather than paying for it again unasked
+    @ParameterizedTest(name = "finish {0}, re-asks {1}: asked {2}, fails {3}")
+    @CsvSource("length, true, 2, false", "stop, true, 1, false", "length, false, 1, true", "stop, false, 1, false")
+    fun `an answer cut at its cap is asked for once more only where the engine may re-ask`(
+        finish: String,
+        reasks: Boolean,
+        asks: Int,
+        fails: Boolean,
+    ) = runTest {
         var asked = 0
 
-        AiEngine.answerOf {
-            asked++
-            """{"choices": [{"message": {"content": "{}"}, "finish_reason": "$finish"}]}"""
-        }
+        val failed = runCatching {
+            AiEngine.answerOf(reasks) {
+                asked++
+                """{"choices": [{"message": {"content": "{}"}, "finish_reason": "$finish"}]}"""
+            }
+        }.exceptionOrNull() as? TranslationFailure
 
-        asked shouldBe asks
+        (asked to failed?.code) shouldBe (asks to TranslationResult.ErrorCode.BAD_ANSWER.takeIf { fails })
     }
 }

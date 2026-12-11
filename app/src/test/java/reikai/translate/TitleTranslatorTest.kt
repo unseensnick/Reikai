@@ -47,6 +47,9 @@ class TitleTranslatorTest {
         val requests = mutableListOf<List<String>>()
         var readiness = Readiness.READY
         var fail = false
+
+        // Titles from which the engine fails, those before them answered, as a later batch failing does
+        var failsFrom: String? = null
         var echoes = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
@@ -56,9 +59,15 @@ class TitleTranslatorTest {
             requests += request.texts
             gate?.await()
             if (fail) return TranslationResult.Error("down")
-            return TranslationResult.Success(
-                request.texts.map { if (it in echoes) it else "${request.to.uppercase()} $it" },
-            )
+            val answers = request.texts.map { if (it in echoes) it else "${request.to.uppercase()} $it" }
+            val failing = request.texts.indexOf(failsFrom)
+            if (failing >= 0) {
+                return TranslationResult.Partial(
+                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
+                    TranslationResult.Error("down"),
+                )
+            }
+            return TranslationResult.Success(answers)
         }
     }
 
@@ -147,6 +156,17 @@ class TitleTranslatorTest {
         val second = translator.translate(listOf("나", "가"), "ko")
 
         (engine.requests to second) shouldBe (listOf(listOf("가", "나")) to first)
+    }
+
+    @Test
+    fun `titles answered before a later batch failed are kept, and only the rest asked again`() = runTest {
+        engine.failsFrom = "나"
+        val first = translator.translate(listOf("가", "나"), "ko")
+        engine.failsFrom = null
+
+        val _ = translator.translate(listOf("가", "나"), "ko")
+
+        (first to engine.requests.last()) shouldBe (mapOf("가" to "EN 가") to listOf("나"))
     }
 
     @ParameterizedTest(name = "{0} from {1}")

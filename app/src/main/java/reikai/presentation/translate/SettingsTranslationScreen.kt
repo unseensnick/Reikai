@@ -412,6 +412,11 @@ data object SettingsTranslationScreen : SearchableSettings {
                         ) {
                             is TranslationResult.Success -> r.texts.joinToString(" ")
                             is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
+                            // One sample sent once, so it lands whole or not at all
+                            is TranslationResult.Partial -> failed(
+                                reasons.getValue(r.error?.code ?: ErrorCode.UNKNOWN),
+                                r.error?.message.orEmpty(),
+                            )
                         }
                     }
                 } catch (e: CancellationException) {

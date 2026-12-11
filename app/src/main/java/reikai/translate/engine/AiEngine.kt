@@ -25,6 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import java.util.Base64
@@ -153,7 +154,7 @@ class AiEngine(
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        return textOf(answerOf { http.call(this, call) })
+        return textOf(answerOf(!chargesPerUse) { http.call(this, call) })
     }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
@@ -186,7 +187,7 @@ class AiEngine(
         val call = endpoint.request("chat/completions")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        return contractAnswer(textOf(answerOf { http.call(this, call) }), texts)
+        return contractAnswer(textOf(answerOf(!chargesPerUse) { http.call(this, call) }), texts)
     }
 
     companion object {
@@ -316,8 +317,16 @@ Also add "names" to the object: the proper names the strings contain (characters
         fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray
             ?.firstOrNull()?.jsonObject?.get("finish_reason")?.jsonPrimitive?.content == "length"
 
-        /** [call]'s answer, asked again once if it was cut at the cap: the repeating is chance, so a second one ends. */
-        suspend fun answerOf(call: suspend () -> String): String = call().let { if (cutShort(it)) call() else it }
+        /**
+         * [call]'s answer, asked again once if it was cut at the cap, since the repeating is chance and a second one
+         * ends; failed instead where [reasks] is false (an engine that charges, never asked again without a tap).
+         */
+        suspend fun answerOf(reasks: Boolean, call: suspend () -> String): String {
+            val answer = call()
+            if (!cutShort(answer)) return answer
+            if (!reasks) throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
+            return call()
+        }
 
         /** A chat answer's content, given as a string or as text parts (Gemini sends either). */
         private fun textOf(body: String): String {

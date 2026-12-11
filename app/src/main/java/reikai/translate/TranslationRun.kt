@@ -22,6 +22,8 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.TranslationResult.ErrorCode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /** What a run is planned under, read once, so nothing re-reads a setting mid-run. */
 data class RunPlan(
@@ -128,11 +130,17 @@ data class RunResult(val parts: Map<String, PartResult>, val finished: Boolean, 
 /** A run's parts done of [parts], and the units done of [units] across the parts in flight. */
 data class RunProgress(val partsDone: Int, val parts: Int, val unitsDone: Int, val units: Int)
 
-/** Whether a part's paid work may go on: checked before each call that costs, so it stops once nobody wants it. */
-class SpendGate(val isOpen: () -> Boolean) {
+/**
+ * Whether a part's paid work may go on: checked before each call that costs, so it stops once nobody wants it. Put in
+ * the coroutine context of an engine call, it is checked again before each request
+ * [reikai.translate.engine.TranslationHttp] sends, since one call can send several (its batches).
+ */
+class SpendGate(val isOpen: () -> Boolean) : AbstractCoroutineContextElement(SpendGate) {
     fun check() {
         if (!isOpen()) throw Stopped()
     }
+
+    companion object Key : CoroutineContext.Key<SpendGate>
 }
 
 /**

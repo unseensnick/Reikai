@@ -4,6 +4,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import reikai.translate.Stopped
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /** A JSON string's text, null for anything else: a JSON null is never read as the word "null". */
@@ -34,24 +35,37 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
 
     override suspend fun translate(request: TranslationRequest): TranslationResult {
         if (!isConfigured()) return TranslationResult.Error("$name is not set up", ErrorCode.API_KEY_MISSING)
-        return try {
-            val answers = TranslationHttp.batches(request.texts, maxBatchCount, maxBatchChars).map { batch ->
+        val answers = mutableListOf<Answer>()
+        // Each batch is paid for as it lands, so one failing, or nobody wanting the rest, keeps those before it
+        val failure = try {
+            TranslationHttp.batches(request.texts, maxBatchCount, maxBatchChars).forEach { batch ->
                 val sent = batch.map(::outgoing)
                 val answer = readable { send(sent, request) }?.takeIf { it.texts.size == sent.size }
                     ?: one(sent, request)
-                Answer(answer.texts.map(::incoming), answer.detected, answer.names)
+                answers += Answer(answer.texts.map(::incoming), answer.detected, answer.names)
             }
-            TranslationResult.Success(
-                answers.flatMap { it.texts },
-                answers.firstNotNullOfOrNull { it.detected },
-                answers.flatMap { it.names }.distinctBy { it.source },
-            )
+            null
+        } catch (e: Stopped) {
+            if (answers.isEmpty()) throw e
+            e
         } catch (e: TranslationFailure) {
             TranslationResult.Error(e.message.orEmpty(), e.code)
         } catch (e: SerializationException) {
             TranslationResult.Error(e.message.orEmpty(), ErrorCode.BAD_ANSWER)
         } catch (e: IllegalArgumentException) {
             TranslationResult.Error(e.message.orEmpty(), ErrorCode.BAD_ANSWER)
+        }
+        val texts = answers.flatMap { it.texts }
+        val detected = answers.firstNotNullOfOrNull { it.detected }
+        val names = answers.flatMap { it.names }.distinctBy { it.source }
+        return when {
+            failure == null -> TranslationResult.Success(texts, detected, names)
+            failure is TranslationResult.Error && texts.isEmpty() -> failure
+            else -> TranslationResult.Partial(
+                texts + List(request.texts.size - texts.size) { null },
+                failure as? TranslationResult.Error,
+                names,
+            )
         }
     }
 
@@ -64,8 +78,12 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
         null
     }
 
-    /** A batch whose answer had the wrong count or could not be read, sent again a unit at a time. */
+    /**
+     * A batch whose answer had the wrong count or could not be read, sent again a unit at a time; failed instead on an
+     * engine that charges, which is never asked again without a tap.
+     */
     private suspend fun one(sent: List<String>, request: TranslationRequest): Answer {
+        if (chargesPerUse) throw TranslationFailure("$name's answer could not be read", ErrorCode.BAD_ANSWER)
         val answers = sent.map { text ->
             send(listOf(text), request).takeIf { it.texts.size == 1 }
                 ?: throw TranslationFailure("$name answered with the wrong number of texts", ErrorCode.BAD_ANSWER)

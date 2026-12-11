@@ -24,6 +24,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.translate.engine.ContextUnit
+import reikai.translate.engine.LearnedName
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -243,7 +244,10 @@ class ChapterTranslator(
         val backup = spec.backup ?: return result
         val failed = result is ChapterTranslationResult.Original &&
             result.reason in
-            setOf(ChapterTranslationResult.Reason.ENGINE_FAILED, ChapterTranslationResult.Reason.NOT_ASKED)
+            setOf(ChapterTranslationResult.Reason.ENGINE_FAILED, ChapterTranslationResult.Reason.NOT_ASKED) &&
+            // An answer a charging engine gave unreadably is left for Retry, as one it left partly blank is, since the
+            // backup sends the whole chapter again
+            !(result.error == TranslationResult.ErrorCode.BAD_ANSWER && spec.engine.chargesPerUse)
         return if (failed) {
             translateOne(backup, caller).takeIf {
                 it is ChapterTranslationResult.Translated
@@ -303,13 +307,9 @@ class ChapterTranslator(
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
                 val session = storage.session()
-                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()))
-                val answered = request.send()?.let { echoes.dropFrom(it, spec.from, spec.to) }
-                    ?: return ChapterTranslationResult.Original(
-                        ChapterTranslationResult.Reason.ENGINE_FAILED,
-                        stored.byText(),
-                        request.error,
-                    )
+                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()), SpendGate { wanted(job) })
+                // What landed before a failure or a stop was paid for, so it is stored before the job ends
+                val answered = echoes.dropFrom(request.send(), spec.from, spec.to)
                 // The engine reads its settings as it sends, so one changed since the job began answered under another
                 // key; those answers are not this job's to store
                 if (spec.engine.cacheKey != spec.engineKey) {
@@ -325,8 +325,9 @@ class ChapterTranslator(
                 session.put(entries)
                 fresh.getOrPut(session, ::mutableMapOf) += entries
                 stored.add(answered)
-                done += chunk.size
+                done += chunk.count(stored::has)
                 report(spec, done)
+                request.ended?.let { return ChapterTranslationResult.Original(it, stored.byText(), request.error) }
             }
             // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
             // finished translation, and never handed to the backup engine, which would send the whole chapter again
@@ -408,76 +409,119 @@ class ChapterTranslator(
     private fun plainCovered(unit: String, found: Map<String, String>) =
         TranslationSegments.plainOf(unit) in found
 
-    /** One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. */
-    private inner class Chunk(val spec: ChapterJobSpec, val units: List<String>, val context: List<ContextUnit>) {
+    /**
+     * One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. A free
+     * engine's unit whose tags came back broken is asked again alone, then plain; an engine that charges is asked
+     * nothing again without a tap, so the unit is left unanswered and the chapter incomplete. Every request goes
+     * through [gate], and none is sent once one failed or was stopped.
+     */
+    private inner class Chunk(
+        val spec: ChapterJobSpec,
+        val units: List<String>,
+        val context: List<ContextUnit>,
+        val gate: SpendGate,
+    ) {
         private val spaced = TranslationSegments.isSpaced(spec.from)
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
 
-        /** Why the engine failed the last request, which the reader names. */
+        // Read as each unit is asked, as the engines read it: a key typed mid-chunk makes the engine charge
+        private val reasks get() = !spec.engine.chargesPerUse
+
+        /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null
             private set
 
-        /** Each unit's answer by text, its fallback pieces included; null when the engine failed. */
-        suspend fun send(): Map<String, String>? {
+        /** How the chunk ended short: the engine failing, or nobody wanting it any more; null if it was sent whole. */
+        var ended: ChapterTranslationResult.Reason? = null
+            private set
+
+        /** Each unit's answer by text, its fallback pieces included, for what landed. */
+        suspend fun send(): Map<String, String> {
             if (spec.engine.tags == TagHandling.NONE) return fallback(units)
-            val answers = request(units) ?: return null
+            val answers = request(units)
             val out = mutableMapOf<String, String>()
             val untagged = mutableListOf<String>()
             units.forEachIndexed { i, unit ->
+                val first = answers[i] ?: return@forEachIndexed
                 // One retry of the unit alone before its tags are given up on
-                val answer = answers[i].takeIf { TranslationSegments.accepts(unit, it) }
-                    ?: request(listOf(unit))?.single()?.takeIf { TranslationSegments.accepts(unit, it) }
-                if (answer != null) out[unit] = answer else untagged += unit
+                val answer = first.takeIf { TranslationSegments.accepts(unit, it) }
+                    ?: retried(unit)?.takeIf { TranslationSegments.accepts(unit, it) }
+                if (answer != null) {
+                    out[unit] = answer
+                } else if (reasks) {
+                    untagged += unit
+                }
             }
-            if (untagged.isNotEmpty()) out += fallback(untagged) ?: return null
+            if (untagged.isNotEmpty()) out += fallback(untagged)
             return out
         }
 
-        /** [units] answered plain and run by run, each tagged unit stored as answered through its fallback. */
-        private suspend fun fallback(units: List<String>): Map<String, String>? {
+        private suspend fun retried(unit: String) = if (reasks) request(listOf(unit)).single() else null
+
+        /** [units] answered plain and run by run, each tagged unit whose plain run landed stored as answered so. */
+        private suspend fun fallback(units: List<String>): Map<String, String> {
             val pieces = units.flatMap(TranslationSegments::fallbackTexts).distinct()
-            val answers = request(pieces) ?: return null
             // A piece answered blank is left unstored, so its words show and it is asked again
-            val out = pieces.zip(answers).filter { (piece, answer) -> TranslationSegments.answers(piece, answer) }
-                .toMap().toMutableMap()
-            units.filter { TranslationSegments.plainOf(it) != it }.forEach { out[it] = FALLBACK }
+            val out = pieces.zip(request(pieces)).mapNotNull { (piece, answer) ->
+                answer?.takeIf { TranslationSegments.answers(piece, it) }?.let { piece to it }
+            }.toMap().toMutableMap()
+            units.filter { TranslationSegments.plainOf(it).let { plain -> plain != it && plain in out } }
+                .forEach { out[it] = FALLBACK }
             return out
         }
 
-        private suspend fun request(texts: List<String>): List<String>? {
+        // Each text's answer, null for one that did not land
+        private suspend fun request(texts: List<String>): List<String?> {
             if (texts.isEmpty()) return emptyList()
+            if (ended != null) return texts.map { null }
             val swaps = texts.map { GlossarySwap.of(it, spec.terms, spaced) }
             val prompted = spec.engine.takesPrompt
-            val result = spec.engine.translate(
-                TranslationRequest(
-                    texts = swaps.map { it.text },
-                    from = spec.from,
-                    to = spec.to,
-                    context = context,
-                    prompt = spec.prompt,
-                    terms = if (prompted) GlossarySwap.listed(texts, spec.terms) else emptyList(),
-                    learnNames = prompted && spec.learnNames,
-                ),
-            )
+            val result = try {
+                withContext(gate) {
+                    gate.check()
+                    spec.engine.translate(
+                        TranslationRequest(
+                            texts = swaps.map { it.text },
+                            from = spec.from,
+                            to = spec.to,
+                            context = context,
+                            prompt = spec.prompt,
+                            terms = if (prompted) GlossarySwap.listed(texts, spec.terms) else emptyList(),
+                            learnNames = prompted && spec.learnNames,
+                        ),
+                    )
+                }
+            } catch (_: Stopped) {
+                ended = ChapterTranslationResult.Reason.STOPPED
+                return texts.map { null }
+            }
+            val (answers, names, failure) = when (result) {
+                is TranslationResult.Success -> Triple(result.texts, result.names, null)
+                is TranslationResult.Partial -> Triple(result.texts, result.names, result.error)
+                is TranslationResult.Error -> Triple(texts.map { null }, emptyList(), result)
+            }
+            if (result is TranslationResult.Partial && failure == null) ended = ChapterTranslationResult.Reason.STOPPED
+            learn(names, texts.size)
+            if (failure != null) {
+                ended = ChapterTranslationResult.Reason.ENGINE_FAILED
+                error = failure.code
+                // The code only: a server's own text can echo what it was sent, the key included
+                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${failure.code})" }
+            }
+            return answers.zip(swaps) { answer, swap -> answer?.let { swap.restore(it, spacedTarget) } }
+        }
+
+        private suspend fun learn(found: List<LearnedName>, sent: Int) {
             // A spelling the glossary swapped in comes back as a name of its own, which would shadow the entry
-            val names = (result as? TranslationResult.Success)?.names.orEmpty()
-                .filter { name -> spec.terms.none { it.target == name.source } }
+            val names = found.filter { name -> spec.terms.none { it.target == name.source } }
             // More names than a request could hold is a model listing everything it saw, so none of them is a name
-            if (spec.learnNames && names.isNotEmpty() && names.size <= maxOf(MAX_NAMES, texts.size)) {
+            if (spec.learnNames && names.isNotEmpty() && names.size <= maxOf(MAX_NAMES, sent)) {
                 // Insert-if-absent, so a user's own entry and an earlier learned one are never changed
                 glossary.learn(
                     spec.chapter.series.storedType,
                     spec.chapter.series.rawId,
                     names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) },
                 )
-            }
-            if (result is TranslationResult.Error) {
-                error = result.code
-                // The code only: a server's own text can echo what it was sent, the key included
-                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${result.code})" }
-            }
-            return (result as? TranslationResult.Success)?.texts?.zip(swaps) { answer, swap ->
-                swap.restore(answer, spacedTarget)
             }
         }
     }

@@ -52,6 +52,10 @@ class ChapterTranslatorTest {
         var echoes = emptySet<String>()
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
+        override var chargesPerUse = false
+
+        // The unit from which the engine fails with [failure], those before it answered, as a later batch failing does
+        var failsFrom: String? = null
         val listed = mutableListOf<List<Pair<String, String>>>()
         var names = emptyList<LearnedName>()
         val askedNames = mutableListOf<Boolean>()
@@ -65,17 +69,22 @@ class ChapterTranslatorTest {
             onRequest()
             gate?.await()
             if (fail) return TranslationResult.Error("down", failure)
-            return TranslationResult.Success(
-                request.texts.map {
-                    when {
-                        it in blanks -> ""
-                        it in echoes -> it
-                        dropTags -> "EN " + TranslationSegments.plainOf(it)
-                        else -> "EN $it"
-                    }
-                },
-                names = if (request.learnNames) names else emptyList(),
-            )
+            val answers = request.texts.map {
+                when {
+                    it in blanks -> ""
+                    it in echoes -> it
+                    dropTags -> "EN " + TranslationSegments.plainOf(it)
+                    else -> "EN $it"
+                }
+            }
+            val failing = request.texts.indexOf(failsFrom)
+            if (failing >= 0) {
+                return TranslationResult.Partial(
+                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
+                    TranslationResult.Error("down", failure),
+                )
+            }
+            return TranslationResult.Success(answers, names = if (request.learnNames) names else emptyList())
         }
     }
 
@@ -145,6 +154,20 @@ class ChapterTranslatorTest {
 
         (result as ChapterTranslationResult.Translated).engine shouldBe answeredBy
         backupEngine.requests.size.coerceAtMost(1) shouldBe backupCalls
+    }
+
+    @Test
+    fun `an answer a charging engine gave unreadably is left for Retry, never handed to the backup engine`() = runTest {
+        engine.fail = true
+        engine.failure = TranslationResult.ErrorCode.BAD_ANSWER
+        engine.chargesPerUse = true
+        val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
+        val spec = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+        val result = translator().translate(spec, always)
+
+        (result.shouldBeInstanceOf<Original>().reason to backupEngine.requests.size) shouldBe
+            (Reason.ENGINE_FAILED to 0)
     }
 
     @ParameterizedTest(name = "context of {0}")
@@ -422,6 +445,43 @@ class ChapterTranslatorTest {
             "그는 검을 들었다." to "EN 그는 검을 들었다.",
             "검" to "EN 검",
         )
+    }
+
+    @Test
+    fun `an engine that charges is not asked again for an answer that lost its tags, leaving the chapter incomplete`() =
+        runTest {
+            engine.dropTags = true
+            engine.chargesPerUse = true
+
+            val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), always)
+
+            (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)
+        }
+
+    @Test
+    fun `a chapter nobody wants any more mid-chunk sends no further request`() = runTest {
+        engine.dropTags = true
+        var wanted = true
+        engine.onRequest = { wanted = false }
+        val caller = TranslationCaller(true) { wanted }
+
+        val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), caller)
+
+        (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.STOPPED)
+    }
+
+    @Test
+    fun `a chapter the engine fails part way keeps what landed, and its retry sends only the rest`() = runTest {
+        engine.failsFrom = "라"
+        engine.failure = TranslationResult.ErrorCode.NETWORK_ERROR
+        val translator = translator()
+
+        val failed = translator.translate(spec(), always).shouldBeInstanceOf<Original>()
+        engine.failsFrom = null
+        val _ = translator.translate(spec(), always)
+
+        (failed.reason to failed.error to engine.requests.last()) shouldBe
+            (Reason.ENGINE_FAILED to TranslationResult.ErrorCode.NETWORK_ERROR to listOf("라"))
     }
 
     @Test

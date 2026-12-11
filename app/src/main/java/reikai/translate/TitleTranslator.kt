@@ -104,9 +104,14 @@ class TitleTranslator(
         )
         val missing = wanted.filter { it !in found }
         if (missing.isEmpty()) return found
-        val result = engine.translate(TranslationRequest(missing, from, to)) as? TranslationResult.Success
-            ?: return found
-        val answered = echoes.dropFrom(missing.zip(result.texts).toMap(), from, to)
+        // A batch that landed before a later one failed was paid for, so it is kept too
+        val texts = when (val result = engine.translate(TranslationRequest(missing, from, to))) {
+            is TranslationResult.Success -> result.texts
+            is TranslationResult.Partial -> result.texts
+            is TranslationResult.Error -> return found
+        }
+        val landed = missing.zip(texts).mapNotNull { (text, answer) -> answer?.let { text to it } }.toMap()
+        val answered = echoes.dropFrom(landed, from, to)
         session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
         return found + answered
     }
