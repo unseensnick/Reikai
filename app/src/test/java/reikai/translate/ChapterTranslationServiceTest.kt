@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
@@ -114,7 +115,7 @@ class ChapterTranslationServiceTest {
         override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
             unitsDeleted += chapters.map { it.chapterId }
         }
-        override suspend fun deleteUnits(series: TranslatedSeries) {
+        override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) {
             seriesUnitsDeleted += series
         }
 
@@ -128,7 +129,10 @@ class ChapterTranslationServiceTest {
             dropped += series
         }
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        val written = mutableListOf<Map<String, String>>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+            written += entries
+        }
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
             deleted += chapters.map { it.chapterId }
             finished -= chapters.map { it.chapterId }.toSet()
@@ -202,6 +206,7 @@ class ChapterTranslationServiceTest {
             TranslationPlanning(preferences, engines, glossary, models),
             SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             translator,
+            storage,
         )
         return ChapterTranslationService(
             preferences,
@@ -452,6 +457,51 @@ class ChapterTranslationServiceTest {
 
             folder.unitsDeleted shouldBe if (takes) listOf(chapter.id) else emptyList()
         }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Translate again", "Retranslate"])
+    fun `a plan begun before a renewal files nothing after it`(verb: String) = runTest {
+        val stale = storage.planStamp()
+        if (verb == "Retranslate") {
+            service().retranslate(EntryId.Novel(novel.id))
+        } else {
+            service().renew(listOf(translatedChapter(novel, chapter)))
+        }
+
+        storage.session().write(translatedChapter(novel, chapter), "en", mapOf("a" to "A"), stale)
+
+        folder.written shouldBe emptyList()
+    }
+
+    @Test
+    fun `a chapter planned before Translate again files nothing after it`() = runTest {
+        val planned = service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job
+        service().renew(listOf(translatedChapter(novel, chapter)))
+
+        storage.session().write(planned.spec.chapter, "en", mapOf("a" to "A"), planned.spec.stamp)
+
+        folder.written shouldBe emptyList()
+    }
+
+    // A reader replanning on the change writes under the new epoch, so the old files must be gone by then
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Translate again", "Retranslate"])
+    fun `old units files are deleted before the change is announced`(verb: String) = runTest {
+        val service = service()
+        val deletedAtReplan = mutableListOf<Int>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
+            service.replans.collect { deletedAtReplan += folder.unitsDeleted.size + folder.seriesUnitsDeleted.size }
+        }
+
+        if (verb == "Retranslate") {
+            service.retranslate(EntryId.Novel(novel.id))
+        } else {
+            service.renew(listOf(translatedChapter(novel, chapter)))
+        }
+        watching.cancel()
+
+        deletedAtReplan shouldBe listOf(1)
+    }
 
     @ParameterizedTest(name = "folder takes the new epoch {0}")
     @ValueSource(booleans = [true, false])

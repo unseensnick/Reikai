@@ -98,8 +98,8 @@ interface TranslationFiles {
     /** Deletes [chapters]' units files in every language, leaving their kept pages. */
     suspend fun deleteUnits(chapters: List<TranslatedChapter>) = Unit
 
-    /** Deletes the units files of every chapter of [series], leaving their kept pages. */
-    suspend fun deleteUnits(series: TranslatedSeries) = Unit
+    /** Deletes the units files of every chapter of [series] but those of [keeping], leaving their kept pages. */
+    suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = Unit
 
     /** Takes [chapters]' finished marks away in every language, leaving their files. */
     suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
@@ -178,7 +178,15 @@ data class ChapterJobSpec(
     val contextUnits: Int = DEFAULT_CONTEXT,
     /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
     val backup: ChapterJobSpec? = null,
+    /**
+     * The stamp its plan took as it read the epochs ([SeriesTranslationSettings.matched]); its units are not filed once
+     * the chapter is renewed after it. Unstamped, it is always filed.
+     */
+    val stamp: Long = Long.MAX_VALUE,
 ) {
+    /** This spec and its backup's, stamped [stamp]. */
+    fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
+
     // The units too, so a caller joins only a job answering its own text: a manga page is one of several per chapter
     internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
         .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
@@ -293,7 +301,7 @@ class ChapterTranslator(
     ): ChapterTranslationResult {
         if (!caller.canTranslate) {
             val stored = Stored(spec, other).also { it.load() }
-            if (stored.unfiled.isNotEmpty()) stored.session.write(spec.chapter, spec.to, stored.unfiled)
+            if (stored.unfiled.isNotEmpty()) stored.session.write(spec.chapter, spec.to, stored.unfiled, spec.stamp)
             return if (stored.whole()) {
                 ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
             } else {
@@ -389,7 +397,9 @@ class ChapterTranslator(
                 if (stored.unfiled.isNotEmpty()) {
                     fresh[stored.session] = (stored.unfiled + fresh[stored.session].orEmpty()).toMutableMap()
                 }
-                if (!job.stopped) fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries) }
+                if (!job.stopped) {
+                    fresh.forEach { (session, entries) -> session.write(spec.chapter, spec.to, entries, spec.stamp) }
+                }
             }
         }
     }

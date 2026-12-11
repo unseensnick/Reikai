@@ -153,6 +153,8 @@ internal inline fun UniFile.replace(
 ): UniFile {
     val earlier =
         listed.firstOrNull { it.name == name } ?: listed.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    // A folder of that name is not an earlier file: stepped aside it would stay renamed, since only a file is deleted
+    if (earlier?.isDirectory == true) throw FileExistsException("$name is a folder in ${this.name}")
     val names = listed.mapNotNullTo(HashSet()) { it.name }
     val part = writeInFlight(context, listed, name, expectedLength, write)
     val placed = if (earlier == null) {

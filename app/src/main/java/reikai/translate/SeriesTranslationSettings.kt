@@ -38,35 +38,46 @@ class SeriesTranslationSettings(
         settings.settingsOf(series.storedType, listOf(series.rawId))[series.rawId]
 
     /**
-     * [of], once its epochs and [owner]'s folder copy have been matched up this run, for whatever keys a unit or a page;
-     * [Matched.FolderUnreadable] while that copy cannot be read, since its epochs may differ from the database's.
+     * [of], once its epochs and [owner]'s folder copy have been matched up this run, for whatever keys a unit or a page,
+     * with the [stamp] taken as they were read; [Matched.FolderUnreadable] while that copy cannot be read, since its
+     * epochs may differ from the database's.
      */
-    suspend fun matched(owner: TranslatedSeries): Matched {
+    suspend fun matched(owner: TranslatedSeries, stamp: () -> Long): Matched {
         val series = owner.series
         // By what the sync read, never [synced] again, which a restore meanwhile may have emptied
-        return if (series in synced || sync(owner, change = null).read) {
-            Matched.Read(of(series))
-        } else {
-            Matched.FolderUnreadable
+        if (series !in synced && !sync(owner, change = null).read) return Matched.FolderUnreadable
+        // Under the writer a renewal takes, so the stamp is ordered with the epochs it reads: one taken before a
+        // renewal's read the old ones
+        return transactions.run {
+            val taken = stamp()
+            Matched.Read(of(series), taken)
         }
     }
 
     sealed interface Matched {
-        data class Read(val settings: EntryTranslationSettings?) : Matched
+        data class Read(val settings: EntryTranslationSettings?, val stamp: Long) : Matched
 
         data object FolderUnreadable : Matched
     }
 
-    /** A new epoch for [owner], so every unit of it misses; true once its folder holds it too. */
-    suspend fun renewEpoch(owner: TranslatedSeries): Boolean =
-        sync(owner) { val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId) }.held
+    /**
+     * A new epoch for [owner], so every unit of it misses, [renewed] told while the database's writer is still held;
+     * true once its folder holds it too.
+     */
+    suspend fun renewEpoch(owner: TranslatedSeries, renewed: () -> Unit): Boolean = sync(owner) {
+        val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId)
+        renewed()
+    }.held
 
     /**
-     * A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses; true once its folder holds
-     * them too.
+     * A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses, [renewed] told while the
+     * database's writer is still held; true once its folder holds them too.
      */
-    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>): Boolean =
-        sync(owner) { settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls) }.held
+    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>, renewed: () -> Unit): Boolean =
+        sync(owner) {
+            settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls)
+            renewed()
+        }.held
 
     /**
      * Fills what [owner] has not set from a backup's [restored] settings, in the database alone and with the folder not

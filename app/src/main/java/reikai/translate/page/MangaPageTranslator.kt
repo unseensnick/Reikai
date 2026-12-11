@@ -167,15 +167,15 @@ class MangaPageTranslator(
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
-        val own = when (val matched = seriesSettings.matched(translated.owner)) {
-            is SeriesTranslationSettings.Matched.Read -> matched.settings
-            SeriesTranslationSettings.Matched.FolderUnreadable -> return Plan.Skip(
-                TranslationPlanning.FOLDER_UNREADABLE,
-            )
-        }
+        // Its units are stamped as the epochs are read; [stamp], taken before any setting, orders its pages
+        val matched =
+            seriesSettings.matched(translated.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
+                ?: return Plan.Skip(TranslationPlanning.FOLDER_UNREADABLE)
+        val own = matched.settings
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
+                .stamped(matched.stamp)
         val font = pages.font
         val byText = listOf(
             spec.engineKey,
@@ -192,7 +192,7 @@ class MangaPageTranslator(
             null
         }
         val rewriteSpec = rewrite?.let {
-            planning.spec(global, selected, translated, emptyList(), to, to, own, it, true)
+            planning.spec(global, selected, translated, emptyList(), to, to, own, it, true).stamped(matched.stamp)
         }
         if (rewriteSpec != null) TranslationPlanning.notReady(selected.engine, to, to)?.let { return Plan.Skip(it) }
         val rewrittenBy = rewriteSpec

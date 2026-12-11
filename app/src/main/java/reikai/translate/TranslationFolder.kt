@@ -257,18 +257,22 @@ class TranslationFolder(
         }
     }
 
-    override suspend fun deleteUnits(series: TranslatedSeries) = locked(series) {
-        seriesDir(series, make = false).dir?.let { dir -> deleteUnitsIn(dir) { true } } ?: Unit
+    override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = locked(series) {
+        val kept = keeping.mapTo(mutableSetOf(), ::fileBase)
+        seriesDir(series, make = false).dir?.let { dir -> deleteUnitsIn(dir) { it !in kept } } ?: Unit
     }
 
     // Units files only: a page stays until its new one is drawn, and the records and epochs are not a chapter's
     private fun deleteUnitsIn(dir: UniFile, ofChapter: (String) -> Boolean) {
-        // Longest name first, so what a write left beside a file goes before it: a file deleted with its `.old` left
-        // behind would come back as the next listing recovers it
-        dir.listOrNull(context)?.sortedByDescending { it.name.orEmpty().length }?.forEach { file ->
-            val name = file.name ?: return@forEach
-            val base = UNITS_FILE.matchEntire(name)?.groupValues?.get(1) ?: return@forEach
-            if (ofChapter(base) && file.deleteFile()) namesIn(dir)?.remove(name)
+        val units = dir.listOrNull(context).orEmpty().filter { file ->
+            file.name?.let { UNITS_FILE.matchEntire(it) }?.groupValues?.get(1)?.let(ofChapter) == true
+        }
+        // Each file after what a write left beside it, and only once all of that went: a file deleted with its `.old`
+        // left behind would come back as the next listing recovers it
+        units.groupBy { it.name.orEmpty().substringBefore(JSON) }.values.forEach { files ->
+            val (whole, beside) = files.partition { it.name.orEmpty().endsWith(JSON) }
+            val besideGone = beside.map { file -> file.deleteFile().also { if (it) namesIn(dir)?.remove(file.name) } }
+            if (besideGone.all { it }) whole.forEach { file -> if (file.deleteFile()) namesIn(dir)?.remove(file.name) }
         }
     }
 

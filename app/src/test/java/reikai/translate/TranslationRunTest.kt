@@ -152,6 +152,7 @@ class TranslationRunTest {
             planning,
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translator,
+            storage,
         )
         return TranslationRun(this, translator, storage, names)
     }

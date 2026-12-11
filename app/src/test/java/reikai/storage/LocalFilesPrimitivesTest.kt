@@ -390,4 +390,32 @@ class LocalFilesPrimitivesTest {
 
         File(series, "a.cbz").readText() shouldBe "aaa"
     }
+
+    @Test
+    fun `replace refuses a folder under the name, which it would leave renamed`() {
+        File(series, "c.cbz").mkdir()
+
+        shouldThrow<FileExistsException> { picked().replace(context, "c.cbz") { it.write("c".toByteArray()) } }
+        File(series, "c.cbz").isDirectory shouldBe true
+    }
+
+    @Test
+    fun `a set-aside file on a picked folder goes back under its name`() {
+        File(series, "c.json.old").writeText("old")
+
+        val _ = recoverSetAside(picked().list(context))
+
+        (names() to File(series, "c.json").readText()) shouldBe (listOf("a.cbz", "b.cbz", "c.json") to "old")
+    }
+
+    @Test
+    fun `a set-aside file whose rename back is refused is not deleted`() {
+        File(series, "c.json.old").writeText("old")
+        FakeSafProvider.onCall =
+            { call, target -> if (call == "renameDocument") error("rename refused: ${target.name}") }
+
+        val _ = recoverSetAside(picked().list(context))
+
+        names() shouldBe listOf("a.cbz", "b.cbz", "c.json.old")
+    }
 }

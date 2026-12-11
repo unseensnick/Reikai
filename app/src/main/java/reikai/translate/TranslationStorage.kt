@@ -28,6 +28,12 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     private val plannedPages = ConcurrentHashMap<Pair<ChapterKey, String>, Pair<Long, String>>()
     private val planStamps = AtomicLong()
 
+    // The stamp of each chapter's and each series' last new epoch, by its ChapterKey or EntryId
+    private val renewals = ConcurrentHashMap<Any, Long>()
+
+    // Each chapter's last units write filed, by its stamp, so a delete for a renewal leaves what a later plan filed
+    private val filed = ConcurrentHashMap<ChapterKey, Pair<Long, TranslatedChapter>>()
+
     fun session() = current
 
     /** A stamp for a plan about to read the settings, later than every one handed out before. */
@@ -40,6 +46,27 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     fun planPages(chapter: TranslatedChapter, to: String, decision: String, stamp: Long) {
         plannedPages.merge(chapter.key to to, stamp to decision) { held, new -> maxOf(held, new, BY_STAMP) }
     }
+
+    /**
+     * Records [chapters]' epochs renewed, told under the database's writer once it holds the new ones, so a units write
+     * from a plan stamped before (one that read the old epochs) is dropped and never writes back a file [deleteUnits]
+     * took.
+     */
+    fun renewed(chapters: Collection<TranslatedChapter>) {
+        val stamp = planStamp()
+        chapters.forEach { renewals[it.key] = stamp }
+    }
+
+    /** [renewed] for every chapter of [series]. */
+    fun renewed(series: TranslatedSeries) {
+        renewals[series.series] = planStamp()
+    }
+
+    private fun renewalOf(chapter: TranslatedChapter) = maxOf(renewals[chapter.key] ?: 0, renewals[chapter.series] ?: 0)
+
+    private fun isCurrent(chapter: TranslatedChapter, stamp: Long) = stamp > renewalOf(chapter)
+
+    private fun filedSinceRenewal(chapter: TranslatedChapter) = (filed[chapter.key]?.first ?: 0) > renewalOf(chapter)
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
@@ -57,10 +84,16 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean = files.delete(chapters)
 
     /** Deletes [chapters]' units files, which no key misses into once their epochs are new; their pages stay. */
-    suspend fun deleteUnits(chapters: List<TranslatedChapter>) = files.deleteUnits(chapters)
+    suspend fun deleteUnits(chapters: List<TranslatedChapter>) = writing.withLock {
+        // One a plan under the new epochs filed since is left, its old units with it, or it would pay for them again
+        files.deleteUnits(chapters.filterNot(::filedSinceRenewal))
+    }
 
-    /** Deletes the units files of every chapter of [series], once its epoch is new. */
-    suspend fun deleteUnits(series: TranslatedSeries) = files.deleteUnits(series)
+    /** Deletes the units files of every chapter of [series], once its epoch is new, but those filed since. */
+    suspend fun deleteUnits(series: TranslatedSeries) = writing.withLock {
+        val since = filed.values.map { it.second }.filter { it.series == series.series && filedSinceRenewal(it) }
+        files.deleteUnits(series, keeping = since)
+    }
 
     /** Takes [chapters]' finished marks away, leaving their files, for chapters translated again. */
     suspend fun unfinish(chapters: List<TranslatedChapter>) = files.unfinish(chapters)
@@ -75,6 +108,7 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
     private companion object {
         val BY_STAMP = compareBy<Pair<Long, String>> { it.first }
+        val BY_STAMP_OF_CHAPTER = compareBy<Pair<Long, TranslatedChapter>> { it.first }
     }
 
     inner class Session internal constructor(private val since: Int) {
@@ -84,8 +118,16 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
         suspend fun put(entries: Map<String, String>) = write { cache.put(entries) }
 
-        suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) =
-            write { files.write(chapter, to, entries) }
+        /**
+         * Merges [entries] into [chapter]'s file, unless its plan, stamped [stamp], began before the chapter's epochs were
+         * last renewed; checked under the lock [deleteUnits] takes, so nothing it deleted comes back.
+         */
+        suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>, stamp: Long) =
+            write {
+                if (!isCurrent(chapter, stamp)) return@write
+                files.write(chapter, to, entries)
+                filed.merge(chapter.key, stamp to chapter) { held, new -> maxOf(held, new, BY_STAMP_OF_CHAPTER) }
+            }
 
         /** True when the record changed; false after Clear translations, which drops it. */
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean =

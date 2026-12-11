@@ -9,12 +9,18 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.util.stubUniFileStatics
@@ -158,6 +164,78 @@ class TranslationFolderSeriesTest {
         fresh.finished(listOf(one), "en") shouldBe mapOf(one.chapterId to "One")
         fresh.keptEpochs(one.owner) shouldBe SeriesEpochs("epoch")
     }
+
+    // A plan begun before the renewal answers under the old epoch, so what it files would bring a deleted file back
+    @ParameterizedTest(name = "renewed by {0}")
+    @ValueSource(strings = ["chapter", "series"])
+    fun `units from a plan begun before a renewal are not filed after the old ones were deleted`(by: String) =
+        runTest {
+            val novel = chapter(EntryId.Novel(1L))
+            val storage = TranslationStorage(NoCache, folder)
+            val stale = storage.planStamp()
+            if (by == "series") storage.renewed(novel.owner) else storage.renewed(listOf(novel))
+            storage.deleteUnits(listOf(novel))
+
+            storage.session().write(novel, "en", mapOf("a" to "old"), stale)
+            storage.session().write(novel, "en", mapOf("b" to "new"), storage.planStamp())
+
+            newFolder().read(novel, "en") shouldBe mapOf("b" to "new")
+        }
+
+    // A plan begun after the renewal may file before the delete for it runs, and its units are not to be paid again
+    @ParameterizedTest(name = "renewed by {0}")
+    @ValueSource(strings = ["chapter", "series"])
+    fun `units a plan filed after the renewal outlast the delete for it`(by: String) = runTest {
+        val novel = chapter(EntryId.Novel(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        if (by == "series") storage.renewed(novel.owner) else storage.renewed(listOf(novel))
+        storage.session().write(novel, "en", mapOf("a" to "new"), storage.planStamp())
+
+        if (by == "series") storage.deleteUnits(novel.owner) else storage.deleteUnits(listOf(novel))
+
+        newFolder().read(novel, "en") shouldBe mapOf("a" to "new")
+    }
+
+    // A write already checked current lands whole before the delete, or the delete would miss it
+    @Test
+    fun `a delete waits for a units write already under way`() = runTest {
+        val novel = chapter(EntryId.Novel(1L))
+        val writing = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val files = object : TranslationFiles {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+                writing.await()
+                events += "written"
+            }
+            override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
+                events += "deleted"
+            }
+        }
+        val storage = TranslationStorage(NoCache, files)
+        val write = launch { storage.session().write(novel, "en", mapOf("a" to "A"), storage.planStamp()) }
+        runCurrent()
+
+        val delete = launch { storage.deleteUnits(listOf(novel)) }
+        runCurrent()
+        writing.complete(Unit)
+        listOf(write, delete).joinAll()
+
+        events shouldBe listOf("written", "deleted")
+    }
+
+    @Test
+    fun `a units file whose set-aside copy could not be deleted is kept, so the copy never comes back alone`() =
+        runTest {
+            val novel = chapter(EntryId.Novel(1L))
+            folder.write(novel, "en", mapOf("a" to "A"))
+            // A folder under the aside's name, which no file delete takes
+            File(onDisk(".en.json").path + ".old").mkdir()
+
+            folder.deleteUnits(listOf(novel))
+
+            newFolder().read(novel, "en") shouldBe mapOf("a" to "A")
+        }
 
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()

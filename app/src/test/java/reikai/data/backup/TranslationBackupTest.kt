@@ -92,7 +92,7 @@ class TranslationBackupTest {
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, owner)
         // Matched up with the folder at the series' next read, not by the restore
-        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner)
+        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
 
         val expected = EntryTranslationSettings(
             "p",

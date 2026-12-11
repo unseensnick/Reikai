@@ -182,6 +182,32 @@ class ChapterTranslatorTest {
     }
 
     @Test
+    fun `a job whose chapter is renewed mid-chunk files nothing of the old epoch`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val result = async { translator.translate(spec().stamped(storage.planStamp()), always) }
+        runCurrent()
+
+        storage.renewed(listOf(chapter))
+        engine.gate?.complete(Unit)
+        val _ = result.await()
+
+        // Paid for, they stay in the cache, which files them again for a plan under the new epoch
+        (files.writes to cache.rows.size) shouldBe (0 to 4)
+    }
+
+    @Test
+    fun `a backup job from a plan begun before a renewal files nothing of the old epoch either`() = runTest {
+        engine.fail = true
+        val stale = withBackup().stamped(storage.planStamp())
+        storage.renewed(listOf(chapter))
+
+        val _ = translator().translate(stale, always)
+
+        (backupEngine.requests.isNotEmpty() to files.writes) shouldBe (true to 0)
+    }
+
+    @Test
     fun `a caller leaving mid-chunk does not cancel the chunk, which is stored`() = runTest {
         val translator = translator()
         engine.gate = CompletableDeferred()

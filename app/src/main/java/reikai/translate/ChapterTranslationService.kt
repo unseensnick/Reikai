@@ -142,7 +142,7 @@ class ChapterTranslationService(
         }
         // Only once the folder holds the new epoch, since losing the database would bring the old one back keyed to
         // these, and before the replan, or the files a replanned reader writes under the new one would go too
-        if (seriesSettings.renewEpoch(owner)) storage.deleteUnits(owner)
+        if (seriesSettings.renewEpoch(owner) { storage.renewed(owner) }) storage.deleteUnits(owner)
         seriesChanged.emit(series)
         storage.dropFinished(owner)
     }
@@ -158,7 +158,7 @@ class ChapterTranslationService(
         // Only chapters whose folder holds the new epochs lose their units files: losing the database would bring the
         // old ones back, keyed to those files
         val renewed = bySeries.values.filter { own ->
-            seriesSettings.renewChapterEpochs(own.first().owner, own.map { it.chapterUrl })
+            seriesSettings.renewChapterEpochs(own.first().owner, own.map { it.chapterUrl }) { storage.renewed(own) }
         }.flatten()
         // Only now: a job begun before the new epoch would pay on and write the old one's answers back
         translator.stop(chapters.map { it.key })
@@ -319,16 +319,10 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        val novelSettings = when (
-            val own = seriesSettings.matched(
-                TranslatedSeries.novel(novel.id, novel.source, novel.url),
-            )
-        ) {
-            is SeriesTranslationSettings.Matched.Read -> own.settings
-            SeriesTranslationSettings.Matched.FolderUnreadable -> return Planned.Skip(
-                TranslationPlanning.FOLDER_UNREADABLE,
-            )
-        }
+        val own = seriesSettings.matched(TranslatedSeries.novel(novel.id, novel.source, novel.url), storage::planStamp)
+            as? SeriesTranslationSettings.Matched.Read
+            ?: return Planned.Skip(TranslationPlanning.FOLDER_UNREADABLE)
+        val novelSettings = own.settings
         // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
         // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
@@ -366,7 +360,7 @@ class ChapterTranslationService(
             own = novelSettings,
             prompt = novelPrompt,
             rewrite = rewrite,
-        )
+        ).stamped(own.stamp)
         return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)), segments)
     }
 

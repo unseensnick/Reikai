@@ -22,7 +22,7 @@ class SeriesTranslationSettingsTest {
     private val settings = SeriesTranslationSettings(database, folder, PassThroughTransactions)
 
     private suspend fun SeriesTranslationSettings.read(owner: TranslatedSeries) =
-        (matched(owner) as SeriesTranslationSettings.Matched.Read).settings
+        (matched(owner) { 0 } as SeriesTranslationSettings.Matched.Read).settings
 
     @Test
     fun `a series whose database lost its epochs takes them back from its folder`() = runTest {
@@ -37,7 +37,7 @@ class SeriesTranslationSettingsTest {
     @Test
     fun `a folder that could not be read is asked again next time`() = runTest {
         folder.kept[owner] = null
-        val first = settings.matched(owner)
+        val first = settings.matched(owner) { 0 }
         folder.kept[owner] = SeriesEpochs("series")
 
         val second = settings.read(owner)?.epoch
@@ -58,7 +58,7 @@ class SeriesTranslationSettingsTest {
     fun `a chapter forgotten before the database was filled keeps the folder's other epochs on both`() = runTest {
         folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "chapter"))
 
-        settings.renewChapterEpochs(owner, listOf("/d"))
+        val _ = settings.renewChapterEpochs(owner, listOf("/d")) {}
 
         val kept = folder.kept.getValue(owner)!!
         (kept.epoch to kept.chapters.keys) shouldBe ("series" to setOf("/c", "/d"))
@@ -70,7 +70,7 @@ class SeriesTranslationSettingsTest {
         folder.kept[owner] = SeriesEpochs("old")
         val _ = settings.read(owner)
         folder.failsWrites = true
-        settings.renewEpoch(owner)
+        val _ = settings.renewEpoch(owner) {}
         val renewed = database.stored(owner.series.storedType).getValue(owner.series.rawId).epoch
         folder.failsWrites = false
 
@@ -124,9 +124,32 @@ class SeriesTranslationSettingsTest {
         val sync = SeriesTranslationSettings(database, files, transactions)
 
         val _ = sync.read(owner)
-        sync.renewEpoch(owner)
+        val _ = sync.renewEpoch(owner) {}
 
         lockedInTransaction shouldBe listOf(true, true)
+    }
+
+    // A units write is current by its stamp, so a stamp must be ordered with the epochs it stands for
+    @Test
+    fun `a plan's stamp and a renewal's are taken under the writer that orders the epochs`() = runTest {
+        var inTransaction = false
+        val transactions = object : Transactions {
+            override suspend fun <T> run(block: suspend () -> T): T {
+                inTransaction = true
+                return try {
+                    block()
+                } finally {
+                    inTransaction = false
+                }
+            }
+        }
+        val sync = SeriesTranslationSettings(database, folder, transactions)
+        val stampedInTransaction = mutableListOf<Boolean>()
+
+        val _ = sync.matched(owner) { 0L.also { stampedInTransaction += inTransaction } }
+        val _ = sync.renewEpoch(owner) { stampedInTransaction += inTransaction }
+
+        stampedInTransaction shouldBe listOf(true, true)
     }
 
     @Test

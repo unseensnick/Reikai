@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
@@ -120,6 +121,22 @@ class MangaPageTranslatorTest {
             }
         }
         shown shouldBe expected
+    }
+
+    // A renewal after the epochs were read must drop what the chapter files, so its text carries the stamp they were
+    // read with, a cleaned page's rewrite too
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["phone", "rewrite"])
+    fun `a chapter's text carries the stamp its epochs were read with`(reader: String) = runTest {
+        val plan = if (reader == "rewrite") {
+            every { engine.takesPrompt } returns true
+            planned(true, true, true, "en", "engine", improve = TranslationPrompt.FIX)
+        } else {
+            planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "phone")
+        }
+
+        (plan as MangaPageTranslator.Plan.Run).text.stamp shouldBe MATCHED_STAMP
+        (reader == "rewrite") shouldBe (plan.rewrite != null)
     }
 
     @Test
@@ -239,8 +256,8 @@ class MangaPageTranslatorTest {
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings =
             mockk<SeriesTranslationSettings> {
-                coEvery { matched(any()) } returns if (folderRead) {
-                    SeriesTranslationSettings.Matched.Read(settingsOfSeries)
+                coEvery { matched(any(), any()) } returns if (folderRead) {
+                    SeriesTranslationSettings.Matched.Read(settingsOfSeries, MATCHED_STAMP)
                 } else {
                     SeriesTranslationSettings.Matched.FolderUnreadable
                 }
@@ -289,5 +306,6 @@ class MangaPageTranslatorTest {
     private companion object {
         val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        const val MATCHED_STAMP = 7L
     }
 }

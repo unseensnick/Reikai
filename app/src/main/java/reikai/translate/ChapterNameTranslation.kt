@@ -17,6 +17,7 @@ class ChapterNameTranslation(
     private val planning: TranslationPlanning,
     private val seriesSettings: SeriesTranslationSettings,
     private val translator: ChapterTranslator,
+    private val storage: TranslationStorage,
 ) {
     val isOn: Boolean get() = preferences.translateChapterNames().get()
 
@@ -34,13 +35,18 @@ class ChapterNameTranslation(
         if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
         if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
         // A folder whose epochs cannot be read may key the name another way, so it is not paid for now
-        val own = (
-            seriesSettings.matched(
-                chapter.owner,
-            ) as? SeriesTranslationSettings.Matched.Read ?: return null
-            ).settings
+        val matched =
+            seriesSettings.matched(chapter.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
+                ?: return null
+        val own = matched.settings
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
-        val spec = planning.spec(global, selected, chapter, listOf(name), from, to, own, prompt, false)
+        val spec = planning.spec(
+            global, selected, chapter,
+            listOf(
+                name,
+            ),
+            from, to, own, prompt, false,
+        ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
         val result = translator.translate(spec, TranslationCaller(mayTranslate, wanted))
         return (result as? ChapterTranslationResult.Translated)?.translations?.get(name)
