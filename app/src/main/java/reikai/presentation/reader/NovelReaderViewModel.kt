@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -136,6 +137,8 @@ import reikai.presentation.reader.text.NovelResume
 import reikai.presentation.reader.text.NovelWindowReach
 import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Replan
+import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.isReplaceable
 import reikai.util.runCatchingCancellable
@@ -185,6 +188,7 @@ class NovelReaderViewModel(
     private val novelDownloadCache: NovelDownloadCache,
     private val chapterTextCache: NovelChapterTextCache,
     private val chapterTranslation: NovelChapterTranslation,
+    private val translationQueue: TranslationQueue,
     private val deleteChaptersBehindReader: DeleteNovelChaptersBehindReader,
     private val basePreferences: BasePreferences,
     private val context: Context,
@@ -246,8 +250,13 @@ class NovelReaderViewModel(
     // resolved on first read rather than at construction, which keeps that off the opening thread.
     private val downloadManager: NovelDownloadManager get() = downloadManagerProvider()
 
-    // An engine that charges per use translates only the chapters the reader asks for
-    private val askedChapters = AskedChapters()
+    // An engine that charges per use translates only the chapters the reader asks for, or a tap queued
+    private val askedChapters = AskedChapters(StoredType.NOVELS, translationQueue.asked)
+
+    init {
+        // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
+        viewModelScope.launch(io) { translationQueue.restore() }
+    }
 
     /** Session-scoped, so the source cache inside it lives exactly as long as this reading session. */
     private val textLoader = NovelChapterTextLoader(
@@ -580,6 +589,18 @@ class NovelReaderViewModel(
     private val ownReplans: Flow<Unit> = chapterTranslation.replans
         .filter { replan -> memberIds.any { replan.reaches(EntryId.Novel(it)) } }
         .map {}
+
+    // A chapter shown short of translated that the queue finished, so its answers are kept, or that a tap queued,
+    // which this reader now counts as asked for
+    private val shortChapterChanges: Flow<Unit> = merge(
+        chapterTranslation.replans.mapNotNull { replan ->
+            (replan as? Replan.Finished)?.chapter?.takeIf { it.type == StoredType.NOVELS }?.chapterId
+        },
+        askedChapters.queuedAsks,
+    ).filter(::showsShort).map {}
+
+    private fun showsShort(chapterId: Long) = (window.value.chapters + listOfNotNull(chapter.value))
+        .any { it.chapterId == chapterId && it.translation is TranslationStatus.Original }
 
     /** The chapter on screen's Improve English settings, read again whenever a translation setting changes. */
     val improveEnglish: Flow<ImproveEnglish.Menu?> by lazy {
@@ -1083,7 +1104,7 @@ class NovelReaderViewModel(
             viewerFlagsLoaded.await()
             emitAll(renderingMode.drop(1))
         }
-        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched, ownReplans)
+        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched, ownReplans, shortChapterChanges)
             .onEach {
                 synchronized(htmlCache) {
                     textGeneration++

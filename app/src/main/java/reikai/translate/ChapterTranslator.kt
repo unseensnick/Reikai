@@ -97,8 +97,11 @@ interface TranslationFiles {
     /** Takes [chapters]' finished marks away in every language, leaving their files. */
     suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
 
-    /** Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. */
-    suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = Unit
+    /**
+     * Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. True
+     * when the record changed, false when it already said so or nothing was written.
+     */
+    suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false
 
     /** Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()

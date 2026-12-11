@@ -145,6 +145,16 @@ class TranslationFolderSeriesTest {
         folder.finished(listOf(one, two), "en") shouldBe mapOf(8L to "")
     }
 
+    // The run announces only a changed record, or a reader drawing a finished chapter again would set itself off again
+    @Test
+    fun `recording a chapter finished says whether the record changed`() = runTest {
+        val one = chapter(EntryId.Novel(1L))
+
+        val changed = listOf(null, null, "One", null).map { name -> folder.finish(one, "en", name) }
+
+        changed shouldBe listOf(true, false, true, false)
+    }
+
     @Test
     fun `a chapter its source renamed keeps its translation and its finished mark`() = runTest {
         val before = chapter(EntryId.Novel(1L))

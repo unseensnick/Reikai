@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.chapter.LocalVolumeRepository
@@ -42,6 +43,7 @@ import reikai.translate.ChapterLanguage
 import reikai.translate.ChapterTranslationService
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
+import reikai.translate.Replan
 import reikai.translate.TranslationJob
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
@@ -109,8 +111,9 @@ object ReikaiBindings {
             parallel = { preferences.parallelChapters().get() },
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
-        // stand (a failed download too), or an engine starting or stopping to charge with no setting changed
-        scope.launch { translation.replans.collect { queue.wake() } }
+        // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter
+        // finishing changes no other chapter's plan
+        scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake() } }
         return queue
     }
 

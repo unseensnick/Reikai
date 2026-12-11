@@ -25,4 +25,12 @@ sealed interface Replan {
     data class Series(val series: EntryId) : Replan {
         override fun reaches(series: EntryId) = this.series == series
     }
+
+    /**
+     * [chapter] was translated whole. It changes no plan, so it reaches none; a reader showing the chapter short of
+     * translated draws it again, from what is now kept.
+     */
+    data class Finished(val chapter: ChapterKey) : Replan {
+        override fun reaches(series: EntryId) = false
+    }
 }

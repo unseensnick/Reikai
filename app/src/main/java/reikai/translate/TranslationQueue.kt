@@ -143,6 +143,13 @@ class TranslationQueue(
         all.values.filter { it.state is QueueState.Failed }
     }
 
+    /**
+     * The chapters a tap queued, while the queue still holds them to translate, which an open reader counts as asked
+     * for ([AskedChapters]); a failed one or one taken off is no longer asked.
+     */
+    val asked: StateFlow<Set<ChapterKey>> =
+        entries.mapState { all -> all.values.filter { it.asked && it.isQueued }.mapTo(HashSet()) { it.key } }
+
     /** The chapters being translated now. */
     val running: StateFlow<Set<ChapterKey>> =
         entries.mapState { all -> all.values.filter { it.state is QueueState.Running }.mapTo(HashSet()) { it.key } }

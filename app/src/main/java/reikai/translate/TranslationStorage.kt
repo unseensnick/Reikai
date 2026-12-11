@@ -81,8 +81,9 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) =
             write { files.write(chapter, to, entries) }
 
-        suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) =
-            write { files.finish(chapter, to, name) }
+        /** True when the record changed; false after Clear translations, which drops it. */
+        suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean =
+            writing.withLock { generation == since && files.finish(chapter, to, name) }
 
         suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
             files.readPage(chapter, to, index, key)

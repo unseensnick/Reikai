@@ -335,6 +335,7 @@ class MangaReaderViewModelHarness private constructor(
                 translationRun = mockk(relaxed = true),
                 translationPreferences = TranslationPreferences(prefs),
                 chapterTranslation = mockk(relaxed = true),
+                translationQueue = mockk(relaxed = true) { every { asked } returns MutableStateFlow(emptySet()) },
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {
                     coEvery { awaitSetReadingMode(any(), any()) } coAnswers {

@@ -97,7 +97,8 @@ class ChapterTranslationService(
      * Every change that may alter how a chapter is planned, with the series it reaches, which the open readers and
      * the queue's wake plan again for: a setting that decides answers, a series' own included, and three that decide
      * none (a model landing or failing, the page models moving on, an engine starting or stopping to charge). Those
-     * three move no [settingsVersion], which would restart every chapter the queue is running.
+     * three move no [settingsVersion], which would restart every chapter the queue is running. A chapter recorded
+     * translated whole comes too ([Replan.Finished]), for a reader showing it short of that.
      */
     override val replans: Flow<Replan> = merge(
         globalChanges.map { Replan.All },
@@ -106,6 +107,7 @@ class ChapterTranslationService(
         engines.modelsChanged.map { Replan.All },
         planning.chargeChanges.map { Replan.All },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
+        runs.finished.map(Replan::Finished),
     )
 
     private val globalVersion = AtomicLong()

@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -73,8 +74,12 @@ class TranslationRunTest {
         val finished = mutableMapOf<Long, String?>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
-        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+
+        // As the folder does, true only when the record changed
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
+            val changed = chapter.chapterId !in finished || finished[chapter.chapterId] != name
             finished[chapter.chapterId] = name
+            return changed
         }
     }
 
@@ -180,6 +185,21 @@ class TranslationRunTest {
 
         (result.finished to (chapter.chapterId in folder.finished)) shouldBe (recorded to recorded)
     }
+
+    // A reader drawing a chapter the queue finished runs it again whole; announcing that too would set it off again
+    @Test
+    fun `a chapter translated whole is announced once, when first recorded, not each time it runs whole again`() =
+        runTest {
+            val runs = runs()
+            val announced = mutableListOf<ChapterKey>()
+            backgroundScope.launch { runs.finished.collect { announced += it } }
+            runCurrent()
+
+            repeat(2) { val _ = runs.run(Subject(listOf("a")), always) }
+            runCurrent()
+
+            announced shouldBe listOf(chapter.key)
+        }
 
     @Test
     fun `a chapter whose name fails is still recorded, with no name`() = runTest {

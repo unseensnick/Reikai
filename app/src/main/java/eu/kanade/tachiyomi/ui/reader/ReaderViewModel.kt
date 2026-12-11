@@ -149,7 +149,9 @@ import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
+import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
+import reikai.translate.TranslationQueue
 import reikai.translate.TranslationRun
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
@@ -225,6 +227,7 @@ class ReaderViewModel(
     translationRun: TranslationRun,
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
+    translationQueue: TranslationQueue,
     // RK <--
 ) : ViewModel() {
 
@@ -243,8 +246,19 @@ class ReaderViewModel(
     val state = mutableState.asStateFlow()
 
     // RK --> the open chapters' pages translated on the phone, each drawn translated as it lands
-    val pageTranslation =
-        MangaReaderPages(viewModelScope, appScope, mangaPageTranslator, translationRun, chapterTranslation.replans)
+    val pageTranslation = MangaReaderPages(
+        viewModelScope,
+        appScope,
+        mangaPageTranslator,
+        translationRun,
+        chapterTranslation.replans,
+        AskedChapters(StoredType.MANGA, translationQueue.asked),
+    )
+
+    init {
+        // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
+        viewModelScope.launchIO { translationQueue.restore() }
+    }
 
     /** The series' own page-translation switch, null to follow the manga default. */
     val ownPageTranslation: Flow<Boolean?> =

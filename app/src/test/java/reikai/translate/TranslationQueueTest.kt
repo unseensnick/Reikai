@@ -508,6 +508,28 @@ class TranslationQueueTest {
         QUEUED_AGAIN({ it.enqueue(EntryId.Novel(1), listOf(10L to 1L)) }),
     }
 
+    enum class AskedCase(val asked: Boolean, val after: suspend (TranslationQueue) -> Unit) {
+        QUEUED_BY_A_TAP(true, {}),
+        QUEUED_WITHOUT_ONE(false, {}),
+        FAILED(true, { it.run() }),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(AskedCase::class)
+    fun `a chapter counts as asked for while the queue holds it as a tap queued it`(case: AskedCase) = runTest {
+        engine.fail = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), asked = case.asked)
+
+        case.after(queue)
+
+        queue.asked.value shouldBe if (case == AskedCase.QUEUED_BY_A_TAP) {
+            setOf(ChapterKey(StoredType.NOVELS, 10L))
+        } else {
+            emptySet()
+        }
+    }
+
     @ParameterizedTest(name = "tried again by {0}")
     @EnumSource(TryAgain::class)
     fun `a chapter that failed stays listed with why, and is tried again only when asked`(how: TryAgain) = runTest {

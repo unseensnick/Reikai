@@ -13,12 +13,15 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelChapterContent
+import reikai.translate.ChapterKey
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
 import reikai.translate.TranslationProgress
@@ -139,6 +142,47 @@ class NovelReaderTranslationTest {
         advanceUntilIdle()
 
         model.chapter.value?.translation shouldBe if (reaches) notAsked else stopped
+    }
+
+    enum class QueueEvent { FINISHED_IT, QUEUED_IT_ON_A_TAP, FINISHED_ANOTHER }
+
+    /** The queue's answers are kept where a reader that may not pay can serve them, as the cache keeps them. */
+    @ParameterizedTest(name = "the queue {0}")
+    @EnumSource(QueueEvent::class)
+    fun `a chapter shown not asked for is shown translated once the queue finishes it or a tap queues it`(
+        event: QueueEvent,
+    ) = readerTest { harness ->
+        var kept = false
+        val translation = Scripted(paid = true) { _, mayTranslate, _ ->
+            if (mayTranslate ||
+                kept
+            ) {
+                translated
+            } else {
+                notAsked
+            }
+        }
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+
+        when (event) {
+            QueueEvent.FINISHED_IT -> {
+                kept = true
+                translation.replans.emit(Replan.Finished(ChapterKey(StoredType.NOVELS, chapter.id)))
+            }
+            QueueEvent.QUEUED_IT_ON_A_TAP ->
+                harness.translationQueue.enqueue(EntryId.Novel(novel), listOf(chapter.id to 0L), asked = true)
+            QueueEvent.FINISHED_ANOTHER -> {
+                kept = true
+                translation.replans.emit(Replan.Finished(ChapterKey(StoredType.NOVELS, chapter.id + 1)))
+            }
+        }
+        advanceUntilIdle()
+
+        model.chapter.value?.translation shouldBe if (event == QueueEvent.FINISHED_ANOTHER) notAsked else translated
     }
 
     /** A seamless crossing moves the reader into a chapter without opening it, so Retry must not reopen the first. */

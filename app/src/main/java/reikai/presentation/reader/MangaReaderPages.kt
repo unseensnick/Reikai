@@ -60,12 +60,13 @@ class MangaReaderPages(
     private val runs: TranslationRun,
     /** Each change that may alter how a chapter is planned ([reikai.translate.ChapterTranslationService.replans]). */
     replans: Flow<Replan>,
+    /** Which chapters may be paid for: this reader's own taps, and those a tap queued ([AskedChapters]). */
+    private val asked: AskedChapters,
     /** Where a page's image is read; a test's own scheduler. */
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
 
     private val plans = MutableStateFlow<Map<Long, MangaPageTranslator.Plan>>(emptyMap())
-    private val asked = AskedChapters()
 
     // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
     private val unasked = MutableStateFlow<Set<Long>>(emptySet())
@@ -81,6 +82,7 @@ class MangaReaderPages(
     init {
         // The page models moving on arrive here too, a failed download included, so none waits on one that is over
         scope.launch { replans.collect(::replan) }
+        scope.launch { asked.queuedAsks.collect(::rerunIfShort) }
     }
 
     /**
@@ -173,18 +175,33 @@ class MangaReaderPages(
     // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again. Only
     // the chapters the change reaches are planned: each under its own member, as it was followed
     private fun replan(change: Replan) {
+        if (change is Replan.Finished) {
+            if (change.chapter.type == StoredType.MANGA) rerunIfShort(change.chapter.chapterId)
+            return
+        }
         for ((id, followedChapter) in followed.toList()) {
             val (chapter, manga) = followedChapter
             if (!change.reaches(EntryId.Manga(manga.id))) continue
             scope.launch {
                 if (planOf(manga, chapter) == plans.value[id] || followed[id]?.first !== chapter) return@launch
-                val shown = images.keys.filter { it.chapterId == id }
-                forget(id)
-                shown.forEach { arrived.tryEmit(it) }
-                followed[id] = chapter to manga
-                watching[id] = scope.launch { watch(manga, chapter) }
+                rerun(id, chapter, manga)
             }
         }
+    }
+
+    // A chapter shown short of translated, waiting for Translate or failed, runs again: the queue finished it, so its
+    // pages are kept, or a tap queued it, which it now counts as asked
+    private fun rerunIfShort(id: Long) {
+        val (chapter, manga) = followed[id] ?: return
+        if (id in unasked.value || id in failures.value) rerun(id, chapter, manga)
+    }
+
+    private fun rerun(id: Long, chapter: ReaderChapter, manga: Manga) {
+        val shown = images.keys.filter { it.chapterId == id }
+        forget(id)
+        shown.forEach { arrived.tryEmit(it) }
+        followed[id] = chapter to manga
+        watching[id] = scope.launch { watch(manga, chapter) }
     }
 
     // Shown as waiting on the page models, by where their download stands, until they are on the device

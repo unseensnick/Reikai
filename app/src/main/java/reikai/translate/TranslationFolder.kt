@@ -58,11 +58,13 @@ class TranslationFolder(
     private class FinishedFile(val chapters: Map<String, String>)
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = locked(chapter.owner) {
-        val dir = seriesDir(chapter.owner, make = true) ?: return@locked
-        val held = finishedIn(dir, to) ?: return@locked
+        val dir = seriesDir(chapter.owner, make = true) ?: return@locked false
+        val held = finishedIn(dir, to) ?: return@locked false
         val base = fileBase(chapter)
         val shown = name?.takeIf { it.isNotBlank() } ?: held[base].orEmpty()
-        if (held[base] != shown) writeFinished(dir, to, held + (base to shown))
+        if (held[base] == shown) return@locked false
+        writeFinished(dir, to, held + (base to shown))
+        true
     }
 
     override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =

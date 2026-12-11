@@ -116,6 +116,10 @@ import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.QueueEntry
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationQueueStore
+import reikai.translate.engine.EngineSelection
 import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
@@ -163,6 +167,26 @@ class NovelReaderViewModelHarness private constructor(
 
     /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
+
+    /** The background queue, whose chapters a tap queued the models count as asked for; it never runs here. */
+    val translationQueue = TranslationQueue(
+        subjects = emptyList(),
+        store = object : TranslationQueueStore {
+            override suspend fun load() = emptyList<QueueEntry>()
+
+            override suspend fun save(entries: List<QueueEntry>) = Unit
+        },
+        pausedFlag = MutableStateFlow(true),
+        saveScope = appScope,
+        engines = object : EngineSelection {
+            override fun selected() = null
+        },
+        charges = { false },
+        isOn = { true },
+        settingsVersion = { 0L },
+        parallel = { 1 },
+        startJob = {},
+    )
 
     private val store = EmittingPreferenceStore()
     val novelPreferences = NovelPreferences(store)
@@ -709,6 +733,7 @@ class NovelReaderViewModelHarness private constructor(
             novelDownloadCache = downloadCache,
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
+            translationQueue = translationQueue,
             pageFetcher = mockk { every { chapterSaved } returns pageSaves },
             deleteChaptersBehindReader = deleteChaptersBehindReader,
             basePreferences = basePreferences,

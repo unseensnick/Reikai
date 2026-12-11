@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -23,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -33,7 +36,9 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.Answered
+import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterKey
 import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
@@ -89,10 +94,15 @@ class MangaReaderPagesTest {
 
     private class Folder : TranslationFiles {
         val finished = mutableListOf<String?>()
+        private val recorded = mutableSetOf<Long>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
-        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+
+        // As the folder does, a chapter already recorded is not recorded again
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
+            if (!recorded.add(chapter.chapterId)) return false
             finished += name
+            return true
         }
     }
 
@@ -115,6 +125,9 @@ class MangaReaderPagesTest {
         ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en", "1"),
     )
     private val changes = MutableSharedFlow<Replan>()
+
+    // The chapters a tap queued, as the queue holds them
+    private val queuedAsks = MutableStateFlow(emptySet<ChapterKey>())
 
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
@@ -193,7 +206,10 @@ class MangaReaderPagesTest {
             translatorOfUnits,
         )
         val runs = TranslationRun(this, translatorOfUnits, storage, names)
-        return MangaReaderPages(scope, this, translator, runs, changes, StandardTestDispatcher(testScheduler))
+        val asked = AskedChapters(StoredType.MANGA, queuedAsks)
+        // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
+        val replans = merge(changes, runs.finished.map(Replan::Finished))
+        return MangaReaderPages(scope, this, translator, runs, replans, asked, StandardTestDispatcher(testScheduler))
     }
 
     private fun chapter(pages: Int, id: Long = 7): ReaderChapter =
@@ -330,6 +346,52 @@ class MangaReaderPagesTest {
 
             translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
             chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, false)
+            scope.cancel()
+        }
+
+    @ParameterizedTest(name = "shown waiting for Translate {0}: drawn again {1}")
+    @CsvSource("true, true", "false, false")
+    fun `a chapter the queue finishes is drawn again only where it was shown short of translated`(
+        waiting: Boolean,
+        again: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        // Waiting, an engine that charges drew only the page kept then; else the reader translated both itself
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(run.copy(paid = waiting)), scope)
+        val chapter = chapter(pages = 2)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        kept = mapOf(0 to byteArrayOf(5), 1 to byteArrayOf(6))
+        // The queue recorded it as it finished it
+        val _ = folder.finish(chapterKey, "en", null)
+
+        changes.emit(Replan.Finished(ChapterKey(StoredType.MANGA, 7)))
+        advanceUntilIdle()
+
+        (arrived.isNotEmpty() to chapter.pages!!.map { translation.image(it) != null }) shouldBe
+            (again to listOf(true, true))
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "queued while shown {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a chapter a tap queued is translated in the open reader under an engine that charges`(whileShown: Boolean) =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val translation = pages(translator(run.copy(paid = true)), scope)
+            val chapter = chapter(pages = 2)
+            val queued = setOf(ChapterKey(StoredType.MANGA, 7))
+            if (!whileShown) queuedAsks.value = queued
+
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+            queuedAsks.value = queued
+            advanceUntilIdle()
+
+            chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
             scope.cancel()
         }
 

@@ -105,8 +105,12 @@ class ChapterTranslationServiceTest {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
         val dropped = mutableListOf<TranslatedSeries>()
-        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) {
+
+        // As the folder does, true only when the record changed
+        override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
+            val changed = chapter.chapterId !in finished || finished[chapter.chapterId] != name
             finished[chapter.chapterId] = name
+            return changed
         }
         override suspend fun dropFinished(series: TranslatedSeries) {
             dropped += series
@@ -494,6 +498,7 @@ class ChapterTranslationServiceTest {
         charge = { engine.requiresApiKey = true },
         landModel = { modelsChanged.emit(Unit) },
         movePageModels = { pageModels.value = ModelsState.DOWNLOADING },
+        finishChapter = { service.translate(chapter, html("<p>가</p>"), mayTranslate = true) { true } },
     ) { engine.cacheKey = it }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
@@ -704,6 +709,7 @@ class ChapterTranslationServiceTest {
         val charge: () -> Unit,
         val landModel: suspend () -> Unit,
         val movePageModels: () -> Unit,
+        val finishChapter: suspend () -> Unit,
         val setEngineKey: (String) -> Unit,
     )
 
@@ -771,6 +777,10 @@ class ChapterTranslationServiceTest {
             // A model decides no answer either, so neither restarts a running chapter
             Change("a language model landing or failing", 0, all) { landModel() },
             Change("the page models' download moving on", 0, manga) { movePageModels() },
+            // A chapter finishing changes no plan; only a reader showing it short of translated draws it again
+            Change("a chapter translated whole", 0, setOf(Replan.Finished(ChapterKey(StoredType.NOVELS, 10)))) {
+                finishChapter()
+            },
         )
     }
 
