@@ -147,27 +147,11 @@ class ChapterTranslatorTest {
         backupCalls: Int,
     ) = runTest {
         engine.fail = mainFails
-        val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
-        val spec = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
 
-        val result = translator().translate(spec, always)
+        val result = translator().translate(withBackup(), always)
 
         (result as ChapterTranslationResult.Translated).engine shouldBe answeredBy
         backupEngine.requests.size.coerceAtMost(1) shouldBe backupCalls
-    }
-
-    @Test
-    fun `an answer a charging engine gave unreadably is left for Retry, never handed to the backup engine`() = runTest {
-        engine.fail = true
-        engine.failure = TranslationResult.ErrorCode.BAD_ANSWER
-        engine.chargesPerUse = true
-        val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
-        val spec = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
-
-        val result = translator().translate(spec, always)
-
-        (result.shouldBeInstanceOf<Original>().reason to backupEngine.requests.size) shouldBe
-            (Reason.ENGINE_FAILED to 0)
     }
 
     @ParameterizedTest(name = "context of {0}")
@@ -251,15 +235,59 @@ class ChapterTranslatorTest {
                 (ChapterTranslationResult.Reason.INCOMPLETE to 1)
         }
 
+    private val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
+
+    private fun withBackup() = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+    // A unit the main engine failed on, or answered blank, goes to the backup alone, and the chapter names both
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("failed", "blank")
+    fun `the backup engine is sent only the units the main engine left unanswered`(left: String) = runTest {
+        if (left == "failed") engine.failsFrom = "라" else engine.blanks = setOf("라")
+
+        val result = translator().translate(withBackup(), always)
+
+        (backupEngine.requests to result.shouldBeInstanceOf<Translated>().engine) shouldBe
+            (listOf(listOf("라")) to "Fake + Backup")
+    }
+
     @Test
-    fun `a chapter left partly unanswered is not handed to the backup engine`() = runTest {
-        val backup = FakeEngine(name = "Backup")
-        engine.blanks = setOf("다")
+    fun `a unit the main engine answered only with an echo is the backup's to answer, and shows translated`() =
+        runTest {
+            val plain = FakeEngine(TagHandling.NONE).apply { echoes = setOf("그는 검을 들었다.", "검") }
+            val units = listOf("그는 <b1>검</b1>을 들었다.")
+            val spec = spec(units, engine = plain).let {
+                it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup"))
+            }
 
-        val result = translator().translate(spec().copy(backup = spec(engine = backup)), always)
+            val result = translator().translate(spec, always)
 
-        result.shouldBeInstanceOf<Original>().reason shouldBe ChapterTranslationResult.Reason.INCOMPLETE
-        backup.requests.shouldBeEmpty()
+            result.shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
+        }
+
+    @Test
+    fun `a backup stopped as its chapter is deleted files nothing it was sent`() = runTest {
+        engine.fail = true
+        val translator = translator()
+        backupEngine.onRequest = { if (backupEngine.requests.size == 2) translator.stop(listOf(chapter.key)) }
+
+        val _ = translator.translate(withBackup(), always)
+
+        files.stored shouldBe emptyMap()
+    }
+
+    @Test
+    fun `a chapter the two engines filled together is read back with no call to either`() = runTest {
+        engine.failsFrom = "라"
+        val translator = translator()
+        val _ = translator.translate(withBackup(), always)
+        val sent = engine.requests.size to backupEngine.requests.size
+        engine.failsFrom = null
+
+        val again = translator.translate(withBackup(), always)
+
+        (engine.requests.size to backupEngine.requests.size to again.shouldBeInstanceOf<Translated>().engine) shouldBe
+            (sent to "Fake + Backup")
     }
 
     @Test

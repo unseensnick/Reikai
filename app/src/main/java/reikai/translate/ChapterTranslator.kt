@@ -222,7 +222,7 @@ class ChapterTranslator(
     val progress: StateFlow<Map<String, TranslationProgress>>
         field = MutableStateFlow(emptyMap())
 
-    private class Job(val spec: ChapterJobSpec) {
+    private class Job(val spec: ChapterJobSpec, val other: ChapterJobSpec?, val key: String) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
@@ -236,39 +236,45 @@ class ChapterTranslator(
     }
 
     /**
-     * [spec]'s chapter, through its job, and through its backup's job when its engine fails; a caller that may not
-     * translate is given what either stored.
+     * [spec]'s chapter, through its job, and through its backup's job for the units it left unanswered, when its engine
+     * fails or leaves some blank; each job reads what the other stored, so neither pays for a unit the other answered,
+     * and the chapter is named for the engines that answered it. A caller that may not translate is given what either
+     * stored.
      */
     suspend fun translate(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
-        val result = translateOne(spec, caller)
+        val result = translateOne(spec, caller, spec.backup)
         val backup = spec.backup ?: return result
-        val failed = result is ChapterTranslationResult.Original &&
-            result.reason in
-            setOf(ChapterTranslationResult.Reason.ENGINE_FAILED, ChapterTranslationResult.Reason.NOT_ASKED) &&
-            // An answer a charging engine gave unreadably is left for Retry, as one it left partly blank is, since the
-            // backup sends the whole chapter again
-            !(result.error == TranslationResult.ErrorCode.BAD_ANSWER && spec.engine.chargesPerUse)
-        return if (failed) {
-            translateOne(backup, caller).takeIf {
-                it is ChapterTranslationResult.Translated
-            } ?: result
-        } else {
-            result
+        if (result !is ChapterTranslationResult.Original || result.reason !in FALLS_BACK) return result
+        val filled = translateOne(backup, caller, spec.copy(backup = null))
+        // Stopped (its translation deleted or renewed) or replanned, nothing is read back, or the read would file it again
+        if (filled is ChapterTranslationResult.Original && filled.reason in ENDED) {
+            return filled.copy(translations = result.translations + filled.translations)
         }
+        // Read again through the main job's view, which holds both engines' answers and names them
+        val both = translateOne(spec, TranslationCaller(canTranslate = false) { false }, backup)
+        if (both is ChapterTranslationResult.Translated) return both
+        val short = filled as? ChapterTranslationResult.Original ?: result
+        return ChapterTranslationResult.Original(short.reason, both.translations, short.error ?: result.error)
     }
 
-    private suspend fun translateOne(spec: ChapterJobSpec, caller: TranslationCaller): ChapterTranslationResult {
+    private suspend fun translateOne(
+        spec: ChapterJobSpec,
+        caller: TranslationCaller,
+        other: ChapterJobSpec?,
+    ): ChapterTranslationResult {
         if (!caller.canTranslate) {
-            val stored = Stored(spec).also { it.load() }
+            val stored = Stored(spec, other).also { it.load() }
             if (stored.unfiled.isNotEmpty()) stored.session.write(spec.chapter, spec.to, stored.unfiled)
             return if (stored.whole()) {
-                ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
+                ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
             } else {
                 ChapterTranslationResult.Original(ChapterTranslationResult.Reason.NOT_ASKED, stored.byText())
             }
         }
+        // The other engine too, so a caller whose plan has a backup never joins a job that cannot see its answers
+        val key = spec.jobKey + other?.let { "|" + it.engineKey }.orEmpty()
         val job = synchronized(jobs) {
-            jobs.getOrPut(spec.jobKey) { Job(spec).also { start(it) } }.also { it.callers += caller }
+            jobs.getOrPut(key) { Job(spec, other, key).also { start(it) } }.also { it.callers += caller }
         }
         try {
             return job.result.await()
@@ -286,7 +292,7 @@ class ChapterTranslator(
                 job.result.completeExceptionally(e)
                 if (e !is Exception || e is CancellationException) throw e
             } finally {
-                synchronized(jobs) { if (jobs[job.spec.jobKey] === job) jobs -= job.spec.jobKey }
+                synchronized(jobs) { if (jobs[job.key] === job) jobs -= job.key }
             }
         }
     }
@@ -295,7 +301,7 @@ class ChapterTranslator(
 
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
-        val stored = Stored(spec).also { it.load() }
+        val stored = Stored(spec, job.other).also { it.load() }
         // By the session each chunk was sent in, so a clear drops what was answered before it and keeps what after
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
@@ -322,19 +328,22 @@ class ChapterTranslator(
                 if (job.stopped) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
-                session.put(entries)
-                fresh.getOrPut(session, ::mutableMapOf) += entries
+                // A chunk that failed with nothing landed writes nothing, not an empty file
+                if (entries.isNotEmpty()) {
+                    session.put(entries)
+                    fresh.getOrPut(session, ::mutableMapOf) += entries
+                }
                 stored.add(answered)
                 done += chunk.count(stored::has)
                 report(spec, done)
                 request.ended?.let { return ChapterTranslationResult.Original(it, stored.byText(), request.error) }
             }
             // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
-            // finished translation, and never handed to the backup engine, which would send the whole chapter again
+            // finished translation, and handed to the backup engine for those alone
             if (!stored.whole()) {
                 return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.INCOMPLETE, stored.byText())
             }
-            return ChapterTranslationResult.Translated(stored.byText(), spec.engine.name)
+            return ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
         } finally {
             progress.update { it - spec.jobKey }
             withContext(NonCancellable) {
@@ -351,11 +360,17 @@ class ChapterTranslator(
     private fun report(spec: ChapterJobSpec, done: Int) =
         progress.update { it + (spec.jobKey to TranslationProgress(done, spec.units.size)) }
 
-    /** What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece. */
-    private inner class Stored(private val spec: ChapterJobSpec) {
+    /**
+     * What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece: [spec]'s
+     * own answers, and [other]'s (the chapter's other engine, main or backup) for a text [spec] has none for.
+     */
+    private inner class Stored(private val spec: ChapterJobSpec, private val other: ChapterJobSpec?) {
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
         private val keys = mutableMapOf<String, String>()
         private val found = mutableMapOf<String, String>()
+
+        // The texts whose answer is [other]'s, for naming the engines that answered
+        private val fromOther = mutableSetOf<String>()
         val session = storage.session()
 
         /** Units the cache holds that the file did not, or that no read of the file showed. */
@@ -366,15 +381,37 @@ class ChapterTranslator(
 
         suspend fun load() {
             val byKey = texts.associateBy(::keyOf)
-            val cached = session.get(byKey.keys)
+            val byOtherKey = other?.let { spec -> texts.associateBy { unitKey(spec, it) } }.orEmpty()
+            val cached = session.get(byKey.keys + byOtherKey.keys)
             // Read even when the cache holds everything, as only the file shows what it still lacks
             val file = session.read(spec.chapter, spec.to)
-            val fromFile = file.filterKeys { it in byKey && it !in cached }
+            val fromFile = file.filterKeys { (it in byKey || it in byOtherKey) && it !in cached }
             unfiled = cached.filterKeys { it !in file }
             if (fromFile.isNotEmpty()) session.put(fromFile)
+            val all = cached + fromFile
+
             // One stored before echoes were caught reads as unanswered, so the line is asked again
-            val byText = (cached + fromFile).mapKeys { (key, _) -> byKey.getValue(key) }
-            found += echoes.dropFrom(byText, spec.from, spec.to)
+            suspend fun answers(byKeyOf: Map<String, String>) = echoes.dropFrom(
+                all.filterKeys { it in byKeyOf }.mapKeys { (key, _) -> byKeyOf.getValue(key) },
+                spec.from,
+                spec.to,
+            )
+            val own = answers(byKey)
+            // By whether its own answer is usable, not whether one is stored: a fallback marker whose plain run was an
+            // echo answers nothing, and the other engine's whole answer stands in for it
+            val usable = own.filter { (text, answer) -> answer.isNotEmpty() || plainCovered(text, own) }
+            val others = answers(byOtherKey).filterKeys { it !in usable }
+            found += own + others
+            fromOther += others.keys
+        }
+
+        /** The engines whose answers make up the chapter, its own first, joined as the ask joins them. */
+        fun answeredBy(): String {
+            val answered = spec.units.filter(::has)
+            return listOfNotNull(
+                spec.engine.name.takeIf { answered.any { it !in fromOther } || answered.isEmpty() },
+                other?.engine?.name?.takeIf { answered.any { it in fromOther } },
+            ).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
         }
 
         /** A unit answered whole, or through its fallback with every piece there. */
@@ -383,7 +420,10 @@ class ChapterTranslator(
             return answer.isNotEmpty() || plainCovered(unit, found)
         }
 
-        fun add(answers: Map<String, String>) = found.putAll(answers)
+        fun add(answers: Map<String, String>) {
+            found.putAll(answers)
+            fromOther -= answers.keys
+        }
 
         /**
          * Every unit answered, a unit with no letters, which an engine without tags is never sent, counting as one. The
@@ -531,6 +571,19 @@ class ChapterTranslator(
         const val FALLBACK = ""
 
         private const val MAX_NAMES = 20
+
+        // A job's ends that leave nothing to read back: stopped, or under settings since changed
+        private val ENDED = setOf(
+            ChapterTranslationResult.Reason.STOPPED,
+            ChapterTranslationResult.Reason.SETTINGS_CHANGED,
+        )
+
+        // Ends whose unanswered units the backup engine fills: a failure, a caller that may not pay, a blank answer
+        private val FALLS_BACK = setOf(
+            ChapterTranslationResult.Reason.ENGINE_FAILED,
+            ChapterTranslationResult.Reason.NOT_ASKED,
+            ChapterTranslationResult.Reason.INCOMPLETE,
+        )
 
         /**
          * A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. The

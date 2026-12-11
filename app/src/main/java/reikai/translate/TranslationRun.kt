@@ -35,6 +35,8 @@ data class RunPlan(
     val namesApart: Boolean,
     /** Everything that decides the parts' answers, so only runs answering alike share a part. */
     val key: String,
+    /** The engine a part kept from before is shown as answered by, its answer's own engine not being kept. */
+    val engine: String = text.engine.name,
 )
 
 /** A chapter of one content type as the parts a [TranslationRun] translates: a novel's text, a manga's pages. */
@@ -110,9 +112,11 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
     if (parts.size == expected && parts.all { it is PartResult.Whole }) {
+        // Every engine that answered a part, once each, as a part answered by a backup names both
+        val engines = parts.flatMap { (it as PartResult.Whole).engine.split(TranslationPlanning.BILLED_TOGETHER) }
         return ChapterTranslationResult.Translated(
             answers,
-            (parts.firstOrNull() as? PartResult.Whole)?.engine.orEmpty(),
+            engines.filter(String::isNotEmpty).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER),
         )
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
@@ -221,7 +225,7 @@ class TranslationRun(
                     subject.parts.collect { part ->
                         seen.incrementAndGet()
                         if (subject.kept(part)) {
-                            results[subject.partId(part)] = PartResult.Whole(emptyMap(), plan.text.engine.name)
+                            results[subject.partId(part)] = PartResult.Whole(emptyMap(), plan.engine)
                             report()
                         } else {
                             queue.send(part)

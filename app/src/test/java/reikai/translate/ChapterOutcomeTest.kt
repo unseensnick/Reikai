@@ -1,6 +1,7 @@
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -19,6 +20,17 @@ class ChapterOutcomeTest {
         outcome: ChapterOutcome,
     ) {
         chapterOutcome(parts, expected = 2, wanted) shouldBe outcome
+    }
+
+    @Test
+    fun `a chapter answered by several engines across its parts names each once, in the order they answered`() {
+        val parts = listOf(
+            PartResult.Whole(emptyMap(), "Claude"),
+            PartResult.Whole(emptyMap(), "Claude + OpenAI"),
+            PartResult.Whole(emptyMap(), "OpenAI"),
+        )
+
+        (chapterResultOf(parts, expected = 3) as ChapterTranslationResult.Translated).engine shouldBe "Claude + OpenAI"
     }
 
     companion object {

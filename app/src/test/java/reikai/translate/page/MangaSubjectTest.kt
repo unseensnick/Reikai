@@ -123,6 +123,22 @@ class MangaSubjectTest {
         (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
     }
 
+    // A page the text engine translated names the engines its text job reports, a backup's included; one a reader
+    // translated as it read names the reader
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource("phone, Text + Backup", "vision, Engine")
+    fun `a kept page names the engines that answered its text`(reader: String, named: String) = runTest {
+        val page = Answered(
+            MangaPart(0, "k") { ByteArray(0) },
+            PageRead(emptyList(), BooleanArray(0)),
+            PartResult.Whole(emptyMap(), "Text + Backup"),
+        )
+
+        val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
+
+        (applied as PartResult.Whole).engine shouldBe named
+    }
+
     @Test
     fun `a page whose write a later plan refused is not counted done`() = runTest {
         refused = true

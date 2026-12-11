@@ -337,7 +337,9 @@ class MangaPageTranslator(
                 return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
             }
             shown(page.part.index, bytes)
-            return PartResult.Whole(page.result.answers, run.engine)
+            // A page whose text the text engine translated names the engines that answered it, its backup included
+            val engine = (page.result as? PartResult.Whole)?.engine?.takeIf { !run.readsWhole } ?: run.engine
+            return PartResult.Whole(page.result.answers, engine)
         }
         val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }

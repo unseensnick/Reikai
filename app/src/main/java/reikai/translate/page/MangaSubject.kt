@@ -37,6 +37,7 @@ internal class MangaSubject(
         namesApart = true,
         // The chapter too, so a page two chapters share is still each one's own
         key = "${run.chapter.key}|${run.decision}",
+        engine = run.engine,
     )
 
     /** Pages held through the models at once: their pixels and masks, about 15 MB a page at 1000 x 1400. */

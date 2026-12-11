@@ -137,6 +137,9 @@ class MangaReaderPagesTest {
 
     // Pages a whole-page reader leaves a region of without English
     private var incomplete = emptySet<Int>()
+
+    // The engines a page's answers came from, as its text job names them
+    private var answeredBy = "Engine"
     private val partsMade = mutableListOf<Int>()
 
     // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
@@ -178,7 +181,7 @@ class MangaReaderPagesTest {
                 return@map PartResult.Partial(emptyMap(), ChapterTranslationResult.Reason.INCOMPLETE)
             }
             shown(it.read, byteArrayOf(9, it.read.toByte()))
-            PartResult.Whole(emptyMap(), "Engine")
+            PartResult.Whole(emptyMap(), answeredBy)
         }
     }
 
@@ -451,6 +454,19 @@ class MangaReaderPagesTest {
 
         (translation.statusOf(7).first() to translation.progress(7).first()) shouldBe
             (TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, ErrorCode.NETWORK_ERROR) to null)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a chapter the backup engine helped translate names both engines once its run ends`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        answeredBy = "Engine + Backup"
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Translated("Engine + Backup", "ja", "en")
         scope.cancel()
     }
 

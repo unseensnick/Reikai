@@ -73,6 +73,9 @@ class MangaReaderPages(
     // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
     private val unasked = MutableStateFlow<Set<Long>>(emptySet())
     private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
+
+    // The engines a finished run's pages were answered by, a backup's included, which the plan alone cannot name
+    private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val images = ConcurrentHashMap<PageId, ByteArray>()
     private val watching = HashMap<Long, Job>()
     private val followed = HashMap<Long, Pair<ReaderChapter, Manga>>()
@@ -112,6 +115,7 @@ class MangaReaderPages(
         plans.value = emptyMap()
         unasked.value = emptySet()
         failures.value = emptyMap()
+        answeredBy.value = emptyMap()
         val shown = images.keys.toList()
         images.clear()
         shown.forEach { arrived.tryEmit(it) }
@@ -126,21 +130,22 @@ class MangaReaderPages(
     }
 
     /** What [chapterId] shows as: translated, or why it is not. */
-    fun statusOf(chapterId: Long): Flow<TranslationStatus> = combine(plans, unasked, failures) { all, waiting, failed ->
-        failed[chapterId]?.let { return@combine it }
-        when (val plan = all[chapterId]) {
-            is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
-                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
-            } else if (plan.mode == PageMode.OVERLAID) {
-                // A scanlation cleaned of its leftover original text, its English kept
-                TranslationStatus.Polished(plan.engine)
-            } else {
-                TranslationStatus.Translated(plan.engine, plan.shownFrom, plan.to)
+    fun statusOf(chapterId: Long): Flow<TranslationStatus> =
+        combine(plans, unasked, failures, answeredBy) { all, waiting, failed, engines ->
+            failed[chapterId]?.let { return@combine it }
+            when (val plan = all[chapterId]) {
+                is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
+                    TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+                } else if (plan.mode == PageMode.OVERLAID) {
+                    // A scanlation cleaned of its leftover original text, its English kept
+                    TranslationStatus.Polished(engines[chapterId] ?: plan.engine)
+                } else {
+                    TranslationStatus.Translated(engines[chapterId] ?: plan.engine, plan.shownFrom, plan.to)
+                }
+                is MangaPageTranslator.Plan.Skip -> plan.status
+                null -> TranslationStatus.Off
             }
-            is MangaPageTranslator.Plan.Skip -> plan.status
-            null -> TranslationStatus.Off
-        }
-    }.distinctUntilChanged()
+        }.distinctUntilChanged()
 
     /** [chapterId]'s pages translated so far, of its pages, while its run translates them. */
     fun progress(chapterId: Long): Flow<TranslationProgress?> = combine(
@@ -161,6 +166,7 @@ class MangaReaderPages(
         asked.ask(chapterId)
         unasked.update { it - chapterId }
         failures.update { it - chapterId }
+        answeredBy.update { it - chapterId }
         watching.remove(chapterId)?.cancel()
         plans.update { it - chapterId }
     }
@@ -171,6 +177,7 @@ class MangaReaderPages(
         plans.update { it - id }
         unasked.update { it - id }
         failures.update { it - id }
+        answeredBy.update { it - id }
         images.keys.removeAll { it.chapterId == id }
     }
 
@@ -269,7 +276,10 @@ class MangaReaderPages(
         // Stopped because the engine started charging: it waits for Translate like any chapter nobody asked for
         if (mayPay && current() && !caller.wanted()) unasked.update { it + id }
         val result = chapterResultOf(ended.parts.values, pages.size)
-        if (result is ChapterTranslationResult.Translated) unasked.update { it - id }
+        if (result is ChapterTranslationResult.Translated) {
+            unasked.update { it - id }
+            if (current()) answeredBy.update { it + (id to result.engine) }
+        }
         // Ends as the queue would end it: a page left partly blank or failed shows Retry, a failure seen live stands
         val status = TranslationPlanning.statusOf(result, plan.shownFrom, plan.to, plan.mode == PageMode.OVERLAID)
         if (status is TranslationStatus.Original && status.reason in SHOWN_FAILED && current()) {
