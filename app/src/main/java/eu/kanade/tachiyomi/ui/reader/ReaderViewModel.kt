@@ -308,9 +308,8 @@ class ReaderViewModel(
         followPages(state.value)
     }
 
+    // Followed while translation is off too, so the switch coming on replans them; an Off plan builds no engine
     private fun followPages(now: State) {
-        // Nothing planned or watched while translation is off
-        if (!translationPreferences.enabled().get()) return
         val manga = now.manga ?: return
         val chapters = now.viewerChapters ?: return
         val on = listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter)

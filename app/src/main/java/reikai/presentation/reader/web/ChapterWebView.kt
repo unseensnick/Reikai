@@ -15,14 +15,15 @@ import tachiyomi.i18n.MR
 /**
  * The WebView mode's page, whose selection menu adds Translate, Spell as and Show original as the native renderer's
  * does (`ChapterTextSelection`). The menu is the browser's own, so the items are added as it opens and the selection
- * read from the page when one is tapped; an item whose action is null, or Show original without [showsOriginal], is
- * left out, and with none the menu is as it is.
+ * read from the page when one is tapped. An item whose action is null is left out, and all three while
+ * [translationOn] answers false as the menu opens, since it can come on with the page built; with none the menu is as
+ * it is.
  */
 internal class ChapterWebView(
     context: Context,
     private val onTranslate: ((String) -> Unit)?,
     private val onSpell: ((String) -> Unit)? = null,
-    private val showsOriginal: Boolean = false,
+    private val translationOn: () -> Boolean = { false },
 ) : WebView(context) {
 
     private val actions = listOfNotNull(
@@ -31,7 +32,7 @@ internal class ChapterWebView(
     )
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
-        super.startActionMode(if (actions.isEmpty() && !showsOriginal) callback else Adding(callback), type)
+        super.startActionMode(if (translationOn()) Adding(callback) else callback, type)
 
     private inner class Adding(private val inner: ActionMode.Callback) : ActionMode.Callback2() {
 
@@ -40,10 +41,8 @@ internal class ChapterWebView(
             actions.forEach { (id, title, _) ->
                 menu.add(Menu.NONE, id, Menu.CATEGORY_SECONDARY, context.stringResource(title))
             }
-            if (showsOriginal) {
-                val title = context.stringResource(MR.strings.translation_show_original)
-                menu.add(Menu.NONE, ORIGINAL, Menu.CATEGORY_SECONDARY, title)
-            }
+            val original = context.stringResource(MR.strings.translation_show_original)
+            menu.add(Menu.NONE, ORIGINAL, Menu.CATEGORY_SECONDARY, original)
             return created
         }
 

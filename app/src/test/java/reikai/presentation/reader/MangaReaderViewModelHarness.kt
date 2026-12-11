@@ -35,7 +35,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.job
@@ -55,6 +57,9 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.Replan
+import reikai.translate.TranslationStatus
+import reikai.translate.page.MangaPageTranslator
 import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
@@ -216,6 +221,8 @@ class MangaReaderViewModelHarness private constructor(
      * @param restored the chapter and page a process death saved, which the reopened model restores
      * @param slowFlagWrite whether a reader flag write of a flag to an entry takes a moment, as a busy database's does
      * @param holding chapters whose page loader waits on their gate, as a slow connection does
+     * @param pageTranslator plans and translates the pages of each chapter the reader follows
+     * @param translationReplans every change that may alter a chapter's translation plan, the switch coming on included
      */
     @IgnorableReturnValue
     suspend fun <T> open(
@@ -241,6 +248,11 @@ class MangaReaderViewModelHarness private constructor(
         restored: Pair<Long, Int>? = null,
         slowFlagWrite: (mangaId: Long, flag: Long) -> Boolean = { _, _ -> false },
         holding: Map<Long, CompletableDeferred<Unit>> = emptyMap(),
+        pageTranslator: MangaPageTranslator = mockk(relaxed = true) {
+            // As the real one plans while translation is off, which the harness leaves it
+            coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+        },
+        translationReplans: Flow<Replan> = emptyFlow(),
         probe: suspend (ReaderViewModel, ReaderViewModel.State) -> T,
     ): T {
         val resolved = group ?: single(manga)
@@ -331,10 +343,10 @@ class MangaReaderViewModelHarness private constructor(
                 readingLog = NoReadingLog,
                 copyMarks = copyMarks,
                 localVolumes = NoLocalVolumes,
-                mangaPageTranslator = mockk(relaxed = true),
+                mangaPageTranslator = pageTranslator,
                 translationRun = mockk(relaxed = true),
                 translationPreferences = TranslationPreferences(prefs),
-                chapterTranslation = mockk(relaxed = true),
+                chapterTranslation = mockk(relaxed = true) { every { replans } returns translationReplans },
                 translationQueue = mockk(relaxed = true) { every { asked } returns MutableStateFlow(emptySet()) },
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {

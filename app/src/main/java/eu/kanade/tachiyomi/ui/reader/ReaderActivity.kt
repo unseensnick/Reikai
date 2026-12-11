@@ -715,7 +715,7 @@ class ReaderActivity : BaseActivity() {
                         onDismissRequest = onDismissRequest,
                         onShowMenus = { setMenuVisibility(true) },
                         onHideMenus = { setMenuVisibility(false) },
-                        translation = engine.provider.translation, // RK
+                        translation = engine.translation.collectAsState().value, // RK
                     )
                 }
                 is ReaderDialog.ReadingModeSelect -> { // RK
@@ -1180,6 +1180,7 @@ class ReaderActivity : BaseActivity() {
         val readAloud = engine.readAloud
         val firstOpen by engine.isFirstOpen.collectAsState() // RK
         val loadingPage by engine.loadingWebUrl.collectAsState() // RK
+        val shownTranslation by engine.translation.collectAsState() // RK: null while translation is off
         // RK --> a novel keeps its reading mode on the text capability, which manga builds none of.
         val textSettings = engine.textSettings
         val novelLayout by remember(textSettings) { textSettings?.pageLayout ?: flowOf(null) }.collectAsState(null)
@@ -1274,7 +1275,7 @@ class ReaderActivity : BaseActivity() {
             onOpenCharacters = {
                 engine.provider.openChapterEntry()?.let { engine.openDialog(ReaderDialog.CharacterSheet(it)) }
             },
-            translationLine = engine.provider.translation?.let { translation ->
+            translationLine = shownTranslation?.let { translation ->
                 {
                     val status by translation.status.collectAsState(TranslationStatus.Off)
                     val own by translation.own.collectAsState(null)

@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +33,8 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import reikai.domain.entry.EntryId
@@ -77,27 +80,23 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
 internal fun tagsOf(tags: List<String>, answers: Map<String, String>): List<String>? =
     tags.map { answers[it] ?: it }.takeIf { tags.any(answers::containsKey) }
 
-/**
- * Whether a details page offers Translate title and description, for manga and novels alike: an engine is set up.
- * Read off the main thread, since it reads the engine settings; false until known.
- */
-@Composable
-fun translatesDetails(): Boolean {
-    val context = LocalContext.current
-    val translator = remember { context.appGraph.titleTranslator }
-    return produceState(false) { value = withIOContext { translator.hasEngine } }.value
-}
+/** Whether translation is switched on, and whether an engine is set up, which Translate title and description needs. */
+@Immutable
+data class DetailsTranslationSetup(val isOn: Boolean = false, val hasEngine: Boolean = false)
 
 /**
- * Whether translation is switched on at all: while off a details page offers no translation action, not even
- * deleting saved translations. Read off the main thread; false until known.
+ * What a details page offers of translation, for manga and novels alike: while off no translation action, not even
+ * deleting saved translations. Followed from the settings, so the switch coming on reaches a page already open; built
+ * off the main thread, off until known.
  */
 @Composable
-fun translationIsOn(): Boolean {
+fun detailsTranslationSetup(): DetailsTranslationSetup {
     val context = LocalContext.current
-    val preferences = remember { context.appGraph.translationPreferences }
-    return produceState(false) {
-        value = withIOContext { preferences.enabled().get() }
+    val planning = remember { context.appGraph.translationPlanning }
+    return produceState(DetailsTranslationSetup()) {
+        planning.setup.map { DetailsTranslationSetup(it.isOn, hasEngine = it.engine != null) }
+            .distinctUntilChanged()
+            .collect { value = it }
     }.value
 }
 

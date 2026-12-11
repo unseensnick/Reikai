@@ -68,8 +68,7 @@ import reikai.presentation.migrate.flow.EntryMigrateFor
 import reikai.presentation.recommendation.browse.RelatedMangasBrowseRoute
 import reikai.presentation.recommendation.relatedDestination
 import reikai.presentation.translate.ChapterTranslationDialogs
-import reikai.presentation.translate.translatesDetails // RK
-import reikai.presentation.translate.translationIsOn
+import reikai.presentation.translate.detailsTranslationSetup // RK
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -149,8 +148,9 @@ fun MangaScreen(
     }
 
     // RK --> the shared details body, over the adapter built above
-    val hasEngine = translatesDetails()
-    val translationOn = translationIsOn()
+    val translationSetup = detailsTranslationSetup()
+    val hasEngine = translationSetup.hasEngine
+    val translationOn = translationSetup.isOn
     // RK: tint the details screen from the cover color
     TachiyomiTheme(seedColor = successState.seedColor.takeIf { viewModel.themeCoverBased }) {
         EntryDetailsContent(

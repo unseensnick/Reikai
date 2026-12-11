@@ -317,7 +317,26 @@ class ReaderEngineTest {
         engine.pagesProgress.value shouldBe null
     }
 
-    private fun translation(mode: ProgressMode, progress: () -> TranslationProgress) = object : ReaderTranslation {
+    /** The line and the settings tab show the series' translation only while the switch is on, read live. */
+    @Test
+    fun `turning translation on shows the translation of a reader opened with it off`() {
+        val provider = FakeReaderProvider()
+        val on = MutableStateFlow(false)
+        provider.translationSlot = translation(ProgressMode.PROGRESSIVE, on) { TranslationProgress(1, 3) }
+        val engine = engine(provider)
+        val shownOff = engine.translation.value
+
+        on.value = true
+
+        (shownOff to engine.translation.value) shouldBe (null to provider.translationSlot)
+    }
+
+    private fun translation(
+        mode: ProgressMode,
+        isOn: Flow<Boolean> = flowOf(true),
+        progress: () -> TranslationProgress,
+    ) = object : ReaderTranslation {
+        override val isOn = isOn
         override val status = flowOf(TranslationStatus.Off)
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit

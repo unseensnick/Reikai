@@ -227,8 +227,7 @@ class NovelWebViewport(
         context,
         callbacks.onTranslateAsked,
         callbacks.onSpellAsked,
-        // Only a chapter translated has stretches to show, and only while translation is on
-        showsOriginal = callbacks.onTranslateAsked != null,
+        callbacks.translationOn,
     ).apply {
         setDefaultSettings()
         context.applyWebContentsDebugging(devTools)

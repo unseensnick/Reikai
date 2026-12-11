@@ -15,23 +15,24 @@ import tachiyomi.i18n.MR
 /**
  * Adds Translate, Spell as, Show original and Web search to a chapter text's selection menu, as the WebView mode's
  * menu has them. Web search is offered only when an app answers one, so it never does nothing; Translate only with
- * [onTranslate], Spell as only with [onSpell], and Show original only while the selection holds a translated stretch
- * of the chapter [chapterOf] names.
+ * [onTranslate] and Spell as only with [onSpell], each while [translationOn] answers true as the menu opens; and Show
+ * original only while the selection holds a translated stretch of the chapter [chapterOf] names.
  */
 internal class ChapterTextSelection(
     private val view: TextView,
     private val onTranslate: ((String) -> Unit)?,
     private val onSpell: ((String) -> Unit)? = null,
     private val onOriginal: ((chapterId: Long, indices: List<Int>) -> Unit)? = null,
+    private val translationOn: () -> Boolean = { true },
     private val chapterOf: (TextView) -> Long? = { null },
 ) : ActionMode.Callback {
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-        if (onTranslate != null) {
+        if (onTranslate != null && translationOn()) {
             val title = view.context.stringResource(MR.strings.translation_translate)
             menu.add(Menu.NONE, TRANSLATE, Menu.CATEGORY_SECONDARY, title)
         }
-        if (onSpell != null) {
+        if (onSpell != null && translationOn()) {
             menu.add(Menu.NONE, SPELL, Menu.CATEGORY_SECONDARY, view.context.stringResource(MR.strings.spell_as))
         }
         if (onOriginal != null) {

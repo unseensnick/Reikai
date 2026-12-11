@@ -10,6 +10,9 @@ import reikai.translate.TranslationStatus
  * capability rather than part of the typography, so a type translated without being text has it too.
  */
 interface ReaderTranslation {
+    /** Whether translation is switched on, followed live, since the switch can come on with the reader open. */
+    val isOn: Flow<Boolean>
+
     /** Whether the open chapter was translated, which the translation line shows. */
     val status: Flow<TranslationStatus>
 

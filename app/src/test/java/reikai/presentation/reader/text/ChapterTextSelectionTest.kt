@@ -71,6 +71,20 @@ class ChapterTextSelectionTest {
         asked shouldBe listOf("wonderful")
     }
 
+    /** The callback is built with the viewport, so the switch is read as each menu opens, not as it is built. */
+    @Test
+    fun `Translate is offered once translation is switched on with the reader open`() {
+        var on = false
+        val callback = ChapterTextSelection(view, onTranslate = {}, translationOn = { on })
+        callback.onCreateActionMode(mode, menu)
+        val offeredOff = added.isCaptured
+
+        on = true
+        callback.onCreateActionMode(mode, menu)
+
+        (offeredOff to added.isCaptured) shouldBe (false to true)
+    }
+
     @Test
     fun `with no search app the menu offers no Web search`() {
         ChapterTextSelection(view, onTranslate = null).onCreateActionMode(mode, menu)

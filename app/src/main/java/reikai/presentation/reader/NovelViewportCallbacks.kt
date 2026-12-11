@@ -54,9 +54,12 @@ class NovelViewportCallbacks(
     /** A long press on a translated stretch, or Show original on a selection: [indices] are the `data-rk-src` of the
      *  stretches, in chapter [chapterId]. */
     val onOriginalAsked: (chapterId: Long, indices: List<Int>) -> Unit = { _, _ -> },
-    /** Translate on selected text, with the text; null hides the item, as while no engine is set up. */
+    /** Translate on selected text, with the text; null hides the item, as does [translationOn] answering false. */
     val onTranslateAsked: ((text: String) -> Unit)? = null,
-    /** Spell as on selected text, with the text; null hides the item, as while translation is off. */
+    /** Spell as on selected text, with the text; null hides the item, as does [translationOn] answering false. */
     val onSpellAsked: ((text: String) -> Unit)? = null,
+    /** Whether translation is switched on, read as each selection menu opens, since it can come on with a viewport
+     *  built; while off no menu offers Translate or Spell as, nor the WebView page's Show original. */
+    val translationOn: () -> Boolean = { false },
     val onWebLink: ((String) -> Unit)? = null,
 )

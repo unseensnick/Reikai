@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -22,6 +23,7 @@ import reikai.domain.reader.ChapterTitleFormat
 import reikai.domain.reader.ReaderPosition
 import reikai.domain.reader.ReaderProgressLook
 import reikai.domain.reader.ReaderProgressSize
+import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
@@ -167,7 +169,51 @@ class ReaderProviderConformanceTest {
             provider.chapterLength.first { it != null }?.recorded shouldBe recorded
         }
 
+    /** A reader opened while translation is off still has its translation, which follows the switch as it comes on. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("switchSessions")
+    fun `turning translation on reaches a reader opened with it off`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        session: (TranslationPreferences) -> ReaderProvider,
+    ) = runTest {
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        val translation = session(preferences).translation.shouldNotBeNull()
+        val shownOff = translation.isOn.first()
+
+        preferences.enabled().set(true)
+
+        (shownOff to translation.isOn.first()) shouldBe (false to true)
+    }
+
     companion object {
+        @JvmStatic
+        fun switchSessions() = listOf(
+            Arguments.of(
+                "manga",
+                { preferences: TranslationPreferences ->
+                    MangaReaderProvider(
+                        viewModel = mockk(relaxed = true) { every { translationPreferences } returns preferences },
+                        readerPreferences = ReaderPreferences(InMemoryPreferenceStore()),
+                        downloadManager = mockk(relaxed = true),
+                        titleWords = EnglishChapterTitleWords,
+                    )
+                },
+            ),
+            Arguments.of(
+                "novel",
+                { preferences: TranslationPreferences ->
+                    NovelReaderProvider(
+                        viewModel = mockk(relaxed = true),
+                        novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
+                        fontManager = mockk(),
+                        imageRequests = mockk(),
+                        titleWords = EnglishChapterTitleWords,
+                        translationPreferences = preferences,
+                    )
+                },
+            ),
+        )
+
         @JvmStatic
         fun probes() = listOf(MangaOrientationProbe(), NovelOrientationProbe())
 

@@ -42,9 +42,6 @@ class TitleTranslator(
     private val seriesSettings: SeriesTranslationSettings,
     private val echoes: EchoedAnswers,
 ) {
-    /** Whether an engine is set up, so a details page's title and description can be translated on request. */
-    val hasEngine: Boolean get() = engines.inUse() != null
-
     /**
      * The engine browse titles are translated by: the picked one with the setting on, while it charges nothing, since
      * browsing is never a tap asking to spend; null otherwise. Off Main: the first read builds the engines.

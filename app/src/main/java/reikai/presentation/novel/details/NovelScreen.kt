@@ -73,8 +73,7 @@ import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.TranslateAskDialog
-import reikai.presentation.translate.translatesDetails
-import reikai.presentation.translate.translationIsOn
+import reikai.presentation.translate.detailsTranslationSetup
 import reikai.translate.Billing
 
 /**
@@ -98,9 +97,10 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     val setAssistUrl = LocalAssistUrl.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // One read for the page: the toolbar's Translate entry and the export dialog's translated modes
-    val hasEngine = translatesDetails()
-    val translationOn = translationIsOn()
+    // One setup for the page: the toolbar's Translate entry and the export dialog's translated modes
+    val translationSetup = detailsTranslationSetup()
+    val hasEngine = translationSetup.hasEngine
+    val translationOn = translationSetup.isOn
     val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)

@@ -149,25 +149,33 @@ class ReaderEngine(
     private val loadState: StateFlow<ReaderLoadState> =
         provider.loadState.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderLoadState.Idle)
 
+    /**
+     * The open series' translation while translation is switched on, null while off, which the line, the settings tab
+     * and the progress follow, so the switch coming on reaches a reader opened with it off.
+     */
+    val translation: StateFlow<ReaderTranslation?> = (provider.translation?.whileOn() ?: flowOf(null))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** How far the loading chapter's translation has got, for a type that opens it translated, null while none runs. */
-    val translationProgress: StateFlow<TranslationProgress?> = loadState
-        .flatMapLatest { state ->
+    val translationProgress: StateFlow<TranslationProgress?> = combine(loadState, translation, ::Pair)
+        .flatMapLatest { (state, shown) ->
             val loading = state as? ReaderLoadState.Loading
-            loading?.let { translationIn(ProgressMode.BLOCKING)?.progress(it.chapterId) } ?: flowOf(null)
+            loading?.let { shown.inMode(ProgressMode.BLOCKING)?.progress(it.chapterId) } ?: flowOf(null)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** How far the chapter read is translated behind its pages, for a type that opens it at once, null once done. */
-    val pagesProgress: StateFlow<TranslationProgress?> = chapterLength
-        .map { it?.chapterId }
-        .distinctUntilChanged()
-        .flatMapLatest { id ->
-            val progress = id?.let { translationIn(ProgressMode.PROGRESSIVE)?.progress(it) } ?: flowOf(null)
-            progress.map { it?.takeIf { now -> now.done < now.total } }
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val pagesProgress: StateFlow<TranslationProgress?> =
+        combine(chapterLength.map { it?.chapterId }.distinctUntilChanged(), translation, ::Pair)
+            .flatMapLatest { (id, shown) ->
+                val progress = id?.let { shown.inMode(ProgressMode.PROGRESSIVE)?.progress(it) } ?: flowOf(null)
+                progress.map { it?.takeIf { now -> now.done < now.total } }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun translationIn(mode: ProgressMode) = provider.translation?.takeIf { it.progressMode == mode }
+    private fun ReaderTranslation.whileOn() = isOn.map { on -> takeIf { on } }
+
+    private fun ReaderTranslation?.inMode(mode: ProgressMode) = this?.takeIf { it.progressMode == mode }
 
     /** The chapter on screen, -1 before one opens, which is what a new launch is compared against. */
     val currentChapterId: StateFlow<Long> =

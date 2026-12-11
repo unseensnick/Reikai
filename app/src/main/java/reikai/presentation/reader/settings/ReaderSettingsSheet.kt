@@ -113,7 +113,7 @@ fun ReaderSettingsSheet(
     onDismissRequest: () -> Unit,
     onShowMenus: () -> Unit,
     onHideMenus: () -> Unit,
-    /** The open series' translation, its own tab; null for a type that is not translated. */
+    /** The open series' translation, its own tab; null while translation is off. */
     translation: ReaderTranslation? = null,
 ) {
     val tabs = ReaderSettingsTab.entries.filter {

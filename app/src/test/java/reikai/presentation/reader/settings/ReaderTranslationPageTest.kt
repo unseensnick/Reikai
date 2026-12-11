@@ -27,6 +27,7 @@ class ReaderTranslationPageTest {
     fun `a tap on Show original sets this series to show its original`() {
         val own = MutableStateFlow<Boolean?>(null)
         val translation = object : ReaderTranslation {
+            override val isOn = flowOf(true)
             override val status = flowOf(TranslationStatus.Off)
             override val own = own
             override fun setOwn(on: Boolean?) {

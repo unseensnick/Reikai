@@ -271,10 +271,10 @@ class NovelReaderProvider(
         override fun setPageLayout(layout: NovelPageLayout?) = viewModel.setPageLayout(layout)
     }
 
-    override val translation: ReaderTranslation? = if (!viewModel.translationOn) {
-        null
-    } else {
+    override val translation: ReaderTranslation =
         object : ReaderTranslation {
+            override val isOn: Flow<Boolean> by lazy { translationPreferences.enabled().changes() }
+
             override val status: Flow<TranslationStatus> =
                 viewModel.chapter.map { it?.translation ?: TranslationStatus.Off }.distinctUntilChanged()
 
@@ -301,7 +301,6 @@ class NovelReaderProvider(
             override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) =
                 viewModel.setImproveEnglish(scope, on)
         }
-    }
 
     override val autoScrollOnOpen = novelPreferences.readerAutoScrollOnOpen()
 
@@ -422,18 +421,17 @@ class NovelReaderProvider(
                 val shown = indices.mapNotNull { originals?.getOrNull(it) }
                 if (shown.isNotEmpty()) host.engine.openDialog(ReaderDialog.TranslationOriginal(shown))
             },
-            onTranslateAsked = { text: String ->
+            onTranslateAsked = { text ->
                 viewModel.passageOrigin()?.let { (source, novelId) ->
                     host.engine.openDialog(ReaderDialog.TranslatePassage(text, source, novelId))
                 }
-                Unit
-            }.takeIf { viewModel.translationOn },
-            onSpellAsked = { text: String ->
+            },
+            onSpellAsked = { text ->
                 viewModel.passageOrigin()?.let { (_, novelId) ->
                     host.engine.openDialog(ReaderDialog.SpellAs(text, novelId))
                 }
-                Unit
-            }.takeIf { viewModel.translationOn },
+            },
+            translationOn = { translationPreferences.enabled().get() },
         )
         // A new viewport reports its own page, and one scrolling reports none.
         shownPage.value = null

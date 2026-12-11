@@ -219,6 +219,7 @@ class NovelSheetProbe : SheetProbe {
     override val tabCount = 6
     override val translationTabs = 1
     override val translation: ReaderTranslation = object : ReaderTranslation {
+        override val isOn = flowOf(true)
         override val status = flowOf(TranslationStatus.Off)
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit

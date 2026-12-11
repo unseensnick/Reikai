@@ -342,12 +342,10 @@ class MangaReaderProvider(
     override val textSettings: ReaderTextSettings? = null
 
     // The pages' lettering, read and translated on the phone behind the pages shown
-    override val translation: ReaderTranslation? by lazy { translation() }
-
-    private fun translation(): ReaderTranslation? = if (!translationPreferences.enabled().get()) {
-        null
-    } else {
+    override val translation: ReaderTranslation by lazy {
         object : ReaderTranslation {
+            override val isOn: Flow<Boolean> by lazy { translationPreferences.enabled().changes() }
+
             private val visible = viewModel.state.map { it.visibleChapter?.chapter?.id }.distinctUntilChanged()
 
             override val status: Flow<TranslationStatus> = visible.flatMapLatest { id ->
