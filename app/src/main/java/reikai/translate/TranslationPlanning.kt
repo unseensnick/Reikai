@@ -112,7 +112,7 @@ class TranslationPlanning(
     // The key is read with the engine, since its model or address may change after
     data class SelectedEngine(val engine: TranslationEngine, val key: String) {
         // Read with the engine too, but left out of what a change compares: charging decides no answer, so a key
-        // typed restarts no chapter, and [chargeChanges] wakes the queue for it instead
+        // typed restarts no chapter, and [chargeChanges] plans the chapters again instead
         val charges: Boolean = engine.chargesPerUse
     }
 
@@ -154,6 +154,9 @@ class TranslationPlanning(
         .distinctUntilChanged()
         .drop(1)
         .map {}
+
+    /** Emits when the page models move on, a failed download included, which no setting records. */
+    val pageModelsChanges: Flow<Unit> get() = models.state.drop(1).map {}
 
     private fun pageReader(): PageReaderSetup {
         val choice = preferences.pageReader().get()

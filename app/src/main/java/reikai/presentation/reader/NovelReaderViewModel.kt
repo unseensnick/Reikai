@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -62,6 +63,7 @@ import reikai.domain.download.downloadStateOf
 import reikai.domain.download.offersDownload
 import reikai.domain.download.rowDownloadChapters
 import reikai.domain.download.runChapterAction
+import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 import reikai.domain.manga.AdultContentChecker
@@ -574,10 +576,15 @@ class NovelReaderViewModel(
         }
     }
 
+    // A translation change that reaches a novel this reader shows, a merged series' members included
+    private val ownReplans: Flow<Unit> = chapterTranslation.replans
+        .filter { replan -> memberIds.any { replan.reaches(EntryId.Novel(it)) } }
+        .map {}
+
     /** The chapter on screen's Improve English settings, read again whenever a translation setting changes. */
     val improveEnglish: Flow<ImproveEnglish.Menu?> by lazy {
         val ids = chapter.map { it?.chapterId }.distinctUntilChanged()
-        combine(ids, chapterTranslation.changes.onStart { emit(Unit) }) { id, _ -> id }
+        combine(ids, ownReplans.onStart { emit(Unit) }) { id, _ -> id }
             .mapLatest { id -> id?.let { chapterRepo.getById(it) }?.let { chapterTranslation.improveEnglish(it) } }
     }
 
@@ -1076,7 +1083,7 @@ class NovelReaderViewModel(
             viewerFlagsLoaded.await()
             emitAll(renderingMode.drop(1))
         }
-        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched)
+        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched, ownReplans)
             .onEach {
                 synchronized(htmlCache) {
                     textGeneration++

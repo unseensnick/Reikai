@@ -17,19 +17,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
 import reikai.translate.ModelsState
 import reikai.translate.PartResult
+import reikai.translate.Replan
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationRun
@@ -51,7 +50,7 @@ data class PageId(val chapterId: Long, val index: Int)
  * The manga reader's page translation for one session: each chapter on hand is planned and run through
  * [TranslationRun], its pages fed in as they load, those already kept handed over at once and the rest translated a
  * few at a time. The page stays its original until its translation lands, then [arrived] tells the viewer to draw it
- * again with [image]. A settings change plans each chapter again, and runs again the ones whose plan it changed.
+ * again with [image]. A change that reaches a chapter plans it again, and runs it again if its plan changed.
  */
 class MangaReaderPages(
     private val scope: CoroutineScope,
@@ -59,7 +58,8 @@ class MangaReaderPages(
     private val appScope: CoroutineScope,
     private val translator: MangaPageTranslator,
     private val runs: TranslationRun,
-    changes: Flow<Unit>,
+    /** Each change that may alter how a chapter is planned ([reikai.translate.ChapterTranslationService.replans]). */
+    replans: Flow<Replan>,
     /** Where a page's image is read; a test's own scheduler. */
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
@@ -79,8 +79,8 @@ class MangaReaderPages(
         field = MutableSharedFlow<PageId>(extraBufferCapacity = ARRIVALS)
 
     init {
-        // A download that ends, landed or not, is planned again too, so no chapter waits on one that is over
-        scope.launch { merge(changes, translator.modelsState.drop(1).map {}).collect { replan() } }
+        // The page models moving on arrive here too, a failed download included, so none waits on one that is over
+        scope.launch { replans.collect(::replan) }
     }
 
     /**
@@ -170,10 +170,12 @@ class MangaReaderPages(
         images.keys.removeAll { it.chapterId == id }
     }
 
-    // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again
-    private fun replan() {
+    // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again. Only
+    // the chapters the change reaches are planned: each under its own member, as it was followed
+    private fun replan(change: Replan) {
         for ((id, followedChapter) in followed.toList()) {
             val (chapter, manga) = followedChapter
+            if (!change.reaches(EntryId.Manga(manga.id))) continue
             scope.launch {
                 if (planOf(manga, chapter) == plans.value[id] || followed[id]?.first !== chapter) return@launch
                 val shown = images.keys.filter { it.chapterId == id }

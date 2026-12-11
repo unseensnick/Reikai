@@ -10,8 +10,6 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.chapter.LocalVolumeRepository
@@ -52,7 +50,6 @@ import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
 import reikai.translate.page.MangaQueueSubject
-import reikai.translate.page.model.PageModels
 
 /**
  * The Reikai-owned bindings that cannot be a plain annotation on the class.
@@ -95,7 +92,6 @@ object ReikaiBindings {
         translation: ChapterTranslationService,
         engines: TranslationEngines,
         planning: TranslationPlanning,
-        pageModels: PageModels,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
@@ -114,9 +110,7 @@ object ReikaiBindings {
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed
-        scope.launch {
-            merge(translation.changes, pageModels.state.drop(1).map {}, planning.chargeChanges).collect { queue.wake() }
-        }
+        scope.launch { translation.replans.collect { queue.wake() } }
         return queue
     }
 

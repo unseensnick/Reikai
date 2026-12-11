@@ -3,6 +3,7 @@ package reikai.presentation.reader
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -13,11 +14,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelChapterContent
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Replan
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.util.resetVirtualDispatchers
@@ -38,7 +41,7 @@ class NovelReaderTranslationTest {
     private class Scripted(
         override val readAheadIsFree: Boolean = false,
         override val bilingual: Boolean = false,
-        override val paid: Boolean = false,
+        override var paid: Boolean = false,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
         override val isOn = true
@@ -48,7 +51,7 @@ class NovelReaderTranslationTest {
         override fun progress(chapterId: Long): Flow<TranslationProgress?> = emptyFlow()
 
         val calls = mutableListOf<Pair<Long, Boolean>>()
-        override val changes: Flow<Unit> = emptyFlow()
+        override val replans = MutableSharedFlow<Replan>()
 
         override suspend fun translate(
             chapter: NovelChapter,
@@ -116,6 +119,27 @@ class NovelReaderTranslationTest {
             translation.asked(chapter.id).last() shouldBe true
             translation.asked(next.id).none { it } shouldBe true
         }
+
+    /** A key typed mid-read stops the paid run; the reader plans again only for a change that reaches its novel. */
+    @ParameterizedTest(name = "the change reaches the novel {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter stopped by its engine starting to charge offers Translate once the change reaches the novel`(
+        reaches: Boolean,
+    ) = readerTest { harness ->
+        val stopped = TranslationStatus.Original(TranslationStatus.Reason.STOPPED)
+        val translation = Scripted { _, mayTranslate, _ -> if (mayTranslate) stopped else notAsked }
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+
+        translation.paid = true
+        translation.replans.emit(Replan.Series(EntryId.Novel(if (reaches) novel else novel + 1)))
+        advanceUntilIdle()
+
+        model.chapter.value?.translation shouldBe if (reaches) notAsked else stopped
+    }
 
     /** A seamless crossing moves the reader into a chapter without opening it, so Retry must not reopen the first. */
     @Test

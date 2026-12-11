@@ -89,8 +89,8 @@ interface NovelChapterTranslation {
     /** Whether translation is switched on at all; while off a reader offers none of it. */
     val isOn: Boolean
 
-    /** Emits when a setting that changes what [translate] gives changes. */
-    val changes: Flow<Unit>
+    /** Emits each change that may alter what [translate] gives, and the series it reaches. */
+    val replans: Flow<Replan>
 
     /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
     val readAheadIsFree: Boolean
@@ -98,7 +98,7 @@ interface NovelChapterTranslation {
     /** Whether the engine charges per use, when only a chapter the reader asked for is translated ([AskedChapters]). */
     val paid: Boolean get() = false
 
-    /** Whether the reader shows each translated paragraph under its original; display only, so not in [changes]. */
+    /** Whether the reader shows each translated paragraph under its original; display only, so not in [replans]. */
     val bilingual: Boolean get() = false
 
     /** Emits when [bilingual] changes, so an open reader redraws without the queue taking it for new answers. */
@@ -143,7 +143,7 @@ interface NovelChapterTranslation {
     /** Translation that never translates, for a reader built without it. */
     object Off : NovelChapterTranslation {
         override val isOn = false
-        override val changes: Flow<Unit> = emptyFlow()
+        override val replans: Flow<Replan> = emptyFlow()
         override val readAheadIsFree = true
 
         override fun translates(viewerFlags: Long) = false

@@ -94,11 +94,19 @@ class ChapterTranslationService(
         snapshots.map { it.manga.settingsOnly() }.distinctUntilChanged().drop(1).map {}
 
     /**
-     * Every setting that decides a chapter's answers, a series' own included, which the open reader redraws for, and
-     * a language model landing or failing. The model changes no running chapter's answers, so it moves no
-     * [settingsVersion], which would restart every chapter the queue is running.
+     * Every change that may alter how a chapter is planned, with the series it reaches, which the open readers and
+     * the queue's wake plan again for: a setting that decides answers, a series' own included, and three that decide
+     * none (a model landing or failing, the page models moving on, an engine starting or stopping to charge). Those
+     * three move no [settingsVersion], which would restart every chapter the queue is running.
      */
-    override val changes: Flow<Unit> = merge(globalChanges, mangaChanges, seriesChanges.map {}, engines.modelsChanged)
+    override val replans: Flow<Replan> = merge(
+        globalChanges.map { Replan.All },
+        mangaChanges.map { Replan.Type(StoredType.MANGA) },
+        seriesChanges.map { series -> series?.let(Replan::Series) ?: Replan.All },
+        engines.modelsChanged.map { Replan.All },
+        planning.chargeChanges.map { Replan.All },
+        planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
+    )
 
     private val globalVersion = AtomicLong()
     private val mangaVersion = AtomicLong()
@@ -116,7 +124,7 @@ class ChapterTranslationService(
 
     /**
      * Gives [series] a new epoch, so each of its chapters (a manga's pages too, keyed by it) misses what is stored and
-     * is translated again as it is opened or queued; an open novel reader redraws through [changes]. Its chapters lose
+     * is translated again as it is opened or queued; an open novel reader redraws through [replans]. Its chapters lose
      * their finished mark until each is translated again.
      */
     suspend fun retranslate(series: EntryId) {
@@ -138,7 +146,7 @@ class ChapterTranslationService(
     /**
      * Gives [chapters] new epochs, so each misses what is stored and is translated again as it is opened or queued,
      * while its files stay until a new answer replaces them. Each loses its finished mark meanwhile, and an open
-     * reader redraws through [changes].
+     * reader redraws through [replans].
      */
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
@@ -216,7 +224,7 @@ class ChapterTranslationService(
     override suspend fun setImproveEnglish(chapter: NovelChapter, scope: ImproveEnglish.Scope, on: Boolean?) =
         setImproveEnglish(EntryId.Novel(chapter.novelId), scope, on)
 
-    /** Counts [changes] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
+    /** Counts [replans] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
     fun settingsVersion(series: EntryId): Long = globalVersion.get() + (seriesVersions[series] ?: 0L) +
         (if (series is EntryId.Manga) mangaVersion.get() else 0L)
 

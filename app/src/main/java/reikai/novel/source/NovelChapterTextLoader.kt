@@ -47,9 +47,11 @@ class NovelChapterTextLoader(
     /**
      * Emits when a setting that changes what [load] produces changes. A session caches pipeline output
      * per chapter, so without re-running it a flipped switch reaches the page only on the next open.
+     * A translation change is not here: the reader takes [NovelChapterTranslation.replans] for the
+     * novels it shows.
      */
     val settingsChanged: Flow<Unit> =
-        merge(NovelContentConfig.changes(preferences), translation.changes, translation.bilingualChanges)
+        merge(NovelContentConfig.changes(preferences), translation.bilingualChanges)
 
     private val sourcesByNovel: MutableMap<Long, NovelSource> =
         Collections.synchronizedMap(HashMap())

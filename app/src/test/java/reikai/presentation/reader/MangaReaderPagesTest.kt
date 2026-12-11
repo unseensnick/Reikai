@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
@@ -39,6 +40,7 @@ import reikai.translate.EchoedAnswers
 import reikai.translate.ModelsState
 import reikai.translate.PartRead
 import reikai.translate.PartResult
+import reikai.translate.Replan
 import reikai.translate.RunPlan
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SpendGate
@@ -112,7 +114,7 @@ class MangaReaderPagesTest {
         "decision",
         ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en", "1"),
     )
-    private val changes = MutableSharedFlow<Unit>()
+    private val changes = MutableSharedFlow<Replan>()
 
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
@@ -288,6 +290,7 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
 
         models.value = ModelsState.FAILED
+        changes.emit(Replan.Type(StoredType.MANGA))
         advanceUntilIdle()
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_FAILED)
@@ -395,24 +398,43 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
-    @ParameterizedTest(name = "plan changed {0}: drawn again {1}")
-    @CsvSource("true, true", "false, false")
-    fun `a settings change runs again only a chapter whose plan it changed`(changed: Boolean, again: Boolean) =
-        runTest {
-            val scope = CoroutineScope(coroutineContext + Job())
-            val translator = translator()
-            val translation = pages(translator, scope)
-            val chapter = chapter(pages = 1)
-            translation.follow(listOf(chapter)) { Manga.create() }
-            advanceUntilIdle()
-            val arrived = mutableListOf<PageId>()
-            scope.launch { translation.arrived.collect { arrived += it } }
-            if (changed) coEvery { translator.plan(any(), any()) } returns run.copy(font = "Serif.ttf")
+    // The chapter is followed under manga 1, its own member
+    @ParameterizedTest(name = "{0}, plan changed {1}: drawn again {2}")
+    @CsvSource(
+        "every chapter, true, true",
+        "every chapter, false, false",
+        "every manga chapter, true, true",
+        "every novel chapter, true, false",
+        "its own series, true, true",
+        "another series, true, false",
+    )
+    fun `a change runs again only a chapter it reaches whose plan it changed`(
+        reached: String,
+        changed: Boolean,
+        again: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 1)
+        translation.follow(listOf(chapter)) { Manga.create().copy(id = 1) }
+        advanceUntilIdle()
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        if (changed) coEvery { translator.plan(any(), any()) } returns run.copy(font = "Serif.ttf")
 
-            changes.emit(Unit)
-            advanceUntilIdle()
+        changes.emit(
+            when (reached) {
+                "every chapter" -> Replan.All
+                "every manga chapter" -> Replan.Type(StoredType.MANGA)
+                "every novel chapter" -> Replan.Type(StoredType.NOVELS)
+                "its own series" -> Replan.Series(EntryId.Manga(1))
+                else -> Replan.Series(EntryId.Manga(2))
+            },
+        )
+        advanceUntilIdle()
 
-            (arrived.isNotEmpty() to (translation.image(chapter.pages!!.single()) != null)) shouldBe (again to true)
-            scope.cancel()
-        }
+        (arrived.isNotEmpty() to (translation.image(chapter.pages!!.single()) != null)) shouldBe (again to true)
+        scope.cancel()
+    }
 }

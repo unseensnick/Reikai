@@ -1,0 +1,28 @@
+package reikai.translate
+
+import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
+
+/**
+ * A change that may alter how chapters are planned, and which chapters it [reaches]: the readers plan again only the
+ * chapters they show that it reaches, and the queue wakes its held ones.
+ */
+sealed interface Replan {
+    fun reaches(series: EntryId): Boolean
+
+    /** A global setting, a language model, or an engine starting or stopping to charge. */
+    data object All : Replan {
+        override fun reaches(series: EntryId) = true
+    }
+
+    /** A page setting or the page models, which decide no novel's plan. */
+    data class Type(val type: StoredType) : Replan {
+        override fun reaches(series: EntryId) = series.storedType == type
+    }
+
+    /** One series' own settings, glossary or epoch. */
+    data class Series(val series: EntryId) : Replan {
+        override fun reaches(series: EntryId) = this.series == series
+    }
+}

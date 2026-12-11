@@ -10,6 +10,7 @@ import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -161,7 +162,11 @@ class ChapterTranslationServiceTest {
     private val imageReader = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class))
 
     private var modelsHere = false
-    private val models = mockk<PageModels> { every { checksReady() } answers { modelsHere } }
+    private val pageModels = MutableStateFlow(ModelsState.READY)
+    private val models = mockk<PageModels> {
+        every { checksReady() } answers { modelsHere }
+        every { state } returns pageModels
+    }
 
     private fun TestScope.service() = ChapterTranslator(
         this,
@@ -450,14 +455,7 @@ class ChapterTranslationServiceTest {
                 runCurrent()
                 val before = service.settingsVersion(EntryId.Novel(1))
 
-                val changes = Changes(
-                    service,
-                    preferences,
-                    glossary,
-                    select = { selected = it },
-                    charge = { engine.requiresApiKey = true },
-                ) { engine.cacheKey = it }
-                change.apply(changes)
+                change.apply(changes(service))
                 runCurrent()
 
                 service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
@@ -466,23 +464,37 @@ class ChapterTranslationServiceTest {
             }
         }
 
-    @Test
-    fun `a language model landing or failing wakes the reader and the queue without restarting a running chapter`() =
-        runTest {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changes")
+    fun `a change replans the chapters it reaches, and nothing replans for a change that decides nothing`(
+        change: Change,
+    ) = runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
             val service = service()
-            runCurrent()
-            val before = service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))
-            var woken = 0
-            val watching = launch { service.changes.collect { woken++ } }
+            val replans = mutableListOf<Replan>()
+            val watching = launch { service.replans.collect { replans += it } }
             runCurrent()
 
-            modelsChanged.emit(Unit)
+            change.apply(changes(service))
             runCurrent()
             watching.cancel()
 
-            woken shouldBe 1
-            (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe before
+            replans.toSet() shouldBe change.replans
+        } finally {
+            unmockkStatic(Dispatchers::class)
         }
+    }
+
+    private fun changes(service: ChapterTranslationService) = Changes(
+        service,
+        preferences,
+        glossary,
+        select = { selected = it },
+        charge = { engine.requiresApiKey = true },
+        landModel = { modelsChanged.emit(Unit) },
+        movePageModels = { pageModels.value = ModelsState.DOWNLOADING },
+    ) { engine.cacheKey = it }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
     @ParameterizedTest(name = "translation on {0}, engine charges {1}: paid {2}")
@@ -690,10 +702,18 @@ class ChapterTranslationServiceTest {
         val glossary: FakeGlossaryRepository,
         val select: (TranslationEngine?) -> Unit,
         val charge: () -> Unit,
+        val landModel: suspend () -> Unit,
+        val movePageModels: () -> Unit,
         val setEngineKey: (String) -> Unit,
     )
 
-    class Change(private val name: String, val moves: Long, val apply: suspend Changes.() -> Unit) {
+    /** [moves]: how far it moves novel 1's settings version; [replans]: the chapters it plans again. */
+    class Change(
+        private val name: String,
+        val moves: Long,
+        val replans: Set<Replan>,
+        val apply: suspend Changes.() -> Unit,
+    ) {
         override fun toString() = name
     }
 
@@ -706,39 +726,51 @@ class ChapterTranslationServiceTest {
             NameRequests(true, listOf(listOf("가", "나"), listOf("Chapter")), listOf(true, false)),
         )
 
+        private val all = setOf(Replan.All)
+        private val novel1 = setOf(Replan.Series(EntryId.Novel(1)))
+        private val novel2 = setOf(Replan.Series(EntryId.Novel(2)))
+        private val manga = setOf(Replan.Type(StoredType.MANGA))
+
         @JvmStatic
         fun changes() = listOf(
-            Change("the target language", 1) { preferences.targetLanguage().set("de") },
-            Change("the global prompt", 1) { preferences.promptId().set("mine") },
-            Change("Retranslate", 1) { service.retranslate(EntryId.Novel(1)) },
-            Change("a glossary term", 1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Retranslate", 0) { service.retranslate(EntryId.Novel(2)) },
-            Change("another novel's glossary term", 0) { glossary.put(StoredType.NOVELS, 2, term) },
-            Change("a manga's glossary term", 0) { glossary.put(StoredType.MANGA, 1, term) },
-            Change("the novel's own switch", 1) {
+            Change("the target language", 1, all) { preferences.targetLanguage().set("de") },
+            Change("the global prompt", 1, all) { preferences.promptId().set("mine") },
+            Change("Retranslate", 1, novel1) { service.retranslate(EntryId.Novel(1)) },
+            Change("a glossary term", 1, novel1) { glossary.put(StoredType.NOVELS, 1, term) },
+            Change("another novel's Retranslate", 0, novel2) { service.retranslate(EntryId.Novel(2)) },
+            Change("another novel's glossary term", 0, novel2) { glossary.put(StoredType.NOVELS, 2, term) },
+            Change("a manga's glossary term", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
+                glossary.put(StoredType.MANGA, 1, term)
+            },
+            Change("the novel's own switch", 1, novel1) {
                 SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(1, false)
             },
-            Change("another novel's own switch", 0) {
+            Change("another novel's own switch", 0, novel2) {
                 SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(2, false)
             },
-            Change("the selected engine's model", 1) {
+            Change("the selected engine's model", 1, all) {
                 setEngineKey("9:other")
                 preferences.aiModel("OPENAI").set("other")
             },
-            Change("a model setting that leaves the engine's answers as they were", 0) {
+            Change("a model setting that leaves the engine's answers as they were", 0, emptySet()) {
                 preferences.aiModel("OPENAI").set("other")
             },
             // A key is on no list of settings: the engine it sets up or takes away is what changes
-            Change("an API key that takes the engine away", 1) {
+            Change("an API key that takes the engine away", 1, all) {
                 select(null)
                 preferences.deepLApiKey().set("")
             },
-            Change("a setting that decides no answer", 0) { preferences.requestDelayMs().set(2_000) },
-            // Charging decides no answer, so a key that makes the engine charge restarts no running chapter
-            Change("a key that makes the engine charge", 0) {
+            Change("a setting that decides no answer", 0, emptySet()) { preferences.requestDelayMs().set(2_000) },
+            Change("a page setting", 0, manga) { preferences.letteringFont().set("Serif.ttf") },
+            // Charging decides no answer, so a key that makes the engine charge restarts no running chapter; every
+            // chapter is planned again by its ask rule all the same
+            Change("a key that makes the engine charge", 0, all) {
                 charge()
                 preferences.deepLApiKey().set("key")
             },
+            // A model decides no answer either, so neither restarts a running chapter
+            Change("a language model landing or failing", 0, all) { landModel() },
+            Change("the page models' download moving on", 0, manga) { movePageModels() },
         )
     }
 

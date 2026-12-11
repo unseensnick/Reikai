@@ -244,7 +244,7 @@ class ReaderViewModel(
 
     // RK --> the open chapters' pages translated on the phone, each drawn translated as it lands
     val pageTranslation =
-        MangaReaderPages(viewModelScope, appScope, mangaPageTranslator, translationRun, chapterTranslation.changes)
+        MangaReaderPages(viewModelScope, appScope, mangaPageTranslator, translationRun, chapterTranslation.replans)
 
     /** The series' own page-translation switch, null to follow the manga default. */
     val ownPageTranslation: Flow<Boolean?> =
@@ -269,7 +269,7 @@ class ReaderViewModel(
     /** The chapter on screen's Improve English settings, under its own member, read again as a setting changes. */
     val improveEnglish: Flow<ImproveEnglish.Menu?> = combine(
         state.map { it.visibleChapter?.chapter }.distinctUntilChangedBy { it?.id },
-        chapterTranslation.changes.onStart { emit(Unit) },
+        chapterTranslation.replans.map {}.onStart { emit(Unit) },
     ) { chapter, _ -> chapter }.mapLatest { chapter ->
         chapter?.let { chapterTranslation.improveEnglish(EntryId.Manga(it.mangaId), it.url, it.scanlator) }
     }
