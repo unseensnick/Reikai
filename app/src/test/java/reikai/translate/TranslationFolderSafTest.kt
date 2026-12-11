@@ -26,8 +26,8 @@ class TranslationFolderSafTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "2", "T", "C", "/c")
 
-    private fun folder(): TranslationFolder {
-        val root = FakeSafProvider.picked(context, tmp.root.resolve("translations").apply { mkdirs() })
+    private fun folder(authority: String = FakeSafProvider.EXTERNAL_STORAGE): TranslationFolder {
+        val root = FakeSafProvider.picked(context, tmp.root.resolve("translations").apply { mkdirs() }, authority)
         val storage = mockk<StorageManager> { every { getTranslationsDirectory() } returns root }
         return TranslationFolder(context, storage)
     }
@@ -46,7 +46,7 @@ class TranslationFolderSafTest {
 
         folder().write(chapter, "en", mapOf("b" to "B"))
 
-        folder().read(chapter, "en")["a"] shouldBe "A"
+        folder().read(chapter, "en")?.get("a") shouldBe "A"
     }
 
     @Test
@@ -82,6 +82,92 @@ class TranslationFolderSafTest {
         folder().updateEpochs(chapter.owner, written = { written = true }) { SeriesEpochs("new") }
 
         written shouldBe false
+    }
+
+    // The series' own folder, found by its parent's listing, since its address is a hash of the series'
+    private fun seriesFolder() = tmp.root.resolve("translations/manga/2").listFiles()!!.single()
+
+    @Test
+    fun `a series whose folder cannot be found or listed reads no units or pages and keeps its epochs`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val kept = SeriesEpochs("series")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        folder().updateEpochs(chapter.owner) { kept }
+        FakeSafProvider.failingDocuments += seriesFolder()
+        val source = seriesFolder().parentFile
+        FakeSafProvider.listingFault = { parent -> ChildListingFault.Loading.takeIf { parent == source } }
+        val folder = folder()
+        var seen: SeriesEpochs? = SeriesEpochs()
+
+        val read = folder.read(chapter, "en") to folder.readPage(chapter, "en", 0, "k")
+        folder.updateEpochs(chapter.owner) {
+            seen = it
+            SeriesEpochs("database")
+        }
+        FakeSafProvider.failingDocuments.clear()
+        FakeSafProvider.listingFault = null
+
+        (read to (seen to folder().keptEpochs(chapter.owner))) shouldBe ((null to KeptPage.Unknown) to (null to kept))
+    }
+
+    // Another provider's lookup lists the folder, so one listing that came back short misses the series
+    @Test
+    fun `a series folder a lookup missed is found by a listing proven whole`() = runTest {
+        FakeSafProvider.install(context, tmp.root, FakeSafProvider.OTHER)
+        val folder = folder(FakeSafProvider.OTHER)
+        folder.write(chapter, "en", mapOf("a" to "A"))
+        FakeSafProvider.faultedFolder = seriesFolder().parentFile
+        FakeSafProvider.childListingFaults += ChildListingFault.Short(0)
+
+        folder(FakeSafProvider.OTHER).read(chapter, "en") shouldBe mapOf("a" to "A")
+    }
+
+    @Test
+    fun `a chapter with no series folder yet lists its parent once for all its pages`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().write(TranslatedChapter(EntryId.Manga(2), 11, "2", "U", "C", "/other"), "en", mapOf("a" to "A"))
+        val folder = folder()
+        var listings = 0
+        FakeSafProvider.listingFault = {
+            listings++
+            null
+        }
+
+        val kept = (0 until 20).map { folder.readPage(chapter, "en", it, "k") }
+
+        (kept.distinct() to listings) shouldBe (listOf(KeptPage.None) to 2)
+    }
+
+    @Test
+    fun `a chapter with no pages kept yet lists its series folder once for all its pages`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        folder.write(chapter, "en", mapOf("a" to "A"))
+        var listings = 0
+        FakeSafProvider.listingFault = {
+            listings++
+            null
+        }
+
+        val kept = (0 until 20).map { folder.readPage(chapter, "en", it, "k") }
+
+        (kept.distinct() to listings) shouldBe (listOf(KeptPage.None) to 0)
+    }
+
+    @Test
+    fun `a chapter with one page kept lists nothing more for the pages it has not`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        val _ = folder.writePage(chapter, "en", 0, "k", byteArrayOf(1)) { true }
+        var listings = 0
+        FakeSafProvider.listingFault = {
+            listings++
+            null
+        }
+
+        val kept = (1..20).map { folder.readPage(chapter, "en", it, "k") }
+
+        (kept.distinct() to listings) shouldBe (listOf(KeptPage.None) to 0)
     }
 
     private companion object {

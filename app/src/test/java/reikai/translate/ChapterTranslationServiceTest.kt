@@ -133,6 +133,7 @@ class ChapterTranslationServiceTest {
     private val engine = Engine()
     private val cache = Cache()
     private val folder = Folder()
+    private val epochs = FakeEpochFiles()
     private val storage = TranslationStorage(cache, folder)
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
@@ -190,7 +191,7 @@ class ChapterTranslationServiceTest {
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(preferences, engines, glossary, models),
-            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
+            SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             translator,
         )
         return ChapterTranslationService(
@@ -209,7 +210,7 @@ class ChapterTranslationServiceTest {
             mockk { coEvery { langOf("src") } answers { sourceLanguage } },
             mockk(),
             settings,
-            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
+            SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             glossary,
             { identifiedAs },
             TranslationPlanning(preferences, engines, glossary, models),
@@ -341,6 +342,14 @@ class ChapterTranslationServiceTest {
 
         (translate().status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a chapter whose series' folder epochs cannot be read is not paid for under the database's`() = runTest {
+        epochs.kept[TranslatedSeries.novel(novel.id, novel.source, novel.url)] = null
+
+        (translate().status to engine.requests) shouldBe
+            (TranslationPlanning.FOLDER_UNREADABLE to emptyList<List<String>>())
     }
 
     @Test

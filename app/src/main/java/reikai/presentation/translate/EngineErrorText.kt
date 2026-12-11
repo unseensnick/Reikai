@@ -21,5 +21,6 @@ fun engineErrorText(code: ErrorCode): String = stringResource(
         ErrorCode.BAD_ANSWER -> MR.strings.translation_error_bad_answer
         ErrorCode.DECLINED -> MR.strings.translation_error_declined
         ErrorCode.MODEL_DOWNLOAD_FAILED -> MR.strings.translation_error_model
+        ErrorCode.STORAGE_FAILED -> MR.strings.translation_error_storage
     },
 )

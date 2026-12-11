@@ -103,7 +103,7 @@ class PageReaderSetupTest(private val choice: Choice) {
         val translator = MangaPageTranslator(
             context,
             planning,
-            mockk { coEvery { of(any<TranslatedSeries>()) } returns null },
+            mockk { coEvery { matched(any()) } returns SeriesTranslationSettings.Matched.Read(null) },
             mockk { coEvery { languageOf(any(), any()) } returns "ja" },
             mockk(),
             mockk(),

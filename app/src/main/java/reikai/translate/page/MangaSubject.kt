@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import kotlinx.coroutines.flow.Flow
 import reikai.translate.Answered
+import reikai.translate.KeptPage
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.RunPlan
@@ -45,10 +46,14 @@ internal class MangaSubject(
 
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
 
-    override suspend fun kept(part: MangaPart): Boolean {
-        val bytes = pages.kept(run, part, session) ?: return false
-        shown(part.index, bytes)
-        return true
+    override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session)) {
+        is KeptPage.Bytes -> {
+            shown(part.index, kept.bytes)
+            PartResult.Whole(emptyMap(), plan.engine)
+        }
+        KeptPage.None -> null
+        // Not told to [failed]: a part another run made is asked again only to be shown, and its result stands
+        KeptPage.Unknown -> PartResult.Failed(ErrorCode.STORAGE_FAILED)
     }
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =

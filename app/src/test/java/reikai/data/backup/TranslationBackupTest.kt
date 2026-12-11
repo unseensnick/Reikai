@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
@@ -24,6 +25,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.translationBackup
 import reikai.translate.SeriesEpochs
+import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedSeries
 
 /** A series' glossary and its own translation settings through a backup, both types. */
@@ -89,6 +91,8 @@ class TranslationBackupTest {
 
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, owner)
+        // Matched up with the folder at the series' next read, not by the restore
+        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner)
 
         val expected = EntryTranslationSettings(
             "p",

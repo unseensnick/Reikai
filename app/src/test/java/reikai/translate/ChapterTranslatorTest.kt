@@ -98,7 +98,8 @@ class ChapterTranslatorTest {
     private class FakeFiles : TranslationFiles {
         val stored = mutableMapOf<String, String>()
         var writes = 0
-        override suspend fun read(chapter: TranslatedChapter, to: String) = stored.toMap()
+        var unreadable = false
+        override suspend fun read(chapter: TranslatedChapter, to: String) = stored.toMap().takeUnless { unreadable }
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
             writes++
             stored.putAll(entries)
@@ -192,6 +193,16 @@ class ChapterTranslatorTest {
         runCurrent()
 
         (engine.requests.size to cache.rows.size) shouldBe (1 to 2)
+    }
+
+    @Test
+    fun `a chapter whose file cannot be read sends nothing, so what it keeps is not paid for again`() = runTest {
+        files.unreadable = true
+
+        val result = translator().translate(spec(), always)
+
+        (engine.requests.size to result.shouldBeInstanceOf<Original>().error) shouldBe
+            (0 to TranslationResult.ErrorCode.STORAGE_FAILED)
     }
 
     @Test

@@ -134,6 +134,9 @@ sealed interface TranslationResult {
 
         /** A language model the engine needs could not be downloaded. */
         MODEL_DOWNLOAD_FAILED,
+
+        /** The storage folder could not be read, so what is kept there cannot be told and nothing is paid for again. */
+        STORAGE_FAILED,
     }
 }
 

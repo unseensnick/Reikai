@@ -108,7 +108,8 @@ class TranslationRunTest {
             key = "plan${chapter.chapterId}",
         )
         override fun partId(part: String) = part
-        override suspend fun kept(part: String) = (part in keptIds || part in stored).also { if (it) shown += part }
+        override suspend fun kept(part: String) = PartResult.Whole(emptyMap(), plan.engine)
+            .takeIf { part in keptIds || part in stored }?.also { shown += part }
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
             gate.check()
             readFails?.let { throw it }

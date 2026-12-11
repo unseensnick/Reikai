@@ -158,10 +158,10 @@ class MangaReaderPagesTest {
         override val plan = RunPlan(planned.text, inReadingLanguage = false, namesApart = true, key = planned.decision)
         override fun partId(part: MangaPart) = "${part.index}"
 
-        override suspend fun kept(part: MangaPart): Boolean {
-            val bytes = kept[part.index] ?: return false
+        override suspend fun kept(part: MangaPart): PartResult? {
+            val bytes = kept[part.index] ?: return null
             shown(part.index, bytes)
-            return true
+            return PartResult.Whole(emptyMap(), plan.engine)
         }
 
         override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<Int>> {

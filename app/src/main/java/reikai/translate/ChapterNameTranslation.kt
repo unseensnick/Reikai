@@ -33,7 +33,12 @@ class ChapterNameTranslation(
         val name = chapter.chapterName
         if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
         if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
-        val own = seriesSettings.of(chapter.owner)
+        // A folder whose epochs cannot be read may key the name another way, so it is not paid for now
+        val own = (
+            seriesSettings.matched(
+                chapter.owner,
+            ) as? SeriesTranslationSettings.Matched.Read ?: return null
+            ).settings
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec = planning.spec(global, selected, chapter, listOf(name), from, to, own, prompt, false)
             .let { if (isOn) apart(it) else it }

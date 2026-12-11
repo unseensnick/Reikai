@@ -312,7 +312,16 @@ class ChapterTranslationService(
         )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
-        val novelSettings = seriesSettings.of(TranslatedSeries.novel(novel.id, novel.source, novel.url))
+        val novelSettings = when (
+            val own = seriesSettings.matched(
+                TranslatedSeries.novel(novel.id, novel.source, novel.url),
+            )
+        ) {
+            is SeriesTranslationSettings.Matched.Read -> own.settings
+            SeriesTranslationSettings.Matched.FolderUnreadable -> return Planned.Skip(
+                TranslationPlanning.FOLDER_UNREADABLE,
+            )
+        }
         // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
         // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
         val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)

@@ -58,7 +58,7 @@ class TranslationFolder(
     private class FinishedFile(val chapters: Map<String, String>)
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = locked(chapter.owner) {
-        val dir = seriesDir(chapter.owner, make = true) ?: return@locked false
+        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked false
         val held = finishedIn(dir, to) ?: return@locked false
         val base = fileBase(chapter)
         val shown = name?.takeIf { it.isNotBlank() } ?: held[base].orEmpty()
@@ -68,13 +68,13 @@ class TranslationFolder(
     }
 
     override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =
-        perSeries(chapters, absent = emptyList()) { dir, own ->
+        perSeries(chapters, missing = emptyList(), unknown = emptyList()) { dir, own ->
             val held = finishedIn(dir, to).orEmpty()
             own.mapNotNull { chapter -> held[fileBase(chapter)]?.let { chapter.chapterId to it } }
         }.flatten().toMap()
 
     override suspend fun dropFinished(series: TranslatedSeries) = locked(series) {
-        val dir = seriesDir(series, make = false) ?: return@locked
+        val dir = seriesDir(series, make = false).dir ?: return@locked
         namesIn(dir)?.filter(::isFinishedFile)?.forEach { name ->
             if (dir.findFile(name)?.delete() != false) namesIn(dir)?.remove(name)
             synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(name))) }
@@ -82,15 +82,18 @@ class TranslationFolder(
         finishedChanges.tryEmit(Unit)
     }
 
-    override suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String> = locked(chapter.owner) {
-        val dir = seriesDir(chapter.owner, make = false) ?: return@locked emptyMap()
-        readFile(dir, fileName(chapter, to)).orEmpty()
+    override suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? = locked(chapter.owner) {
+        when (val found = seriesDir(chapter.owner, make = false)) {
+            is Lookup.Found -> readFile(found.dir, fileName(chapter, to))
+            Lookup.Missing -> emptyMap()
+            Lookup.Unknown -> null
+        }
     }
 
     override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = locked(
         chapter.owner,
     ) {
-        val dir = seriesDir(chapter.owner, make = true) ?: return@locked
+        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked
         val name = fileName(chapter, to)
         // A file there but unreadable is left whole: merged into nothing, it would replace every unit paid for
         val earlier = readFile(dir, name) ?: return@locked
@@ -112,13 +115,26 @@ class TranslationFolder(
         to: String,
         index: Int,
         key: String,
-    ): ByteArray? = locked(chapter.owner) {
-        val pages = seriesDir(chapter.owner, make = false)?.findFile(pagesName(chapter, to)) ?: return@locked null
-        try {
-            pages.findFile(pageName(index, key))?.openInputStream()?.use { it.readBytes() }
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "A processed page could not be read" }
-            null
+    ): KeptPage = locked(chapter.owner) {
+        val dir = when (val found = seriesDir(chapter.owner, make = false)) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return@locked KeptPage.None
+            Lookup.Unknown -> return@locked KeptPage.Unknown
+        }
+        // By the kept listings, so a chapter's pages not drawn yet cost no listing each
+        val page = when (val pages = listedChild(dir, pagesName(chapter, to))) {
+            is Lookup.Found -> listedChild(pages.dir, pageName(index, key))
+            else -> pages
+        }
+        when (page) {
+            is Lookup.Found -> try {
+                KeptPage.Bytes(page.dir.openInputStream().use { it.readBytes() })
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "A processed page could not be read" }
+                KeptPage.Unknown
+            }
+            Lookup.Missing -> KeptPage.None
+            Lookup.Unknown -> KeptPage.Unknown
         }
     }
 
@@ -131,15 +147,16 @@ class TranslationFolder(
         isCurrent: () -> Boolean,
     ): Boolean = locked(chapter.owner) {
         if (!isCurrent()) return@locked false
-        val pages =
-            seriesDir(chapter.owner, make = true)?.findOrMakeFolder(context, pagesName(chapter, to))
-                ?: return@locked true
+        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked true
+        val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked true
+        namesIn(dir)?.add(pagesName(chapter, to))
         val name = pageName(index, key)
         try {
             pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
+            namesIn(pages)?.add(name)
             pages.listOrNull(context).orEmpty()
                 .filter { it.name?.let { other -> other != name && other.startsWith("$index.") } == true }
-                .forEach { it.delete() }
+                .forEach { if (it.delete()) namesIn(pages)?.remove(it.name) }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
         }
@@ -152,12 +169,17 @@ class TranslationFolder(
         change: suspend (SeriesEpochs?) -> SeriesEpochs?,
     ) = locked(series) {
         val found = seriesDir(series, make = false)
-        val kept = if (found == null) SeriesEpochs() else epochsIn(found)
+        val kept = when (found) {
+            is Lookup.Found -> epochsIn(found.dir)
+            Lookup.Missing -> SeriesEpochs()
+            // Read as none, the database's epochs would replace the ones the files there are keyed by
+            Lookup.Unknown -> null
+        }
         val next = change(kept)
         // One there but unreadable is left: replaced, it would lose the epochs the files beside it are keyed by
         if (kept == null || next == null) return@locked
         if (next != kept) {
-            val dir = found ?: seriesDir(series, make = true) ?: return@locked
+            val dir = found.dir ?: seriesDir(series, make = true).dir ?: return@locked
             try {
                 dir.replace(context, EPOCHS) {
                     it.write(json.encodeToString(SeriesEpochs.serializer(), next).toByteArray())
@@ -198,6 +220,7 @@ class TranslationFolder(
         val whole = root == null || root.listOrNull(context)?.map { it.delete() }?.all { it } == true
         // Only once the files are gone, so nothing a list read meanwhile kept outlives the clear
         synchronized(dirs) { dirs.clear() }
+        synchronized(absent) { absent.clear() }
         hiddenRoot = null
         synchronized(names) { names.clear() }
         synchronized(finishedRecords) { finishedRecords.clear() }
@@ -207,19 +230,25 @@ class TranslationFolder(
 
     /** By the chapters' own file names, and their marks go from every record. */
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean =
-        perSeries(chapters, absent = true) { dir, own ->
+        perSeries(chapters, missing = true, unknown = false) { dir, own ->
             val bases = own.mapTo(mutableSetOf(), ::fileBase)
             val listed = dir.listOrNull(context) ?: return@perSeries false
             val whole = listed
                 .filter { file -> file.name?.let { name -> bases.any { isChapterFile(it, name) } } == true }
-                .map { file -> file.delete().also { if (it) namesIn(dir)?.remove(file.name) } }
+                .map { file ->
+                    // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
+                    synchronized(names) { names.remove(file.uri.toString()) }
+                    file.delete().also { if (it) namesIn(dir)?.remove(file.name) }
+                }
                 .all { it }
             unfinish(dir, bases)
             whole
         }.all { it }
 
     override suspend fun unfinish(chapters: List<TranslatedChapter>) {
-        perSeries(chapters, absent = Unit) { dir, own -> unfinish(dir, own.mapTo(mutableSetOf(), ::fileBase)) }
+        perSeries(chapters, missing = Unit, unknown = Unit) { dir, own ->
+            unfinish(dir, own.mapTo(mutableSetOf(), ::fileBase))
+        }
     }
 
     // A whole set at once, since each record write lists the folder over SAF again
@@ -230,13 +259,23 @@ class TranslationFolder(
         }
     }
 
-    /** [block] once per series of [chapters], under its lock, over its folder; [absent] where it has none. */
+    /**
+     * [block] once per series of [chapters], under its lock, over its folder; [missing] where it has none, [unknown]
+     * where it cannot be told.
+     */
     private suspend fun <T> perSeries(
         chapters: List<TranslatedChapter>,
-        absent: T,
+        missing: T,
+        unknown: T,
         block: (UniFile, List<TranslatedChapter>) -> T,
     ): List<T> = chapters.groupBy { lockKey(it.owner) }.values.map { own ->
-        locked(own.first().owner) { seriesDir(own.first().owner, make = false)?.let { block(it, own) } ?: absent }
+        locked(own.first().owner) {
+            when (val found = seriesDir(own.first().owner, make = false)) {
+                is Lookup.Found -> block(found.dir, own)
+                Lookup.Missing -> missing
+                Lookup.Unknown -> unknown
+            }
+        }
     }
 
     private suspend fun <T> locked(series: TranslatedSeries, block: suspend () -> T): T {
@@ -301,11 +340,27 @@ class TranslationFolder(
     // Folders found, by root and then type, source and address, kept so a lookup lists each level once per run
     private val dirs = mutableMapOf<String, UniFile>()
 
+    // Series folders a listing proved missing, by the same key: this app makes every one, and a write makes it whatever
+    // this says, so a chapter's pages cost no listing each
+    private val absent = mutableSetOf<String>()
+
     // The root known to hold a .nomedia, so kept pages stay out of gallery apps at one lookup per root and clear
     @Volatile private var hiddenRoot: String? = null
 
-    private fun seriesDir(owner: TranslatedSeries, make: Boolean): UniFile? {
-        val root = storageManager.getTranslationsDirectory() ?: return null
+    /** Where a folder stands: found, shown missing by a listing proven whole, or unknown while it cannot be read. */
+    private sealed interface Lookup {
+        data class Found(val dir: UniFile) : Lookup
+
+        data object Missing : Lookup
+
+        data object Unknown : Lookup
+    }
+
+    private val Lookup.dir get() = (this as? Lookup.Found)?.dir
+
+    // A root the storage manager cannot hand over is unknown too: it answers null while a folder still loads
+    private fun seriesDir(owner: TranslatedSeries, make: Boolean): Lookup {
+        val root = storageManager.getTranslationsDirectory() ?: return Lookup.Unknown
         if (make && hiddenRoot != root.uri.toString()) {
             try {
                 DiskUtil.createNoMediaFile(root, context)
@@ -320,12 +375,43 @@ class TranslationFolder(
             hashed(owner.seriesUrl),
         )
         val key = (listOf(root.uri.toString()) + path).joinToString("\u0000")
-        synchronized(dirs) { dirs[key] }?.takeIf { it.exists() }?.let { return it }
-        val dir = path.fold<String, UniFile?>(root) { parent, name ->
-            parent?.findFile(name) ?: if (make) parent?.findOrMakeFolder(context, name) else null
+        synchronized(dirs) { dirs[key] }?.takeIf { it.exists() }?.let { return Lookup.Found(it) }
+        if (!make && synchronized(absent) { key in absent }) return Lookup.Missing
+        var dir = root
+        for (name in path) {
+            dir = when (val child = childOf(dir, name)) {
+                is Lookup.Found -> child.dir
+                Lookup.Missing -> if (make) {
+                    dir.findOrMakeFolder(context, name) ?: return Lookup.Unknown
+                } else {
+                    synchronized(absent) { absent += key }
+                    return child
+                }
+                Lookup.Unknown -> return child
+            }
         }
-        if (dir != null) synchronized(dirs) { dirs[key] = dir }
-        return dir
+        synchronized(dirs) { dirs[key] = dir }
+        synchronized(absent) { absent -= key }
+        return Lookup.Found(dir)
+    }
+
+    // [name] in [dir] by its kept listing; listed but not found now is unknown, and listed afresh next time
+    private fun listedChild(dir: UniFile, name: String): Lookup {
+        val listed = namesIn(dir) ?: return Lookup.Unknown
+        if (name !in listed) return Lookup.Missing
+        return dir.findFile(name)?.let { Lookup.Found(it) } ?: run {
+            synchronized(names) { names.remove(dir.uri.toString()) }
+            Lookup.Unknown
+        }
+    }
+
+    // A lookup that finds is believed; a miss is checked against a listing proven whole, since a picked folder answers a
+    // failed query as absent
+    private fun childOf(parent: UniFile, name: String): Lookup {
+        parent.findFile(name)?.let { return Lookup.Found(it) }
+        val listed = parent.listOrNull(context) ?: return Lookup.Unknown
+        return listed.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { Lookup.Found(it) }
+            ?: Lookup.Missing
     }
 
     // Null while the folder cannot be listed, a provider still loading say, and then nothing is kept: a listing read as

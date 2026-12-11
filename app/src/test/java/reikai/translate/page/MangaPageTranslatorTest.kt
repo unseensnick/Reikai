@@ -18,7 +18,6 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
-import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
@@ -124,6 +123,14 @@ class MangaPageTranslatorTest {
     }
 
     @Test
+    fun `a chapter whose series' folder epochs cannot be read is not planned under the database's`() = runTest {
+        val plan =
+            planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "phone", folderRead = false)
+
+        (plan as MangaPageTranslator.Plan.Skip).status shouldBe TranslationPlanning.FOLDER_UNREADABLE
+    }
+
+    @Test
     fun `what reads the pages is part of what decides them, so one reader's pages are never shown as another's`() =
         runTest {
             val readers = listOf("phone", "engine", "local")
@@ -219,6 +226,7 @@ class MangaPageTranslatorTest {
         improve: String = "",
         checks: PageReaderSetup.Checks = PageReaderSetup.Checks.OFF,
         settingsOfSeries: EntryTranslationSettings? = null,
+        folderRead: Boolean = true,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns global(on, mangaDefault, improve, reader, checks)
@@ -230,7 +238,13 @@ class MangaPageTranslatorTest {
         }
         val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings =
-            mockk<SeriesTranslationSettings> { coEvery { of(any<TranslatedSeries>()) } returns settingsOfSeries }
+            mockk<SeriesTranslationSettings> {
+                coEvery { matched(any()) } returns if (folderRead) {
+                    SeriesTranslationSettings.Matched.Read(settingsOfSeries)
+                } else {
+                    SeriesTranslationSettings.Matched.FolderUnreadable
+                }
+            }
         val translator = MangaPageTranslator(
             mockk(),
             planning,

@@ -18,12 +18,14 @@ import reikai.domain.translate.TranslationPrompt
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.KeptPage
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationResult
 import reikai.util.mockIoDispatcher
 
 /** A manga page as a part of a run: what it sends the text engine, and which pages are kept. */
@@ -40,7 +42,9 @@ class MangaSubjectTest {
     private val engine = mockk<TranslationEngine>(relaxed = true)
     private val written = mutableListOf<Int>()
     private var refused = false
+    private var kept: KeptPage = KeptPage.None
     private val files = object : TranslationFiles {
+        override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
         override suspend fun writePage(
@@ -121,6 +125,28 @@ class MangaSubjectTest {
         val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
 
         (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
+    }
+
+    // A page the folder cannot say it keeps is not read again, since reading it would pay for it again
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource("kept, whole", "none, to make", "unknown, failed")
+    fun `a page counts as kept only when the folder says so, and fails while it cannot say`(
+        case: String,
+        settled: String,
+    ) = runTest {
+        kept = when (case) {
+            "kept" -> KeptPage.Bytes(byteArrayOf(1))
+            "none" -> KeptPage.None
+            else -> KeptPage.Unknown
+        }
+
+        val result = subject("phone").kept(MangaPart(0, "k") { ByteArray(0) })
+
+        result shouldBe when (settled) {
+            "whole" -> PartResult.Whole(emptyMap(), "Engine")
+            "to make" -> null
+            else -> PartResult.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
+        }
     }
 
     // A page the text engine translated names the engines its text job reports, a backup's included; one a reader

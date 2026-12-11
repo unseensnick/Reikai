@@ -50,7 +50,10 @@ class TranslationBackup(
         if (backup.glossary.isNotEmpty()) glossary.carry(type, entryId, backup.glossary.map { it.toTerm() })
     }
 
-    /** Fills what the device has not set for the restored [owner] from the backup's settings, its folder's epochs too. */
+    /**
+     * Fills what the device has not set for the restored [owner] from the backup's settings; its storage folder's
+     * epochs are matched with them at the series' next read.
+     */
     suspend fun restoreSettings(backup: BackupTranslationSettingsFields, owner: TranslatedSeries) {
         backup.translationSettings?.let { series.restore(owner, withImprovePromptApart(it.toSettings())) }
     }

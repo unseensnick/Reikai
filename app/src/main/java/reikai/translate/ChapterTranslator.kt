@@ -66,14 +66,14 @@ data class TranslatedSeries(val series: EntryId, val source: String, val seriesU
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
-    /** [chapter]'s stored units in [to], by cache key. */
-    suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>
+    /** [chapter]'s stored units in [to], by cache key; null when the folder cannot be read, so what it holds is unknown. */
+    suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>?
 
     /** Merges [entries] into [chapter]'s file in [to]. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
 
-    /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]; null when none is kept. */
-    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): ByteArray? = null
+    /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
+    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage = KeptPage.None
 
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
@@ -125,6 +125,16 @@ interface TranslationFiles {
     ) {
         if (change(SeriesEpochs()) != null) written()
     }
+}
+
+/** A processed page as the storage folder answers for it. */
+sealed interface KeptPage {
+    class Bytes(val bytes: ByteArray) : KeptPage
+
+    data object None : KeptPage
+
+    /** The folder could not be read, so whether the page is kept cannot be told and it must not be paid for again. */
+    data object Unknown : KeptPage
 }
 
 /** A series' epoch and its chapters' own by chapter url, which key every unit of theirs. */
@@ -245,6 +255,8 @@ class ChapterTranslator(
         val result = translateOne(spec, caller, spec.backup)
         val backup = spec.backup ?: return result
         if (result !is ChapterTranslationResult.Original || result.reason !in FALLS_BACK) return result
+        // The backup would meet the same unreadable folder
+        if (result.error == TranslationResult.ErrorCode.STORAGE_FAILED) return result
         val filled = translateOne(backup, caller, spec.copy(backup = null))
         // Stopped (its translation deleted or renewed) or replanned, nothing is read back, or the read would file it again
         if (filled is ChapterTranslationResult.Original && filled.reason in ENDED) {
@@ -306,6 +318,14 @@ class ChapterTranslator(
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
             val missing = spec.units.filter { !stored.has(it) }
+            // The folder may hold what the cache lost, so nothing is sent while it cannot be read
+            if (missing.isNotEmpty() && !stored.fileRead) {
+                return ChapterTranslationResult.Original(
+                    ChapterTranslationResult.Reason.ENGINE_FAILED,
+                    stored.byText(),
+                    TranslationResult.ErrorCode.STORAGE_FAILED,
+                )
+            }
             var done = spec.units.size - missing.size
             report(spec, done)
             for (chunk in missing.chunked(spec.chunkSize)) {
@@ -377,6 +397,10 @@ class ChapterTranslator(
         var unfiled: Map<String, String> = emptyMap()
             private set
 
+        /** Whether the file could be read, so what it lacks is known to be missing. */
+        var fileRead = false
+            private set
+
         fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
 
         suspend fun load() {
@@ -384,9 +408,12 @@ class ChapterTranslator(
             val byOtherKey = other?.let { spec -> texts.associateBy { unitKey(spec, it) } }.orEmpty()
             val cached = session.get(byKey.keys + byOtherKey.keys)
             // Read even when the cache holds everything, as only the file shows what it still lacks
-            val file = session.read(spec.chapter, spec.to)
+            val read = session.read(spec.chapter, spec.to)
+            fileRead = read != null
+            val file = read.orEmpty()
             val fromFile = file.filterKeys { (it in byKey || it in byOtherKey) && it !in cached }
-            unfiled = cached.filterKeys { it !in file }
+            // Unread, the file may already hold them, and filing waits for a read that can tell
+            unfiled = if (read == null) emptyMap() else cached.filterKeys { it !in file }
             if (fromFile.isNotEmpty()) session.put(fromFile)
             val all = cached + fromFile
 

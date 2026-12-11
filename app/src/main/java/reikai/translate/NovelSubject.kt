@@ -10,7 +10,7 @@ class NovelSubject(override val plan: RunPlan) : TranslationSubject<Unit, List<S
 
     override fun partId(part: Unit) = TEXT
 
-    override suspend fun kept(part: Unit) = false
+    override suspend fun kept(part: Unit): PartResult? = null
 
     override suspend fun read(parts: List<Unit>, gate: SpendGate) = parts.map { PartRead.Ok(plan.text.units) }
 

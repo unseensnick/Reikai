@@ -54,8 +54,11 @@ interface TranslationSubject<P, R> {
 
     fun partId(part: P): String
 
-    /** Whether [part]'s output is already stored, so it needs no call; also asked of a part another run made. */
-    suspend fun kept(part: P): Boolean
+    /**
+     * [part]'s result when it needs no call: whole when its output is stored, failed when the storage cannot tell; null
+     * when it is to be made. Also asked of a part another run made.
+     */
+    suspend fun kept(part: P): PartResult?
 
     /** One read per part, in order; a read that costs checks [gate] first. */
     suspend fun read(parts: List<P>, gate: SpendGate): List<PartRead<R>>
@@ -224,8 +227,9 @@ class TranslationRun(
                 launch {
                     subject.parts.collect { part ->
                         seen.incrementAndGet()
-                        if (subject.kept(part)) {
-                            results[subject.partId(part)] = PartResult.Whole(emptyMap(), plan.engine)
+                        val settled = subject.kept(part)
+                        if (settled != null) {
+                            results[subject.partId(part)] = settled
                             report()
                         } else {
                             queue.send(part)
@@ -387,6 +391,8 @@ class TranslationRun(
             ErrorCode.QUOTA_EXCEEDED,
             ErrorCode.API_KEY_INVALID,
             ErrorCode.API_KEY_MISSING,
+            // Read again, a later part would be paid for with nowhere to keep it
+            ErrorCode.STORAGE_FAILED,
         )
     }
 }

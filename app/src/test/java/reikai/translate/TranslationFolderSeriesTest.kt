@@ -78,8 +78,8 @@ class TranslationFolderSeriesTest {
             val kept = listOf(folder.readPage(manga, "en", 3, "old"), folder.readPage(manga, "en", 3, "new"))
             folder.delete(listOf(manga))
 
-            kept.map { it?.toList() } shouldBe listOf(null, listOf<Byte>(2))
-            folder.readPage(manga, "en", 4, "new") shouldBe null
+            kept.map { (it as? KeptPage.Bytes)?.bytes?.toList() } shouldBe listOf(null, listOf<Byte>(2))
+            folder.readPage(manga, "en", 4, "new") shouldBe KeptPage.None
         }
 
     @Test
@@ -97,7 +97,7 @@ class TranslationFolderSeriesTest {
             val _ = late.writePage(manga, "en", 3, "k-old", "old", byteArrayOf(1))
 
             listOf(folder.readPage(manga, "en", 3, "k-new"), folder.readPage(manga, "en", 3, "k-old"))
-                .map { it?.toList() } shouldBe listOf(listOf<Byte>(2), null)
+                .map { (it as? KeptPage.Bytes)?.bytes?.toList() } shouldBe listOf(listOf<Byte>(2), null)
         }
 
     @Test
@@ -109,7 +109,7 @@ class TranslationFolderSeriesTest {
 
         val _ = before.writePage(manga, "en", 3, "k", "d", byteArrayOf(1))
 
-        folder.readPage(manga, "en", 3, "k") shouldBe null
+        folder.readPage(manga, "en", 3, "k") shouldBe KeptPage.None
     }
 
     private object NoCache : TranslationCacheRepository {

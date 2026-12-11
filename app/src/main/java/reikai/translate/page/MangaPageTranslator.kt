@@ -27,6 +27,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslationService
 import reikai.translate.GlossarySwap
+import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PartRead
 import reikai.translate.PartResult
@@ -165,7 +166,12 @@ class MangaPageTranslator(
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
         val translated = translatedChapter(manga, chapter)
-        val own = seriesSettings.of(translated.owner)
+        val own = when (val matched = seriesSettings.matched(translated.owner)) {
+            is SeriesTranslationSettings.Matched.Read -> matched.settings
+            SeriesTranslationSettings.Matched.FolderUnreadable -> return Plan.Skip(
+                TranslationPlanning.FOLDER_UNREADABLE,
+            )
+        }
         val prompt = TranslationPlanning.prompt(global, own?.promptId)
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
@@ -266,8 +272,8 @@ class MangaPageTranslator(
         failed: (ErrorCode?) -> Unit,
     ): TranslationSubject<MangaPart, *> = MangaSubject(run, parts, count, this, storage.session(), shown, failed)
 
-    /** [part]'s kept file under [run]: its bytes, empty for a page left as it was, or null. */
-    internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): ByteArray? =
+    /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
+    internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
         session.readPage(run.chapter, run.to, part.index, part.key)
 
     internal suspend fun read(

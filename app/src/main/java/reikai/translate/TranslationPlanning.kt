@@ -23,6 +23,7 @@ import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationResult
 import reikai.translate.page.model.PageModels
 
 /**
@@ -264,6 +265,12 @@ class TranslationPlanning(
 
         /** Between the names of engines that charge for one translation, as the ask and a translated line show them. */
         const val BILLED_TOGETHER = " + "
+
+        /** A plan whose series' epochs could not be matched with its storage folder, which nothing is paid for under. */
+        val FOLDER_UNREADABLE = TranslationStatus.Original(
+            TranslationStatus.Reason.ENGINE_FAILED,
+            TranslationResult.ErrorCode.STORAGE_FAILED,
+        )
 
         /**
          * Whether a tap that [agreed] to the engines it was asked about may pay for [billing] ([Global.billing]'s
