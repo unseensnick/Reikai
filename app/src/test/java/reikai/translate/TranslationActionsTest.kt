@@ -7,6 +7,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -45,7 +46,9 @@ class TranslationActionsTest {
     private val queue = mockk<TranslationQueue>(relaxed = true)
     private val service = mockk<ChapterTranslationService>(relaxed = true) {
         every { translates(any()) } answers { NovelTranslation.ofFlags(firstArg()) == true }
+        every { hasEngine } answers { engine != null }
     }
+    private val prepared = mockk<PreparedChapters>(relaxed = true)
     private val setFlags = mockk<SetNovelViewerFlags>(relaxed = true)
     private val setMangaFlags = mockk<SetMangaViewerFlags>(relaxed = true)
     private var engine: TranslationEngine? = null
@@ -80,7 +83,7 @@ class TranslationActionsTest {
     private val novels = NovelQueueSubject(
         // Chapter 10 of series 3, which follows its type's default
         chapters = mockk { coEvery { getById(10) } returns chapter(10, 3) },
-        prepared = mockk(relaxed = true),
+        prepared = prepared,
         service = service,
         novels = mockk {
             coEvery { getByIds(any()) } answers
@@ -129,18 +132,17 @@ class TranslationActionsTest {
         },
     )
 
-    private fun actions(): TranslationActions {
-        val engines = object : EngineSelection {
-            override fun selected() = engine
+    private val engines = object : EngineSelection {
+        override fun selected() = engine
 
-            override fun backup() = backup
+        override fun backup() = backup
 
-            override fun engine(role: EngineRole) =
-                if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
-        }
-        val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
-        return TranslationActions(queue, service, engines, planning, listOf(novels, manga))
+        override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
     }
+
+    private fun planning() = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+
+    private fun actions() = TranslationActions(queue, service, engines, planning(), listOf(novels, manga))
 
     private fun picked(id: Long, seriesId: Long) = PickedChapter(id, seriesId, id, "Chapter $id", "/c$id")
 
@@ -214,6 +216,48 @@ class TranslationActionsTest {
             coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), tap = true, agreed = null) }
         }
 
+    // Series 1 is shown as its original, series 2 translated, each read as the chapter is saved rather than from what
+    // the download held when it was queued
+    @ParameterizedTest(name = "{0}, series {1}, on {2}, setting {3}, charges {4}: queued {5}")
+    @CsvSource(
+        "NOVELS, 1, true, true, false, false",
+        "NOVELS, 2, true, true, false, true",
+        "NOVELS, 2, true, false, false, false",
+        "NOVELS, 2, true, true, true, false",
+        "NOVELS, 2, false, true, false, false",
+        "MANGA, 1, true, true, false, false",
+        "MANGA, 2, true, true, false, true",
+        "MANGA, 2, true, false, false, false",
+        "MANGA, 2, true, true, true, false",
+        "MANGA, 2, false, true, false, false",
+    )
+    fun `a downloaded chapter is queued only with both switches on, for free, for a series set to translate now`(
+        type: StoredType,
+        seriesId: Long,
+        on: Boolean,
+        setting: Boolean,
+        charges: Boolean,
+        queued: Boolean,
+    ) = runTest {
+        preferences.enabled().set(on)
+        preferences.translateDownloads().set(setting)
+        engine = engine("Engine", charges)
+        val pretranslate = PretranslateDownloads(preferences, planning(), queue, listOf(novels, manga), this)
+
+        pretranslate.saved(EntryId.of(type, seriesId), chapterId = 10, sourceOrder = 10)
+        advanceUntilIdle()
+
+        coVerify(exactly = if (queued) 1 else 0) { queue.enqueue(EntryId.of(type, seriesId), listOf(10L to 10L)) }
+    }
+
+    @Test
+    fun `a novel chapter with no engine set up ends its plan before its text is read`() = runTest {
+        val plan = novels.plan(QueueEntry(1, 3, 10, 10, StoredType.NOVELS))
+
+        plan shouldBe QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        coVerify(exactly = 0) { prepared.of(any()) }
+    }
+
     // Turning a type's default off holds its queued chapters, as the master switch does, rather than dropping them
     @ParameterizedTest(name = "{0}, default on {1}: held {2}")
     @CsvSource("NOVELS, false, true", "NOVELS, true, false", "MANGA, false, true", "MANGA, true, false")
@@ -229,6 +273,7 @@ class TranslationActionsTest {
         }
         coEvery { service.plan(any(), any(), any()) } returns
             ChapterTranslationService.Planned.Skip(TranslationStatus.Off)
+        engine = engine("Free", charges = false)
         val subject = if (type == StoredType.NOVELS) novels else manga
 
         val plan = subject.plan(QueueEntry(1, 3, 10, 10, type))

@@ -26,13 +26,15 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
+import reikai.translate.ChapterTranslationResult
 import reikai.translate.ModelsState
-import reikai.translate.PartResult
 import reikai.translate.Replan
 import reikai.translate.TranslationCaller
+import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationStatus
+import reikai.translate.chapterResultOf
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.logTranslationFailure
@@ -266,8 +268,12 @@ class MangaReaderPages(
         }
         // Stopped because the engine started charging: it waits for Translate like any chapter nobody asked for
         if (mayPay && current() && !caller.wanted()) unasked.update { it + id }
-        if (ended.parts.size == pages.size && ended.parts.values.all { it is PartResult.Whole }) {
-            unasked.update { it - id }
+        val result = chapterResultOf(ended.parts.values, pages.size)
+        if (result is ChapterTranslationResult.Translated) unasked.update { it - id }
+        // Ends as the queue would end it: a page left partly blank or failed shows Retry, a failure seen live stands
+        val status = TranslationPlanning.statusOf(result, plan.shownFrom, plan.to, plan.mode == PageMode.OVERLAID)
+        if (status is TranslationStatus.Original && status.reason in SHOWN_FAILED && current()) {
+            failures.update { if (id in it) it else it + (id to status) }
         }
     }
 
@@ -282,5 +288,8 @@ class MangaReaderPages(
 
     private companion object {
         const val ARRIVALS = 64
+
+        // The run's ends the queue fails; stopped and not asked are shown through [unasked], a settings change replans
+        val SHOWN_FAILED = setOf(TranslationStatus.Reason.ENGINE_FAILED, TranslationStatus.Reason.INCOMPLETE)
     }
 }

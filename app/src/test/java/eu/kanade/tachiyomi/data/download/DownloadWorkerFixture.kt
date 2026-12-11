@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
+import reikai.domain.download.ChapterSaved
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.emptyFolderFake
@@ -124,6 +125,7 @@ class DownloadWorkerFixture(
             notifier = notifier,
             mangaPreferences = MangaPreferences(InMemoryPreferenceStore()),
             sourceContacts = test.testScheduler.sourceContacts(),
+            chapterSaved = { ChapterSaved { _, _, _ -> } },
         )
     }
 

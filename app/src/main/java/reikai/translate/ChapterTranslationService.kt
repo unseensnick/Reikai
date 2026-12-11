@@ -273,14 +273,11 @@ class ChapterTranslationService(
     suspend fun run(plan: Planned.Job, caller: TranslationCaller): ChapterTranslationResult {
         val run = runs.run(plan.subject, caller)
         val name = run.name?.let { mapOf(plan.spec.chapter.chapterName to it) }.orEmpty()
-        return when (val text = run.parts.getValue(NovelSubject.TEXT)) {
-            is PartResult.Whole -> ChapterTranslationResult.Translated(text.answers + name, text.engine)
-            is PartResult.Partial -> ChapterTranslationResult.Original(text.reason, text.answers, text.error)
-            is PartResult.Failed -> ChapterTranslationResult.Original(
-                ChapterTranslationResult.Reason.ENGINE_FAILED,
-                emptyMap(),
-                text.code,
-            )
+        val result = chapterResultOf(listOf(run.parts.getValue(NovelSubject.TEXT)), expected = 1)
+        return if (result is ChapterTranslationResult.Translated) {
+            result.copy(translations = result.translations + name)
+        } else {
+            result
         }
     }
 
@@ -396,6 +393,9 @@ class ChapterTranslationService(
     fun targetLanguage(): String = planning.target()
 
     override val readAheadIsFree get() = planning.global().engine?.engine?.isOffline == true
+
+    /** Whether an engine is set up, which [plan] needs before anything else of a chapter is read. */
+    val hasEngine get() = planning.global().engine != null
 
     // Off names no engine, so it counts as charging on one no engine is named: a reader's may-translate taken while
     // off is never permission to pay once the switch comes on

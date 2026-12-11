@@ -5,7 +5,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -30,12 +29,8 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.domain.novel.NovelRepository
-import reikai.domain.novel.model.Novel
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
-import reikai.domain.translate.TranslationPreferences
-import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TagHandling
@@ -124,6 +119,7 @@ class TranslationQueueTest {
                 }
             }
 
+            override suspend fun translates(seriesId: Long) = error("Not the queue's")
             override suspend fun switchOn(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun series(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
@@ -754,27 +750,6 @@ class TranslationQueueTest {
         engine.requests.shouldBeEmpty()
     }
 
-    @ParameterizedTest(name = "setting {0}, novel translated {1}: queued {2}")
-    @CsvSource("true, true, true", "true, false, false", "false, true, false")
-    fun `a downloaded chapter is queued only with the setting on and its novel translated`(
-        setting: Boolean,
-        translated: Boolean,
-        queued: Boolean,
-    ) = runTest {
-        paused.value = true
-        val queue = queue()
-        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { translateDownloads().set(setting) }
-        val translation = object : NovelChapterTranslation by NovelChapterTranslation.Off {
-            override fun translates(viewerFlags: Long) = translated
-        }
-        val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns Novel.create().copy(id = 1L) }
-
-        PretranslateDownloads(preferences, novels, queue, translation, this).saved(1L, 10L, 0L)
-        runCurrent()
-
-        queue.queued.value.map { it.chapterId } shouldBe listOfNotNull(10L.takeIf { queued })
-    }
-
     @Test
     fun `a saved queue keeps a chapter's failure, and loads a running or held one as queued`(@TempDir dir: File) =
         runTest {
@@ -808,39 +783,51 @@ class TranslationQueueTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("skips")
-    fun `a chapter planned as its original waits on a model coming, fails on one not fetched, else leaves`(
-        reason: TranslationStatus.Reason,
-        queued: List<QueueState>,
-        failed: List<QueueState>,
+    fun `a chapter planned as its original waits on what it needs, fails where asking again cannot help, else leaves`(
+        status: TranslationStatus,
+        left: QueueState?,
     ) = runTest {
-        specs.skippedAs = TranslationStatus.Original(reason)
+        specs.skippedAs = status
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
         queue.run()
 
-        queue.queued.value.map { it.state } shouldBe queued
-        queue.failed.value.map { it.state } shouldBe failed
+        (queue.queued.value + queue.failed.value).map { it.state } shouldBe listOfNotNull(left)
     }
 
     companion object {
+        private fun original(reason: TranslationStatus.Reason) = TranslationStatus.Original(reason)
+
+        private fun failed(code: TranslationResult.ErrorCode) = QueueState.Failed.of(code)
+
         @JvmStatic
         fun skips() = listOf(
+            Arguments.of(TranslationStatus.Off, null),
+            Arguments.of(TranslationStatus.AsWritten, null),
+            // An engine picked before its key is typed keeps every chapter
+            Arguments.of(original(TranslationStatus.Reason.NO_ENGINE), QueueState.Held(HoldReason.SETUP)),
+            Arguments.of(original(TranslationStatus.Reason.DOWNLOADING), QueueState.Held(HoldReason.MODELS)),
+            Arguments.of(original(TranslationStatus.Reason.MODELS_MISSING), QueueState.Held(HoldReason.MODELS)),
+            Arguments.of(original(TranslationStatus.Reason.MODELS_FAILED), QueueState.Held(HoldReason.MODELS)),
             Arguments.of(
-                TranslationStatus.Reason.DOWNLOADING,
-                listOf(QueueState.Held(HoldReason.MODELS)),
-                emptyList<QueueState>(),
+                original(TranslationStatus.Reason.LANGUAGE_MODEL_FAILED),
+                failed(TranslationResult.ErrorCode.MODEL_DOWNLOAD_FAILED),
             ),
             Arguments.of(
-                TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
-                emptyList<QueueState>(),
-                listOf(QueueState.Failed.of(TranslationResult.ErrorCode.MODEL_DOWNLOAD_FAILED)),
+                original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE),
+                failed(TranslationResult.ErrorCode.LANGUAGE_NOT_SUPPORTED),
             ),
             Arguments.of(
-                TranslationStatus.Reason.UNSUPPORTED_LANGUAGE,
-                emptyList<QueueState>(),
-                emptyList<QueueState>(),
+                TranslationStatus.Original(
+                    TranslationStatus.Reason.ENGINE_FAILED,
+                    TranslationResult.ErrorCode.API_KEY_MISSING,
+                ),
+                failed(TranslationResult.ErrorCode.API_KEY_MISSING),
             ),
+            Arguments.of(original(TranslationStatus.Reason.INCOMPLETE), failed(TranslationResult.ErrorCode.BAD_ANSWER)),
+            Arguments.of(original(TranslationStatus.Reason.STOPPED), null),
+            Arguments.of(original(TranslationStatus.Reason.NOT_ASKED), null),
         )
     }
 }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -26,9 +27,9 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.download.ChapterSaved
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
-import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.stubUniFileStatics
@@ -51,6 +52,7 @@ class DownloaderSourceJobTest {
     private val second = chapter(11L)
 
     private val fetched = mutableListOf<String>()
+    private val saved = mutableListOf<Long>()
     private var fetching = 0
     private var mostFetchingAtOnce = 0
 
@@ -76,7 +78,10 @@ class DownloaderSourceJobTest {
         // A page image never finishes arriving.
         coEvery { getImage(any(), any()) } coAnswers { awaitCancellation() }
     }
-    private val folder = emptyFolderFake()
+
+    // With onDisk, every chapter is found already saved as an archive.
+    private var onDisk = false
+    private val folder = folderFake()
     private val context = mockk<Context>(relaxed = true)
     private val mangaPreferences = MangaPreferences(EmittingPreferenceStore())
 
@@ -168,6 +173,17 @@ class DownloaderSourceJobTest {
         blockingFetch.complete(Unit)
     }
 
+    @Test
+    fun `a chapter it finds already saved is reported saved as it leaves the queue`() = runTest {
+        onDisk = true
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        (saved to downloader.queueState.value) shouldBe (listOf(first.id) to emptyList())
+    }
+
     private fun TestScope.downloader(): Downloader {
         // The downloader restores its saved queue on Main as it is built and downloads on IO, both the test's clock.
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -191,7 +207,18 @@ class DownloaderSourceJobTest {
             notifier = mockk(relaxed = true),
             mangaPreferences = mangaPreferences,
             sourceContacts = testScheduler.sourceContacts(),
+            chapterSaved = { ChapterSaved { _, chapterId, _ -> saved += chapterId } },
         )
+    }
+
+    private fun folderFake(name: String = "downloads"): UniFile = mockk(relaxed = true) {
+        every { this@mockk.name } returns name
+        every { isFile } returns false
+        every { findFile(any()) } answers {
+            if (onDisk && firstArg<String>().endsWith(".cbz")) mockk<UniFile>(relaxed = true) else null
+        }
+        every { listFiles() } returns emptyArray()
+        every { createDirectory(any()) } answers { folderFake(firstArg()) }
     }
 
     // Mihon queues the highest source order first.

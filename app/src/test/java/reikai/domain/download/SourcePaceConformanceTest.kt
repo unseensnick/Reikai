@@ -309,6 +309,7 @@ class SourcePaceConformanceTest {
             notifier = mockk(relaxed = true),
             mangaPreferences = mangaPreferences,
             sourceContacts = contacts,
+            chapterSaved = { ChapterSaved { _, _, _ -> } },
         )
         fun chapter(id: Long) = Chapter.create().copy(id = id, mangaId = manga.id, url = "u$id", sourceOrder = -id)
         return object : Engine {

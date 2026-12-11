@@ -309,6 +309,7 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
             },
             mangaPreferences = MangaPreferences(InMemoryPreferenceStore()),
             sourceContacts = scheduler.sourceContacts(),
+            chapterSaved = { ChapterSaved { _, _, _ -> } },
         )
     }
     private val downloadManager by lazy {

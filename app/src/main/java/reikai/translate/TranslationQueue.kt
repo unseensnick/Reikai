@@ -311,13 +311,7 @@ class TranslationQueue(
                 when (val plan = planOf(entry)) {
                     QueuePlan.Gone -> ChapterOutcome.Done
                     is QueuePlan.Held -> return settle(entry, QueueState.Held(plan.reason))
-                    // Both types' one rule: wait on a model on its way, fail on one that could not be fetched, else end
-                    is QueuePlan.Skipped -> when ((plan.status as? TranslationStatus.Original)?.reason) {
-                        TranslationStatus.Reason.DOWNLOADING -> return settle(entry, QueueState.Held(HoldReason.MODELS))
-                        TranslationStatus.Reason.LANGUAGE_MODEL_FAILED ->
-                            ChapterOutcome.Failed(ErrorCode.MODEL_DOWNLOAD_FAILED)
-                        else -> ChapterOutcome.Done
-                    }
+                    is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
                         // Run while nothing charged, it stops once something does, and its next plan holds it unless a
@@ -467,5 +461,28 @@ class TranslationQueue(
     private companion object {
         // Faults that may pass on their own; any other would fail the same way again
         val RETRIED = setOf(ErrorCode.NETWORK_ERROR, ErrorCode.SERVICE_UNAVAILABLE)
+    }
+}
+
+/**
+ * Where a chapter its plan shows as [status] goes, both types' one rule, null to take it off: held while it waits on
+ * an engine set up or a model on its way, failed where asking again cannot help.
+ */
+internal fun skippedState(status: TranslationStatus): QueueState? = when (status) {
+    TranslationStatus.Off, TranslationStatus.AsWritten, is TranslationStatus.Translated, is TranslationStatus.Polished,
+    -> null
+    is TranslationStatus.Original -> when (status.reason) {
+        // Picking an engine before typing its key must not end every queued chapter as done
+        TranslationStatus.Reason.NO_ENGINE -> QueueState.Held(HoldReason.SETUP)
+        TranslationStatus.Reason.DOWNLOADING,
+        TranslationStatus.Reason.MODELS_MISSING,
+        TranslationStatus.Reason.MODELS_FAILED,
+        -> QueueState.Held(HoldReason.MODELS)
+        TranslationStatus.Reason.LANGUAGE_MODEL_FAILED -> QueueState.Failed.of(ErrorCode.MODEL_DOWNLOAD_FAILED)
+        TranslationStatus.Reason.UNSUPPORTED_LANGUAGE -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
+        TranslationStatus.Reason.ENGINE_FAILED -> QueueState.Failed.of(status.error ?: ErrorCode.UNKNOWN)
+        TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(status.error ?: ErrorCode.BAD_ANSWER)
+        // A run's own ends, never a plan's; taken off, since queued again it would plan the same and loop
+        TranslationStatus.Reason.STOPPED, TranslationStatus.Reason.NOT_ASKED -> null
     }
 }

@@ -93,6 +93,9 @@ class MangaQueueSubject(
             downloadManager.downloadedChapterIds(pooled) { chapter -> mangaById[chapter.mangaId] ?: anchor }
         }
 
+    override suspend fun translates(seriesId: Long) = mangas.getMangaByIds(listOf(seriesId))
+        .any { TranslationSwitch.translates(it.viewerFlags, preferences.translateMangaPages().get()) }
+
     override suspend fun switchOn(seriesIds: Collection<Long>) {
         val default = preferences.translateMangaPages().get()
         mangas.getMangaByIds(seriesIds.distinct())

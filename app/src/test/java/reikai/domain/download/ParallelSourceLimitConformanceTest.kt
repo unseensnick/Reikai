@@ -136,6 +136,7 @@ class ParallelSourceLimitConformanceTest {
             notifier = mockk(relaxed = true),
             mangaPreferences = MangaPreferences(InMemoryPreferenceStore()),
             sourceContacts = testScheduler.sourceContacts(),
+            chapterSaved = { ChapterSaved { _, _, _ -> } },
         )
         mangas.forEach { manga ->
             val chapter = Chapter.create().copy(

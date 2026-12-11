@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.isHiddenAdult
+import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.MAX_PARALLEL_SOURCES
@@ -97,7 +98,7 @@ class NovelDownloadManager(
     private val sourceTitles: SourceTitlesRepository,
     private val getEntryCustomInfo: GetEntryCustomInfo,
     private val sourceContacts: SourceContacts,
-    private val chapterSaved: NovelChapterSaved,
+    private val chapterSaved: ChapterSaved,
 ) {
 
     private val store = NovelDownloadStore(context, chapterRepo)
@@ -647,7 +648,9 @@ class NovelDownloadManager(
         if (ok && !dropped) {
             completions.record(next.novelId)
             // Never fails the download it follows: the chapter is saved, and only its translation is lost
-            runCatchingCancellable { chapterSaved.saved(next.novelId, next.chapterId, chapter.sourceOrder) }
+            runCatchingCancellable {
+                chapterSaved.saved(EntryId.Novel(next.novelId), next.chapterId, chapter.sourceOrder)
+            }
                 .onFailure { logcat(LogPriority.WARN, it) { "Queueing a downloaded chapter's translation failed" } }
             // Together, or the launch restore could land between them and bring the finished row back.
             synchronized(storeLock) {
@@ -732,9 +735,4 @@ class NovelDownloadManager(
         /** How often a drain paused for the network checks it again. */
         private const val NETWORK_RECHECK_MS = 5_000L
     }
-}
-
-/** Told of each chapter a download saved, for work that follows a download without being part of it. */
-fun interface NovelChapterSaved {
-    suspend fun saved(novelId: Long, chapterId: Long, sourceOrder: Long)
 }

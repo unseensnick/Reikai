@@ -21,6 +21,7 @@ import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.download.ChapterSaved
 import reikai.domain.manga.MangaPreferences
 import reikai.novel.download.FakeSharedPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -211,6 +212,7 @@ class DownloaderQueueRestoreTest {
             notifier = mockk(relaxed = true),
             mangaPreferences = MangaPreferences(EmittingPreferenceStore()),
             sourceContacts = testScheduler.sourceContacts(),
+            chapterSaved = { ChapterSaved { _, _, _ -> } },
         )
     }
 

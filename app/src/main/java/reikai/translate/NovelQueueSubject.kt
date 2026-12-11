@@ -38,6 +38,8 @@ class NovelQueueSubject(
         // Before its text is prepared, which may fetch it from its source
         val novel = novels.getById(chapter.novelId) ?: return QueuePlan.Gone
         if (service.offByDefault(novel.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
+        // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again
+        if (!service.hasEngine) return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
                 // A novel chapter is one part, its text
@@ -46,6 +48,9 @@ class NovelQueueSubject(
             is ChapterTranslationService.Planned.Skip -> QueuePlan.Skipped(planned.status)
         }
     }
+
+    override suspend fun translates(seriesId: Long) =
+        novels.getByIds(listOf(seriesId)).any { service.translates(it.viewerFlags) }
 
     override suspend fun switchOn(seriesIds: Collection<Long>) {
         novels.getByIds(seriesIds.distinct())

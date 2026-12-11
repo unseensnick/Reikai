@@ -40,6 +40,7 @@ import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterKey
 import reikai.translate.ChapterNameTranslation
+import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
 import reikai.translate.ModelsState
@@ -133,6 +134,9 @@ class MangaReaderPagesTest {
     private var kept = mapOf<Int, ByteArray>()
     private var reads: CompletableDeferred<Unit>? = null
     private var failing: ErrorCode? = null
+
+    // Pages a whole-page reader leaves a region of without English
+    private var incomplete = emptySet<Int>()
     private val partsMade = mutableListOf<Int>()
 
     // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
@@ -170,6 +174,9 @@ class MangaReaderPagesTest {
         override fun units(read: Int) = emptyList<String>()
 
         override suspend fun apply(parts: List<Answered<MangaPart, Int>>, gate: SpendGate) = parts.map {
+            if (it.read in incomplete) {
+                return@map PartResult.Partial(emptyMap(), ChapterTranslationResult.Reason.INCOMPLETE)
+            }
             shown(it.read, byteArrayOf(9, it.read.toByte()))
             PartResult.Whole(emptyMap(), "Engine")
         }
@@ -444,6 +451,19 @@ class MangaReaderPagesTest {
 
         (translation.statusOf(7).first() to translation.progress(7).first()) shouldBe
             (TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, ErrorCode.NETWORK_ERROR) to null)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a page left partly unanswered shows the chapter incomplete, as the queue fails it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        incomplete = setOf(1)
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE)
         scope.cancel()
     }
 

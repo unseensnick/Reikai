@@ -19,6 +19,9 @@ interface QueueSubject {
     /** What the runner does with [entry] under the settings now; translation's switch is checked before. */
     suspend fun plan(entry: QueueEntry): QueuePlan
 
+    /** Whether [seriesId], read now, translates: its own switch, else its type's default. */
+    suspend fun translates(seriesId: Long): Boolean
+
     /** Turns translation on for each of [seriesIds] that would not translate. */
     suspend fun switchOn(seriesIds: Collection<Long>)
 
@@ -82,17 +85,18 @@ sealed interface ChapterOutcome {
 fun chapterOutcome(parts: Collection<PartResult>, expected: Int, wanted: Boolean): ChapterOutcome {
     // Whole is done whether or not the caller still wants it: a key typed after the last part must not hold a
     // finished chapter as charging
-    if (parts.size == expected && parts.all { it is PartResult.Whole }) return ChapterOutcome.Done
-    val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
+    val result = chapterResultOf(parts, expected) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
     return when {
-        Reason.SETTINGS_CHANGED in reasons -> ChapterOutcome.SettingsChanged
-        !wanted || Reason.STOPPED in reasons -> ChapterOutcome.Stopped
+        result.reason == Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
+        !wanted || result.reason == Reason.STOPPED -> ChapterOutcome.Stopped
         // Only a caller that may not pay gets it, and it leaves nothing to retry
-        Reason.NOT_ASKED in reasons -> ChapterOutcome.Done
+        result.reason == Reason.NOT_ASKED -> ChapterOutcome.Done
+        result.reason == Reason.INCOMPLETE -> ChapterOutcome.Failed(result.error ?: ErrorCode.BAD_ANSWER)
+        // Unknown where the engine failed without a code; none for pages never reached, listed as pages missing
         else -> ChapterOutcome.Failed(
-            parts.firstNotNullOfOrNull { it.error }
-                ?: ErrorCode.BAD_ANSWER.takeIf { Reason.INCOMPLETE in reasons }
-                ?: ErrorCode.UNKNOWN.takeIf { Reason.ENGINE_FAILED in reasons },
+            result.error ?: ErrorCode.UNKNOWN.takeIf {
+                parts.any { (it as? PartResult.Partial)?.reason == Reason.ENGINE_FAILED }
+            },
         )
     }
 }
@@ -107,4 +111,7 @@ enum class HoldReason {
 
     /** A language model or the page models are still on their way. */
     MODELS,
+
+    /** No engine is set up for what the chapter needs, such as one picked before its key is typed. */
+    SETUP,
 }

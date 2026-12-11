@@ -100,6 +100,28 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error)
 }
 
+/**
+ * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
+ * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the first error
+ * found. A part failed outright, or never reached, counts as the engine failing.
+ */
+fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
+    val answers = buildMap { parts.forEach { putAll(it.answers) } }
+    if (parts.size == expected && parts.all { it is PartResult.Whole }) {
+        return ChapterTranslationResult.Translated(
+            answers,
+            (parts.firstOrNull() as? PartResult.Whole)?.engine.orEmpty(),
+        )
+    }
+    val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
+    val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
+    return ChapterTranslationResult.Original(reason, answers, parts.firstNotNullOfOrNull { it.error })
+}
+
+// Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
+private val SHORTFALLS =
+    listOf(Reason.SETTINGS_CHANGED, Reason.STOPPED, Reason.NOT_ASKED, Reason.INCOMPLETE, Reason.ENGINE_FAILED)
+
 /** [parts] by part id; [name] is the chapter's name translated, for a chapter [finished] only. */
 data class RunResult(val parts: Map<String, PartResult>, val finished: Boolean, val name: String?)
 

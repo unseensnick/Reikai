@@ -57,6 +57,7 @@ import okhttp3.Response
 import okio.buffer
 import okio.source
 import reikai.data.download.ResumedImageDownload
+import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.SeriesCompletions
@@ -65,8 +66,10 @@ import reikai.domain.download.SourcePace
 import reikai.domain.download.hasRoomToDownload // RK
 import reikai.domain.download.parallelPagesFor // RK
 import reikai.domain.download.parallelSourcesFor // RK
+import reikai.domain.entry.EntryId
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.source.SourceKey
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
@@ -107,6 +110,8 @@ class Downloader(
     private val notifier: DownloadNotifier,
     private val mangaPreferences: MangaPreferences, // RK
     private val sourceContacts: SourceContacts, // RK
+    // RK: deferred, since pre-translation reaches back to the download manager through the translation queue
+    private val chapterSaved: () -> ChapterSaved,
 ) {
 
     /**
@@ -405,7 +410,14 @@ class Downloader(
 
             // Remove successful download from queue
             if (download.status == Download.State.DOWNLOADED) {
-                completions.record(download.manga.id) // RK
+                // RK -->
+                completions.record(download.manga.id)
+                // Told before it leaves the queue, and never failing it: only the chapter's translation is lost
+                runCatchingCancellable {
+                    val chapter = download.chapter
+                    chapterSaved().saved(EntryId.Manga(download.manga.id), chapter.id, chapter.sourceOrder)
+                }.onFailure { logcat(LogPriority.WARN, it) { "Queueing a downloaded chapter's translation failed" } }
+                // RK <--
                 removeFromQueue(download)
             }
             stopIfFinished(owner)
