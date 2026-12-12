@@ -15,7 +15,14 @@ internal object Onnx {
 
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
-    fun session(model: File): OrtSession = env.createSession(model.path)
+    // Without the arena and the memory pattern each run hands its working memory back: with them SAM's encoder alone
+    // held 2.85 GB native on a 4 GB phone until its session closed. SAM and LaMa outputs bit-identical, same speed
+    // (manga-page-translation.md)
+    fun session(model: File): OrtSession = OrtSession.SessionOptions().use { options ->
+        options.setCPUArenaAllocator(false)
+        options.setMemoryPatternOptimization(false)
+        env.createSession(model.path, options)
+    }
 
     fun floats(values: FloatArray, vararg shape: Long): OnnxTensor =
         OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape)
