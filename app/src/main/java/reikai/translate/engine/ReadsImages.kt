@@ -26,7 +26,7 @@ enum class BoxStyle {
     /** `[x0, y0, x1, y1]` in pixels of the image sent: Claude, GPT. */
     PIXELS,
 
-    /** `box_2d: [ymin, xmin, ymax, xmax]` in 0 to 1000, y first: Gemini. */
+    /** `box_2d: [ymin, xmin, ymax, xmax]` in 0 to 1000, y first: Gemini, and Gemma, trained the same way. */
     YX_1000,
 
     /** `[x0, y0, x1, y1]` in 0 to 1000: Qwen's vision models. */
@@ -35,7 +35,7 @@ enum class BoxStyle {
 
 /** The box convention a model was trained on, by its name, since one OpenAI-compatible server may run any model. */
 fun boxStyleOf(model: String): BoxStyle = when {
-    model.contains("gemini", ignoreCase = true) -> BoxStyle.YX_1000
+    model.contains("gemini", ignoreCase = true) || model.contains("gemma", ignoreCase = true) -> BoxStyle.YX_1000
     model.contains("qwen", ignoreCase = true) -> BoxStyle.XY_1000
     else -> BoxStyle.PIXELS
 }

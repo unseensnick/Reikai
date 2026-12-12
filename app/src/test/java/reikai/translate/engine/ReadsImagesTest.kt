@@ -10,6 +10,8 @@ class ReadsImagesTest {
     @CsvSource(
         "gemini-flash-latest, YX_1000",
         "google/gemini-3.8-flash, YX_1000",
+        "google/gemma-4-26b-a4b, YX_1000",
+        "gemma-4-e4b, YX_1000",
         "qwen3-vl-32b-instruct, XY_1000",
         "Qwen/Qwen3-VL-8B, XY_1000",
         "claude-sonnet-5-5, PIXELS",

@@ -1,13 +1,17 @@
 package reikai.translate.engine
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 /** What Reikai reads out of an AI engine's answer. */
 class AiEngineAnswerTest {
+
+    private val regionList = AiEngine.BareList("regions") { it is JsonObject }
 
     @Test
     fun `an answer given in two objects, the names after the translations, is read whole`() {
@@ -32,6 +36,44 @@ class AiEngineAnswerTest {
 
         read["regions"].toString() shouldBe
             """[{"box":[55,673,494,708],"text":"減少生命財產的損害","translation":"Reduce the damage"}]"""
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "a bare list | [{\"text\": \"a\"}, {\"text\": \"b\"}] | regions | [{\"text\":\"a\"},{\"text\":\"b\"}]",
+            "a fenced bare list | ```json [{\"text\": \"a\"}] ``` | regions | [{\"text\":\"a\"}]",
+            "the object asked for | {\"regions\": [{\"text\": \"a\"}]} | regions | [{\"text\":\"a\"}]",
+            "a bracket in prose before the object | See [1]: {\"regions\": [{\"text\": \"a\"}]} | regions | [{\"text\":\"a\"}]",
+            "another list of objects inside the object | {\"names\": [{\"text\": \"a\"}]} | regions | null",
+            "a bare list with no list key | [{\"regions\": [{\"text\": \"a\"}]}] | '' | [{\"text\":\"a\"}]",
+        ],
+    )
+    fun `an answer that is the bare list the object holds is read as the object`(
+        case: String,
+        answer: String,
+        list: String,
+        regions: String,
+    ) {
+        AiEngine.answerObject(answer, regionList.takeIf { list.isNotEmpty() })["regions"].toString() shouldBe regions
+    }
+
+    // Before a bare list was read, such an answer was refused and the page asked again; it still is
+    @Test
+    fun `a bare list of anything but the items asked for is refused, so the answer is asked for again`() {
+        shouldThrow<IllegalArgumentException> { AiEngine.answerObject("""["Hola", "Yes"]""", regionList) }
+    }
+
+    @Test
+    fun `a bare list of anything but strings is no contract answer`() {
+        shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer("""[1]""", listOf("x")) }
+    }
+
+    @Test
+    fun `a bare list of translations is read as the contract's answer`() {
+        AiEngine.contractAnswer("""["Kazu, are you okay?", "Yeah."]""", listOf("カズ、大丈夫か？", "うん。")).texts shouldBe
+            listOf("Kazu, are you okay?", "Yeah.")
     }
 
     // A charging engine's cut-off answer fails rather than paying for it again unasked

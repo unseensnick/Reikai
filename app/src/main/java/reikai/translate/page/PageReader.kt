@@ -82,7 +82,12 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
     suspend fun read(page: PageImage, mode: PageMode, targetLanguage: String): List<PageRegion> {
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val ask =
-            suspend { AiEngine.answerObject(engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent))) }
+            suspend {
+                AiEngine.answerObject(
+                    engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent)),
+                    regionList,
+                )
+            }
         // A model sampling its answer can garble one; asked again, it usually answers whole
         val answer = try {
             ask()
@@ -440,6 +445,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
+        private val regionList = AiEngine.BareList("regions") { it is JsonObject }
+
         internal const val SOUND_EFFECTS =
             "Translate a sound effect or an exclamation into an English one, never Japanese spelled in Latin " +
                 "letters, and give one translation, with no alternatives and no explanation in brackets."

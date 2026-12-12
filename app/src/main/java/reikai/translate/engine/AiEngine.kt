@@ -195,6 +195,9 @@ class AiEngine(
         return contractAnswer(textOf(answerOf(!chargesPerUse) { http.call(this, call) }), texts)
     }
 
+    /** The one list an object holds under [key], which an answer may give bare: it counts if every item [holds]. */
+    class BareList(val key: String, val holds: (JsonElement) -> Boolean)
+
     companion object {
         const val ID = 2L
 
@@ -236,10 +239,12 @@ Also add "names" to the object: the proper names the strings contain (characters
         /**
          * The JSON object a model answered with: a reasoning block and anything around the outermost braces dropped.
          * An answer in several objects one after another, as some models give the names after the translations, is
-         * read as one, the first of each key kept.
+         * read as one, the first of each key kept. Where the object asked for holds one list, an answer that is that
+         * bare list (as Qwen4 gives a page's regions) is read as the object, if [list] says its items are the list's.
          */
-        fun answerObject(answerText: String): JsonObject {
+        fun answerObject(answerText: String, list: BareList? = null): JsonObject {
             val text = answerText.replace(thinking, "")
+            list?.let { bareList(text, it) }?.let { return it }
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
             require(start in 0..<end) { "No JSON object in the answer" }
@@ -256,6 +261,21 @@ Also add "names" to the object: the proper names the strings contain (characters
                 }
                 JsonObject(merged)
             }
+        }
+
+        // Any item: one that is not text fails the answer as unreadable when it is read (answerText)
+        private val translationList = BareList("translations") { true }
+
+        // An answer whose first bracket opens a list that parses whole, of the items asked for; a list of anything else
+        // (a page's lines as bare strings) is left to the object reading, which refuses it, so it is asked again
+        private fun bareList(text: String, list: BareList): JsonObject? {
+            val start = text.indexOf('[')
+            val brace = text.indexOf('{')
+            val end = text.lastIndexOf(']')
+            if (start !in 0..<end || brace in 0..<start) return null
+            val array = runCatching { engineJson.parseToJsonElement(text.substring(start, end + 1)) as? JsonArray }
+                .getOrNull()?.takeIf { it.all(list.holds) } ?: return null
+            return JsonObject(mapOf(list.key to array))
         }
 
         // A model writing JavaScript rather than JSON leaves its keys unquoted
@@ -314,20 +334,23 @@ Also add "names" to the object: the proper names the strings contain (characters
         /**
          * Qwen's own sampling advice: without it a Qwen model can repeat one line of its answer until the cap or the
          * timeout. top_k and repeat_penalty go only to a server on the user's machine, since a hosted API may refuse
-         * a field the OpenAI API lacks. Other models keep their server's defaults.
+         * a field the OpenAI API lacks, and so does a reasoning effort of none: a thinking Qwen (3.6, 4) reads a page
+         * worse while thinking and can spend the whole cap on it, and LM Studio takes this field over its own thinking
+         * switch, where it ignores the chat template's. Other models keep their server's defaults.
          */
-        fun samplingOf(model: String, local: Boolean, maxTokens: Int): Map<String, Number> =
+        fun samplingOf(model: String, local: Boolean, maxTokens: Int): Map<String, JsonPrimitive> =
             if (!model.contains("qwen", ignoreCase = true)) {
                 emptyMap()
             } else {
                 buildMap {
-                    put("temperature", 0.7)
-                    put("top_p", 0.8)
-                    put("presence_penalty", 1.5)
-                    put("max_tokens", maxTokens)
+                    put("temperature", JsonPrimitive(0.7))
+                    put("top_p", JsonPrimitive(0.8))
+                    put("presence_penalty", JsonPrimitive(1.5))
+                    put("max_tokens", JsonPrimitive(maxTokens))
                     if (local) {
-                        put("top_k", 20)
-                        put("repeat_penalty", 1.1)
+                        put("top_k", JsonPrimitive(20))
+                        put("repeat_penalty", JsonPrimitive(1.1))
+                        put("reasoning_effort", JsonPrimitive("none"))
                     }
                 }
             }
@@ -338,15 +361,15 @@ Also add "names" to the object: the proper names the strings contain (characters
          * take, so a runaway answer costs a bounded amount. Elsewhere none: a server rejects a cap above the model's own
          * output limit, which on NVIDIA, Hugging Face, OpenRouter and Other varies by model, and fails every request.
          */
-        fun fieldsOf(preset: AiPreset, model: String, local: Boolean, qwenMaxTokens: Int): Map<String, Number> =
+        fun fieldsOf(preset: AiPreset, model: String, local: Boolean, qwenMaxTokens: Int): Map<String, JsonPrimitive> =
             samplingOf(model, local, qwenMaxTokens).ifEmpty {
                 when (preset) {
                     // Reasoning counts toward it, hence the room; every GPT-5 model takes far more
-                    AiPreset.OPENAI -> mapOf("max_completion_tokens" to 16_000)
+                    AiPreset.OPENAI -> mapOf("max_completion_tokens" to JsonPrimitive(16_000))
                     // deepseek-chat's documented output limit, which the API refuses to be asked past
-                    AiPreset.DEEPSEEK -> mapOf("max_tokens" to 8_192)
+                    AiPreset.DEEPSEEK -> mapOf("max_tokens" to JsonPrimitive(8_192))
                     // Measured: thinking counts toward it, and a cap past the model's limit is taken, not refused
-                    AiPreset.GEMINI -> mapOf("max_tokens" to 16_000)
+                    AiPreset.GEMINI -> mapOf("max_tokens" to JsonPrimitive(16_000))
                     AiPreset.NVIDIA_NIM, AiPreset.OLLAMA, AiPreset.OPENROUTER, AiPreset.HUGGINGFACE, AiPreset.CUSTOM,
                     -> emptyMap()
                 }
@@ -392,11 +415,12 @@ Also add "names" to the object: the proper names the strings contain (characters
 
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
-         * dropped, and the object between the first `{` and the last `}`. A malformed `names` costs the names, never
+         * dropped, and the object between the first `{` and the last `}`, or a bare list of the translations. A
+         * malformed `names` costs the names, never
          * the translations; a name is kept only if its source is in [sent].
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
-            val answer = answerObject(answerText)
+            val answer = answerObject(answerText, translationList)
             val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
                 .jsonArray.map { it.answerText() }
             val joined = sent.joinToString("\n")

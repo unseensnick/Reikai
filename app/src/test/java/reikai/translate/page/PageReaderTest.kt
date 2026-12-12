@@ -121,6 +121,29 @@ class PageReaderTest {
     }
 
     @Test
+    fun `a page read answered as a bare list of regions is read as the regions`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """[{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
+    }
+
+    @Test
+    fun `a page read answered as a bare list of strings is asked for again`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """["Hola"]""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"box": [0, 0, 1000, 1000]}""",
+        )
+
+        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
+    }
+
+    @Test
     fun `a raw page's regions are lettered with their translation`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
