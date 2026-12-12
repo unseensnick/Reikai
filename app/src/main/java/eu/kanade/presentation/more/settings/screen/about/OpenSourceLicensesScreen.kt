@@ -10,6 +10,8 @@ import com.mikepenz.aboutlibraries.ui.compose.variant.LibraryDetailMode
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.R
 import mihon.core.navigation.LocalNavigator
+import reikai.presentation.translate.AboutTranslationRoute
+import reikai.presentation.translate.translationCredits
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -33,6 +35,8 @@ fun OpenSourceLicensesScreen() {
                 .fillMaxSize(),
             contentPadding = contentPadding,
             detailMode = LibraryDetailMode.Sheet,
+            // RK: the translation models and About translation, which no library list carries
+            header = { translationCredits(onAbout = { navigator.push(AboutTranslationRoute) }) },
         )
     }
 }

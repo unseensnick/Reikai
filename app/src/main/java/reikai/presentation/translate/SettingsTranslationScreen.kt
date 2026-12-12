@@ -117,8 +117,14 @@ data object SettingsTranslationScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_translation_enabled),
             subtitle = stringResource(MR.strings.pref_translation_enabled_summary),
         )
-        // Off: the switch alone, and no engine is built
-        return if (isOn) listOf(master) + translationGroups(prefs) else listOf(master)
+        val navigator = LocalNavigator.current
+        val about = Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.about_translation),
+            subtitle = stringResource(MR.strings.about_translation_summary),
+            onClick = { navigator.push(AboutTranslationRoute) },
+        )
+        // Off: the switch alone, and no engine is built. About stays, so it can be read before turning it on
+        return if (isOn) listOf(master) + translationGroups(prefs) + about else listOf(master, about)
     }
 
     @Composable

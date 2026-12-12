@@ -155,15 +155,15 @@ class TitleTranslatorTest {
         }
         if (answered == "blank") engine.blanks = setOf("나") else engine.echoes = setOf("나")
 
-        val shown = translator.translate(listOf("가", "나"), "ko")
+        val shown = translator.translate(listOf("가", "나"), "ko", engine)
 
         (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
     }
 
     @Test
     fun `titles are sent once in one batch, then read from the cache`() = runTest {
-        val first = translator.translate(listOf("가", "나"), "ko")
-        val second = translator.translate(listOf("나", "가"), "ko")
+        val first = translator.translate(listOf("가", "나"), "ko", engine)
+        val second = translator.translate(listOf("나", "가"), "ko", engine)
 
         (engine.requests to second) shouldBe (listOf(listOf("가", "나")) to first)
     }
@@ -171,10 +171,10 @@ class TitleTranslatorTest {
     @Test
     fun `titles answered before a later batch failed are kept, and only the rest asked again`() = runTest {
         engine.failsFrom = "나"
-        val first = translator.translate(listOf("가", "나"), "ko")
+        val first = translator.translate(listOf("가", "나"), "ko", engine)
         engine.failsFrom = null
 
-        val _ = translator.translate(listOf("가", "나"), "ko")
+        val _ = translator.translate(listOf("가", "나"), "ko", engine)
 
         (first to engine.requests.last()) shouldBe (mapOf("가" to "EN 가") to listOf("나"))
     }
@@ -187,7 +187,7 @@ class TitleTranslatorTest {
     ) = runTest {
         engine = Engine(isOffline = kind == "device")
 
-        (translator.translate(listOf("가"), from) to engine.requests) shouldBe
+        (translator.translate(listOf("가"), from, engine) to engine.requests) shouldBe
             (emptyMap<String, String>() to emptyList<List<String>>())
     }
 

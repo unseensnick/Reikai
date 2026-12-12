@@ -78,11 +78,8 @@ class TitleTranslator(
         )
     }
 
-    /** [texts] of a source in [from], by text; a text left out was not translated. */
-    suspend fun translate(texts: Collection<String>, from: String): Map<String, String> {
-        val engine = engines.inUse() ?: return emptyMap()
-        return translate(texts, from, engine)
-    }
+    /** The engine a details page or a passage is translated by now, null while none is in use. Off Main. */
+    fun inUse(): TranslationEngine? = engines.inUse()
 
     /** [texts] by [engine], the one a caller already checked, so a batch never asks again per language. */
     suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Map<String, String> {

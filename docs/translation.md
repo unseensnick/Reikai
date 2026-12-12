@@ -28,12 +28,12 @@ Nothing is translated until you turn it on, and an engine that charges per use o
 | Gemini Nano | This phone, on devices that have it | Nothing | Free |
 | AI model (OpenAI-compatible) | Your PC (LM Studio, Ollama) or a provider | An address, and a key for a provider | Free on your PC; a provider charges per use |
 | Claude | Anthropic | A key | Charges per use |
-| DeepL, Google Cloud Translation | The provider | A key | Charges per use |
-| Google Translate (free) | Google | Nothing | Free |
+| DeepL, Google Cloud Translation (powered by Google Translate) | The provider | A key | Charges per use |
+| Google Translate (unofficial) | Google | Nothing | Free |
 | LibreTranslate | A server you run or choose | An address | Free on your own server |
 | Custom HTTP | Any server | A request you describe | Depends |
 
-AI engines translate best, keep names consistent and can learn them as they go. ML Kit works offline but reads sentence by sentence and loses names and tone. A **Backup engine** translates a chapter the main engine fails, and the line at the top of the reader names whichever engine answered.
+AI engines translate best, keep names consistent and can learn them as they go. ML Kit works offline but reads sentence by sentence and loses names and tone. A **Backup engine** translates a chapter the main engine fails, and the line at the top of the reader names whichever engine answered. **About translation**, the last row of the translation settings, says what each engine is sent and links its terms and privacy policy. Google Translate (unofficial) is not a Google service for apps, and may stop working.
 
 ### How fast each engine is
 
@@ -41,7 +41,7 @@ Measured on a Samsung Galaxy A22 5G, the slowest phone Reikai is tested on: five
 
 | Engine | Five chapters | Notes |
 |---|---|---|
-| Google Translate (free) | 22 s | |
+| Google Translate (unofficial) | 22 s | |
 | ML Kit | 31 s | On the phone, offline |
 | Qwen3-VL 4B | 40 to 47 s | |
 | Qwen3-VL 8B (Q4_K_M) | 47 s | |
@@ -99,7 +99,7 @@ Each manga and novel has its own **Translation** page, from the ⋮ menu on its 
 
 ## Exporting
 
-**Export as EPUB** on a translated novel can write the original, the translation, or both. An engine that charges asks before it translates any chapter for the export.
+**Export as EPUB** on a translated novel can write the original, the translation, or both. A translated book says Translated in its file name and names the engine as its translator. An engine that charges asks before it translates any chapter for the export.
 
 ## Costs
 

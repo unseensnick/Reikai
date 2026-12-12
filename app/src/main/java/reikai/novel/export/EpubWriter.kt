@@ -33,6 +33,11 @@ data class EpubExportBook(
     val status: String? = null,
     /** Where this book stands in a series of exports of one novel, so an import orders them by it. */
     val seriesPosition: Int? = null,
+    /**
+     * The engines whose machine translation or rewrite the book holds, read once its chapters are written: each is
+     * a translator in the package document, and the book is marked machine-translated, so a reader app can tell.
+     */
+    val translatedBy: () -> List<String> = { emptyList() },
 )
 
 /**
@@ -259,6 +264,12 @@ $points
                 add("""<meta refines="#artist" property="role" scheme="marc:relators">ill</meta>""")
             }
             book.status?.let { add("""<meta property="reikai:status">${escape(it)}</meta>""") }
+            val translators = book.translatedBy()
+            translators.forEachIndexed { index, engine ->
+                add("""<dc:contributor id="translator-${index + 1}">${escape(engine)}</dc:contributor>""")
+                add("""<meta refines="#translator-${index + 1}" property="role" scheme="marc:relators">trl</meta>""")
+            }
+            if (translators.isNotEmpty()) add("""<meta property="reikai:machine-translated">true</meta>""")
             book.seriesPosition?.let { position ->
                 // EPUB 3's collection for EPUB 3 readers, Calibre's metas for Calibre and EPUB 2 readers.
                 val series = escape(book.title)

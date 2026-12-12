@@ -78,7 +78,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
             Case(
                 "Google free",
                 listOf(
-                    "Uses Google Translate on the web, with no key. Google may slow or stop it without notice.",
+                    "Not a Google service for apps, and may stop working",
                     TEST,
                 ),
             ) { GoogleFreeEngine(http) },

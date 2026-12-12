@@ -40,12 +40,19 @@ import mihon.app.di.appGraph
 import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.translate.TitleTranslator
+import reikai.translate.creditedAs
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 /** A details page's title, description and tags translated, for display; null fields were not translated. */
-data class DetailsTranslation(val title: String?, val description: String?, val tags: List<String>? = null)
+data class DetailsTranslation(
+    val title: String?,
+    val description: String?,
+    val tags: List<String>? = null,
+    /** The engine asked, credited under the answers. */
+    val engine: String? = null,
+)
 
 @Inject
 @ViewModelKey
@@ -64,11 +71,14 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
         asking = viewModelScope.launch {
-            val answers = withIOContext {
-                translator.translate(listOfNotNull(title, description) + tags, translator.languageOf(source, series))
+            val (engine, answers) = withIOContext {
+                val engine = translator.inUse()
+                val texts = listOfNotNull(title, description) + tags
+                engine?.name to
+                    engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }.orEmpty()
             }
             translation.value =
-                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers))
+                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers), engine)
         }
     }
 }
@@ -136,6 +146,7 @@ fun DetailsTranslationDialog(
                         }
                         val text = shown.description ?: description
                         if (text != null) Text(text, modifier = Modifier.padding(top = 8.dp))
+                        EngineCredit(shown.engine)
                     }
                 }
             }
@@ -170,11 +181,26 @@ fun PassageTranslationDialog(source: SourceKey, novelId: Long, text: String, onD
                             stringResource(MR.strings.translation_failed_passage),
                             modifier = Modifier.padding(top = 12.dp),
                         )
-                        else -> Text(shown.title, modifier = Modifier.padding(top = 12.dp))
+                        else -> {
+                            Text(shown.title, modifier = Modifier.padding(top = 12.dp))
+                            EngineCredit(shown.engine)
+                        }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
+    )
+}
+
+/** Which engine translated what the dialog shows, as the reader's line names it. */
+@Composable
+private fun EngineCredit(engine: String?) {
+    if (engine == null) return
+    Text(
+        stringResource(MR.strings.translation_line_translated_by, creditedAs(engine)),
+        modifier = Modifier.padding(top = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

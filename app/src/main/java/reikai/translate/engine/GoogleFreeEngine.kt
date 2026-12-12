@@ -16,7 +16,7 @@ import tachiyomi.i18n.MR
 class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
 
     override val id = ID
-    override val name = "Google Translate (free)"
+    override val name = NAME
     override val requiresApiKey = false
     override val tags = TagHandling.NONE
     override val maxBatchCount = 20
@@ -42,6 +42,7 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
 
     companion object {
         const val ID = 9L
+        const val NAME = "Google Translate (unofficial)"
 
         private const val URL = "https://translate.googleapis.com/translate_a/single"
         private const val SEPARATOR = "\n"

@@ -13,7 +13,7 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
     NetworkTranslationEngine(http) {
 
     override val id = ID
-    override val name = "Google Cloud Translation"
+    override val name = NAME
     override val requiresApiKey = true
     override val tags = TagHandling.HTML
     override val maxBatchCount = 128
@@ -46,6 +46,10 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
 
     companion object {
         const val ID = 7L
+        const val NAME = "Google Cloud Translation"
+
+        /** What its answers are credited as wherever they show, as Google's attribution terms ask. */
+        const val CREDIT = "Google Translate"
         const val URL = "https://translation.googleapis.com/language/translate/v2"
 
         // Redacted by name in NetworkHelper's verbose logging

@@ -182,6 +182,23 @@ class EpubWriterTest {
         ) shouldBe listOf(true, true)
     }
 
+    @ParameterizedTest(name = "translated by {0}")
+    @ValueSource(strings = ["DeepL + Google Translate", ""])
+    fun `each engine is a translator and the book is marked machine-translated, an original carrying neither`(
+        engines: String,
+    ) = runTest {
+        val translators = engines.split(" + ").filter(String::isNotEmpty)
+
+        val opf = written(book = book.copy(translatedBy = { translators })).getValue("OEBPS/content.opf")
+            .toString(Charsets.UTF_8)
+
+        val named = Regex("""<dc:contributor id="([^"]+)">([^<]+)</dc:contributor>""").findAll(opf)
+            .filter { """refines="#${it.groupValues[1]}" property="role" scheme="marc:relators">trl<""" in opf }
+            .map { it.groupValues[2] }.toList()
+        named shouldBe translators
+        ("""<meta property="reikai:machine-translated">true</meta>""" in opf) shouldBe translators.isNotEmpty()
+    }
+
     @Test
     fun `a whole novel's export carries no series position`() = runTest {
         readBack(book).metadata.seriesIndex shouldBe null

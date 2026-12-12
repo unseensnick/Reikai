@@ -58,6 +58,7 @@ import reikai.translate.GlossarySwap
 import reikai.translate.PreparedChapters
 import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
+import reikai.translate.creditedEngines
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -172,6 +173,7 @@ class NovelEpubExportWorker(
             adultChecker::adultNovelIdsAmong,
         )
         val names = EpubFileNames()
+        val translatedWord = context.stringResource(MR.strings.export_epub_text_translated)
         var written = 0
         val failed = mutableListOf<Novel>()
         for (novel in novels) {
@@ -180,7 +182,7 @@ class NovelEpubExportWorker(
             } else {
                 context.stringResource(MR.strings.export_epub_progress, novel.title)
             }
-            val fileName = names.next(novel.title).takeIf { toFolder }
+            val fileName = names.next(mode.bookTitle(novel.title, translatedWord)).takeIf { toFolder }
             val outcome = runCatchingCancellable { export(novel, target, fileName, writer, run, shownTitle) }
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not export novel ${novel.id}" } }
             if (outcome.getOrDefault(false)) written++ else failed += novel
@@ -217,6 +219,8 @@ class NovelEpubExportWorker(
         val owners = novelRepository.ownersOf(chosen)
         // Pinned as the export begins, so the book's language and every chapter in it agree
         val pinnedTarget = translation.targetLanguage()
+        // Filled as chapters are translated, read once they are all written
+        val engines = LinkedHashSet<String>()
         val book = EpubExportBook(
             title = novel.title,
             author = novel.author,
@@ -240,6 +244,7 @@ class NovelEpubExportWorker(
             status = NovelStatusCode.toSourceString(novel.status.toInt()),
             // A run is one volume of the novel, placed by its first chapter so several runs import in order.
             seriesPosition = run?.position,
+            translatedBy = { engines.toList() },
             chapters = chosen.map { chapter ->
                 val sourceId = owners[chapter.novelId]?.source
                 ExportChapter(chapter.name, chapter.url, { imageRequests.localPicture(it, sourceId) }) {
@@ -252,7 +257,7 @@ class NovelEpubExportWorker(
                     ) {
                         stored
                     } else {
-                        translated(chapter, raw, stored, pinnedTarget)
+                        translated(chapter, raw, stored, pinnedTarget, engines)
                     }
                 }
             },
@@ -283,16 +288,25 @@ class NovelEpubExportWorker(
         raw: String,
         stored: String,
         target: String,
+        engines: MutableSet<String>,
     ): String {
         val prepared = preparedChapters.of(chapter, raw)
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
         val mayPay = exportMayPay(translation.billingEngine, inputData.getString(KEY_ASKED))
         val result = translation.translateInto(target, chapter, prepared, mayTranslate = mayPay) { !isStopped }
+        val answeredBy = when (val status = result.status) {
+            is TranslationStatus.Translated -> status.engine
+            is TranslationStatus.Polished -> status.engine
+            else -> null
+        }
         return when (result.status) {
-            is TranslationStatus.Translated, is TranslationStatus.Polished -> if (mode == EpubTextMode.BOTH) {
-                TranslationSegments.withOriginals(result.content.text, result.originals)
-            } else {
-                result.content.text
+            is TranslationStatus.Translated, is TranslationStatus.Polished -> {
+                engines += creditedEngines(answeredBy.orEmpty())
+                if (mode == EpubTextMode.BOTH) {
+                    TranslationSegments.withOriginals(result.content.text, result.originals)
+                } else {
+                    result.content.text
+                }
             }
             // Already in the target language, or no text to translate: the original is what was asked for, with the
             // names the reader respells there

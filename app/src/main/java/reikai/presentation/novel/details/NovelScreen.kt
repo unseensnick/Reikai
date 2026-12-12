@@ -42,6 +42,7 @@ import reikai.domain.source.SourceKey
 import reikai.navigation.ReaderReturn
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
+import reikai.novel.export.bookTitle
 import reikai.novel.export.epubFileName
 import reikai.novel.source.NovelSettings
 import reikai.presentation.browse.components.EntryDuplicateDialog
@@ -75,6 +76,8 @@ import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.detailsTranslationSetup
 import reikai.translate.Billing
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
 
 /**
  * Light-novel details screen, the novel twin of `MangaScreen`, pinned by [EntryDetailsContent]. Builds a
@@ -222,6 +225,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             adapter,
             viewModel::dismissDialog,
         )
+        val translatedWord = stringResource(MR.strings.export_epub_text_translated)
         NovelDetailsDialogs(s, viewModel) { pictures, from, to, mode ->
             val run = viewModel.exportRun(from, to)
             // A range past what the dialog counted is never widened to every chapter.
@@ -232,7 +236,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     mode,
                 )
             ) {
-                exportEpub(pictures, run, mode, epubFileName(s.novel.title))
+                exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)))
             }
         }
         val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
@@ -240,7 +244,10 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             TranslateAskDialog(
                 count = ask.count,
                 billing = Billing(ask.engine),
-                onConfirm = { exportEpub(ask.includePictures, ask.run, ask.mode, epubFileName(s.novel.title)) },
+                onConfirm = {
+                    val name = epubFileName(ask.mode.bookTitle(s.novel.title, translatedWord))
+                    exportEpub(ask.includePictures, ask.run, ask.mode, name)
+                },
                 onDismissRequest = viewModel::dismissExportAsk,
             )
         }

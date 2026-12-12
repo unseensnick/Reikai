@@ -32,6 +32,7 @@ import reikai.presentation.translate.readingLanguageName
 import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStatus.Reason
+import reikai.translate.creditedAs
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -64,16 +65,17 @@ fun ReaderTranslationLine(
     val (text, action) = when (status) {
         // A reader that read whatever language the page held names no language
         is TranslationStatus.Translated -> if (status.from == ChapterTranslationService.AUTO) {
-            stringResource(MR.strings.translation_line_translated_by, status.engine)
+            stringResource(MR.strings.translation_line_translated_by, creditedAs(status.engine))
         } else {
             stringResource(
                 MR.strings.translation_line_translated,
                 languageName(status.from),
-                status.engine,
+                creditedAs(status.engine),
             )
         } to (MR.strings.translation_show_original to onShowOriginal)
-        is TranslationStatus.Polished -> stringResource(MR.strings.translation_line_polished, status.engine) to
-            (MR.strings.translation_show_original to onShowOriginal)
+        is TranslationStatus.Polished ->
+            stringResource(MR.strings.translation_line_polished, creditedAs(status.engine)) to
+                (MR.strings.translation_show_original to onShowOriginal)
         // Already in the reading language, which an AI engine could improve
         TranslationStatus.AsWritten -> if (improve != null) {
             stringResource(MR.strings.translation_as_written) to null

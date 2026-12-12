@@ -113,6 +113,7 @@ import reikai.presentation.track.EntryTrackStatusSelectorRoute
 import reikai.presentation.track.EntryTrackerRemoveRoute
 import reikai.presentation.track.EntryTrackerSearchRoute
 import reikai.presentation.track.trackSheetEntries
+import reikai.presentation.translate.AboutTranslationRoute
 import reikai.presentation.translate.GlossaryRoute
 import reikai.presentation.translate.PromptListRoute
 import reikai.presentation.translate.SettingsTranslationScreen
@@ -166,6 +167,7 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             GlossaryRoute(EntryId.Novel(1L)) to DrawnBy.MAIN,
             PromptListRoute to DrawnBy.MAIN,
             TranslationQueueRoute to DrawnBy.MAIN,
+            AboutTranslationRoute to DrawnBy.MAIN,
             NovelSourcePreferencesRoute("plugin") to DrawnBy.MAIN,
             AboutScreen to DrawnBy.MAIN,
             SettingsEhScreen to DrawnBy.MAIN,

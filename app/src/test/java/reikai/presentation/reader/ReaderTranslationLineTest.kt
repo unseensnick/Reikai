@@ -16,6 +16,7 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.ComposeTestHost
 import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationStatus
+import reikai.translate.engine.GoogleCloudEngine
 import reikai.translate.engine.TranslationResult
 
 /** The reader's translation line: why a chapter is shown as its original, and what to do about it. */
@@ -66,6 +67,25 @@ class ReaderTranslationLineTest {
         }
 
         compose.onNodeWithText("Translated by Qwen").assertExists()
+    }
+
+    @Test
+    fun `a chapter Google Cloud answered credits Google Translate beside the other engine`() {
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Translated("${GoogleCloudEngine.NAME} + Claude", "ja", "en"),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Translated from Japanese by Google Translate + Claude").assertExists()
     }
 
     @Test

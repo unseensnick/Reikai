@@ -113,6 +113,22 @@ class TranslationEnginesTest {
     }
 
     @Test
+    fun `About translation lists every engine by its own name and every AI provider by its label`() = runTest {
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk(relaxed = true) { every { included } returns true },
+            mockk(relaxed = true) { every { included } returns true },
+            backgroundScope,
+        )
+        val shown = engines.all.filterNot { it is AiEngine }.map { it.id to it.name } +
+            AiPreset.entries.map { AiEngine.ID to it.label }
+
+        shown.filterNot { (id, name) -> EngineService.entries.any { it.engineId == id && it.title == name } } shouldBe
+            emptyList()
+    }
+
+    @Test
     fun `Claude is sent the contract as its system prompt, the context and units in one turn, and no sampling`() =
         runTest {
             preferences.claudeApiKey().set("ck")

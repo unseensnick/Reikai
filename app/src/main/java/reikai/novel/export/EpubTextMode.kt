@@ -14,3 +14,10 @@ enum class EpubTextMode {
  * the user was [asked] about, so an engine switched to a paid one while the export waited in line never pays.
  */
 fun exportMayPay(billing: String?, asked: String?): Boolean = TranslationPlanning.covers(asked, billing)
+
+/**
+ * The title a book exported as [this] is named by: one holding a translation says so ([translated] is the word),
+ * so its file never passes for the original.
+ */
+fun EpubTextMode.bookTitle(title: String, translated: String): String =
+    if (this == EpubTextMode.ORIGINAL) title else "$title ($translated)"

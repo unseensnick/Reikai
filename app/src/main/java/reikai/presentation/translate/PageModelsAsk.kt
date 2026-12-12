@@ -1,12 +1,14 @@
 package reikai.presentation.translate
 
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,11 +60,18 @@ internal fun pageModelsFetch(failed: Boolean): Pair<String, Pair<StringResource,
 @Composable
 private fun PageModelsAskDialog(bytes: Long, text: StringResource, onDismiss: () -> Unit, onDownload: () -> Unit) {
     val context = LocalContext.current
+    var credits by remember { mutableStateOf(false) }
+    if (credits) ModelCreditsDialog(onDismiss = { credits = false })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.strings.page_models_ask_title)) },
         text = { Text(stringResource(text, Formatter.formatShortFileSize(context, bytes))) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { credits = true }) { Text(stringResource(MR.strings.translation_model_credits)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) }
+            }
+        },
         confirmButton = {
             TextButton(
                 onClick = {
