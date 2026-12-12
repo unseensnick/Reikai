@@ -2342,6 +2342,8 @@
     <string name="pref_translation_target_language">Translate into</string>
     <string name="translation_device_language">Device language (%1$s)</string>
     <string name="pref_translation_ai_provider">Provider</string>
+    <string name="pref_translation_ai_thinking">Thinking</string>
+    <string name="translation_ai_thinking_auto">Automatic (off for Qwen)</string>
     <string name="pref_translation_server_address">Server address</string>
     <string name="pref_translation_api_key">API key</string>
     <string name="pref_translation_model">Model</string>

@@ -44,6 +44,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The page reader's model on [preset]; blank means the preset's own default. */
     fun pageAiModel(preset: String) = preferenceStore.getString("translation_page_ai_model_$preset", "")
 
+    /** Whether the page reader's model on [preset] thinks: [THINKING_AUTO], [THINKING_OFF] or [THINKING_ON]. */
+    fun pageAiThinking(
+        preset: String,
+    ) = preferenceStore.getString("translation_page_ai_thinking_$preset", THINKING_AUTO)
+
     /**
      * Who finds a page's bubbles for an engine reader: [BUBBLES_AUTO], the phone for a model on the user's own
      * machine and the model for one in the cloud; [BUBBLES_MODEL]; or [BUBBLES_PHONE], its detector.
@@ -164,6 +169,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** [preset]'s model; blank means the preset's own default. */
     fun aiModel(preset: String) = preferenceStore.getString("translation_ai_model_$preset", "")
 
+    /** Whether [preset]'s model thinks before it answers: [THINKING_AUTO], [THINKING_OFF] or [THINKING_ON]. */
+    fun aiThinking(preset: String) = preferenceStore.getString("translation_ai_thinking_$preset", THINKING_AUTO)
+
     /** The saved prompts for an AI engine, the two built in until the user changes the list. */
     fun prompts() = preferenceStore.getObjectFromString(
         "translation_prompts",
@@ -211,6 +219,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         const val BUBBLES_AUTO = "auto"
         const val BUBBLES_MODEL = "model"
         const val BUBBLES_PHONE = "phone"
+
+        // Automatic leaves a model its server's way, but for a Qwen on the user's own server, which reads worse thinking
+        const val THINKING_AUTO = "auto"
+        const val THINKING_OFF = "off"
+        const val THINKING_ON = "on"
 
         // Every key above starts with one of these; the queue's paused state is app state, not a setting
         private val KEY_PREFIXES = listOf(KEY_PREFIX, Preference.privateKey(KEY_PREFIX))

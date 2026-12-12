@@ -16,6 +16,13 @@ sealed interface EngineSetting {
         val entries: Map<String, String>,
     ) : EngineSetting
 
+    /** One of [entries] by the value stored, each named by a string of the app's, where [Choice] shows the value's own. */
+    data class Options(
+        val preference: Preference<String>,
+        val title: StringResource,
+        val entries: Map<String, StringResource>,
+    ) : EngineSetting
+
     /** A server address; blank means [default], and a null [default] shows no hint of one. */
     data class Address(val preference: Preference<String>, val default: String? = null) : EngineSetting
 

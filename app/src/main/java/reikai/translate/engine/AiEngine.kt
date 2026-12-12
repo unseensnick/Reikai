@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -66,14 +67,15 @@ enum class AiPreset(
 }
 
 /**
- * An OpenAI-compatible server. [presetOf] and [modelOf] are the text engine's by default; the manga page reader passes
- * its own, so it can run another model on the same provider, whose address and key stay the preset's.
+ * An OpenAI-compatible server. [presetOf], [modelOf] and [thinkingOf] are the text engine's by default; the manga page
+ * reader passes its own, so it can run another model on the same provider, whose address and key stay the preset's.
  */
 class AiEngine(
     http: TranslationHttp,
     private val preferences: TranslationPreferences,
     private val presetOf: Preference<String> = preferences.aiPreset(),
     private val modelOf: (preset: String) -> Preference<String> = preferences::aiModel,
+    private val thinkingOf: (preset: String) -> Preference<String> = preferences::aiThinking,
 ) : NetworkTranslationEngine(http),
     ReadsImages {
 
@@ -93,7 +95,13 @@ class AiEngine(
     private val preset get() = AiPreset.entries.firstOrNull { it.name == presetOf.get() }
         ?: AiPreset.OPENAI
     val model get() = endpoint().model
-    override val cacheKey get() = endpoint().let { "$id:${it.baseUrl}:${it.model}" }
+
+    // The thinking asked for too, so a change of the Thinking setting plans and translates anew
+    override val cacheKey get() = endpoint().let { endpoint ->
+        "$id:${endpoint.baseUrl}:${endpoint.model}" + effort(endpoint)?.let { ":thinking-$it" }.orEmpty()
+    }
+
+    private fun effort(endpoint: Endpoint) = effortOf(endpoint.model, sendsLocalSampling, thinkingOf(preset.name).get())
 
     override fun isConfigured() = endpoint().let {
         it.baseUrl.isNotBlank() && it.model.isNotBlank() && (!preset.needsKey || it.apiKey.isNotBlank())
@@ -129,10 +137,8 @@ class AiEngine(
 
     override val boxes get() = boxStyleOf(model)
 
-    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
-        val endpoint = endpoint()
-        val body = buildJsonObject {
-            put("model", endpoint.model)
+    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+        chat(IMAGE_MAX_TOKENS) {
             putJsonArray("messages") {
                 addJsonObject {
                     put("role", "user")
@@ -150,15 +156,7 @@ class AiEngine(
                     }
                 }
             }
-            fieldsOf(preset, endpoint.model, sendsLocalSampling, IMAGE_MAX_TOKENS).forEach { (key, value) ->
-                put(key, value)
-            }
         }
-        val call = endpoint.request("chat/completions")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        return textOf(answerOf(!chargesPerUse) { http.call(this, call) })
-    }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
     override fun settings() = listOfNotNull(
@@ -170,29 +168,75 @@ class AiEngine(
         EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
         EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
         EngineSetting.Model(modelOf(preset.name), default = preset.model, preset.recommended),
+        EngineSetting.Options(
+            thinkingOf(preset.name),
+            MR.strings.pref_translation_ai_thinking,
+            mapOf(
+                TranslationPreferences.THINKING_AUTO to MR.strings.translation_ai_thinking_auto,
+                TranslationPreferences.THINKING_OFF to MR.strings.off,
+                TranslationPreferences.THINKING_ON to MR.strings.on,
+            ),
+        ).takeIf { sendsLocalSampling },
     )
 
     @Serializable
     private class Message(val role: String, val content: String)
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
-        val endpoint = endpoint()
         val messages = buildList {
             add(Message("system", instruction(request)))
             contextOf(request.context)?.let { add(Message("user", it)) }
             add(Message("user", engineJson.encodeToString(texts)))
         }
-        val body = buildJsonObject {
-            put("model", endpoint.model)
-            put("messages", engineJson.encodeToJsonElement(messages))
-            fieldsOf(preset, endpoint.model, sendsLocalSampling, TEXT_MAX_TOKENS).forEach { (key, value) ->
-                put(key, value)
+        return contractAnswer(
+            chat(TEXT_MAX_TOKENS) {
+                put("messages", engineJson.encodeToJsonElement(messages))
+            },
+            texts,
+        )
+    }
+
+    // The server, model and effort refused, so later requests asking the same go without the field at once
+    @Volatile
+    private var refusedThinking: String? = null
+
+    /**
+     * A chat request of [messages] with the preset's fields, its answer's text. A server that refuses the thinking
+     * field (vLLM before about 0.18 takes no reasoning effort of none) is asked once more without it, through the
+     * chat template's own switch where thinking is to be off, and is not sent it again.
+     */
+    private suspend fun chat(maxTokens: Int, messages: JsonObjectBuilder.() -> Unit): String {
+        val endpoint = endpoint()
+        val effort = effort(endpoint)
+        suspend fun ask(refused: Boolean): String {
+            val body = buildJsonObject {
+                put("model", endpoint.model)
+                messages()
+                fieldsOf(
+                    preset,
+                    endpoint.model,
+                    sendsLocalSampling,
+                    maxTokens,
+                    effort,
+                    refused,
+                ).forEach { (key, value) ->
+                    put(key, value)
+                }
             }
+            val call = endpoint.request("chat/completions")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            return textOf(answerOf(!chargesPerUse) { http.call(this, call) })
         }
-        val call = endpoint.request("chat/completions")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        return contractAnswer(textOf(answerOf(!chargesPerUse) { http.call(this, call) }), texts)
+        val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
+        if (effort == null || refusedThinking == server) return ask(refused = effort != null)
+        return try {
+            ask(refused = false)
+        } catch (e: TranslationFailure) {
+            if (!refusesThinking(e)) throw e
+            refusedThinking = server
+            ask(refused = true)
+        }
     }
 
     /** The one list an object holds under [key], which an answer may give bare: it counts if every item [holds]. */
@@ -331,12 +375,15 @@ Also add "names" to the object: the proper names the strings contain (characters
         private const val IMAGE_MAX_TOKENS = 4_096
         private const val TEXT_MAX_TOKENS = 8_192
 
+        // A thinking model's reasoning counts toward the cap: Gemma 4 26B wrote up to 20,000 characters of it on a page
+        private const val THINKING_MAX_TOKENS = 16_384
+        private const val THINKS = "high"
+        private const val NO_THINKING = "none"
+
         /**
          * Qwen's own sampling advice: without it a Qwen model can repeat one line of its answer until the cap or the
          * timeout. top_k and repeat_penalty go only to a server on the user's machine, since a hosted API may refuse
-         * a field the OpenAI API lacks, and so does a reasoning effort of none: a thinking Qwen (3.6, 4) reads a page
-         * worse while thinking and can spend the whole cap on it, and LM Studio takes this field over its own thinking
-         * switch, where it ignores the chat template's. Other models keep their server's defaults.
+         * a field the OpenAI API lacks. Other models keep their server's defaults.
          */
         fun samplingOf(model: String, local: Boolean, maxTokens: Int): Map<String, JsonPrimitive> =
             if (!model.contains("qwen", ignoreCase = true)) {
@@ -350,7 +397,6 @@ Also add "names" to the object: the proper names the strings contain (characters
                     if (local) {
                         put("top_k", JsonPrimitive(20))
                         put("repeat_penalty", JsonPrimitive(1.1))
-                        put("reasoning_effort", JsonPrimitive("none"))
                     }
                 }
             }
@@ -361,8 +407,15 @@ Also add "names" to the object: the proper names the strings contain (characters
          * take, so a runaway answer costs a bounded amount. Elsewhere none: a server rejects a cap above the model's own
          * output limit, which on NVIDIA, Hugging Face, OpenRouter and Other varies by model, and fails every request.
          */
-        fun fieldsOf(preset: AiPreset, model: String, local: Boolean, qwenMaxTokens: Int): Map<String, JsonPrimitive> =
-            samplingOf(model, local, qwenMaxTokens).ifEmpty {
+        fun fieldsOf(
+            preset: AiPreset,
+            model: String,
+            local: Boolean,
+            qwenMaxTokens: Int,
+            effort: String? = null,
+            refused: Boolean = false,
+        ): Map<String, JsonElement> =
+            samplingOf(model, local, if (effort == THINKS) THINKING_MAX_TOKENS else qwenMaxTokens).ifEmpty {
                 when (preset) {
                     // Reasoning counts toward it, hence the room; every GPT-5 model takes far more
                     AiPreset.OPENAI -> mapOf("max_completion_tokens" to JsonPrimitive(16_000))
@@ -373,7 +426,39 @@ Also add "names" to the object: the proper names the strings contain (characters
                     AiPreset.NVIDIA_NIM, AiPreset.OLLAMA, AiPreset.OPENROUTER, AiPreset.HUGGINGFACE, AiPreset.CUSTOM,
                     -> emptyMap()
                 }
-            }
+            } + thinkingFields(effort, refused)
+
+        /**
+         * The reasoning effort a server on the user's machine is asked for by the Thinking setting: none for Off, high
+         * for On, and none for a Qwen under Automatic, since Qwen 3.6 and 4 read a page worse while thinking and can
+         * spend the whole cap on it; null leaves the model its server's way. LM Studio, Ollama, llama.cpp, SGLang and
+         * vLLM all take it, LM Studio over its own thinking switch.
+         */
+        fun effortOf(model: String, local: Boolean, thinking: String): String? = when {
+            !local -> null
+            thinking == TranslationPreferences.THINKING_ON -> THINKS
+            thinking == TranslationPreferences.THINKING_OFF -> NO_THINKING
+            thinking == TranslationPreferences.THINKING_AUTO && model.contains("qwen", ignoreCase = true) -> NO_THINKING
+            else -> null
+        }
+
+        // A server that refused the effort is asked not to think by the chat template's own switch, which old vLLM and
+        // llama.cpp take; one that refused thinking is left its own way
+        private fun thinkingFields(effort: String?, refused: Boolean): Map<String, JsonElement> = when {
+            effort == null -> emptyMap()
+            !refused -> mapOf("reasoning_effort" to JsonPrimitive(effort))
+            effort == NO_THINKING -> mapOf("chat_template_kwargs" to buildJsonObject { put("enable_thinking", false) })
+            else -> emptyMap()
+        }
+
+        /**
+         * Whether [failure] is a server refusing the reasoning field: a 400 or 422 naming it, as LM Studio and vLLM do,
+         * or its value, as Ollama does; never another failure whose message only holds the word (a model's name).
+         */
+        fun refusesThinking(failure: TranslationFailure): Boolean = failure.message.orEmpty().let { message ->
+            (message.startsWith("HTTP 400") || message.startsWith("HTTP 422")) &&
+                (message.contains("reasoning_effort") || message.contains("reasoning value", ignoreCase = true))
+        }
 
         /** Whether a chat answer stopped at its length cap, as one repeating itself does. */
         fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray

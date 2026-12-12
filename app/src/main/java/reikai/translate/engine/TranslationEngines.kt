@@ -108,7 +108,13 @@ class TranslationEngines(
     val pageReaders: Map<String, TranslationEngine> by lazy {
         mapOf(
             TranslationPreferences.PAGE_READER_AI to
-                AiEngine(http, preferences, preferences.pageAiPreset(), preferences::pageAiModel),
+                AiEngine(
+                    http,
+                    preferences,
+                    preferences.pageAiPreset(),
+                    preferences::pageAiModel,
+                    preferences::pageAiThinking,
+                ),
             TranslationPreferences.PAGE_READER_CLAUDE to ClaudeEngine(http, preferences, preferences.pageClaudeModel()),
         )
     }

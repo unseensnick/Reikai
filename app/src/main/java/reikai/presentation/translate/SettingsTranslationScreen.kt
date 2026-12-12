@@ -503,6 +503,11 @@ data object SettingsTranslationScreen : SearchableSettings {
             entries = entries,
             title = stringResource(title),
         )
+        is EngineSetting.Options -> Preference.PreferenceItem.ListPreference(
+            preference = preference,
+            entries = entries.mapValues { (_, label) -> stringResource(label) },
+            title = stringResource(title),
+        )
         is EngineSetting.Address -> {
             val address by preference.collectAsState()
             Preference.PreferenceItem.EditTextPreference(

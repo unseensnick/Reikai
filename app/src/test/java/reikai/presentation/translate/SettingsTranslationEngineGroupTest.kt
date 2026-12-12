@@ -71,7 +71,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
             },
             Case(
                 "AI on a server needing no key",
-                listOf("Provider", "Server address", "Model") + prompts + TEST,
+                listOf("Provider", "Server address", "Model", "Thinking") + prompts + TEST,
                 preset = "OLLAMA",
             ) { AiEngine(http, it) },
             Case("Claude", listOf("API key", "Model") + prompts + TEST) { ClaudeEngine(http, it) },
@@ -161,6 +161,7 @@ class SettingsTranslationProviderSwitchTest {
             "Provider",
             "Server address",
             "Model",
+            "Thinking",
             "Prompt",
             "Improve English",
             "Saved prompts",

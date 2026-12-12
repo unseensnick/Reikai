@@ -220,6 +220,88 @@ class TranslationEnginesTest {
         sent.single().url.queryParameter("q") shouldBe "안녕 세상"
     }
 
+    // Each server's own refusal, as measured: LM Studio, Ollama, and vLLM 0.10.1, which takes no effort of none
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """{"error": {"message": "Invalid 'reasoning_effort' value: 'none'. Supported values: low, medium, high"}}""",
+            """{"error": {"message": "invalid reasoning value: \"none\" (must be \"low\", \"medium\" or \"high\")"}}""",
+            """{"error": {"message": "[{'type': 'literal_error', 'loc': ('body', 'reasoning_effort')}]"}}""",
+        ],
+    )
+    fun `a server that refuses the reasoning effort is asked by the chat template's switch, then never sent it`(
+        refusal: String,
+    ) = runTest {
+        localQwen()
+        answers += 400 to refusal
+        repeat(2) { answers += 200 to """{"choices":[{"message":{"content":"seen"}}]}""" }
+        val engine = AiEngine(http(), preferences)
+
+        engine.askAboutImage(byteArrayOf(1), "What is here?")
+        engine.askAboutImage(byteArrayOf(1), "What is here?")
+
+        sent.map { thinkingFieldsOf(it) } shouldBe listOf(
+            """reasoning_effort="none"""",
+            """chat_template_kwargs={"enable_thinking":false}""",
+            """chat_template_kwargs={"enable_thinking":false}""",
+        )
+    }
+
+    @Test
+    fun `a refusal of one effort leaves another asked for`() = runTest {
+        localQwen()
+        preferences.aiThinking(AiPreset.CUSTOM.name).set(TranslationPreferences.THINKING_OFF)
+        answers += 400 to """{"error": {"message": "Invalid 'reasoning_effort' value: 'none'"}}"""
+        repeat(2) { answers += 200 to """{"choices":[{"message":{"content":"seen"}}]}""" }
+        val engine = AiEngine(http(), preferences)
+
+        engine.askAboutImage(byteArrayOf(1), "?")
+        preferences.aiThinking(AiPreset.CUSTOM.name).set(TranslationPreferences.THINKING_ON)
+        engine.askAboutImage(byteArrayOf(1), "?")
+
+        thinkingFieldsOf(sent.last()) shouldBe """reasoning_effort="high""""
+    }
+
+    @ParameterizedTest(name = "{0}, thinking {1} -> {2}")
+    @CsvSource(
+        "qwen/qwen4-35b-a3b, auto, ':thinking-none'",
+        "qwen/qwen4-35b-a3b, on, ':thinking-high'",
+        "google/gemma-4-26b-a4b, auto, ''",
+    )
+    fun `the thinking asked for is part of the engine's identity, so changing it plans anew`(
+        model: String,
+        thinking: String,
+        suffix: String,
+    ) {
+        localQwen()
+        preferences.aiModel(AiPreset.CUSTOM.name).set(model)
+        preferences.aiThinking(AiPreset.CUSTOM.name).set(thinking)
+
+        AiEngine(mockk(relaxed = true), preferences).cacheKey shouldBe
+            "${AiEngine.ID}:http://host:1234/v1:$model$suffix"
+    }
+
+    @Test
+    fun `a refusal that is not about the reasoning effort fails the request, asked once`() = runTest {
+        localQwen()
+        answers += 400 to """{"error": {"message": "Model not found"}}"""
+
+        val failure = runCatching { AiEngine(http(), preferences).askAboutImage(byteArrayOf(1), "?") }.exceptionOrNull()
+
+        (failure as TranslationFailure).message shouldBe "HTTP 400: Model not found"
+        sent.size shouldBe 1
+    }
+
+    private fun localQwen() {
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1")
+        preferences.aiModel(AiPreset.CUSTOM.name).set("qwen/qwen4-35b-a3b")
+    }
+
+    private fun thinkingFieldsOf(request: Request) = engineJson.parseToJsonElement(request.text()).jsonObject
+        .filterKeys { it == "reasoning_effort" || it == "chat_template_kwargs" }
+        .entries.joinToString { (key, value) -> "$key=$value" }
+
     @Test
     fun `an AI server is asked about an image as a data URL beside the prompt, and its text answered back`() = runTest {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)

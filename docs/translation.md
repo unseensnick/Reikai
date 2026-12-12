@@ -61,6 +61,8 @@ LM Studio and Ollama run models on your own computer, so nothing leaves your hom
 
 Load the model with a context of at least 16K, so a request and its answer fit. LM Studio answers several requests at once, so raising **Chapters translated at once**, under **Advanced**, to 3 makes the background queue faster: the 32B model above went from 112 to 68 seconds. If chapters fail with a network error, see [Troubleshooting](#troubleshooting).
 
+**Thinking**, under the model, sets whether a model that can reason first does so. **Automatic** turns it off for Qwen models, which read manga pages more accurately without it, and leaves other models as your server has them; **Off** and **On** decide it for any model. Thinking makes each answer slower.
+
 ## Reading a translated chapter
 
 A translated chapter opens in your language. The line under the top bar says what it was translated from and by which engine, with **Show original** to switch back.
