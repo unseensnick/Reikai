@@ -49,8 +49,8 @@ interface TranslationSubject<P, R> {
     /** How many parts the chapter has, so a run knows it saw them all. */
     val partCount: Int
 
-    /** How many parts one [read] takes, so a model is loaded once for them all. */
-    val batch: Int get() = 1
+    /** Whether [part] joins [group] in one [read], so a model is loaded once for them all; by default each is alone. */
+    fun joins(group: List<P>, part: P): Boolean = false
 
     fun partId(part: P): String
 
@@ -238,12 +238,23 @@ class TranslationRun(
                     queue.close()
                 }
                 var fatal: ErrorCode? = null
-                for (first in queue) {
+                // A part that would not join the group before it starts the next one
+                var carried: P? = null
+                while (true) {
+                    val first = carried ?: queue.receiveCatching().getOrNull() ?: break
+                    carried = null
                     val group = mutableListOf<P>()
                     var next: P? = first
                     while (next != null) {
-                        if (fatal != null) results[subject.partId(next)] = PartResult.Failed(fatal) else group += next
-                        next = if (group.size < subject.batch) queue.tryReceive().getOrNull() else null
+                        when {
+                            fatal != null -> results[subject.partId(next)] = PartResult.Failed(fatal)
+                            group.isEmpty() || subject.joins(group, next) -> group += next
+                            else -> {
+                                carried = next
+                                break
+                            }
+                        }
+                        next = queue.tryReceive().getOrNull()
                     }
                     report()
                     if (group.isNotEmpty()) {

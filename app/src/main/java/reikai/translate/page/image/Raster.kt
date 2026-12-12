@@ -13,6 +13,16 @@ class Raster(val width: Int, val height: Int, val argb: IntArray) {
         val c = argb[it]
         ((c shr 16 and 0xFF) * 9798 + (c shr 8 and 0xFF) * 19235 + (c and 0xFF) * 3735 + (1 shl 14)) shr 15
     }
+
+    /** The full-width band of [rows], as a raster of its own. */
+    fun rows(rows: IntRange) = Raster(
+        width,
+        rows.last + 1 - rows.first,
+        argb.copyOfRange(
+            rows.first * width,
+            (rows.last + 1) * width,
+        ),
+    )
 }
 
 /** A rectangle in a raster's pixels, right and bottom exclusive. */

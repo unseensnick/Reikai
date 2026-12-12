@@ -12,10 +12,10 @@ import reikai.translate.TranslationSubject
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
- * A manga page as a part of a run: its place, the key its kept file is named by, and its image read again when its
- * turn comes, so a long queue of pages holds no copies of the originals.
+ * A manga page as a part of a run: its place, the key its kept file is named by, its image read again when its turn
+ * comes, so a long queue of pages holds no copies of the originals, and the size it is decoded at.
  */
-class MangaPart(val index: Int, val key: String, val read: suspend () -> ByteArray)
+class MangaPart(val index: Int, val key: String, val width: Int, val height: Int, val read: suspend () -> ByteArray)
 
 /**
  * A manga chapter's pages as a [reikai.translate.TranslationRun] translates them: each read by [run]'s reader, its
@@ -41,8 +41,9 @@ internal class MangaSubject(
         engine = run.engine,
     )
 
-    /** Pages held through the models at once: their pixels and masks, about 15 MB a page at 1000 x 1400. */
-    override val batch = 4
+    // Pages held through the models at once: as many as the heap holds, a tall strip often alone
+    override fun joins(group: List<MangaPart>, part: MangaPart) =
+        MangaPageTranslator.drawFits((group + part).map { it.width to it.height })
 
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
 

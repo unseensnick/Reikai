@@ -255,8 +255,14 @@ class MangaPageTranslator(
     val modelsState: Flow<ModelsState> get() = models.state
 
     /** One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. */
-    fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray) =
-        MangaPart(index, keyOf(run, image), read)
+    fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
+        val sample = sampleOf(bounds.outWidth, bounds.outHeight)
+        val width = bounds.outWidth / sample
+        val height = bounds.outHeight / sample
+        return MangaPart(index, keyOf(run, image, StripTiles.isStrip(width, height)), width, height, read)
+    }
 
     // One batch's pages and one model at a time across the reader and the queue, as a small phone holds no more
     private val work = Mutex()
@@ -396,8 +402,9 @@ class MangaPageTranslator(
         )
     }
 
-    private fun keyOf(run: Plan.Run, image: ByteArray) =
-        Hash.sha256(Hash.sha256(image) + "\u0000" + run.decision).take(KEY_LENGTH)
+    // A strip's key is marked, so a strip drawn whole before tiling is drawn again and no other page is
+    private fun keyOf(run: Plan.Run, image: ByteArray, strip: Boolean) =
+        Hash.sha256(Hash.sha256(image) + "\u0000" + run.decision + if (strip) "\u0000$TILED" else "").take(KEY_LENGTH)
 
     // A user's font that has gone letters in the bundled one, as a missing reader font falls back
     private suspend fun painter(font: String): LetterPainter {
@@ -451,19 +458,50 @@ class MangaPageTranslator(
 
         /**
          * How many times smaller a page [width] by [height] is decoded, a power of two: within [MAX_WIDTH] across, so a
-         * long strip keeps its width, and [MAX_PIXELS] in all, so a page that only claims to be huge cannot exhaust
-         * the heap the erase needs about 33 bytes a pixel of.
+         * long strip keeps its width, [MAX_PIXELS] in all, so a page that only claims to be huge is not decoded whole,
+         * and drawn alone within the [heap] ([drawFits]).
          */
-        internal fun sampleOf(width: Int, height: Int): Int {
+        internal fun sampleOf(width: Int, height: Int, heap: Long = Runtime.getRuntime().maxMemory()): Int {
             var sample = 1
-            while (width / sample > MAX_WIDTH || width.toLong() * height / (sample.toLong() * sample) > MAX_PIXELS) {
+            while (width / sample > MAX_WIDTH ||
+                width.toLong() * height / (sample.toLong() * sample) > MAX_PIXELS ||
+                // A heap no larger than what the app holds bounds nothing, rather than shrinking a page to nothing
+                (heap > RESERVE && !drawFits(listOf(width / sample to height / sample), heap))
+            ) {
                 sample *= 2
             }
             return sample
         }
 
+        /**
+         * Whether pages decoded at [sizes] may be drawn as one batch in [heap]: at most [BATCH], each holding
+         * [HELD_BYTES] a pixel until the batch ends, and the largest tile worked at [WORK_BYTES] a pixel more. Measured
+         * on a Galaxy A22: a 16 MP page drawn whole needed at least 35 bytes a pixel, and four 1.4 MP pages 149 MB.
+         */
+        internal fun drawFits(sizes: List<Pair<Int, Int>>, heap: Long = Runtime.getRuntime().maxMemory()): Boolean {
+            val held = sizes.sumOf { (w, h) -> HELD_BYTES * w * h }
+            val working = sizes.maxOf { (w, h) ->
+                WORK_BYTES * minOf(w.toLong() * h, (StripTiles.TALL * w * w).toLong())
+            }
+            return sizes.size <= BATCH && held + working <= heap - RESERVE
+        }
+
+        // Pages a draw takes at most, so the reader shows its first pages soon
+        private const val BATCH = 4
+
         private const val MAX_WIDTH = 1600
         private const val MAX_PIXELS = 16_000_000L
+
+        // A page's pixels, its erase marks and its filled copy, kept until its batch is lettered
+        private const val HELD_BYTES = 14L
+
+        // The erase and fill's own arrays for the tile in hand, over what it holds
+        private const val WORK_BYTES = 26L
+
+        // What the rest of the app holds, a reader open included
+        private const val RESERVE = 128L * 1024 * 1024
+
+        private const val TILED = "tiled"
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90

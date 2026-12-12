@@ -286,26 +286,50 @@ class MangaPageTranslatorTest {
 
     private fun selected(engine: TranslationEngine) = TranslationPlanning.SelectedEngine(engine, engine.cacheKey)
 
-    @ParameterizedTest(name = "{0} x {1} is read at 1/{2}")
+    @ParameterizedTest(name = "{0} x {1} in a {2} MB heap is read at 1/{3}")
     @CsvSource(
-        "1200, 1800, 1",
-        "1600, 2400, 1",
-        "3200, 4800, 2",
-        "800, 12000, 1",
-        "800, 40000, 2",
-        "20000, 20000, 16",
+        "1200, 1800, 512, 1",
+        "1600, 2400, 512, 1",
+        "3200, 4800, 512, 2",
+        "800, 12000, 512, 1",
+        "900, 16000, 512, 1",
+        "800, 40000, 512, 2",
+        "20000, 20000, 512, 16",
+        "1000, 1414, 256, 1",
+        "1600, 2400, 256, 2",
+        "900, 16000, 256, 2",
+        "1000, 1414, 100, 1",
     )
-    fun `a page is decoded small enough to fit a phone, a long strip kept at its width`(
+    fun `a page is decoded small enough to be drawn alone in the heap, a long strip kept at its width`(
         width: Int,
         height: Int,
+        heapMb: Long,
         sample: Int,
     ) {
-        MangaPageTranslator.sampleOf(width, height) shouldBe sample
+        MangaPageTranslator.sampleOf(width, height, heapMb * MB) shouldBe sample
+    }
+
+    @ParameterizedTest(name = "{0} in a 512 MB heap: one draw {1}")
+    @CsvSource(
+        "'1000x1414, 1000x1414, 1000x1414, 1000x1414', true",
+        "'1000x1414, 1000x1414, 1000x1414, 1000x1414, 1000x1414', false",
+        "'1600x2400, 1600x2400, 1600x2400, 1600x2400', true",
+        "'900x16000, 900x16000', false",
+        "'900x16000, 1000x1414, 1000x1414', true",
+    )
+    fun `a draw takes up to four pages while their pixels fit the heap, tall strips one at a time`(
+        pages: String,
+        fits: Boolean,
+    ) {
+        val sizes = pages.split(", ").map { it.substringBefore('x').toInt() to it.substringAfter('x').toInt() }
+
+        MangaPageTranslator.drawFits(sizes, 512 * MB) shouldBe fits
     }
 
     private companion object {
         val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
         const val MATCHED_STAMP = 7L
+        const val MB = 1024L * 1024
     }
 }

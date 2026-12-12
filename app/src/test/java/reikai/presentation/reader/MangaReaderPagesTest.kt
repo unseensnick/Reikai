@@ -197,7 +197,7 @@ class MangaReaderPagesTest {
             every { modelsState } returns models
             every { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
-                MangaPart(secondArg(), "k", arg(3))
+                MangaPart(secondArg(), "k", 1000, 1400, arg(3))
             }
             every { subject(any(), any(), any(), any(), any()) } answers {
                 Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4))

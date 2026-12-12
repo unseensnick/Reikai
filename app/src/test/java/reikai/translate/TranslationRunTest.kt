@@ -87,7 +87,7 @@ class TranslationRunTest {
         ids: List<String>,
         chapter: TranslatedChapter = this.chapter,
         override val partCount: Int = ids.size,
-        override val batch: Int = 1,
+        private val batch: Int = 1,
         chunkSize: Int = ChapterJobSpec.DEFAULT_CHUNK,
         inReadingLanguage: Boolean = false,
         namesApart: Boolean = false,
@@ -95,6 +95,8 @@ class TranslationRunTest {
         private val failures: Map<String, ErrorCode> = emptyMap(),
         override val parts: Flow<String> = ids.asFlow(),
         private val readFails: Throwable? = null,
+        // Parts too large to share a read, as a tall strip is
+        private val alone: Set<String> = emptySet(),
     ) : TranslationSubject<String, String> {
         val reads = mutableListOf<List<String>>()
         val applied = mutableListOf<List<String>>()
@@ -108,6 +110,8 @@ class TranslationRunTest {
             key = "plan${chapter.chapterId}",
         )
         override fun partId(part: String) = part
+        override fun joins(group: List<String>, part: String) =
+            group.size < batch && part !in alone && group.none { it in alone }
         override suspend fun kept(part: String) = PartResult.Whole(emptyMap(), plan.engine)
             .takeIf { part in keptIds || part in stored }?.also { shown += part }
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
@@ -229,6 +233,16 @@ class TranslationRunTest {
 
             (during to runs.progress(chapter.key).first()) shouldBe (RunProgress(1, 3, 2, 4) to null)
         }
+
+    @Test
+    fun `a part that will not join a read starts the next one, and every part is read once`() = runTest {
+        val subject = Subject(listOf("a", "big", "c", "d"), batch = 4, alone = setOf("big"))
+
+        val result = runs().run(subject, always)
+
+        subject.reads shouldBe listOf(listOf("a"), listOf("big"), listOf("c", "d"))
+        result.parts.keys shouldBe setOf("a", "big", "c", "d")
+    }
 
     @Test
     fun `a part nobody wants any more is stopped before its read, keeping the parts answered before it`() = runTest {

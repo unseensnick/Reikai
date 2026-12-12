@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -28,7 +29,8 @@ import java.io.File
  * opened once for the batch, then, once its text has its English, erased, filled and lettered again. Each model is
  * opened for the batch and closed before the next, since two of them together outgrow a small phone's memory, and
  * [work] is held through the read and through the whole draw, pixels decoded included, so the runs sharing it hold
- * one batch's pages and one model at a time. A page that fails is its own: the rest of its batch goes on.
+ * one batch's pages and one model at a time. A page that fails is its own: the rest of its batch goes on. A tall strip
+ * goes through as its tiles ([StripTiles]), each a page to the models.
  */
 internal class PagePipeline(
     private val fileOf: (PageModel) -> File,
@@ -56,39 +58,68 @@ internal class PagePipeline(
             var end: Exception? = null
             (0 until count).map { i ->
                 end?.let { return@map Result.failure<PageRead>(it) }
-                attempt { reader.read(page(i)) }.onFailure { if (it is Exception && ends(it)) end = it }
+                attempt { readTiles(reader, page(i)) }.onFailure { if (it is Exception && ends(it)) end = it }
             }
         }
     }
 
+    // A strip's tiles each read as a page, so a model sees text at a readable size rather than a squeezed strip
+    private suspend fun readTiles(reader: PageReading, page: Raster): PageRead {
+        val tiles = StripTiles.rows(page)
+        if (tiles.size == 1) return reader.read(page)
+        val reads = tiles.map { reader.read(page.rows(StripTiles.readRows(it, page.width, page.height))) }
+        return StripTiles.joined(reads, tiles, page.width, page.height)
+    }
+
     /** Each of [pages] drawn with its English; throws [Stopped] before each model once nobody is [wanted] any more. */
     suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>): List<Result<Bitmap>> = work.withLock {
-        val rasters = pages.map { attempt { it.raster() } }
+        // A strip's tiles each go through as a page, and are stitched back into it at the end
+        val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()
+        val tiles = split.flatMap { it.getOrNull().orEmpty() }
         val erased = sessions { session ->
             val sam = Sam(session(PageModel.SAM_ENCODER), session(PageModel.SAM_DECODER))
-            pages.zip(rasters).map { (w, raster) ->
+            tiles.map { tile ->
                 currentCoroutineContext().ensureActive()
-                raster.then { erase(sam, w, it) }
+                attempt { erase(sam, tile) }
             }
         }
         if (!wanted()) throw Stopped()
         val filled = sessions { session ->
             val fill = PageFill(Lama(session(PageModel.LAMA))::fill)
-            rasters.zip(erased).map { (raster, marks) ->
+            tiles.zip(erased).map { (tile, marks) ->
                 currentCoroutineContext().ensureActive()
-                raster.then { r -> marks.getOrThrow().let { fill.run(r, it.erase, it.labels) } }
+                marks.then { fill.run(tile.raster, it.erase, it.labels) }
             }
         }
-        filled.zip(erased).map { (raster, marks) ->
-            raster.then { letter(it, marks.getOrThrow()) }
+        val lettered = filled.zip(erased).map { (raster, marks) -> raster.then { letter(it, marks.getOrThrow()) } }
+        var next = 0
+        split.map { page ->
+            page.then { own ->
+                val drawn = lettered.subList(next, next + own.size)
+                next += own.size
+                stitched(drawn.map { it.getOrThrow() }, own)
+            }
         }
     }
 
-    private fun erase(sam: Sam, w: Drawing, raster: Raster): Erased = sam.embed(raster).use { embedded ->
+    private fun erase(sam: Sam, tile: StripTiles.Tile): Erased = sam.embed(tile.raster).use { embedded ->
         val cut = Segmenter { box, point -> if (point != null) sam.point(embedded, point) else sam.box(embedded, box) }
-        PageErase(raster.gray(), w.core, raster.width, raster.height, raw = raw, sam = cut)
-            .run(w.regions.map(::eraseRegion))
+        val raster = tile.raster
+        PageErase(raster.gray(), tile.core, raster.width, raster.height, raw = raw, sam = cut)
+            .run(tile.regions.map(::eraseRegion))
+    }
+
+    // A page's lettered tiles drawn back into one page, each where its rows are
+    private fun stitched(drawn: List<Bitmap>, tiles: List<StripTiles.Tile>): Bitmap {
+        if (drawn.size == 1) return drawn.single()
+        val page = Bitmap.createBitmap(drawn.first().width, tiles.last().rows.last + 1, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(page)
+        drawn.zip(tiles).forEach { (bitmap, tile) ->
+            canvas.drawBitmap(bitmap, 0f, tile.rows.first.toFloat(), null)
+            bitmap.recycle()
+        }
+        return page
     }
 
     private fun letter(raster: Raster, marks: Erased): Bitmap {

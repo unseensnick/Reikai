@@ -1,6 +1,7 @@
 package reikai.translate.page.free
 
 import ai.onnxruntime.OrtSession
+import reikai.translate.page.StripTiles
 import reikai.translate.page.free.Onnx.firstOutput
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
@@ -18,9 +19,7 @@ internal class TextDetector(private val session: OrtSession) {
     fun detect(page: Raster): Detection {
         val core = BooleanArray(page.width * page.height)
         for (rows in tiles(page.width, page.height)) {
-            val pixels = page.argb.copyOfRange(rows.first * page.width, (rows.last + 1) * page.width)
-            val tile = Raster(page.width, rows.last + 1 - rows.first, pixels)
-            val tileCore = coreOf(tile)
+            val tileCore = coreOf(page.rows(rows))
             for (i in tileCore.indices) if (tileCore[i]) core[rows.first * page.width + i] = true
         }
         return Detection(core, lines(core, page.width, page.height))
@@ -39,9 +38,8 @@ internal class TextDetector(private val session: OrtSession) {
         private const val STEP = 32
         private const val THRESHOLD = 0.3f
 
-        // A strip this many widths tall goes in tiles of a page's shape, overlapping by a quarter width so a line a
-        // seam cuts is whole in one of them
-        private const val TALL = 2.0
+        // A strip goes in tiles of a page's shape, overlapping by a quarter width so a line a seam cuts is whole in
+        // one of them
         private const val TILE = 1.5
         private const val OVERLAP = 0.25
 
@@ -70,7 +68,7 @@ internal class TextDetector(private val session: OrtSession) {
 
         /** The rows read at once: the whole page, or a tall strip's overlapping tiles, the last flush with its end. */
         fun tiles(width: Int, height: Int): List<IntRange> {
-            if (height <= TALL * width) return listOf(0 until height)
+            if (!StripTiles.isStrip(width, height)) return listOf(0 until height)
             val tile = (TILE * width).toInt()
             val step = tile - (OVERLAP * width).toInt()
             val starts = (0 until height - tile step step).toMutableList()

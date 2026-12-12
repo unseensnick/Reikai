@@ -122,7 +122,7 @@ class MangaSubjectTest {
                 Triple("rewrite", listOf(region("", "No")), PartResult.Partial(emptyMap(), Reason.INCOMPLETE))
             else -> Triple("vision", listOf(region("はい", "")), PartResult.Whole(emptyMap(), "Engine"))
         }
-        val page = Answered(MangaPart(0, "k") { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
+        val page = Answered(MangaPart(0, "k", 1000, 1400) { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
 
         val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
 
@@ -142,7 +142,7 @@ class MangaSubjectTest {
             else -> KeptPage.Unknown
         }
 
-        val result = subject("phone").kept(MangaPart(0, "k") { ByteArray(0) })
+        val result = subject("phone").kept(MangaPart(0, "k", 1000, 1400) { ByteArray(0) })
 
         result shouldBe when (settled) {
             "whole" -> PartResult.Whole(emptyMap(), "Engine")
@@ -157,7 +157,7 @@ class MangaSubjectTest {
     @CsvSource("phone, Text + Backup", "vision, Engine")
     fun `a kept page names the engines that answered its text`(reader: String, named: String) = runTest {
         val page = Answered(
-            MangaPart(0, "k") { ByteArray(0) },
+            MangaPart(0, "k", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Text + Backup"),
         )
@@ -173,7 +173,7 @@ class MangaSubjectTest {
     fun `a page counts done only once the folder kept it`(write: PageWrite) = runTest {
         writes = write
         val page = Answered(
-            MangaPart(0, "k") { ByteArray(0) },
+            MangaPart(0, "k", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Engine"),
         )

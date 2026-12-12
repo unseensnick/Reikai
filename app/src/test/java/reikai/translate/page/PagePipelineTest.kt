@@ -42,6 +42,27 @@ class PagePipelineTest {
         results.indices.filter { results[it].isFailure } shouldBe failed.split('|').map(String::toInt)
     }
 
+    @Test
+    fun `a tall strip is read as overlapping tiles, each region kept once`() = runTest {
+        val heights = mutableListOf<Int>()
+        // Each tile read finds one region at its middle
+        val reader = object : PageReading {
+            override suspend fun read(page: Raster): PageRead {
+                heights += page.height
+                val region = PageRegion(PageBox(0f, 0.45f, 1f, 0.55f), "原文", "", null)
+                return PageRead(listOf(region), BooleanArray(page.width * page.height))
+            }
+        }
+        val pipeline = PagePipeline({ mockk() }, mockk(), raw = true, Mutex())
+
+        val read = pipeline.read({ _ -> reader }, 1, { Raster(100, 500, IntArray(100 * 500)) }) { false }
+            .single().getOrThrow()
+
+        heights shouldBe listOf(175, 200, 225)
+        read.regions.size shouldBe 3
+        read.core.size shouldBe 100 * 500
+    }
+
     private class Session : AutoCloseable {
         var closed = false
 
