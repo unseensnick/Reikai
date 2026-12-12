@@ -178,9 +178,15 @@ internal fun PreferenceItem(
                     icon = item.icon,
                     value = values,
                     isSecret = item.isSecret, // RK
+                    canClear = item.canClear, // RK
                     onConfirm = {
                         val accepted = item.onValueChanged(it)
-                        if (accepted) item.preference.set(it)
+                        // RK: an emptied field goes back to its own default (a key to unset, an address to its URL)
+                        if (accepted && item.canClear && it.isBlank()) {
+                            item.preference.delete()
+                        } else if (accepted) {
+                            item.preference.set(it)
+                        }
                         accepted
                     },
                 )

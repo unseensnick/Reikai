@@ -33,6 +33,7 @@ fun EditTextPreferenceWidget(
     icon: ImageVector?,
     value: String,
     isSecret: Boolean = false, // RK
+    canClear: Boolean = false, // RK
     onConfirm: suspend (String) -> Boolean,
 ) {
     var isDialogShown by remember { mutableStateOf(false) }
@@ -66,14 +67,17 @@ fun EditTextPreferenceWidget(
                     onValueChange = { textFieldValue = it },
                     trailingIcon = {
                         if (textFieldValue.text.isBlank()) {
-                            Icon(imageVector = MaterialSymbols.RoundedFilled.Error, contentDescription = null)
+                            // RK: an empty field that may be saved is not an error
+                            if (!canClear) {
+                                Icon(imageVector = MaterialSymbols.RoundedFilled.Error, contentDescription = null)
+                            }
                         } else {
                             IconButton(onClick = { textFieldValue = TextFieldValue("") }) {
                                 Icon(imageVector = MaterialSymbols.RoundedFilled.Cancel, contentDescription = null)
                             }
                         }
                     },
-                    isError = textFieldValue.text.isBlank(),
+                    isError = textFieldValue.text.isBlank() && !canClear, // RK
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -83,7 +87,7 @@ fun EditTextPreferenceWidget(
             ),
             confirmButton = {
                 TextButton(
-                    enabled = textFieldValue.text != value && textFieldValue.text.isNotBlank(),
+                    enabled = textFieldValue.text != value && (canClear || textFieldValue.text.isNotBlank()), // RK
                     onClick = {
                         scope.launch {
                             if (onConfirm(textFieldValue.text)) {

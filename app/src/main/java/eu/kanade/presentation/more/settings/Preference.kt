@@ -141,6 +141,7 @@ sealed class Preference {
             override val visible: Boolean = true,
             override val onValueChanged: suspend (value: String) -> Boolean = { true },
             val isSecret: Boolean = false, // RK: a key or token, masked and kept from the keyboard's learning
+            val canClear: Boolean = false, // RK: OK on an empty field puts the setting back to its default
         ) : PreferenceItem<String, Boolean>() {
             override val icon: ImageVector? = null
         }

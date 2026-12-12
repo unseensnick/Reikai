@@ -509,6 +509,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = preference,
                 title = stringResource(MR.strings.pref_translation_server_address),
                 subtitle = default?.let { address.ifBlank { defaultOf(it) }.escaped() },
+                canClear = true,
             )
         }
         is EngineSetting.Key -> keyItem(preference)
@@ -531,6 +532,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                     else -> text.escaped()
                 },
                 isSecret = hidden,
+                canClear = true,
             )
         }
         is EngineSetting.Note -> Preference.PreferenceItem.InfoPreference(stringResource(text))
@@ -591,6 +593,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 "••••" + key.takeLast(4).escaped()
             },
             isSecret = true,
+            canClear = true,
         )
     }
 
