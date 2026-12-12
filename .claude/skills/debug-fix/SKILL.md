@@ -60,15 +60,7 @@ In `--fast` mode, skip this step. Trust the report and move to Step 5.
 
 In `--fast` mode, skip this and go to Step 5. Trust the report and minimize investigation depth.
 
-Don't skip ahead to guessing:
-
-1. Locate the symptom. Which file and line produces the wrong output?
-2. Read the code path backwards. What called this? What data was passed?
-3. Check git history: `git log --oneline -20 -- <file>`, `git log --all --grep="<keyword>"`.
-4. Narrow scope with `git bisect` or targeted grep.
-5. Form a hypothesis: "X is wrong because Y."
-6. Verify the hypothesis with a targeted log or assertion.
-7. If wrong, trace a different path. Don't keep guessing the same hypothesis.
+Trace the symptom back to where the bad data originates, and confirm the cause with a targeted log, assertion or test before fixing. Git history (`git log -- <file>`, `git bisect`) often shortens this.
 
 ## Step 5: Fix
 
@@ -88,7 +80,7 @@ In `--fast` mode specifically:
 
 **Default**:
 - Write a test that reproduces the bug and now passes.
-- Run related tests for regressions (`:domain:test --tests "<FQCN>"`).
+- Run related tests for regressions (`:domain:testDebugUnitTest --tests "<FQCN>"`, or the owning module's `testDebugUnitTest`).
 - Run `:app:compileDebugKotlin`; `spotlessApply` if formatting drifted.
 - Temporarily revert your fix and confirm the new test fails (proves the test catches the bug).
 

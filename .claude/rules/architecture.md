@@ -5,10 +5,6 @@ paths:
   - "**/*.pro"
 ---
 
----
-alwaysApply: true
----
-
 # Project architecture
 
 Reikai is built on Mihon. Mihon is **Compose + Navigation 3 throughout**, so the Yōkai-era split (Conductor `*Controller` + RxJava `*Presenter` for legacy screens, Compose for new ones) does not exist here. There is one UI stack.

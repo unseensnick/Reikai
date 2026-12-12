@@ -6,10 +6,6 @@ paths:
   - "**/*.sqm"
 ---
 
----
-alwaysApply: true
----
-
 # Code Quality
 
 ## Coding principles (project-wide)

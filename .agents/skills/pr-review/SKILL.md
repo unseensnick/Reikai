@@ -47,14 +47,14 @@ Review the PR itself before the code:
 
 ## Step 3: Code Review (fan out to specialists in parallel)
 
-Decide which reviewers apply by reading the diff content, not just file paths:
+Decide which reviewers apply by reading the diff content, not just file paths. Each reviewer reloads the project rules before it reads the diff, so for a diff under about 200 changed lines run `code-reviewer` alone, plus `security-reviewer` only when the diff hits its row below, unless the user asked for a full review:
 
 | Reviewer | When to include |
 |---|---|
 | `code-reviewer` | Always. Universal correctness pass. |
-| `security-reviewer` | Auth, input handling, queries, tokens, session management, file path construction, SQL or HTML or template strings. |
-| `performance-reviewer` | Endpoints, DB queries, loops over collections, caching, connection management. Skip for pure-docs, config-only, or static-asset diffs. |
-| `doc-reviewer` | `.md` changes, significant docstring or JSDoc changes, API docs. |
+| `security-reviewer` | Source or extension input, intents and deep links, restored backups, WebView or JS bridges, file and archive I/O, SQL strings, logging and Crashlytics calls, tracker tokens. |
+| `performance-reviewer` | The library pipeline, readers, recents, browse grids, DB queries and flows, loops over library- or chapter-sized lists, update and download jobs. Skip for pure-docs, config-only, or static-asset diffs. |
+| `doc-reviewer` | `.md` changes, significant KDoc or comment changes. |
 
 **Dispatch all applicable reviewers in PARALLEL.** Use the matching Codex reviewer role for each applicable reviewer. Start the reviewers before waiting for their results.
 
@@ -106,7 +106,7 @@ For PR reviews:
 
 ### PR Quality
 - Title: [ok / needs improvement]
-- Description: [ok / missing test plan / empty]
+- Description: [ok / missing the why / empty]
 - Size: [ok / large, consider splitting]
 - CI: [passing / failing, list failures]
 - Unresolved comments: [none / list]

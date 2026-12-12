@@ -40,7 +40,7 @@ Ship the current changes through commit, push, and PR creation. Use Codex's user
   - Build output: `dist/`, `build/`, `.next/`, `__pycache__/`
   - Dependencies: `node_modules/`, `vendor/`, `.venv/`
   - OS/editor: `.DS_Store`, `Thumbs.db`, `*.swp`, `.idea/`, `.vscode/settings.json`
-- Run the `code-reviewer` agent on the staged diff (`git diff --cached`) before drafting the message, and show its findings with the proposal. Fix or explicitly defer each one before committing.
+- When the staged diff changes Kotlin, Gradle or SQL, run the `code-reviewer` agent on it (`git diff --cached`) before drafting the message, and show its findings with the proposal. Fix or explicitly defer each one before committing. Skip the agent for docs-only, config-only or one-line commits: it reloads the project rules each time.
 - If the staged diff adds a non-private top-level `fun`, `class` or `object` under `reikai/` or `exh/` (tests exempt), the message needs a `Reuse:` footer: the symbol reused (`file:line`), or `none (searched: <terms>)`.
 - Draft a commit message based on the changes, matching the repo's existing commit style
 - **Do NOT include `Co-Authored-By` lines** in the commit message: this project explicitly forbids them

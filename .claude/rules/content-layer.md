@@ -6,10 +6,6 @@ paths:
   - "ROADMAP.md"
 ---
 
----
-alwaysApply: true
----
-
 # The content layer
 
 Reikai serves two content types, manga and light novels, from one Reikai-owned layer over a neutral

@@ -22,7 +22,7 @@ Investigate the task described by `$ARGUMENTS` deeply enough that the resulting 
 These are the behavior on every invocation. The owner should never have to prepend them.
 
 - **Depth.** Real investigation: open the files and verify each claim against current code. Never pattern matching, never inference from a file or symbol name. A plausible mechanism that was not read is not a finding.
-- **Completeness.** Keep investigating until every unknown is resolved. Do not stop at the first coherent story, and do not fill a gap with an assumption to finish the report.
+- **No gap filled by assumption.** An unknown the plan depends on is either read in the code or listed as an open question; a coherent story is not evidence.
 - **Open questions get asked, not guessed.** Anything that cannot be settled from the code becomes an explicit numbered question, answered before implementation starts.
 - **Adversarial verification is mandatory.** Re-read the claims that would most distort the plan if wrong, including claims from `Handoff.md`, plan docs, memories, and subagent findings.
 - **Output format** follows [.claude/rules/plan-output.md](../../../.claude/rules/plan-output.md).

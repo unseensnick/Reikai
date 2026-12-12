@@ -8,6 +8,13 @@ Claude Code and Codex both work in this repository. The project's rules are writ
   when investigating, planning or changing matching files. This includes
   [versioning.md](.claude/rules/versioning.md) for app version changes and migrations.
 
+- **`~/.claude/CLAUDE.md`**, when present, holds the owner's general working rules (cite before you claim,
+  define done, stop and replan, plain English, say less); CLAUDE.md assumes them and adds only what is
+  specific to Reikai.
+- Occasional procedures live in `docs/dev/`: [release.md](docs/dev/release.md) for a release cut,
+  [commit-checks.md](docs/dev/commit-checks.md) for what the git hooks check. Large records
+  (`CHANGELOG.md`, `docs/dev/upstream-sync.md`, `docs/dev/feature-ports.md`) are read by section, never whole.
+
 Where this file and those disagree, those win: they are the source of truth, and this file only adds
 what Claude gets from its own tooling and Codex does not.
 

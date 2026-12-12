@@ -16,6 +16,8 @@ The machine-enforced conventions (commits, CHANGELOG, screen rules) live in [`.c
 | [testing.md](testing.md) | running tests per module, what CI runs, the test harness, and driving a build on a device |
 | [tracker-aware-duplicate-detection.md](tracker-aware-duplicate-detection.md) | the add-to-library duplicate check by tracker id |
 | [readme-showcase.md](readme-showcase.md) | how the README showcase animation is captured and rebuilt |
+| [release.md](release.md) | cutting a release: collapsing CHANGELOG entries, the rename, the version bump |
+| [commit-checks.md](commit-checks.md) | what the `commit-msg` and `pre-commit` hooks check, one line each |
 
 **Records** (read by people and by scripts):
 

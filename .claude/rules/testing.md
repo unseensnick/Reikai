@@ -1,3 +1,11 @@
+---
+paths:
+  - "**/src/test/**"
+  - "**/src/androidTest/**"
+  - "**/*Test.kt"
+  - "docs/dev/testing.md"
+---
+
 # Testing
 
 A test earns its place by catching a bug a user would otherwise hit, or by holding an invariant the code cannot express (data loss, ordering, concurrency, parsing, an upgrade, a past regression). Count is not the goal: a test nobody would miss still costs CI time, a flake now and then, and an edit on every refactor.

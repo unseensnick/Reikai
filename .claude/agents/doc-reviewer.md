@@ -1,6 +1,7 @@
 ---
 name: doc-reviewer
 description: Reviews Reikai's docs for accuracy against the code and for the repo's doc conventions (current-behavior-only, no bare issue refs, benefit-first CHANGELOG, source-naming rules). Cross-references docs against the actual source.
+model: sonnet
 tools:
   - Read
   - Grep

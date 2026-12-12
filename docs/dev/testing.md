@@ -50,7 +50,7 @@ run them as separate calls. Never run CLI Gradle while Android Studio is buildin
 Builds and tests run on separate runners because they compile different variants and share almost no
 work, and unit tests run in one process per core, up to four. No workflow runs instrumented tests; those run on a device by hand (below). The smoke test drives the installed app over `adb` instead, the only CI job that launches a minified build. The local `pre-commit`
 hook runs the staged-content half of the same checks; its list is in
-[.claude/rules/workflow.md](../../.claude/rules/workflow.md).
+[commit-checks.md](commit-checks.md).
 
 ### Android Lint
 

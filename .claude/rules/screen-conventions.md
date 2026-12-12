@@ -3,10 +3,6 @@ paths:
   - "app/src/**/*.kt"
 ---
 
----
-alwaysApply: true
----
-
 # Reikai screen conventions on Mihon
 
 Mihon is already Compose + Navigation 3 throughout, so there is no legacy-to-Compose "port checklist" anymore. This file is the canonical version of the conventions every Reikai screen (ported from the `design/library-compose` reference, or net-new) must follow so it blends into the Mihon base. The short list in [CLAUDE.md](../../CLAUDE.md) is the index.

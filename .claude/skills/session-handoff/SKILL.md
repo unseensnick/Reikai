@@ -36,7 +36,7 @@ Never write the handoff from conversation memory alone. Confirm each of these fi
 
 Keep these sections. Omit one only when it genuinely has nothing, rather than writing a placeholder.
 
-- **Header**: branch, HEAD short-SHA, pushed/unpushed count, tree state, and any standing instruction (the "no PR until 0.4.0 is done" rule belongs here). Platform notes belong here too when they affect tooling.
+- **Header**: branch, HEAD short-SHA, pushed/unpushed count, tree state, and any standing instruction (a "no PR until the cut" rule belongs here). Platform notes belong here too when they affect tooling.
 - **Read first**: the two or three docs that frame the work, most authoritative first.
 - **Goal**: the program-level outcome, not the next tactical step. Pull it from the initiative's plan doc, not from whatever sub-task the session ended on.
 - **Current state**: what works, what is half-done, what is deliberately not done. Name the measured effect where there is one (line counts, branch counts, verified surfaces). Be explicit about what is NOT done and why, or the next session rebuilds it.

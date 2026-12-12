@@ -20,7 +20,7 @@ The working rules under `.claude/rules/` are the single source of truth; this do
 
 - [architecture.md](../../.claude/rules/architecture.md): Compose + Navigation 3, Metro DI, `PreferenceStore`, coroutines, domain models, modules, `// RK` patch markers.
 - [screen-conventions.md](../../.claude/rules/screen-conventions.md): Reikai screen conventions on Mihon.
-- [workflow.md](../../.claude/rules/workflow.md): CHANGELOG, commits/PRs, release-cut, upstream + feature porting.
+- [workflow.md](../../.claude/rules/workflow.md): CHANGELOG, commits/PRs, public-facing naming; release steps are in [release.md](release.md) and the hook checks in [commit-checks.md](commit-checks.md).
 - [code-quality.md](../../.claude/rules/code-quality.md), [testing.md](../../.claude/rules/testing.md), [database.md](../../.claude/rules/database.md), [security.md](../../.claude/rules/security.md).
 
 ## Build
@@ -28,7 +28,7 @@ The working rules under `.claude/rules/` are the single source of truth; this do
 - Android Studio (`Build → Make/Rebuild`). JDK 21 (Temurin 21.0.11; matches `.github/.java-version`). Formatting via Spotless (`./gradlew spotlessApply`).
 - `minSdk 26`, `targetSdk 36`, `compileSdk 37.2` (the `android-sdk-*` keys in `gradle/mihon.versions.toml`).
 - No product flavors. Build types: `debug` (`.dev`), `release` (no suffix), `foss`, `nightly` (`.debug`), `benchmark`. Release builds use AGP-native signing with the real key when CI secrets or a local `keystore.properties` are present, else they fall back to debug-signed (see the `// RK` signing block in `app/build.gradle.kts`). The `nightly` build type is the pre-release channel; it installs as `app.reikai.debug`.
-- Domain tests: `./gradlew :domain:test`.
+- Domain tests: `./gradlew :domain:testDebugUnitTest`.
 - CLI Gradle is intermittent on the dev machine (loopback flake); build/test on-device in Android Studio when it fails.
 
 ## Module architecture
