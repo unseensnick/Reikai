@@ -13,26 +13,11 @@ data class TextBlock(val box: Box, val lines: List<Box>) {
         val vertical = lines.count { it.height > 1.5f * it.width } >= lines.size / 2f
         // Japanese columns run right to left
         val grown = (if (vertical) lines.sortedBy { -it.left } else lines.sortedBy { it.top }).map {
-            val pad = (0.35f * minOf(it.width, it.height)).toInt() + 4
-            Box(
-                (it.left - pad).coerceAtLeast(0),
-                (it.top - pad).coerceAtLeast(0),
-                (it.right + pad).coerceAtMost(width),
-                (it.bottom + pad).coerceAtMost(height),
-            )
+            it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
         }
         val sizes = lines.map { minOf(it.width, it.height) }
         if (lines.size > MAX_LINES_TOGETHER || sizes.max() > 1.4f * sizes.min()) return grown
-        return listOf(
-            Box(
-                grown.minOf {
-                    it.left
-                },
-                grown.minOf { it.top },
-                grown.maxOf { it.right },
-                grown.maxOf { it.bottom },
-            ),
-        )
+        return listOf(Box.around(grown))
     }
 
     private companion object {
@@ -56,10 +41,15 @@ object TextBlocks {
     }
 
     /** A mask of [lines], each filled to its box. */
-    fun coreOf(lines: List<Box>, width: Int, height: Int): BooleanArray {
-        val core = BooleanArray(width * height)
+    fun coreOf(lines: List<Box>, width: Int, height: Int): Mask {
+        if (lines.isEmpty()) return Mask.empty(width, height)
+        val win = Box.around(lines)
+        val core = Mask(width, height, win, BooleanArray(win.area))
         for (line in lines) {
-            for (y in line.top until line.bottom) core.fill(true, y * width + line.left, y * width + line.right)
+            for (y in line.top until line.bottom) {
+                val row = (y - win.top) * win.width - win.left
+                core.bits.fill(true, row + line.left, row + line.right)
+            }
         }
         return core
     }
@@ -68,10 +58,10 @@ object TextBlocks {
     fun of(gray: IntArray, lines: List<Box>, width: Int, height: Int): List<TextBlock> {
         val glyph = glyphOf(lines)
         val core = coreOf(lines, width, height)
-        val (inBubbles, owner) = bubbleGroups(gray, core, width, height, glyph)
-        val groups = inBubbles + artGroups(gray, core, owner, width, height, glyph)
+        val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
+        val groups = inBubbles + artGroups(gray, core, owner, glyph)
         val band = height / ROW_BANDS.toFloat()
-        return groups.mapNotNull { blockOf(it, width, height, glyph) }
+        return groups.mapNotNull { blockOf(it, glyph) }
             .sortedWith(
                 compareBy({
                     ((it.box.top + it.box.bottom) / 2 / band).toInt()
@@ -79,67 +69,71 @@ object TextBlocks {
             )
     }
 
-    /** Each group as a mask of its own text pixels, and each text pixel's bubble (0 for text on art). */
-    private fun bubbleGroups(
-        gray: IntArray,
-        core: BooleanArray,
-        width: Int,
-        height: Int,
-        glyph: Int,
-    ): Pair<List<BooleanArray>, IntArray> {
+    /** Each group as a mask of its own text pixels on their own box, and each text pixel's bubble (0 on art). */
+    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Mask>, IntArray> {
+        val width = core.width
+        val height = core.height
         // A bubble is a patch of light paper, walled in, of up to a big caption's size: the page's margins are larger
-        val nearText = MaskOps.dilate(core, width, height, 5)
-        val paper = BooleanArray(gray.size) { gray[it] > PAPER && !nearText[it] }
-        val parts = MaskOps.components(paper, width, height, eight = false)
+        val nearText = MaskOps.dilate(core, 5)
+        val paper = Mask.page(width, height, BooleanArray(gray.size) { gray[it] > PAPER && !nearText[it] })
+        val parts = MaskOps.components(paper, eight = false)
         val kept = BooleanArray(parts.parts.size + 1)
         parts.parts.forEachIndexed { i, part ->
             kept[i + 1] = part.pixels > 2 * glyph * glyph && part.pixels < MAX_BUBBLE_SHARE * width * height
         }
-        val bubbles = IntArray(gray.size) { parts.labels[it].takeIf { label -> kept[label] } ?: 0 }
+        val bubbles = IntArray(gray.size) { parts.label(it).takeIf { label -> kept[label] } ?: 0 }
         // Every text pixel goes to the nearest bubble paper within a glyph and a half; a line the detector ran across two
         // bubbles is cut where the outline between them falls
         val (near, distance) = MaskOps.nearestLabel(bubbles, width, height)
-        val owner = IntArray(gray.size) { if (core[it] && distance[it] <= 1.5f * glyph) near[it] else 0 }
-        val groups = mutableListOf<BooleanArray>()
-        for (bubble in owner.filter { it != 0 }.distinct()) {
-            val mine = BooleanArray(gray.size) { owner[it] == bubble }
-            val apart = MaskOps.components(MaskOps.dilate(mine, width, height, 2 * glyph), width, height, eight = true)
+        val owner = IntArray(gray.size)
+        // Each bubble's own text's box, the bubbles in the order their text is met
+        val order = mutableListOf<Int>()
+        val left = IntArray(parts.parts.size + 1) { width }
+        val top = IntArray(parts.parts.size + 1) { height }
+        val right = IntArray(parts.parts.size + 1)
+        val bottom = IntArray(parts.parts.size + 1)
+        core.forEachSet { p ->
+            val bubble = near[p]
+            if (distance[p] > 1.5f * glyph || bubble == 0) return@forEachSet
+            owner[p] = bubble
+            if (right[bubble] == 0) order += bubble
+            val x = p % width
+            val y = p / width
+            left[bubble] = minOf(left[bubble], x)
+            top[bubble] = minOf(top[bubble], y)
+            right[bubble] = maxOf(right[bubble], x + 1)
+            bottom[bubble] = maxOf(bottom[bubble], y + 1)
+        }
+        val groups = mutableListOf<Mask>()
+        for (bubble in order) {
+            val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
+            val mine = Mask.of(width, height, box) { owner[it] == bubble }
+            val apart = MaskOps.components(MaskOps.dilate(mine, 2 * glyph), eight = true)
             for (label in 1..apart.parts.size) {
-                groups +=
-                    BooleanArray(gray.size) { mine[it] && apart.labels[it] == label }
+                groups += Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
             }
         }
         return groups to owner
     }
 
-    private fun artGroups(
-        gray: IntArray,
-        core: BooleanArray,
-        owner: IntArray,
-        width: Int,
-        height: Int,
-        glyph: Int,
-    ): List<BooleanArray> {
-        val rest = BooleanArray(gray.size) { core[it] && owner[it] == 0 }
-        val nearText = MaskOps.dilate(core, width, height, 9)
-        val grown = MaskOps.dilate(rest, width, height, 2 * glyph)
-        val joined = BooleanArray(gray.size) { grown[it] && !(gray[it] < WALL && !nearText[it]) }
-        val parts = MaskOps.components(joined, width, height, eight = false)
-        return (1..parts.parts.size).map { label -> BooleanArray(gray.size) { rest[it] && parts.labels[it] == label } }
-            .filter { group -> group.any { it } }
+    private fun artGroups(gray: IntArray, core: Mask, owner: IntArray, glyph: Int): List<Mask> {
+        val width = core.width
+        val height = core.height
+        val rest = Mask.of(width, height, core.win) { core[it] && owner[it] == 0 }
+        val nearText = MaskOps.dilate(core, 9)
+        val grown = MaskOps.dilate(rest, 2 * glyph)
+        val joined = Mask.of(width, height, grown.win) { grown[it] && !(gray[it] < WALL && !nearText[it]) }
+        val parts = MaskOps.components(joined, eight = false)
+        return (1..parts.parts.size).map { label ->
+            Mask.of(width, height, parts.parts[label - 1].box) { rest[it] && parts.label(it) == label }
+        }.filter { !it.isEmpty() }
     }
 
-    private fun blockOf(group: BooleanArray, width: Int, height: Int, glyph: Int): TextBlock? {
-        val pieces = MaskOps.components(group, width, height, eight = true).parts.filter { it.pixels > MIN_LINE_PIXELS }
+    private fun blockOf(group: Mask, glyph: Int): TextBlock? {
+        val pieces = MaskOps.components(group, eight = true).parts.filter { it.pixels > MIN_LINE_PIXELS }
         // A short shout is a glyph or two; anything smaller is a stray mark
         if (pieces.isEmpty() || pieces.sumOf { it.box.area } < 0.8f * glyph * glyph) return null
-        val box = Box(
-            pieces.minOf { it.box.left },
-            pieces.minOf { it.box.top },
-            pieces.maxOf { it.box.right },
-            pieces.maxOf { it.box.bottom },
-        )
-        return TextBlock(box, pieces.map { it.box })
+        return TextBlock(Box.around(pieces.map { it.box }), pieces.map { it.box })
     }
 
     /** A detected part this small is a speck, not a line. */

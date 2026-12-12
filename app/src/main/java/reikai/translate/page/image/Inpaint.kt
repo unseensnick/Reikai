@@ -41,7 +41,7 @@ object Inpaint {
         }
 
         // The distance outward from the hole's edge, negated, so the blend weighs known pixels by their level too
-        val near = MaskOps.dilate(inside, cols, rows, 2 * range + 1)
+        val near = MaskOps.dilate(Mask.page(cols, rows, inside), 2 * range + 1).toPage()
         val outer = ByteArray(rows * cols) { if (near[it] && !inside[it] && !band[it]) INSIDE else KNOWN }
         clearBorder(outer, rows, cols)
         march(outer, t, queueOf(band, cols), rows, cols, negate = true)

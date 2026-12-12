@@ -22,27 +22,26 @@ class Contour(val points: List<Point>, internal val component: Int) {
 object Contours {
 
     /** The outer contour of each 8-connected part of [mask], by its first pixel in reading order. */
-    fun outer(mask: BooleanArray, width: Int, height: Int): Pair<List<Contour>, Components> {
-        val parts = MaskOps.components(mask, width, height, eight = true)
+    fun outer(mask: Mask): Pair<List<Contour>, Components> {
+        val parts = MaskOps.components(mask, eight = true)
         val seen = BooleanArray(parts.parts.size + 1)
         val contours = mutableListOf<Contour>()
-        for (at in mask.indices) {
-            val label = parts.labels[at]
-            if (label == 0 || seen[label]) continue
+        mask.forEachSet { at ->
+            val label = parts.label(at)
+            if (seen[label]) return@forEachSet
             seen[label] = true
-            contours += Contour(trace(mask, width, height, at % width, at / width), label)
+            contours += Contour(trace(mask, at % mask.width, at / mask.width), label)
         }
         return contours to parts
     }
 
     /** [contour]'s shape filled, holes and all, as `drawContours` with a negative thickness fills it. */
-    fun fill(contour: Contour, parts: Components, width: Int, height: Int): BooleanArray =
-        ShapeOps.fillHoles(BooleanArray(parts.labels.size) { parts.labels[it] == contour.component }, width, height)
+    fun fill(contour: Contour, parts: Components): Mask = ShapeOps.fillHoles(parts.maskOf(contour.component))
 
     // Suzuki and Abe's border following, as OpenCV's icvFetchContour runs it for an outer border: directions 0 to 7
     // run counterclockwise from east, and a point is kept only where the direction changes
-    private fun trace(mask: BooleanArray, width: Int, height: Int, x0: Int, y0: Int): List<Point> {
-        fun set(x: Int, y: Int) = x in 0 until width && y in 0 until height && mask[y * width + x]
+    private fun trace(mask: Mask, x0: Int, y0: Int): List<Point> {
+        fun set(x: Int, y: Int) = mask[x, y]
         var s = WEST
         do {
             s = (s - 1) and 7

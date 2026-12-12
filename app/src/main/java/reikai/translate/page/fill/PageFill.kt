@@ -1,7 +1,9 @@
 package reikai.translate.page.fill
 
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Components
 import reikai.translate.page.image.Inpaint
+import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.ShapeOps
@@ -37,8 +39,9 @@ class PageFill(private val inpainter: Inpainter) {
     internal class Work(page: Raster, erase: BooleanArray, labels: IntArray) {
         val width = page.width
         val height = page.height
+        private val bounds = Box(0, 0, width, height)
         private val gray = page.gray()
-        private val bubbles = BooleanArray(labels.size) { labels[it] != 0 }
+        private val bubbles = Mask.page(width, height, BooleanArray(labels.size) { labels[it] != 0 })
         private val original = Array(3) { c -> IntArray(page.argb.size) { page.argb[it] shr SHIFTS[c] and 0xFF } }
         val planes = Array(3) { original[it].copyOf() }
         val hole = erase.copyOf()
@@ -56,11 +59,11 @@ class PageFill(private val inpainter: Inpainter) {
          * reach enough of it stays a hole, as LaMa redraws a shape leaked onto art better than a flat blend.
          */
         fun bubblePaper() {
-            val inner = ShapeOps.erode(bubbles, width, height, 5)
-            val nearHole = MaskOps.dilate(hole, width, height, 5)
-            val candidates = BooleanArray(width * height) { inner[it] && hole[it] }
+            val inner = ShapeOps.erode(bubbles, 5)
+            val nearHole = MaskOps.dilate(Mask.page(width, height, hole), 5)
+            val candidates = Mask.of(width, height, inner.win) { inner[it] && hole[it] }
             // Bubble by bubble: one box round them all would blur the whole page between them
-            for (part in MaskOps.components(candidates, width, height, eight = true).parts) {
+            for (part in MaskOps.components(candidates, eight = true).parts) {
                 blendInto(part.box, PAPER_SIGMA, PAPER_REACH, { if (inner[it] && !nearHole[it]) 1f else 0f }) {
                     inner[it] && hole[it]
                 }
@@ -72,13 +75,21 @@ class PageFill(private val inpainter: Inpainter) {
          * from that paper, unless a line runs into it, which only LaMa draws back as a line.
          */
         fun plainHoles() {
-            val holes = MaskOps.components(hole, width, height, eight = true)
+            val holes = MaskOps.components(Mask.page(width, height, hole), eight = true)
             for ((i, part) in holes.parts.withIndex()) {
                 val label = i + 1
-                val near = grow(part.box, RING_OUTER / 2)
-                val mine = BooleanArray(near.area) { holes.labels[at(near, it)] == label }
-                val outer = MaskOps.dilate(mine, near.width, near.height, RING_OUTER)
-                val inner = MaskOps.dilate(mine, near.width, near.height, RING_INNER)
+                val near = part.box.grown(RING_OUTER / 2, within = bounds)
+                // On the ring's own grid, its edge taken for the page's, as the spike cut it
+                val mine = Mask.page(
+                    near.width,
+                    near.height,
+                    BooleanArray(near.area) {
+                        holes.label(at(near, it)) ==
+                            label
+                    },
+                )
+                val outer = MaskOps.dilate(mine, RING_OUTER)
+                val inner = MaskOps.dilate(mine, RING_INNER)
                 val ring = IntArray(near.area) { if (outer[it] && !inner[it] && !hole[at(near, it)]) 1 else 0 }
                 val values = IntArray(ring.sum()).also { v ->
                     var n = 0
@@ -98,7 +109,7 @@ class PageFill(private val inpainter: Inpainter) {
                     val onRing = x in 0 until near.width && y in 0 until near.height && ring[y * near.width + x] == 1
                     if (onRing && abs(gray[p] - median) < ALIKE) 1f else 0f
                 }
-                blendInto(part.box, RING_SIGMA, RING_REACH, weight) { holes.labels[it] == label }
+                blendInto(part.box, RING_SIGMA, RING_REACH, weight) { holes.label(it) == label }
             }
         }
 
@@ -108,20 +119,24 @@ class PageFill(private val inpainter: Inpainter) {
          * LaMa takes stays with LaMa, which can carry an outline through.
          */
         fun strips() {
-            val edge = MaskOps.dilate(bubbles, width, height, 3)
-            val strip = BooleanArray(width * height) { hole[it] && edge[it] }
-            val parts = MaskOps.components(strip, width, height, eight = true)
-            val depth = ShapeOps.distance(strip, width, height, 3)
-            val nearHole = MaskOps.dilate(BooleanArray(width * height) { hole[it] && !strip[it] }, width, height, 3)
+            val edge = MaskOps.dilate(bubbles, 3)
+            val strip = Mask.of(width, height, edge.win) { hole[it] && edge[it] }
+            val parts = MaskOps.components(strip, eight = true)
+            val depth = ShapeOps.distance(strip, 3)
+            // Read only at the strip, which it reaches a pixel round
+            val nearHole = MaskOps.dilate(
+                Mask.of(width, height, strip.win.grown(2, within = bounds)) { hole[it] && !strip[it] },
+                3,
+            )
             val thick = BooleanArray(parts.parts.size + 1)
-            for (p in strip.indices) {
-                val label = parts.labels[p]
+            strip.forEachSet { p ->
+                val label = parts.label(p)
                 if (label != 0 && (depth[p] > STRIP_DEPTH || nearHole[p])) thick[label] = true
             }
-            val thin = BooleanArray(width * height) { parts.labels[it] != 0 && !thick[parts.labels[it]] }
-            if (thin.none { it }) return
-            Inpaint.telea(planes, thin, width, height, TELEA_RADIUS)
-            for (p in thin.indices) if (thin[p]) hole[p] = false
+            val thin = Mask.of(width, height, strip.win) { parts.label(it) != 0 && !thick[parts.label(it)] }
+            if (thin.isEmpty()) return
+            Inpaint.telea(planes, thin.toPage(), width, height, TELEA_RADIUS)
+            thin.forEachSet { hole[it] = false }
         }
 
         /**
@@ -129,7 +144,7 @@ class PageFill(private val inpainter: Inpainter) {
          * drawing around them and read at half size, which kept white from bleeding in past a panel's border.
          */
         fun patches(inpainter: Inpainter) {
-            val grown = MaskOps.components(MaskOps.dilate(hole, width, height, 9), width, height, eight = true)
+            val grown = MaskOps.components(MaskOps.dilate(Mask.page(width, height, hole), 9), eight = true)
             val groups = mutableListOf<Group>()
             val order = grown.parts.indices.sortedByDescending { grown.parts[it].box.area }
             for (i in order) {
@@ -148,10 +163,10 @@ class PageFill(private val inpainter: Inpainter) {
                     joined.labels += i + 1
                 }
             }
-            for (g in groups) patch(g, grown.labels, inpainter)
+            for (g in groups) patch(g, grown, inpainter)
         }
 
-        private fun patch(g: Group, grownLabels: IntArray, inpainter: Inpainter) {
+        private fun patch(g: Group, grown: Components, inpainter: Inpainter) {
             val cx = (g.left + g.right) / 2
             val cy = (g.top + g.bottom) / 2
             val span = maxOf(g.right - g.left, g.bottom - g.top)
@@ -175,10 +190,10 @@ class PageFill(private val inpainter: Inpainter) {
             val ch = crop.height
             val mine = BooleanArray(crop.area) {
                 val p = at(crop, it)
-                hole[p] && grownLabels[p] in g.labels
+                hole[p] && grown.label(p) in g.labels
             }
             val image = Array(3) { c -> resizeArea(IntArray(crop.area) { planes[c][at(crop, it)] }, cw, ch, mw, mh) }
-            val mask = MaskOps.dilate(MaskOps.resizeNearest(mine, cw, ch, mw, mh), mw, mh, 3)
+            val mask = MaskOps.dilate(Mask.page(mw, mh, MaskOps.resizeNearest(mine, cw, ch, mw, mh)), 3).toPage()
             val drawn = resizeCubic(inpainter.fill(image, mask, mw, mh), mw, mh, cw, ch)
             for (k in mine.indices) {
                 if (mine[k]) for (c in 0 until 3) planes[c][at(crop, k)] = drawn[c][k]
@@ -198,7 +213,7 @@ class PageFill(private val inpainter: Inpainter) {
             target: (Int) -> Boolean,
         ) {
             val r = (Math.rint(sigma * 8 + 1).toInt() or 1) / 2
-            val window = grow(region, r)
+            val window = region.grown(r, within = bounds)
             val inWindow = Box(
                 region.left - window.left,
                 region.top - window.top,
@@ -222,17 +237,6 @@ class PageFill(private val inpainter: Inpainter) {
 
         /** The page index of a box's [k]th pixel. */
         private fun at(box: Box, k: Int) = (box.top + k / box.width) * width + box.left + k % box.width
-
-        private fun grow(box: Box, by: Int) =
-            Box(
-                maxOf(0, box.left - by),
-                maxOf(0, box.top - by),
-                minOf(width, box.right + by),
-                minOf(
-                    height,
-                    box.bottom + by,
-                ),
-            )
     }
 
     private class Group(var left: Int, var top: Int, var right: Int, var bottom: Int, val labels: MutableSet<Int>)

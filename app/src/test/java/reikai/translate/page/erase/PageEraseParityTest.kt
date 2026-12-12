@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import reikai.translate.page.image.Mask
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -56,7 +57,7 @@ class PageEraseParityTest {
                     " at $it"
                 }.orEmpty()}, recorded $want${wantPoint?.let { " at $it" }.orEmpty()}"
             }
-            mask(File(page, q.getValue("mask").jsonPrimitive.content))
+            Mask.page(width, height, mask(File(page, q.getValue("mask").jsonPrimitive.content)))
         }
         val regions = (Json.parseToJsonElement(File(page, "regions.json").readText()) as JsonArray).map {
             region(it.jsonObject)

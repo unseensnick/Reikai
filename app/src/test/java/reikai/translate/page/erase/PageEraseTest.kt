@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Mask
 import kotlin.math.hypot
 
 /**
@@ -18,6 +19,8 @@ class PageEraseTest {
     private val height = 400
 
     private fun mask(set: (x: Int, y: Int) -> Boolean) = BooleanArray(width * height) { set(it % width, it / width) }
+
+    private fun shape(set: (x: Int, y: Int) -> Boolean) = Mask.page(width, height, mask(set))
 
     private fun count(test: (x: Int, y: Int) -> Boolean) = (0 until width * height).count {
         test(it % width, it / width)
@@ -45,7 +48,7 @@ class PageEraseTest {
             }
         }
         // SAM cuts the bubble, whatever it is asked; not a raw page, whose sweep would take the text without it
-        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask(::disk) }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
 
         val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello")))
 
@@ -69,7 +72,7 @@ class PageEraseTest {
             if (bubble(x, y) in 1.0..1.05 || (column(x, y) && (x / 4 + y / 4) % 2 == 0)) 20 else 245
         }
         val erase = PageErase(gray, core, width, height, raw = true) { _, _ ->
-            mask { x, y -> bubble(x, y) < 1.0 && !(x < 185 && y in 105 until 305) }
+            shape { x, y -> bubble(x, y) < 1.0 && !(x < 185 && y in 105 until 305) }
         }
 
         val result = erase.run(listOf(EraseRegion(Box(375, 575, 575, 750), "くせーし！", "Damn it!")))
@@ -99,7 +102,7 @@ class PageEraseTest {
             }
         }
         val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
-            mask { x, y -> hypot(x - 200.0, y - 200.0) < 90.0 && y < 195 }
+            shape { x, y -> hypot(x - 200.0, y - 200.0) < 90.0 && y < 195 }
         }
 
         val result = erase.run(listOf(EraseRegion(Box(350, 400, 650, 550), "こんにちは", "Hello")))
@@ -127,7 +130,8 @@ class PageEraseTest {
                 else -> 245
             }
         }
-        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask { x, y -> disk(x, y) && y < 190 } }
+        val erase =
+            PageErase(gray, core, width, height, raw = false) { _, _ -> shape { x, y -> disk(x, y) && y < 190 } }
 
         val result = erase.run(listOf(EraseRegion(Box(325, 400, 675, 550), "こんにちは", "Hello")))
 
@@ -146,7 +150,7 @@ class PageEraseTest {
                 else -> 150 + (x * 7 + y * 13) % 40
             }
         }
-        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> BooleanArray(width * height) }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> Mask.empty(width, height) }
 
         val result = erase.run(listOf(EraseRegion(Box(425, 400, 575, 600), "看板", "Sign")))
 
@@ -173,7 +177,7 @@ class PageEraseTest {
                 245
             }
         }
-        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> mask(::disk) }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
 
         val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), original, lettering)))
 
@@ -183,7 +187,7 @@ class PageEraseTest {
     @Test
     fun `a box of no size or off the page is passed over, not fatal to the page`() {
         val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
-        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> BooleanArray(width * height) }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> Mask.empty(width, height) }
 
         val result = erase.run(
             listOf(
@@ -204,7 +208,7 @@ class PageEraseTest {
         }
         val core = mask { x, y -> x in 185 until 215 && y in 180 until 220 }
         val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
-            mask { x, y -> hypot(x - 200.0, y - 200.0) < 70.0 }
+            shape { x, y -> hypot(x - 200.0, y - 200.0) < 70.0 }
         }
 
         val erased = erase.run(listOf(EraseRegion(Box(500, 450, 501, 550), "こんにちは", "Hello")))

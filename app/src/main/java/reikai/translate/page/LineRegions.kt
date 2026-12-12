@@ -18,8 +18,8 @@ internal object LineRegions {
         val glyph = TextBlocks.glyphOf(lines)
         // Lines within two glyphs of each other, as the erase groups them: a caption's lines, a bubble's columns
         val core = TextBlocks.coreOf(lines, width, height)
-        val blocks = MaskOps.components(MaskOps.dilate(core, width, height, 2 * glyph), width, height, eight = true)
-        val linesOf = lines.groupBy { blocks.labels[(it.top + it.bottom) / 2 * width + (it.left + it.right) / 2] }
+        val blocks = MaskOps.components(MaskOps.dilate(core, 2 * glyph), eight = true)
+        val linesOf = lines.groupBy { blocks.label((it.top + it.bottom) / 2 * width + (it.left + it.right) / 2) }
         val regions = input.flatMap { split(it, linesOf, width, height) }
         val blockOf = regions.map {
             val box = it.box.inPixels(width, height)
@@ -43,12 +43,7 @@ internal object LineRegions {
             val of = joinedAt[i] ?: return@map regions[i]
             val boxes = of.map { regions[it].box.inPixels(width, height) } + linesOf.getValue(blockOf[i]!!)
             PageRegion(
-                Box(
-                    boxes.minOf { it.left },
-                    boxes.minOf { it.top },
-                    boxes.maxOf { it.right },
-                    boxes.maxOf { it.bottom },
-                ).onPage(width, height),
+                Box.around(boxes).onPage(width, height),
                 of.joinToString(" ") { regions[it].original.trim() },
                 of.joinToString(" ") { regions[it].lettering.trim() },
                 letterBox = null,
@@ -72,8 +67,7 @@ internal object LineRegions {
         return taken.indices.map { k ->
             val of = taken[k]
             PageRegion(
-                Box(of.minOf { it.left }, of.minOf { it.top }, of.maxOf { it.right }, of.maxOf { it.bottom })
-                    .onPage(width, height),
+                Box.around(of).onPage(width, height),
                 if (paired) originals[k] else "",
                 if (paired) english[k] else "",
                 letterBox = null,
@@ -115,7 +109,7 @@ internal object LineRegions {
         val counts = HashMap<Int, Int>()
         for (y in box.top until box.bottom) {
             for (x in box.left until box.right) {
-                val label = blocks.labels[y * width + x]
+                val label = blocks.label(y * width + x)
                 if (label != 0) counts.merge(label, 1, Int::plus)
             }
         }

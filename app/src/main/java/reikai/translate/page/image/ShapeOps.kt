@@ -16,11 +16,23 @@ object ShapeOps {
      * over a [maskSize] of 3 or 5: chamfer weights in 1/65536 steps. That is OpenCV's own code; pip's OpenCV answers
      * through IPP unless told not to, which sums floats and breaks ties apart, so the fixtures turn IPP off.
      */
-    fun distance(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
+    fun distance(mask: Mask, maskSize: Int): Field {
         require(maskSize == 3 || maskSize == 5) { "mask size $maskSize" }
         // One unset pixel round the set ones: no path to a further one is shorter than through it
-        val local = Local.of(mask, width, height, 1) ?: return FloatArray(mask.size)
-        return local.paste(distanceWhole(local.crop(mask), local.win.width, local.win.height, maskSize))
+        val win = mask.extent()?.grown(1, within = mask.page)
+            ?: return Field(mask.width, mask.height, Box(0, 0, 0, 0), FloatArray(0))
+        return Field(mask.width, mask.height, win, distanceWhole(mask.crop(win), win.width, win.height, maskSize))
+    }
+
+    /**
+     * Each pixel of [over] its distance to [shape], measured as [distance] measures it on the whole page. Past [over]
+     * counts as far rather than as the shape, and a shortest path between two pixels stays in their box, so every
+     * distance is exact once [over] holds [shape].
+     */
+    fun distanceTo(shape: Mask, over: Box, maskSize: Int): Field {
+        require(maskSize == 3 || maskSize == 5) { "mask size $maskSize" }
+        val outside = BooleanArray(over.area) { !shape[over.left + it % over.width, over.top + it / over.width] }
+        return Field(shape.width, shape.height, over, distanceWhole(outside, over.width, over.height, maskSize))
     }
 
     private fun distanceWhole(mask: BooleanArray, width: Int, height: Int, maskSize: Int): FloatArray {
@@ -70,31 +82,28 @@ object ShapeOps {
     }
 
     /** [mask] shrunk by a [k] square, the page's edge counting as set, as OpenCV's `erode` takes it. */
-    fun erode(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
-        val local = Local.of(mask, width, height, k) ?: return BooleanArray(mask.size)
-        return local.paste(
-            complement(MaskOps.dilate(complement(local.crop(mask)), local.win.width, local.win.height, k)),
-        )
+    fun erode(mask: Mask, k: Int): Mask = local(mask, k) { bits, w, h ->
+        complement(MaskOps.dilateWhole(complement(bits), w, h, k, k))
     }
 
     /**
      * [mask] grown by OpenCV's [k] by [k] `MORPH_ELLIPSE`, worked only round its set pixels: nothing reaches further
      * than half the kernel from them.
      */
-    fun dilateEllipse(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
-        val local = Local.of(mask, width, height, k / 2) ?: return BooleanArray(mask.size)
-        return local.paste(dilateWhole(local.crop(mask), local.win.width, local.win.height, k))
-    }
+    fun dilateEllipse(mask: Mask, k: Int): Mask = local(mask, k / 2) { bits, w, h -> dilateWhole(bits, w, h, k) }
 
     /**
      * [mask] closed by OpenCV's [k] ellipse: grown, then shrunk with the page's edge counting as set. Worked round its
      * set pixels, two half kernels out, so the shrink never reaches a cut edge that is not the page's.
      */
-    fun closeEllipse(mask: BooleanArray, width: Int, height: Int, k: Int): BooleanArray {
-        val local = Local.of(mask, width, height, 2 * (k / 2)) ?: return BooleanArray(mask.size)
-        val w = local.win.width
-        val h = local.win.height
-        return local.paste(complement(dilateWhole(complement(dilateWhole(local.crop(mask), w, h, k)), w, h, k)))
+    fun closeEllipse(mask: Mask, k: Int): Mask = local(mask, 2 * (k / 2)) { bits, w, h ->
+        complement(dilateWhole(complement(dilateWhole(bits, w, h, k)), w, h, k))
+    }
+
+    /** [op] over the box round [mask]'s set pixels grown by [margin], the page's edge holding it. */
+    private inline fun local(mask: Mask, margin: Int, op: (BooleanArray, Int, Int) -> BooleanArray): Mask {
+        val win = mask.extent()?.grown(margin, within = mask.page) ?: return mask.none()
+        return Mask(mask.width, mask.height, win, op(mask.crop(win), win.width, win.height))
     }
 
     /** One horizontal run per row of the ellipse, over the whole of [mask]. */
@@ -119,11 +128,8 @@ object ShapeOps {
     }
 
     /** [mask] with every hole filled: what no 4-connected path of unset pixels joins to the page's edge. */
-    fun fillHoles(mask: BooleanArray, width: Int, height: Int): BooleanArray {
-        // One unset pixel round the set ones: everything past it is joined to the page's edge already
-        val local = Local.of(mask, width, height, 1) ?: return BooleanArray(mask.size)
-        return local.paste(fillWhole(local.crop(mask), local.win.width, local.win.height))
-    }
+    // One unset pixel round the set ones: everything past it is joined to the page's edge already
+    fun fillHoles(mask: Mask): Mask = local(mask, 1) { bits, w, h -> fillWhole(bits, w, h) }
 
     private fun fillWhole(mask: BooleanArray, width: Int, height: Int): BooleanArray {
         val outside = BooleanArray(mask.size)
@@ -160,24 +166,31 @@ object ShapeOps {
         val rank = k * k / 2
         val out = IntArray(gray.size)
         val histogram = IntArray(BINS)
-        fun pixel(x: Int, y: Int) = gray[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]
+        // Each padded row's offset and column's index, the edge repeated outward
+        val rows = IntArray(height + 2 * r) { (it - r).coerceIn(0, height - 1) * width }
+        val cols = IntArray(width + 2 * r) { (it - r).coerceIn(0, width - 1) }
         for (y in 0 until height) {
             histogram.fill(0)
-            for (dy in -r..r) for (dx in -r..r) histogram[pixel(dx, y + dy)]++
+            for (dy in 0..2 * r) for (dx in 0..2 * r) histogram[gray[rows[y + dy] + cols[dx]]]++
+            // The median is the value whose bin takes the count past [rank]; [below] counts the values under it, so
+            // a step across moves it a few bins rather than counting up from 0
+            var value = 0
+            var below = 0
             for (x in 0 until width) {
                 if (x > 0) {
-                    for (dy in -r..r) {
-                        histogram[pixel(x - r - 1, y + dy)]--
-                        histogram[pixel(x + r, y + dy)]++
+                    val gone = cols[x - 1]
+                    val come = cols[x + 2 * r]
+                    for (dy in 0..2 * r) {
+                        val a = gray[rows[y + dy] + gone]
+                        histogram[a]--
+                        if (a < value) below--
+                        val b = gray[rows[y + dy] + come]
+                        histogram[b]++
+                        if (b < value) below++
                     }
                 }
-                var seen = 0
-                var value = 0
-                while (true) {
-                    seen += histogram[value]
-                    if (seen > rank) break
-                    value++
-                }
+                while (below > rank) below -= histogram[--value]
+                while (below + histogram[value] <= rank) below += histogram[value++]
                 out[y * width + x] = value
             }
         }

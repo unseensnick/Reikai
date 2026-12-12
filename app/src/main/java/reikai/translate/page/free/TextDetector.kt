@@ -3,6 +3,7 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.firstOutput
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
@@ -63,7 +64,7 @@ internal class TextDetector(private val session: OrtSession) {
 
         /** A box round each line of [core], specks dropped. */
         fun lines(core: BooleanArray, width: Int, height: Int): List<Box> =
-            MaskOps.components(core, width, height, eight = true).parts
+            MaskOps.components(Mask.page(width, height, core), eight = true).parts
                 .filter { it.pixels > TextBlocks.MIN_LINE_PIXELS }
                 .map { it.box }
 

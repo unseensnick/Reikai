@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.outputs
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Mask
 import reikai.translate.page.image.Point
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.resample
@@ -26,19 +27,23 @@ internal class Sam(private val encoder: OrtSession, private val decoder: OrtSess
         return Page(page.width, page.height, embedded.map { (values, shape) -> Onnx.floats(values, *shape) })
     }
 
-    /** The shape [box] surrounds, the mask SAM rates best. */
-    fun box(page: Page, box: Box): BooleanArray {
-        val (scores, masks) = decode(page, Prompt.box(box, page.width, page.height))
-        return masks[scores.indices.maxBy { scores[it] }]
+    /** The shape [box] surrounds, the mask SAM rates best, the only one brought to the page. */
+    fun box(page: Page, box: Box): Mask {
+        val (scores, logits) = decode(page, Prompt.box(box, page.width, page.height))
+        return Mask.page(page.width, page.height, logits.mask(scores.indices.maxBy { scores[it] }))
     }
 
-    /** The shape [point] lies on: the largest mask under a quarter of the page, as a point can pick out a whole panel. */
-    fun point(page: Page, point: Point): BooleanArray = largestBelow(
-        decode(page, Prompt.point(point, page.width, page.height)).second,
-        QUARTER * page.width * page.height,
-    )
+    /**
+     * The shape [point] lies on: the largest mask under a quarter of the page, as a point can pick out a whole panel.
+     * Each is brought to the page to be measured, and only the one leading so far is held.
+     */
+    fun point(page: Page, point: Point): Mask {
+        val logits = decode(page, Prompt.point(point, page.width, page.height)).second
+        val masks = (0 until logits.count).asSequence().map { logits.mask(it) }
+        return Mask.page(page.width, page.height, largestBelow(masks, QUARTER * page.width * page.height))
+    }
 
-    private fun decode(page: Page, prompt: Prompt): Pair<FloatArray, List<BooleanArray>> {
+    private fun decode(page: Page, prompt: Prompt): Pair<FloatArray, Logits> {
         val tensors = listOf(
             Onnx.floats(prompt.points, 1, 1, prompt.points.size / 2L, 2),
             Onnx.longs(LongArray(prompt.points.size / 2) { 1 }, 1, 1, prompt.points.size / 2L),
@@ -54,7 +59,20 @@ internal class Sam(private val encoder: OrtSession, private val decoder: OrtSess
         }
         val (scores, _) = outputs[0]
         val (logits, shape) = outputs[1]
-        return scores to masks(logits, shape, page.width, page.height)
+        return scores to Logits(logits, shape, page.width, page.height)
+    }
+
+    /** The decoder's low-resolution masks (shape `[1, 1, n, h, w]`), each brought to a [width] by [height] page on ask. */
+    class Logits(private val values: FloatArray, shape: LongArray, private val width: Int, private val height: Int) {
+        val count = shape[2].toInt()
+        private val h = shape[3].toInt()
+        private val w = shape[4].toInt()
+
+        /** Mask [k] at the page's size, cut at 0. */
+        fun mask(k: Int): BooleanArray {
+            val scaled = resample(values.copyOfRange(k * w * h, (k + 1) * w * h), w, h, width, height)
+            return BooleanArray(scaled.size) { scaled[it] > 0f }
+        }
     }
 
     /** A prompt's tensors in SAM's 1024 square: a box, or a point with no box. */
@@ -83,21 +101,24 @@ internal class Sam(private val encoder: OrtSession, private val decoder: OrtSess
         /** The page squeezed to [SIZE] square as three normalised planes, red first. */
         fun input(page: Raster): FloatArray = normalisedPlanes(page, SIZE, SIZE, ORDER)
 
-        /** Each of the decoder's low-resolution [logits] masks (shape `[1, 1, n, h, w]`) brought to the page, then cut at 0. */
-        fun masks(logits: FloatArray, shape: LongArray, width: Int, height: Int): List<BooleanArray> {
-            val h = shape[3].toInt()
-            val w = shape[4].toInt()
-            return List(shape[2].toInt()) { k ->
-                val scaled = resample(logits.copyOfRange(k * w * h, (k + 1) * w * h), w, h, width, height)
-                BooleanArray(scaled.size) { scaled[it] > 0f }
+        /**
+         * The largest of [masks] smaller than [limit] pixels, or the largest of all where none is; of two the same size,
+         * the first. Taken one at a time, so only the one leading so far is held.
+         */
+        fun largestBelow(masks: Sequence<BooleanArray>, limit: Float): BooleanArray {
+            var best: BooleanArray? = null
+            var bestSize = 0
+            var bestFits = false
+            for (mask in masks) {
+                val size = mask.count { it }
+                val fits = size < limit
+                if (best == null || (fits && !bestFits) || (fits == bestFits && size > bestSize)) {
+                    best = mask
+                    bestSize = size
+                    bestFits = fits
+                }
             }
-        }
-
-        /** The largest of [masks] smaller than [limit] pixels, or the largest of all where none is. */
-        fun largestBelow(masks: List<BooleanArray>, limit: Float): BooleanArray {
-            val sizes = masks.map { mask -> mask.count { it } }
-            val fitting = masks.indices.filter { sizes[it] < limit }.ifEmpty { masks.indices.toList() }
-            return masks[fitting.maxBy { sizes[it] }]
+            return requireNotNull(best) { "no masks" }
         }
     }
 }

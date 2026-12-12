@@ -18,7 +18,7 @@ internal object MissedText {
         val glyph = TextBlocks.glyphOf(lines)
         // Lines a glyph apart join into a block: a bubble's columns, a caption's lines
         val core = TextBlocks.coreOf(lines, width, height)
-        val joined = MaskOps.components(MaskOps.dilate(core, width, height, glyph), width, height, eight = true)
+        val joined = MaskOps.components(MaskOps.dilate(core, glyph), eight = true)
         val covered = coveredBy(regions, width, height)
         val blocks = joined.parts.mapIndexedNotNull { i, part ->
             // A stray mark, not a line of text
@@ -27,7 +27,7 @@ internal object MissedText {
             for (y in part.box.top until part.box.bottom) {
                 for (x in part.box.left until part.box.right) {
                     val at = y * width + x
-                    if (joined.labels[at] == i + 1 && covered[at]) inside++
+                    if (joined.label(at) == i + 1 && covered[at]) inside++
                 }
             }
             part.box.takeIf { inside <= COVERED * part.pixels }

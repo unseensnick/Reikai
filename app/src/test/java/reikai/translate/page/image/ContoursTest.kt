@@ -18,7 +18,7 @@ class ContoursTest {
     ) as JsonObject
     private val width = fixture.getValue("width").jsonPrimitive.int
     private val height = fixture.getValue("height").jsonPrimitive.int
-    private val mask = ints("mask").map { it != 0 }.toBooleanArray()
+    private val mask = Mask.page(width, height, ints("mask").map { it != 0 }.toBooleanArray())
 
     private fun ints(key: String) = fixture.getValue(key).jsonArray.map { it.jsonPrimitive.int }
 
@@ -32,16 +32,16 @@ class ContoursTest {
 
     @Test
     fun `each outer contour has OpenCV's corner points, area and hull area`() {
-        val (contours, _) = Contours.outer(mask, width, height)
+        val (contours, _) = Contours.outer(mask)
 
         contours.map { Triple(it.points, it.area, it.hullArea) } shouldBe expected
     }
 
     @Test
     fun `the largest contour fills as OpenCV draws it`() {
-        val (contours, parts) = Contours.outer(mask, width, height)
+        val (contours, parts) = Contours.outer(mask)
 
-        val filled = Contours.fill(contours.maxBy { it.area }, parts, width, height)
+        val filled = Contours.fill(contours.maxBy { it.area }, parts).toPage()
 
         filled.map { if (it) 1 else 0 } shouldBe ints("largestFilled")
     }

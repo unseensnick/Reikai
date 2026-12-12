@@ -39,12 +39,7 @@ internal object Letters {
         return groups.map { gr ->
             if (gr.size == 1) return@map gr[0]
             val sorted = gr.sortedBy { -it.textBox.left }
-            val box = Box(
-                gr.minOf { it.textBox.left },
-                gr.minOf { it.textBox.top },
-                gr.maxOf { it.textBox.right },
-                gr.maxOf { it.textBox.bottom },
-            )
+            val box = Box.around(gr.map { it.textBox })
             Letter(
                 sorted.joinToString(" ") { it.lettering.trim() },
                 box,

@@ -20,47 +20,83 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val width get() = right - left
     val height get() = bottom - top
     val area get() = width * height
+
+    /** Grown by [dx] each side across and [dy] each side down, held to [within]. */
+    fun grown(dx: Int, dy: Int = dx, within: Box) = Box(
+        maxOf(within.left, left - dx),
+        maxOf(within.top, top - dy),
+        minOf(within.right, right + dx),
+        minOf(within.bottom, bottom + dy),
+    )
+
+    /** The part of this box inside [bound]. */
+    fun heldTo(bound: Box) = grown(0, 0, bound)
+
+    /** The box round this one and [other]. */
+    infix fun union(other: Box) =
+        Box(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
+
+    companion object {
+        /** The box round [boxes], none of which may be missing. */
+        fun around(boxes: List<Box>) = boxes.reduce(Box::union)
+    }
 }
 
 /** One connected part of a mask: its bounding box and its pixel count. */
 data class Component(val box: Box, val pixels: Int)
 
-/** A mask's connected parts, each pixel labelled with its part's number from 1, 0 for none. */
-class Components(val labels: IntArray, val parts: List<Component>) {
+/** A mask's connected parts over [win] of a page [width] wide, each pixel labelled from 1, 0 for none. */
+class Components(
+    private val width: Int,
+    private val height: Int,
+    private val win: Box,
+    private val labels: IntArray,
+    val parts: List<Component>,
+) {
 
     // Each part's pixels in page order, found in one pass, so a rule about one part reads only that part
     private val pixels: Array<IntArray> by lazy {
         val lists = Array(parts.size) { IntArray(parts[it].pixels) }
         val filled = IntArray(parts.size)
-        for (p in labels.indices) {
-            val label = labels[p]
-            if (label != 0) lists[label - 1][filled[label - 1]++] = p
+        for (k in labels.indices) {
+            val label = labels[k]
+            if (label !=
+                0
+            ) {
+                lists[label - 1][filled[label - 1]++] = (win.top + k / win.width) * width + win.left + k % win.width
+            }
         }
         lists
+    }
+
+    /** The label at page index [p]. */
+    fun label(p: Int): Int {
+        val y = p / width
+        val x = p - y * width
+        if (x < win.left || x >= win.right || y < win.top || y >= win.bottom) return 0
+        return labels[(y - win.top) * win.width + x - win.left]
     }
 
     /** The page indices of [label]'s pixels in page order; none for 0 or a label past the parts. */
     fun pixelsOf(label: Int): IntArray = if (label in 1..parts.size) pixels[label - 1] else IntArray(0)
 
-    /** [label]'s pixels as a mask over the whole page. */
-    fun maskOf(label: Int): BooleanArray = BooleanArray(labels.size).also { mask ->
-        pixelsOf(label).forEach {
-            mask[it] =
-                true
-        }
+    /** [label]'s pixels as a mask on its own box. */
+    fun maskOf(label: Int): Mask {
+        if (label !in 1..parts.size) return Mask.empty(width, height)
+        return Mask.of(width, height, parts[label - 1].box) { label(it) == label }
     }
 }
 
-/** Pixel operations over masks as `BooleanArray`s of a raster's size, row by row. */
+/** Pixel operations over [Mask]s, each worked on the box round the mask's set pixels and its kernel's reach. */
 object MaskOps {
 
     /** [mask] grown by a [kw] by [kh] rectangle, centred as OpenCV centres an even kernel. */
-    fun dilate(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int = kw): BooleanArray {
-        val local = Local.of(mask, width, height, maxOf(kw, kh)) ?: return BooleanArray(mask.size)
-        return local.paste(dilateWhole(local.crop(mask), local.win.width, local.win.height, kw, kh))
+    fun dilate(mask: Mask, kw: Int, kh: Int = kw): Mask {
+        val win = mask.extent()?.grown(maxOf(kw, kh), within = mask.page) ?: return mask.none()
+        return Mask(mask.width, mask.height, win, dilateWhole(mask.crop(win), win.width, win.height, kw, kh))
     }
 
-    private fun dilateWhole(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int): BooleanArray {
+    internal fun dilateWhole(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int): BooleanArray {
         val across = BooleanArray(mask.size)
         val left = kw / 2
         for (y in 0 until height) {
@@ -89,13 +125,15 @@ object MaskOps {
     }
 
     /** The connected parts of [mask], joined through edges alone or through corners too ([eight]). */
-    fun components(mask: BooleanArray, width: Int, height: Int, eight: Boolean): Components {
-        val local = Local.of(mask, width, height, 0) ?: return Components(IntArray(mask.size), emptyList())
-        val win = local.win
-        val found = componentsWhole(local.crop(mask), win.width, win.height, eight, win.left, win.top)
+    fun components(mask: Mask, eight: Boolean): Components {
+        val win = mask.extent() ?: return Components(mask.width, mask.height, Box(0, 0, 0, 0), IntArray(0), emptyList())
+        val (labels, parts) = componentsWhole(mask.crop(win), win.width, win.height, eight, win.left, win.top)
         return Components(
-            local.paste(found.labels),
-            found.parts.map {
+            mask.width,
+            mask.height,
+            win,
+            labels,
+            parts.map {
                 val b = it.box
                 Component(Box(b.left + win.left, b.top + win.top, b.right + win.left, b.bottom + win.top), it.pixels)
             },
@@ -104,7 +142,8 @@ object MaskOps {
 
     // Numbered as OpenCV numbers them, since a caller that grows a mask part by part depends on the order: 4-connected
     // parts by their first pixel row by row, 8-connected ones by their first 2x2 block, the blocks aligned to the page
-    // (the window starts at [originX], [originY]) and taken row by row, as its block-based labelling scans
+    // (the window starts at [originX], [originY]) and taken row by row, as its block-based labelling scans. The order is
+    // the same over any window, so a part's number does not depend on how far round it the work reached
     private fun componentsWhole(
         mask: BooleanArray,
         width: Int,
@@ -112,7 +151,7 @@ object MaskOps {
         eight: Boolean,
         originX: Int,
         originY: Int,
-    ): Components {
+    ): Pair<IntArray, List<Component>> {
         val labels = IntArray(mask.size)
         val parts = mutableListOf<Component>()
         val stack = IntArray(mask.size)
@@ -168,7 +207,7 @@ object MaskOps {
                 y0 += 2
             }
         }
-        return Components(labels, parts)
+        return labels to parts
     }
 
     /**

@@ -2,6 +2,7 @@ package reikai.translate.page.letter
 
 import reikai.translate.page.erase.Letter
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.ShapeOps
 import kotlin.math.abs
@@ -54,7 +55,31 @@ class Lettering(private val measure: Measure) {
     private class Plan(val letter: Letter, val area: Area, val centreY: Double, val oneLine: Boolean, val fit: Int)
 
     /** The page the lettering goes on. */
-    private class Page(val labels: IntArray, val gray: IntArray, val width: Int, val height: Int)
+    private class Page(val labels: IntArray, val gray: IntArray, val width: Int, val height: Int) {
+        val bounds = Box(0, 0, width, height)
+
+        // Each bubble's box, found in one pass rather than one a letter
+        private val boxes: List<Box?> by lazy {
+            val count = (labels.maxOrNull() ?: 0) + 1
+            val left = IntArray(count) { width }
+            val top = IntArray(count) { height }
+            val right = IntArray(count)
+            val bottom = IntArray(count)
+            for (p in labels.indices) {
+                val label = labels[p]
+                val x = p % width
+                val y = p / width
+                left[label] = minOf(left[label], x)
+                top[label] = minOf(top[label], y)
+                right[label] = maxOf(right[label], x + 1)
+                bottom[label] = maxOf(bottom[label], y + 1)
+            }
+            List(count) { if (right[it] == 0) null else Box(left[it], top[it], right[it], bottom[it]) }
+        }
+
+        /** [bubble]'s box, or null for a label on no pixel. */
+        fun boxOf(bubble: Int): Box? = boxes.getOrNull(bubble)
+    }
 
     private fun plan(i: Int, letters: List<Letter>, page: Page): Plan? {
         val l = letters[i]
@@ -199,8 +224,8 @@ class Lettering(private val measure: Measure) {
      */
     private fun splitShape(i: Int, letters: List<Letter>, page: Page): Shape? {
         val l = letters[i]
-        val own = boxOf(page.labels, page.width, page.height) { it == l.bubble } ?: return null
-        val win = grow(own, 1, page)
+        val own = page.boxOf(l.bubble) ?: return null
+        val win = own.grown(1, within = page.bounds)
         return Shape(
             win,
             BooleanArray(win.area) { k ->
@@ -218,12 +243,7 @@ class Lettering(private val measure: Measure) {
      */
     private fun withOpenPaper(shape: Shape, box: Box, page: Page): Shape {
         val r = maxOf(box.width, box.height)
-        val near = Box(
-            maxOf(0, box.left - r),
-            maxOf(0, box.top - r),
-            minOf(page.width, box.right + r),
-            minOf(page.height, box.bottom + r),
-        )
+        val near = box.grown(r, within = page.bounds)
         val shade = ShapeOps.percentile(
             IntArray(shape.mask.count { it }).also { values ->
                 var n = 0
@@ -237,32 +257,22 @@ class Lettering(private val measure: Measure) {
             50.0,
         )
         fun inNear(k: Int) = page.gray[(near.top + k / near.width) * page.width + near.left + k % near.width]
+        // On [near]'s own grid
         val paper = MaskOps.components(
-            BooleanArray(near.area) { abs(inNear(it) - shade) < SHADE },
-            near.width,
-            near.height,
+            Mask.page(near.width, near.height, BooleanArray(near.area) { abs(inNear(it) - shade) < SHADE }),
             eight = false,
         )
         val joined = (0 until near.area).filter { k ->
-            paper.labels[k] != 0 && shape.has(near.left + k % near.width, near.top + k / near.width)
-        }.map { paper.labels[it] }.toSet()
-        val win = grow(
-            Box(
-                minOf(shape.win.left, near.left),
-                minOf(shape.win.top, near.top),
-                maxOf(shape.win.right, near.right),
-                maxOf(shape.win.bottom, near.bottom),
-            ),
-            1,
-            page,
-        )
+            paper.label(k) != 0 && shape.has(near.left + k % near.width, near.top + k / near.width)
+        }.map { paper.label(it) }.toSet()
+        val win = (shape.win union near).grown(1, within = page.bounds)
         return Shape(
             win,
             BooleanArray(win.area) { k ->
                 val x = win.left + k % win.width
                 val y = win.top + k / win.width
                 val inPaper = x >= near.left && x < near.right && y >= near.top && y < near.bottom &&
-                    paper.labels[(y - near.top) * near.width + x - near.left] in joined
+                    paper.label((y - near.top) * near.width + x - near.left) in joined
                 shape.has(x, y) || inPaper
             },
         )
@@ -290,7 +300,8 @@ class Lettering(private val measure: Measure) {
     private fun shapeArea(shape: Shape, steps: Int, page: Page): Pair<Area, Double>? {
         val win = shape.win
         val mask = shape.mask
-        val eroded = ShapeOps.erode(mask, win.width, win.height, 2 * steps + 1)
+        // On the window's own grid: its one pixel of margin keeps the window's edge from counting as the page's
+        val eroded = ShapeOps.erode(Mask.page(win.width, win.height, mask), 2 * steps + 1).toPage()
         val rows = Array(win.height) { y ->
             val row = y * win.width
             var first = -1
@@ -315,13 +326,6 @@ class Lettering(private val measure: Measure) {
         }
         return area to (win.top + filled.first() + win.top + filled.last()) / 2.0
     }
-
-    private fun grow(box: Box, by: Int, page: Page) = Box(
-        maxOf(0, box.left - by),
-        maxOf(0, box.top - by),
-        minOf(page.width, box.right + by),
-        minOf(page.height, box.bottom + by),
-    )
 
     /** Whether [l] keeps the pixel at [x], [y] of a bubble it shares with [o]. */
     private fun keeps(l: Letter, o: Letter, x: Int, y: Int): Boolean {
@@ -350,21 +354,6 @@ class Lettering(private val measure: Measure) {
             override fun across(y: Double) = if (y in from..to) (mid - half) to (mid + half) else null
         }
         return area to (box.top + box.bottom) / 2.0
-    }
-
-    private fun boxOf(labels: IntArray, width: Int, height: Int, pick: (Int) -> Boolean): Box? {
-        var left = width
-        var top = height
-        var right = -1
-        var bottom = -1
-        for (p in labels.indices) {
-            if (!pick(labels[p])) continue
-            left = minOf(left, p % width)
-            right = maxOf(right, p % width)
-            top = minOf(top, p / width)
-            bottom = maxOf(bottom, p / width)
-        }
-        return if (right < 0) null else Box(left, top, right + 1, bottom + 1)
     }
 
     private companion object {

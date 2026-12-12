@@ -44,7 +44,8 @@ class SamTest {
         // first column alone stays above zero
         val logits = floatArrayOf(0.5f, -5f, 0.5f, -5f, -1f, -1f, -1f, -1f)
 
-        val masks = Sam.masks(logits, longArrayOf(1, 1, 2, 2, 2), width = 4, height = 4)
+        val decoded = Sam.Logits(logits, longArrayOf(1, 1, 2, 2, 2), width = 4, height = 4)
+        val masks = List(decoded.count) { decoded.mask(it) }
 
         masks.map { mask -> mask.count { it } } shouldBe listOf(4, 0)
     }
@@ -52,8 +53,9 @@ class SamTest {
     @ParameterizedTest(name = "under {0} px: the {1} px mask")
     @CsvSource("6, 5", "1, 9")
     fun `a point's mask is the largest under the limit, else the largest of all`(limit: Float, size: Int) {
-        val masks = listOf(5, 9, 2).map { n -> BooleanArray(9) { it < n } }
+        // The largest first, so a mask that fits has to displace one that does not
+        val masks = listOf(9, 5, 2).map { n -> BooleanArray(9) { it < n } }
 
-        Sam.largestBelow(masks, limit).count { it } shouldBe size
+        Sam.largestBelow(masks.asSequence(), limit).count { it } shouldBe size
     }
 }
