@@ -76,7 +76,7 @@ Build in Android Studio. Gradle: JDK 21 (Temurin 21.0.11; matches `.github/.java
 
 ## Design context
 
-- [PRODUCT.md](PRODUCT.md): register (product), users, brand personality (quiet, dense, deliberate), anti-references, design principles, accessibility. Read before any UI / visual work. Maintained via the `impeccable` skill.
+- [PRODUCT.md](PRODUCT.md): register (product), users, brand personality (quiet, dense, deliberate), anti-references, design principles, accessibility. Read it for a design refresh, not for ordinary UI work. Maintained via the `impeccable` skill.
 - [DESIGN.md](DESIGN.md): once seeded, holds visual tokens (color, typography, motion, components).
 
 ## Where things live
