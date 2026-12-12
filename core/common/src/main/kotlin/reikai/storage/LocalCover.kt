@@ -20,6 +20,15 @@ fun Iterable<UniFile>.localCover(): UniFile? =
         .firstOrNull { ImageUtil.isImage(it.name) { it.openInputStream() } }
 
 /**
+ * [localCover], with a cover a [writeLocalCover] killed between its two renames left set aside put back when the folder
+ * has no other: only a picture named `cover`, and nothing deleted, since the folder is the user's own.
+ */
+fun List<UniFile>.localCoverRecovering(): UniFile? = localCover()
+    ?: recoverReplaced(this) {
+        it.substringBeforeLast('.').equals(COVER_STEM, ignoreCase = true) && ImageUtil.isImage(it)
+    }.localCover()
+
+/**
  * Writes [input] as the cover of the local series in [folder], in place of its [localCover] or as a new
  * `cover.jpg`, through [replace], so the user's own cover is never truncated in place and a failed write keeps it.
  * Keeps the folder out of the gallery. The manga and novel local sources both write it here.
@@ -32,4 +41,5 @@ fun writeLocalCover(context: Context, folder: UniFile, input: InputStream): UniF
     written
 }
 
-private const val DEFAULT_COVER_NAME = "cover.jpg"
+private const val COVER_STEM = "cover"
+private const val DEFAULT_COVER_NAME = "$COVER_STEM.jpg"

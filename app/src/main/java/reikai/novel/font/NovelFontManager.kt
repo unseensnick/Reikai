@@ -20,7 +20,9 @@ import logcat.LogPriority
 import okhttp3.Request
 import reikai.domain.novel.NovelPreferences
 import reikai.storage.deleteFile
+import reikai.storage.recoverReplaced
 import reikai.storage.replace
+import reikai.storage.setAsideFrom
 import reikai.storage.validFileName
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -51,6 +53,9 @@ class NovelFontManager(
 
     private val mirrorDir: File by lazy { File(context.filesDir, "fonts").apply { mkdirs() } }
 
+    // A font is stored and the folder recovered under it, so a recovery never meets a font halfway through its swap
+    private val folderLock = Any()
+
     /**
      * Faces already resolved. Concurrent because a chapter renders from the main thread while an
      * import or a delete runs on IO, and a miss is cached too: `getOrPut` re-runs its body for a null
@@ -64,7 +69,12 @@ class NovelFontManager(
     private val lenientJson = Json { ignoreUnknownKeys = true }
 
     suspend fun installed(): List<NovelFont> = withIOContext {
-        val files = storageManager.getFontsDirectory()?.listFiles()
+        // A font a store killed between its renames left set aside goes back, or the sweep below would take its copy
+        val files = synchronized(folderLock) {
+            storageManager.getFontsDirectory()?.listFiles()?.toList()?.let {
+                recoverReplaced(it, ::isSupportedFontFile)
+            }
+        }
         val fonts = files.orEmpty()
             .mapNotNull { file ->
                 val name = file.name ?: return@mapNotNull null
@@ -186,7 +196,12 @@ class NovelFontManager(
     suspend fun delete(font: NovelFont): Boolean = withIOContext {
         typefaces.remove(font.fileName)
         File(mirrorDir, font.fileName).delete()
-        storageManager.getFontsDirectory()?.findFile(font.fileName)?.deleteFile() == true
+        synchronized(folderLock) {
+            val dir = storageManager.getFontsDirectory() ?: return@synchronized false
+            // An older copy a killed store left set aside goes too, or the next listing would bring it back as the font
+            dir.listFiles().orEmpty().toList().setAsideFrom(font.fileName).forEach { val _ = it.deleteFile() }
+            dir.findFile(font.fileName)?.deleteFile() == true
+        }
     }
 
     /**
@@ -271,7 +286,7 @@ class NovelFontManager(
 
     private fun store(dir: UniFile, name: String, bytes: ByteArray): Result<NovelFont> =
         runCatching {
-            val stored = dir.replace(context, name) { it.write(bytes) }.name ?: name
+            val stored = synchronized(folderLock) { dir.replace(context, name) { it.write(bytes) }.name } ?: name
             // The mirror and the cached face are stale the moment the file behind them changes.
             File(mirrorDir, stored).delete()
             typefaces.remove(stored)

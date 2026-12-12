@@ -252,7 +252,7 @@ class NovelDownloadCache(
                     recoverInFlightRenames(sourceDir.listFiles().orEmpty().toList())
                         .filter { it.isDirectory && !it.name.isNullOrBlank() }
                         .forEach { novelDir ->
-                            val files = novelDir.listFiles().orEmpty()
+                            val files = provider.recoveredFiles(novelDir)
                                 .mapNotNull { it.name }
                                 .filter(DownloadIndexRules::isIndexed)
                                 .toSet()

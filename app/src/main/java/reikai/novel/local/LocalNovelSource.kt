@@ -46,7 +46,7 @@ import reikai.presentation.library.seriesGenres
 import reikai.source.local.localVolumeChapterName
 import reikai.storage.FolderUnreadableException
 import reikai.storage.list
-import reikai.storage.localCover
+import reikai.storage.localCoverRecovering
 import reikai.storage.writeLocalCover
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
@@ -318,7 +318,7 @@ class LocalNovelSource(
      * [file], copied out once into app storage so a library of covers does not open every EPUB.
      */
     private fun Series.coverAddress(file: UniFile, book: EpubBook): String? {
-        files.localCover()?.let { return it.uri.toString() }
+        files.localCoverRecovering()?.let { return it.uri.toString() }
         return copyCover(file, book, path)
     }
 

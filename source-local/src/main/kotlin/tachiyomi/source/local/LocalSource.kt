@@ -45,7 +45,8 @@ import reikai.source.local.localChapterUrl
 import reikai.source.local.localVolumeChapterName
 import reikai.source.local.volumeExtras
 import reikai.storage.listOrNull
-import reikai.storage.localCover
+import reikai.storage.localCoverRecovering
+import reikai.storage.recoverReplaced
 import reikai.storage.replace
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
@@ -192,7 +193,10 @@ class LocalSource(
         // Augment manga details based on metadata files
         try {
             val mangaDir = fileSystem.getMangaDirectory(manga.url) ?: error("${manga.url} is not a valid directory")
-            val mangaDirFiles = mangaDir.listFiles().orEmpty()
+            // RK: a ComicInfo.xml a write killed between its two renames left set aside goes back first
+            val mangaDirFiles = recoverReplaced(mangaDir.listFiles().orEmpty().toList()) {
+                it.equals(COMIC_INFO_FILE, ignoreCase = true)
+            }
 
             val comicInfoFile = mangaDirFiles
                 .firstOrNull { it.name == COMIC_INFO_FILE }
@@ -490,7 +494,7 @@ class LocalSource(
     fun volumeCover(series: String, key: String): UniFile? {
         val (folder, volume) = localGroupUnit(series, key)
         if (volume == VolumeOwner.LOOSE) {
-            return if (folder == series) null else fileSystem.getFilesInMangaDirectory(folder).localCover()
+            return if (folder == series) null else fileSystem.getFilesInMangaDirectory(folder).localCoverRecovering()
         }
         val pictures = fileSystem.getMangaDirectory(folder)?.findFile(volume)?.listFiles().orEmpty().filter {
             it.isPicture()

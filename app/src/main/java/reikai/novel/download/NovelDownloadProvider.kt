@@ -20,6 +20,7 @@ import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
 import reikai.storage.recoverInFlightRenames
+import reikai.storage.recoverSetAside
 import reikai.storage.rename
 import reikai.storage.replace
 import reikai.util.runCatchingCancellable
@@ -169,8 +170,15 @@ class NovelDownloadProvider(
     }
 
     fun readChapter(novel: Novel, chapter: NovelChapter): String? =
-        findChapterFile(novel, chapter)?.takeIf { it.exists() }
+        (findChapterFile(novel, chapter) ?: recoveredChapterFile(novel, chapter))?.takeIf { it.exists() }
             ?.openInputStream()?.bufferedReader()?.use { it.readText() }
+
+    // A chapter the index lists that a write killed between its two renames left set aside, put back; asked only on a
+    // read, since a lookup for a chapter not downloaded yet would list the folder each time
+    private fun recoveredChapterFile(novel: Novel, chapter: NovelChapter): UniFile? {
+        val listed = recoveredFiles(findNovelDir(novel) ?: return null)
+        return validChapterFileNames(chapter).firstNotNullOfOrNull { name -> listed.firstOrNull { it.name == name } }
+    }
 
     /**
      * Persist a chapter's HTML, creating parent dirs, through [replace]: written beside the earlier file and
@@ -190,6 +198,14 @@ class NovelDownloadProvider(
         }
             .onFailure { logcat(LogPriority.WARN, it) { "Could not write ${novel.title} / $finalName" } }
             .isSuccess
+    }
+
+    /**
+     * [novelDir]'s files, with a chapter a [writeChapter] killed between its two renames put back from where it was set
+     * aside, under the lock that write takes, so a recovery never meets a write halfway through its swap.
+     */
+    fun recoveredFiles(novelDir: UniFile): List<UniFile> = synchronized(folderLock) {
+        recoverSetAside(novelDir.listFiles().orEmpty().toList())
     }
 
     /** Deletes [chapters]' files, all [novel]'s, each the first of its names found, as Mihon's findChapterDirs picks. */

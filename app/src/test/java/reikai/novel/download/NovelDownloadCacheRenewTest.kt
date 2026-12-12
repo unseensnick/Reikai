@@ -63,6 +63,7 @@ class NovelDownloadCacheRenewTest {
         every { novelDirName(any<String>()) } returns "Novel"
         every { chapterFileName(any<NovelChapter>()) } answers { "${firstArg<NovelChapter>().name}.html" }
         every { validChapterFileNames(any<String>(), any()) } answers { listOf("${firstArg<String>()}.html") }
+        every { recoveredFiles(any()) } answers { firstArg<UniFile>().listFiles().orEmpty().toList() }
     }
 
     @TempDir

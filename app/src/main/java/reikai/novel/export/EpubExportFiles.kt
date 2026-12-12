@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.hippo.unifile.UniFile
 import reikai.data.local.EPUB
+import reikai.storage.listOrNull
 import reikai.storage.openTruncatingOutputStream
+import reikai.storage.recoverReplaced
 import reikai.storage.replace
 import reikai.storage.validFileName
 import java.io.ByteArrayOutputStream
@@ -51,6 +53,8 @@ internal suspend fun UniFile.writeBookOver(context: Context, write: suspend (Out
  * as the manga downloader names its pages, so a failed export again leaves the earlier one readable.
  */
 internal suspend fun UniFile.writeBookNamed(context: Context, name: String, write: suspend (OutputStream) -> Unit) {
+    // An earlier book a re-export killed between its two renames left set aside goes back first, so this one replaces it
+    listOrNull(context)?.let { listed -> recoverReplaced(listed) { it.equals(name, ignoreCase = true) } }
     val _ = replace(context, name) { write(it) }
 }
 

@@ -103,6 +103,16 @@ class EpubExportFilesTest {
             (listOf("Book.epub") to "the earlier book")
     }
 
+    // A re-export killed between its two renames left the earlier book set aside, which no read takes up
+    @Test
+    fun `an export after a killed one replaces the book it left set aside`() = runTest {
+        folder.resolve("Book.epub").renameTo(folder.resolve("Book.epub.old"))
+
+        UniFile.fromFile(folder)!!.writeBookNamed(context, "Book.epub") { it.write("new".toByteArray()) }
+
+        folder.list()!!.toList() shouldBe listOf("Book.epub")
+    }
+
     @Test
     fun `a finished export again replaces the earlier book`() = runTest {
         UniFile.fromFile(folder)!!.writeBookNamed(context, "Book.epub") { it.write("new".toByteArray()) }

@@ -9,6 +9,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.util.stubUniFileStatics
+import reikai.util.unstubUniFileStatics
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 import java.io.InputStream
@@ -138,6 +140,47 @@ class NovelFontManagerTest {
         val _ = NovelFontManager(context, storage, mockk(), mockk()).installed()
 
         (kept.exists() to removed.exists()) shouldBe (true to false)
+    }
+
+    // A store killed between its two renames leaves the font set aside, and the sweep would then take its copy
+    @Test
+    fun `a font a killed store left set aside is listed again, its copy kept`() = runTest {
+        stubUniFileStatics()
+        try {
+            val picked = File(appFiles, "picked").apply { mkdirs() }
+            File(picked, "Lora.ttf.old").writeText("font")
+            val copy = File(appFiles, "fonts/Lora.ttf").apply {
+                parentFile!!.mkdirs()
+                writeText("font")
+            }
+            val context = mockk<Context> { every { filesDir } returns appFiles }
+            val storage = mockk<StorageManager> { every { getFontsDirectory() } returns UniFile.fromFile(picked) }
+
+            val fonts = NovelFontManager(context, storage, mockk(), mockk()).installed()
+
+            (fonts.map { it.fileName } to copy.exists()) shouldBe (listOf("Lora.ttf") to true)
+        } finally {
+            unstubUniFileStatics()
+        }
+    }
+
+    // An older copy a killed store left beside the font would otherwise come back as it at the next listing
+    @Test
+    fun `a deleted font takes the copy a killed store left set aside with it`() = runTest {
+        stubUniFileStatics()
+        try {
+            val picked = File(appFiles, "picked").apply { mkdirs() }
+            File(picked, "Lora.ttf").writeText("font")
+            File(picked, "Lora.ttf.old").writeText("older")
+            val context = mockk<Context> { every { filesDir } returns appFiles }
+            val storage = mockk<StorageManager> { every { getFontsDirectory() } returns UniFile.fromFile(picked) }
+
+            val _ = NovelFontManager(context, storage, mockk(), mockk()).delete(NovelFont("Lora.ttf", "Lora"))
+
+            picked.list()!!.toList() shouldBe emptyList()
+        } finally {
+            unstubUniFileStatics()
+        }
     }
 
     /** Both renderers read a replaced font by this; the size is in it, since a SAF provider need not report a time. */

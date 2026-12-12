@@ -122,6 +122,28 @@ class NovelDownloadCacheRemoveTest {
         (cache.isOnDevice(novel, kept) to v1.exists()) shouldBe (false to false)
     }
 
+    // A write killed between its two renames leaves the chapter set aside, which reads as not downloaded
+    @Test
+    fun `a chapter a killed write left set aside is indexed again`() = runTest {
+        val _ = provider.writeChapter(novel, kept, "<p>text</p>")
+        val file = root.walk().single { it.name == provider.chapterFileName(kept) }
+        val _ = file.renameTo(File(file.path + ".old"))
+
+        val cache = cache()
+        advanceUntilIdle()
+
+        (cache.isOnDevice(novel, kept) to file.exists()) shouldBe (true to true)
+    }
+
+    @Test
+    fun `a chapter a killed write left set aside is read back`() = runTest {
+        val _ = provider.writeChapter(novel, kept, "<p>text</p>")
+        val file = root.walk().single { it.name == provider.chapterFileName(kept) }
+        val _ = file.renameTo(File(file.path + ".old"))
+
+        provider.readChapter(novel, kept) shouldBe "<p>text</p>"
+    }
+
     /** The scan keys a folder by the id before its name, which is what every lookup asks by. */
     @Test
     fun `a chapter in a source folder named after its id and name is indexed`() = runTest {

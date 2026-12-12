@@ -181,18 +181,11 @@ private val SET_ASIDE = Regex("""^(.+?)(?: \((\d+)\))?${Regex.escape(SET_ASIDE_S
  * Only for a folder whose own files are written through [replace] alone, since any "name.old" is taken for one.
  */
 fun recoverSetAside(listed: List<UniFile>): List<UniFile> {
-    val asides = listed.mapNotNull { file -> SET_ASIDE.matchEntire(file.name.orEmpty())?.let { file to it } }
-    if (asides.isEmpty()) return listed
     val names = listed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
     val gone = mutableSetOf<UniFile>()
-    asides.groupBy { (_, match) -> match.groupValues[1].lowercase() }.values.forEach { sets ->
-        val name = sets.first().second.groupValues[1]
-        // By time first, since a free name is the lowest number free, not the next one
-        val newest = sets.maxWith(
-            compareBy({ (file, _) -> file.lastModified() }, { (_, match) -> match.groupValues[2].toIntOrNull() ?: 1 }),
-        ).first
+    setAsides(listed).forEach { (name, sets) ->
         val held = name.lowercase() in names
-        val kept = if (held) null else newest.takeIf { it.rename(name) }
+        val kept = if (held) null else newestOf(sets).takeIf { it.rename(name) }
         // Only once the name holds a file, or a refused rename would delete the one copy left
         if (!held && kept == null) return@forEach
         sets.map { it.first }.filter { it !== kept && it.deleteFile() }.forEach { gone += it }
@@ -200,6 +193,35 @@ fun recoverSetAside(listed: List<UniFile>): List<UniFile> {
     }
     return listed.filter { it !in gone }
 }
+
+/**
+ * [listed], a folder of the user's own files, with a [replace] killed between its two renames recovered only where no
+ * other file can be meant: a set-aside file whose name [isOurs] and nothing holds goes back under it, the newest of
+ * several. Nothing is deleted, since a "name.old" there may be the user's own. Answers the listing as it now stands.
+ */
+fun recoverReplaced(listed: List<UniFile>, isOurs: (String) -> Boolean): List<UniFile> {
+    val names = listed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
+    setAsides(listed).forEach { (name, sets) ->
+        if (isOurs(name) && name.lowercase() !in names && newestOf(sets).rename(name)) names += name.lowercase()
+    }
+    return listed
+}
+
+// The files set aside in [listed], by the name each was set aside from, in any letter case
+private fun setAsides(listed: List<UniFile>): Map<String, List<Pair<UniFile, MatchResult>>> = listed
+    // A file only: a folder of such a name is no write's, and a folder's delete would take what it holds
+    .mapNotNull { file -> SET_ASIDE.matchEntire(file.name.orEmpty())?.takeIf { file.isFile }?.let { file to it } }
+    .groupBy { (_, match) -> match.groupValues[1].lowercase() }
+    .mapKeys { (_, sets) -> sets.first().second.groupValues[1] }
+
+/** The files in this listing a [replace] set aside from [name], in any letter case. */
+fun List<UniFile>.setAsideFrom(name: String): List<UniFile> =
+    setAsides(this).filterKeys { it.equals(name, ignoreCase = true) }.values.flatten().map { it.first }
+
+// By time first, since a free name is the lowest number free, not the next one
+private fun newestOf(sets: List<Pair<UniFile, MatchResult>>): UniFile = sets.maxWith(
+    compareBy({ (file, _) -> file.lastModified() }, { (_, match) -> match.groupValues[2].toIntOrNull() ?: 1 }),
+).first
 
 /**
  * A new file holding what [write] puts in it, under [name]'s in-flight name, which no listing reads, for the caller
