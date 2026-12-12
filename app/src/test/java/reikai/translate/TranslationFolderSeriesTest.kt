@@ -196,6 +196,43 @@ class TranslationFolderSeriesTest {
         newFolder().read(novel, "en") shouldBe mapOf("a" to "new")
     }
 
+    @Test
+    fun `a renewal taken back leaves the one before it standing`() = runTest {
+        val novel = chapter(EntryId.Novel(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        val stale = storage.planStamp()
+        val _ = storage.renewed(listOf(novel))
+        val between = storage.planStamp()
+        val takeBack = storage.renewed(listOf(novel))
+
+        takeBack()
+        storage.session().write(novel, "en", mapOf("a" to "old"), stale)
+        storage.session().write(novel, "en", mapOf("b" to "current"), between)
+
+        newFolder().read(novel, "en") shouldBe mapOf("b" to "current")
+    }
+
+    // Two renewals of one series that both fail, the first taken back while the second still stood, leave neither
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["listed twice", "two failing"])
+    fun `renewals taken back leave the renewal that stood before them`(case: String) = runTest {
+        val novel = chapter(EntryId.Novel(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        val before = storage.planStamp()
+        if (case == "listed twice") {
+            storage.renewed(listOf(novel, novel))()
+        } else {
+            val first = storage.renewed(listOf(novel))
+            val second = storage.renewed(listOf(novel))
+            first()
+            second()
+        }
+
+        storage.session().write(novel, "en", mapOf("a" to "A"), before)
+
+        newFolder().read(novel, "en") shouldBe mapOf("a" to "A")
+    }
+
     // A write already checked current lands whole before the delete, or the delete would miss it
     @Test
     fun `a delete waits for a units write already under way`() = runTest {

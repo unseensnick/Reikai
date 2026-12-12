@@ -20,13 +20,26 @@ fun Iterable<UniFile>.localCover(): UniFile? =
         .firstOrNull { ImageUtil.isImage(it.name) { it.openInputStream() } }
 
 /**
- * [localCover], with a cover a [writeLocalCover] killed between its two renames left set aside put back when the folder
- * has no other: only a picture named `cover`, and nothing deleted, since the folder is the user's own.
+ * [localCover] of this listing, which must be one proven whole ([listOrNull]), with a cover a [writeLocalCover] killed
+ * between its two renames left set aside put back when the folder has no other: only a picture named `cover`, and
+ * nothing deleted, since the folder is the user's own.
  */
-fun List<UniFile>.localCoverRecovering(): UniFile? = localCover()
-    ?: recoverReplaced(this) {
-        it.substringBeforeLast('.').equals(COVER_STEM, ignoreCase = true) && ImageUtil.isImage(it)
-    }.localCover()
+fun List<UniFile>.localCoverRecovering(): UniFile? = localCover() ?: recoverReplaced(this, ::isCoverName).localCover()
+
+/**
+ * [localCover] of this folder by a plain listing, recovered as [localCoverRecovering] does only past a listing proven
+ * whole and only when an aside is in sight: a picked folder's plain listing can come back short, and one missing the
+ * real cover would bring the aside back beside it. A folder with no cover and no aside costs one listing.
+ */
+fun UniFile.findLocalCover(context: Context): UniFile? {
+    val listed = listFiles().orEmpty().toList()
+    listed.localCover()?.let { return it }
+    if (listed.none { file -> setAsideBase(file.name.orEmpty())?.let(::isCoverName) == true }) return null
+    return listOrNull(context)?.localCoverRecovering()
+}
+
+private fun isCoverName(name: String) =
+    name.substringBeforeLast('.').equals(COVER_STEM, ignoreCase = true) && ImageUtil.isImage(name)
 
 /**
  * Writes [input] as the cover of the local series in [folder], in place of its [localCover] or as a new

@@ -214,6 +214,9 @@ private fun setAsides(listed: List<UniFile>): Map<String, List<Pair<UniFile, Mat
     .groupBy { (_, match) -> match.groupValues[1].lowercase() }
     .mapKeys { (_, sets) -> sets.first().second.groupValues[1] }
 
+/** The name a [replace] set [name] aside from, or null when it is not one set aside. */
+fun setAsideBase(name: String): String? = SET_ASIDE.matchEntire(name)?.groupValues?.get(1)
+
 /** The files in this listing a [replace] set aside from [name], in any letter case. */
 fun List<UniFile>.setAsideFrom(name: String): List<UniFile> =
     setAsides(this).filterKeys { it.equals(name, ignoreCase = true) }.values.flatten().map { it.first }

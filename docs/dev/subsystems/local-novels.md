@@ -60,7 +60,7 @@ Local is a source state like manga's (`EntrySourceState.Local`): no download con
 
 ## Invariants and traps
 
-- **A local cover or `ComicInfo.xml` a killed write left set aside comes back only under its own free name** (`localCoverRecovering`, only to a folder with no cover and only a picture named `cover`; the manga details read for `ComicInfo.xml`, `recoverReplaced`), and no `name.old` in a series folder is ever deleted, since the folder is the user's own and such a file may be theirs. Both local sources and the volume covers read the cover through it.
+- **A local cover or `ComicInfo.xml` a killed write left set aside comes back only under its own free name** (`localCoverRecovering`, only to a folder with no cover and only a picture named `cover`, judged by a listing proven whole, since a plain one that came back short would put the aside beside the real cover, `findLocalCover`; the manga details read for `ComicInfo.xml`, `recoverReplaced`), and no `name.old` in a series folder is ever deleted, since the folder is the user's own and such a file may be theirs. Both local sources and the volume covers read the cover through it.
 - **A regex here must compile on Android's ICU engine, not only the JVM's.** A bare `}` that Java accepts made `EpubChapters` fail to initialise on a device while every JVM test passed; escape every brace.
 - **Only an encrypted chapter file means DRM.** Most books carrying `encryption.xml` only obfuscate fonts.
 - **The category dialog dismisses before it confirms.** Answers already given survive a dismiss; a new import resets them.

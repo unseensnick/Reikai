@@ -418,4 +418,17 @@ class LocalFilesPrimitivesTest {
 
         names() shouldBe listOf("a.cbz", "b.cbz", "c.json.old")
     }
+
+    // A plain listing that came back short would show the aside alone and bring it back beside the real cover
+    @Test
+    fun `a cover set aside is brought back only past a listing proven whole`() {
+        File(series, "cover.png").writeText("png")
+        File(series, "cover.jpg.old").writeText("jpg")
+        FakeSafProvider.faultedFolder = series
+        FakeSafProvider.childListingFaults += ChildListingFault.Short(3)
+
+        val found = picked().findLocalCover(context)
+
+        (found?.name to names()) shouldBe ("cover.png" to listOf("a.cbz", "b.cbz", "cover.jpg.old", "cover.png"))
+    }
 }

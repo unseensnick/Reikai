@@ -31,6 +31,9 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     // The stamp of each chapter's and each series' last new epoch, by its ChapterKey or EntryId
     private val renewals = ConcurrentHashMap<Any, Long>()
 
+    // Each renewal taken back, by its key and stamp, to the one it had replaced
+    private val takenBack = ConcurrentHashMap<Pair<Any, Long>, Long>()
+
     // Each chapter's last units write filed, by its stamp, so a delete for a renewal leaves what a later plan filed
     private val filed = ConcurrentHashMap<ChapterKey, Pair<Long, TranslatedChapter>>()
 
@@ -50,16 +53,25 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
     /**
      * Records [chapters]' epochs renewed, told under the database's writer once it holds the new ones, so a units write
      * from a plan stamped before (one that read the old epochs) is dropped and never writes back a file [deleteUnits]
-     * took.
+     * took. Answers how to take it back, for a renewal whose transaction then rolled back.
      */
-    fun renewed(chapters: Collection<TranslatedChapter>) {
-        val stamp = planStamp()
-        chapters.forEach { renewals[it.key] = stamp }
-    }
+    fun renewed(chapters: Collection<TranslatedChapter>): () -> Unit = renewed(chapters.map { it.key })
 
     /** [renewed] for every chapter of [series]. */
-    fun renewed(series: TranslatedSeries) {
-        renewals[series.series] = planStamp()
+    fun renewed(series: TranslatedSeries): () -> Unit = renewed(listOf(series.series))
+
+    private fun renewed(keys: List<Any>): () -> Unit {
+        val stamp = planStamp()
+        val before = keys.distinct().associateWith { renewals.put(it, stamp) ?: NONE }
+        return {
+            before.forEach { (key, held) ->
+                takenBack[key to stamp] = held
+                // What stood before, past any renewal taken back meanwhile, which must not stand again; only ever an
+                // older stamp, so the walk ends
+                val standing = generateSequence(held) { prev -> takenBack[key to prev]?.takeIf { it < prev } }.last()
+                if (standing == NONE) renewals.remove(key, stamp) else renewals.replace(key, stamp, standing)
+            }
+        }
     }
 
     private fun renewalOf(chapter: TranslatedChapter) = maxOf(renewals[chapter.key] ?: 0, renewals[chapter.series] ?: 0)
@@ -108,6 +120,9 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
 
     private companion object {
         val BY_STAMP = compareBy<Pair<Long, String>> { it.first }
+
+        // No renewal: stamps start at 1
+        const val NONE = 0L
         val BY_STAMP_OF_CHAPTER = compareBy<Pair<Long, TranslatedChapter>> { it.first }
     }
 

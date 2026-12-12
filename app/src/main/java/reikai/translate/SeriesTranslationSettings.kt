@@ -64,20 +64,40 @@ class SeriesTranslationSettings(
      * A new epoch for [owner], so every unit of it misses, [renewed] told while the database's writer is still held;
      * true once its folder holds it too.
      */
-    suspend fun renewEpoch(owner: TranslatedSeries, renewed: () -> Unit): Boolean = sync(owner) {
+    suspend fun renewEpoch(owner: TranslatedSeries, renewed: () -> () -> Unit): Boolean = renewing(owner, renewed) {
         val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId)
-        renewed()
-    }.held
+    }
 
     /**
      * A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses, [renewed] told while the
      * database's writer is still held; true once its folder holds them too.
      */
-    suspend fun renewChapterEpochs(owner: TranslatedSeries, urls: Collection<String>, renewed: () -> Unit): Boolean =
-        sync(owner) {
-            settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls)
-            renewed()
-        }.held
+    suspend fun renewChapterEpochs(
+        owner: TranslatedSeries,
+        urls: Collection<String>,
+        renewed: () -> () -> Unit,
+    ): Boolean = renewing(owner, renewed) {
+        settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls)
+    }
+
+    // [renewed] answers how to take the renewal back, done when the transaction fails: nothing renews inside another
+    // transaction, so a rollback always reaches here as a throw
+    private suspend fun renewing(
+        owner: TranslatedSeries,
+        renewed: () -> () -> Unit,
+        change: suspend () -> Unit,
+    ): Boolean {
+        var undo: (() -> Unit)? = null
+        try {
+            return sync(owner) {
+                change()
+                undo = renewed()
+            }.held
+        } catch (e: Throwable) {
+            undo?.invoke()
+            throw e
+        }
+    }
 
     /**
      * Fills what [owner] has not set from a backup's [restored] settings, in the database alone and with the folder not

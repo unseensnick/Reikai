@@ -44,8 +44,8 @@ import reikai.source.local.localChapterUnit
 import reikai.source.local.localChapterUrl
 import reikai.source.local.localVolumeChapterName
 import reikai.source.local.volumeExtras
+import reikai.storage.findLocalCover
 import reikai.storage.listOrNull
-import reikai.storage.localCoverRecovering
 import reikai.storage.recoverReplaced
 import reikai.storage.replace
 import tachiyomi.core.common.Constants
@@ -494,7 +494,7 @@ class LocalSource(
     fun volumeCover(series: String, key: String): UniFile? {
         val (folder, volume) = localGroupUnit(series, key)
         if (volume == VolumeOwner.LOOSE) {
-            return if (folder == series) null else fileSystem.getFilesInMangaDirectory(folder).localCoverRecovering()
+            return if (folder == series) null else fileSystem.getMangaDirectory(folder)?.findLocalCover(context)
         }
         val pictures = fileSystem.getMangaDirectory(folder)?.findFile(volume)?.listFiles().orEmpty().filter {
             it.isPicture()

@@ -6,7 +6,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.source.model.SManga
-import reikai.storage.localCoverRecovering
+import reikai.storage.findLocalCover
 import reikai.storage.writeLocalCover
 import tachiyomi.source.local.io.LocalSourceFileSystem
 import java.io.InputStream
@@ -20,7 +20,7 @@ class LocalCoverManager(
 
     fun find(mangaUrl: String): UniFile? {
         // RK: the rule moved to localCover, which the local novel source reads too
-        return fileSystem.getFilesInMangaDirectory(mangaUrl).localCoverRecovering()
+        return fileSystem.getMangaDirectory(mangaUrl)?.findLocalCover(context)
     }
 
     @IgnorableReturnValue

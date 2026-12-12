@@ -58,7 +58,7 @@ class SeriesTranslationSettingsTest {
     fun `a chapter forgotten before the database was filled keeps the folder's other epochs on both`() = runTest {
         folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "chapter"))
 
-        val _ = settings.renewChapterEpochs(owner, listOf("/d")) {}
+        val _ = settings.renewChapterEpochs(owner, listOf("/d")) { {} }
 
         val kept = folder.kept.getValue(owner)!!
         (kept.epoch to kept.chapters.keys) shouldBe ("series" to setOf("/c", "/d"))
@@ -70,7 +70,7 @@ class SeriesTranslationSettingsTest {
         folder.kept[owner] = SeriesEpochs("old")
         val _ = settings.read(owner)
         folder.failsWrites = true
-        val _ = settings.renewEpoch(owner) {}
+        val _ = settings.renewEpoch(owner) { {} }
         val renewed = database.stored(owner.series.storedType).getValue(owner.series.rawId).epoch
         folder.failsWrites = false
 
@@ -124,7 +124,7 @@ class SeriesTranslationSettingsTest {
         val sync = SeriesTranslationSettings(database, files, transactions)
 
         val _ = sync.read(owner)
-        val _ = sync.renewEpoch(owner) {}
+        val _ = sync.renewEpoch(owner) { {} }
 
         lockedInTransaction shouldBe listOf(true, true)
     }
@@ -147,9 +147,33 @@ class SeriesTranslationSettingsTest {
         val stampedInTransaction = mutableListOf<Boolean>()
 
         val _ = sync.matched(owner) { 0L.also { stampedInTransaction += inTransaction } }
-        val _ = sync.renewEpoch(owner) { stampedInTransaction += inTransaction }
+        val _ = sync.renewEpoch(owner) {
+            stampedInTransaction += inTransaction
+            {}
+        }
 
         stampedInTransaction shouldBe listOf(true, true)
+    }
+
+    // Recorded under the transaction that then rolled back, the renewal would drop writes whose epochs still stand
+    @Test
+    fun `a renewal whose transaction fails is taken back`() = runTest {
+        val failing = object : Transactions {
+            override suspend fun <T> run(block: suspend () -> T): T {
+                val _ = block()
+                error("rolled back")
+            }
+        }
+        var recorded = false
+
+        val _ = runCatching {
+            SeriesTranslationSettings(database, folder, failing).renewEpoch(owner) {
+                recorded = true
+                { recorded = false }
+            }
+        }
+
+        recorded shouldBe false
     }
 
     @Test
