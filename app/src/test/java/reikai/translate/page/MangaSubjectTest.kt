@@ -99,6 +99,28 @@ class MangaSubjectTest {
     private fun region(original: String, lettering: String) =
         PageRegion(PageBox(0f, 0f, 1f, 1f), original, lettering, letterBox = null)
 
+    // Only the page right before goes as a page's context, one between them unread leaving it none, and only for a
+    // reader whose lines the text engine translates
+    @ParameterizedTest(name = "{0}: page {1} after page {2}: {3}")
+    @CsvSource(
+        "phone, 0, 1, false",
+        "phone, 1, 0, true",
+        "phone, 1, 1, false",
+        "phone, 3, 1, false",
+        "engine, 1, 0, false",
+        "rewrite, 1, 0, false",
+    )
+    fun `a page follows only the page right before it, on the text engine's path`(
+        reader: String,
+        index: Int,
+        before: Int,
+        follows: Boolean,
+    ) {
+        fun page(at: Int) = MangaPart(at, "k$at", "r$at", 1000, 1400) { ByteArray(0) }
+
+        subject(reader).follows(page(before), page(index)) shouldBe follows
+    }
+
     // A line said twice is sent once; a reader that translated as it read sends only a cleaned page's rewrite, and
     // only of a page it answered whole; a page drawn from its read record has its answers already
     @ParameterizedTest(name = "{0}, a region missed {1}, from its record {2}: {3}")

@@ -189,6 +189,8 @@ data class ChapterJobSpec(
     val chunkSize: Int = DEFAULT_CHUNK,
     /** How many units before each chunk an AI engine reads; not in the keys, as the chunk size is not. */
     val contextUnits: Int = DEFAULT_CONTEXT,
+    /** The units before [units], as context for the first chunk: a manga page's, the page before it. Not in the keys. */
+    val lead: List<ContextUnit> = emptyList(),
     /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
     val backup: ChapterJobSpec? = null,
     /**
@@ -501,13 +503,15 @@ class ChapterTranslator(
 
         /**
          * The units just before [unit] in reading order, sent or stored, each with its translation where there is a
-         * whole one, so a chunk after stored units reads what precedes it too.
+         * whole one, so a chunk after stored units reads what precedes it too; the first reads the spec's [lead].
          */
         fun contextBefore(unit: String): List<ContextUnit> {
             val at = spec.units.indexOf(unit)
-            if (at <= 0 || spec.contextUnits <= 0) return emptyList()
-            return spec.units.subList(maxOf(0, at - spec.contextUnits), at)
+            val count = spec.contextUnits.coerceAtLeast(0)
+            if (at < 0) return emptyList()
+            val own = spec.units.subList(maxOf(0, at - count), at)
                 .map { ContextUnit(it, found[it]?.takeIf { answer -> answer.isNotEmpty() }) }
+            return (spec.lead + own).takeLast(count)
         }
 
         fun byText(): Map<String, String> = found.toMap()

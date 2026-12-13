@@ -28,6 +28,7 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -54,8 +55,12 @@ class TranslationRunTest {
         var gated: (String) -> Boolean = { true }
         var onRequest: () -> Unit = {}
 
+        // The context each request went with, by its first text
+        val contexts = mutableMapOf<String, List<ContextUnit>>()
+
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            contexts[request.texts.first()] = request.context
             onRequest()
             if (request.texts.any(gated)) gate?.await()
             if (request.texts.any { it in failing }) return TranslationResult.Error("down")
@@ -97,7 +102,10 @@ class TranslationRunTest {
         private val readFails: Throwable? = null,
         // Parts too large to share a read, as a tall strip is
         private val alone: Set<String> = emptySet(),
+        // Whether each part follows the one before it in [ids], as a manga page does
+        private val inSequence: Boolean = false,
     ) : TranslationSubject<String, String> {
+        val order = ids
         val reads = mutableListOf<List<String>>()
         val applied = mutableListOf<List<String>>()
 
@@ -110,6 +118,8 @@ class TranslationRunTest {
             key = "plan${chapter.chapterId}",
         )
         override fun partId(part: String) = part
+        override fun follows(before: String, part: String) =
+            inSequence && order.indexOf(part) == order.indexOf(before) + 1
         override fun joins(group: List<String>, part: String) =
             group.size < batch && part !in alone && group.none { it in alone }
         override suspend fun kept(part: String) = PartResult.Whole(emptyMap(), plan.engine)
@@ -221,7 +231,7 @@ class TranslationRunTest {
         runTest {
             val runs = runs()
             engine.gate = CompletableDeferred()
-            // Each part's first unit lands, its second waits
+            // Each part's first unit lands, its second waits; a read's parts are answered one at a time
             engine.gated = { it.endsWith("-2") }
             val subject = Subject(listOf("k", "a", "b"), batch = 2, chunkSize = 1, keptIds = setOf("k"))
             val run = async { runs.run(subject, always) }
@@ -231,8 +241,41 @@ class TranslationRunTest {
             engine.gate!!.complete(Unit)
             run.await()
 
-            (during to runs.progress(chapter.key).first()) shouldBe (RunProgress(1, 3, 2, 4) to null)
+            (during to runs.progress(chapter.key).first()) shouldBe (RunProgress(1, 3, 1, 2) to null)
         }
+
+    @ParameterizedTest(name = "{0}: {1} reads the part before it {2}")
+    @CsvSource(
+        "the chapter's first part, a, false, true",
+        "a part in the same read, b, true, true",
+        "a part in the next read, c, true, true",
+        "a part after a kept one, k2, false, true",
+        "a part after a failed read, f2, false, true",
+        "parts that do not follow on, b, false, false",
+    )
+    fun `a part goes with the units and answers of the part before it, when that part was answered in this run`(
+        case: String,
+        part: String,
+        reads: Boolean,
+        inSequence: Boolean,
+    ) = runTest {
+        val subject = Subject(
+            listOf("a", "b", "c", "k", "k2", "f", "f2"),
+            batch = 2,
+            keptIds = setOf("k"),
+            failures = mapOf("f" to ErrorCode.UNKNOWN),
+            inSequence = inSequence,
+        )
+
+        runs().run(subject, always)
+
+        engine.contexts.getValue("$part-1") shouldBe if (reads) {
+            val before = subject.order.let { it[it.indexOf(part) - 1] }
+            listOf(ContextUnit("$before-1", "EN $before-1"), ContextUnit("$before-2", "EN $before-2"))
+        } else {
+            emptyList()
+        }
+    }
 
     @Test
     fun `a part that will not join a read starts the next one, and every part is read once`() = runTest {

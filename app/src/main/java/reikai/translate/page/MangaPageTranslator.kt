@@ -174,7 +174,8 @@ class MangaPageTranslator(
             seriesSettings.matched(translated.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
                 ?: return Plan.Skip(TranslationPlanning.FOLDER_UNREADABLE)
         val own = matched.settings
-        val prompt = TranslationPlanning.prompt(global, own?.promptId)
+        // The user's prompt says how to translate; what a page's units are is said after it, where no edit reaches
+        val prompt = TranslationPlanning.prompt(global, own?.promptId).let { it.copy(text = it.text + PAGE_LETTERING) }
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
                 .stamped(matched.stamp)
@@ -491,6 +492,18 @@ class MangaPageTranslator(
         /** A page's file, or its read record, named by its image's [hash] and what decided it. */
         internal fun keyOf(hash: String, decision: String) =
             Hash.sha256(hash + "\u0000" + decision).take(KEY_LENGTH)
+
+        /**
+         * What a page's units are, after the translate prompt: the free and led readers send them to the text engine,
+         * and the prompt's hash is in a page's read decision, so a change here reads their kept pages again.
+         */
+        internal const val PAGE_LETTERING = """
+
+The texts are the lettering of one manga page, one text for each speech bubble, caption, sign or sound effect, in reading order. They were read from the image by machine, so a character may be misread: translate what was most likely written.
+- Dialogue: natural spoken {TARGET_LANG} in the speaker's voice, about as long as the original, since it is lettered back into the same bubble
+- Sound effects and interjections: a short {TARGET_LANG} sound effect or interjection, never a description of the sound
+- Credits, titles and notes: translated plainly as written
+- A sentence can run across several texts, and on from the page before: translate each text as its own part of it, in the same order"""
 
         // So no key matches one from before reads and draws were versioned apart
         private const val READ_VERSION_MARK = "read "

@@ -39,6 +39,7 @@ class MangaPageTranslatorTest {
         improve: String,
         reader: String,
         checks: PageReaderSetup.Checks,
+        prompt: String,
     ) =
         TranslationPlanning.Global(
             isOn = on,
@@ -47,7 +48,7 @@ class MangaPageTranslatorTest {
             backup = null,
             target = "en",
             prompts = listOf(
-                TranslationPrompt(TranslationPrompt.TRANSLATE, "Translate", "text"),
+                TranslationPrompt(TranslationPrompt.TRANSLATE, "Translate", prompt),
                 TranslationPrompt(TranslationPrompt.POLISH, "Polish", "polish", rewrite = true),
             ),
             promptId = TranslationPrompt.TRANSLATE,
@@ -230,7 +231,24 @@ class MangaPageTranslatorTest {
 
         val plan = planned(true, true, null, "ja", "phone", settingsOfSeries = settings) as MangaPageTranslator.Plan.Run
 
-        plan.text.prompt shouldBe "text"
+        plan.text.prompt shouldBe "text" + MangaPageTranslator.PAGE_LETTERING
+    }
+
+    // The phone and a led engine send the page's lines to the text engine; a reader finding the bubbles translates
+    @ParameterizedTest(name = "read by {0}: a prompt edit reads the page again {1}")
+    @CsvSource("phone, true", "local, true", "engine, false")
+    fun `a page's lines go to the text engine as a manga page's, under a prompt that decides their read`(
+        reader: String,
+        readAgain: Boolean,
+    ) = runTest {
+        suspend fun plan(prompt: String) =
+            planned(true, true, null, "ja", reader, prompt = prompt) as MangaPageTranslator.Plan.Run
+        val before = plan("text")
+
+        val after = plan("edited")
+
+        (before.text.prompt to (after.readDecision != before.readDecision)) shouldBe
+            ("text" + MangaPageTranslator.PAGE_LETTERING to readAgain)
     }
 
     private val glossary = FakeGlossaryRepository()
@@ -244,9 +262,10 @@ class MangaPageTranslatorTest {
         checks: PageReaderSetup.Checks = PageReaderSetup.Checks.OFF,
         settingsOfSeries: EntryTranslationSettings? = null,
         folderRead: Boolean = true,
+        prompt: String = "text",
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, checks)
+            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text

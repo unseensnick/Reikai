@@ -6,8 +6,6 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -19,9 +17,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.TranslationResult.ErrorCode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -51,6 +51,9 @@ interface TranslationSubject<P, R> {
 
     /** Whether [part] joins [group] in one [read], so a model is loaded once for them all; by default each is alone. */
     fun joins(group: List<P>, part: P): Boolean = false
+
+    /** Whether [part] comes right after [before], so its units go with [before]'s and their answers as context. */
+    fun follows(before: P, part: P): Boolean = false
 
     fun partId(part: P): String
 
@@ -217,6 +220,7 @@ class TranslationRun(
         tallies.update { it + (chapter.key to Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
+        val previous = AtomicReference<Pair<P, List<ContextUnit>>?>()
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
         }
@@ -258,7 +262,7 @@ class TranslationRun(
                     }
                     report()
                     if (group.isNotEmpty()) {
-                        val answered = translate(subject, group, caller)
+                        val answered = translate(subject, group, caller, previous)
                         group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
                         fatal = answered.firstNotNullOfOrNull(::fatalOf)
                     }
@@ -306,15 +310,16 @@ class TranslationRun(
         subject: TranslationSubject<P, R>,
         group: List<P>,
         caller: TranslationCaller,
+        previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ): List<PartResult> {
-        if (!caller.canTranslate) return work(subject, group, SpendGate { false }, caller)
+        if (!caller.canTranslate) return work(subject, group, SpendGate { false }, caller, previous)
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
             val fresh = keys.filter { it !in jobs }.associateWith { PartJob() }
             jobs += fresh
             started = fresh.keys
-            if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh)
+            if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh, previous)
             keys.map { jobs.getValue(it).also { job -> job.callers += caller } }
         }
         val results = try {
@@ -329,7 +334,12 @@ class TranslationRun(
         return results
     }
 
-    private fun <P, R> start(subject: TranslationSubject<P, R>, parts: List<P>, own: Map<String, PartJob>) {
+    private fun <P, R> start(
+        subject: TranslationSubject<P, R>,
+        parts: List<P>,
+        own: Map<String, PartJob>,
+        previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
+    ) {
         val gate = SpendGate {
             val callers = synchronized(jobs) {
                 if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers }
@@ -338,7 +348,8 @@ class TranslationRun(
         }
         appScope.launch {
             try {
-                val results = work(subject, parts, gate, TranslationCaller(canTranslate = true, gate.isOpen))
+                val results =
+                    work(subject, parts, gate, TranslationCaller(canTranslate = true, gate.isOpen), previous)
                 own.values.zip(results).forEach { (job, result) -> job.result.complete(result) }
             } catch (e: Throwable) {
                 // Every caller gets the failure rather than waiting on a part that is gone, an error included
@@ -355,6 +366,7 @@ class TranslationRun(
         parts: List<P>,
         gate: SpendGate,
         caller: TranslationCaller,
+        previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ): List<PartResult> {
         val reads = try {
             subject.read(parts, gate)
@@ -362,12 +374,15 @@ class TranslationRun(
             val reason = if (caller.canTranslate) Reason.STOPPED else Reason.NOT_ASKED
             return parts.map { PartResult.Partial(emptyMap(), reason) }
         }
-        val answered = coroutineScope {
-            parts.zip(reads).mapNotNull { (part, read) ->
-                (read as? PartRead.Ok)?.let {
-                    async { Answered(part, it.read, text(subject.plan, subject.units(it.read), caller)) }
-                }
-            }.awaitAll()
+        // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,
+        // which for a page holds a mask of the whole page
+        val answered = parts.zip(reads).mapNotNull { (part, read) ->
+            (read as? PartRead.Ok)?.let {
+                val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
+                val units = subject.units(it.read)
+                Answered(part, it.read, text(subject.plan, units, lead, caller))
+                    .also { answered -> previous.set(part to leadOf(units, answered.result)) }
+            }
         }
         val applied = subject.apply(answered, gate).iterator()
         return reads.map { read ->
@@ -378,8 +393,18 @@ class TranslationRun(
         }
     }
 
-    private suspend fun text(plan: RunPlan, units: List<String>, caller: TranslationCaller): PartResult {
-        val spec = plan.text.copy(units = units, backup = plan.text.backup?.copy(units = units))
+    // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
+    private fun leadOf(units: List<String>, result: PartResult) =
+        units.map { ContextUnit(it, result.answers[it]?.takeIf(String::isNotEmpty)) }
+
+    private suspend fun text(
+        plan: RunPlan,
+        units: List<String>,
+        lead: List<ContextUnit>,
+        caller: TranslationCaller,
+    ): PartResult {
+        val spec =
+            plan.text.copy(units = units, lead = lead, backup = plan.text.backup?.copy(units = units, lead = lead))
         val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
         texts.update { it + keys.associateWith { spec.chapter.key } }
         val result = try {

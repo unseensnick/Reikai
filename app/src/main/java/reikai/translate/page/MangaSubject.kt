@@ -52,6 +52,9 @@ internal class MangaSubject(
     override fun joins(group: List<MangaPart>, part: MangaPart) =
         MangaPageTranslator.drawFits((group + part).map { it.width to it.height })
 
+    // A reader that translates as it reads sends only a cleaned page's rewrite, which goes as before
+    override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
+
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
 
     override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session)) {

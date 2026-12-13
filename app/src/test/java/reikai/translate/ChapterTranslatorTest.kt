@@ -167,6 +167,28 @@ class ChapterTranslatorTest {
             engine.contexts.last() shouldBe if (read) listOf(ContextUnit("가", "EN 가")) else emptyList()
         }
 
+    // A manga page's lead is the page before it: its lines, the first one's answer missing
+    @ParameterizedTest(name = "up to {0}: first chunk {1}, second {2}")
+    @CsvSource(
+        "5, 이 앞 뒤, 이 앞 뒤 가 나",
+        "2, 앞 뒤, 가 나",
+        "3, 이 앞 뒤, 뒤 가 나",
+        "0, '', ''",
+    )
+    fun `a job's first chunk reads its lead, and a later one the lead's end before its own units`(
+        cap: Int,
+        first: String,
+        second: String,
+    ) = runTest {
+        val lead = listOf(ContextUnit("이"), ContextUnit("앞", "EN 앞"), ContextUnit("뒤", "EN 뒤"))
+        fun contextOf(units: String) = units.split(' ').filter { it.isNotEmpty() }
+            .map { unit -> lead.firstOrNull { it.text == unit } ?: ContextUnit(unit, "EN $unit") }
+
+        val _ = translator().translate(spec().copy(lead = lead, contextUnits = cap), always)
+
+        (engine.contexts.first() to engine.contexts[1]) shouldBe (contextOf(first) to contextOf(second))
+    }
+
     @Test
     fun `a stopped job sends no more chunks and stores nothing it was sent`() = runTest {
         val translator = translator()
