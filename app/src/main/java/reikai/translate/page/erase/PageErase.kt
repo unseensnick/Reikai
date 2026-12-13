@@ -99,6 +99,12 @@ class PageErase(
         var letterBox = source.letterBox
         val lettering = source.lettering
         val lettered = source.lettered
+
+        /** Lines the box held that the main block rule left out: another block's text, or the next column. */
+        var dropped: Set<Int> = emptySet()
+
+        /** The box as the model gave it, held to the page, before the erase shrank or grew it. */
+        var model: Box? = null
     }
 
     fun run(input: List<EraseRegion>): Erased {
@@ -129,6 +135,7 @@ class PageErase(
 
     private fun cleaned(r: Region, regions: List<Region>) {
         var t = px(r.box).heldTo(clip)
+        r.model = t
         // A model's box can run far past its text: when the lines in it fill under half of it, it shrinks to them
         val held = IntArray(lines.parts.size + 1)
         forEachIn(t) { held[lines.label(it)]++ }
@@ -139,7 +146,9 @@ class PageErase(
             val main = block.distinct().sorted().maxBy { m ->
                 inBox.zip(block).filter { it.second == m }.sumOf { pixels(it.first) }
             }
+            val all = inBox
             inBox = inBox.zip(block).filter { it.second == main }.map { it.first }
+            r.dropped = all.toSet() - inBox.toSet()
         }
         // The original's glyph size (the detector marks about three quarters of a glyph), the lettering's guide
         val glyph = inBox.map { minOf(line(it).width, line(it).height) }.median()?.let { 1.3 * it } ?: 0.0
@@ -346,7 +355,9 @@ class PageErase(
             val pixels = lines.pixelsOf(i)
             var inBox = 0
             forEachIn(t) { if (lines.label(it) == i) inBox++ }
-            if (inBox < 0.8 * pixels.size || pixels.count { solid[it] } > 0.95 * pixels.size) continue
+            if (inBox < 0.8 * pixels.size) continue
+            // In the shape already: only its strokes, which can run past the shape
+            val held = pixels.count { solid[it] } > 0.95 * pixels.size
             val line = lines.maskOf(i)
             val k = maxOf(5, (minOf(line(i).width, line(i).height) * 0.35).toInt() or 1)
             val grown = MaskOps.dilate(line, k)
@@ -357,6 +368,17 @@ class PageErase(
             val ringCount = ring.count()
             if (ringCount == 0 || even <= 0.85 * ringCount) continue
             val near = MaskOps.dilate(line, k + 6)
+            if (held) {
+                // The strokes past the shape too, but no dark ink that runs on past the line's surroundings: an outline
+                val reach = around.extent()!!
+                strokes += Mask.of(width, height, around.win) {
+                    grown[it] || (
+                        near[it] && abs(gray[it] - bg) > 12 &&
+                            ink.label(it).let { l -> l == 0 || ink.parts[l - 1].box.let { b -> b.heldTo(reach) == b } }
+                        )
+                }
+                continue
+            }
             solid += Mask.of(width, height, around.win) { grown[it] || ring[it] }
             strokes += Mask.of(width, height, around.win) { grown[it] || (near[it] && abs(gray[it] - bg) > 12) }
         }
@@ -736,21 +758,51 @@ class PageErase(
         for (r in regions) {
             if (r.lettering.isBlank() || r.lettered) continue
             val near = px(r.box).grown(25, within = page)
+            val columns = columnsOf(r, linesIn(px(r.box)) - 0)
             val found = sortedSetOf<Int>()
             forEachIn(near) { if (core[it]) found += lines.label(it) }
-            for (i in found) {
+            for (i in (found + columns).toSortedSet()) {
                 if (i == 0) continue
-                if (lines.pixelsOf(i).count { has(near, it) && !erase[it] } <= 20) continue
-                val k = maxOf(5, (minOf(line(i).width, line(i).height) * 0.35).toInt() or 1)
+                // More of the box's own text goes whole, as a caption's lines go
+                val whole = i in columns && lines.pixelsOf(i).count { !erase[it] } > 20
+                if (!whole && lines.pixelsOf(i).count { has(near, it) && !erase[it] } <= 20) continue
+                val thick = minOf(line(i).width, line(i).height)
+                val k = if (whole) maxOf(5, (thick * 1.5).toInt()) else maxOf(5, (thick * 0.35).toInt() or 1)
                 MaskOps.dilate(lines.maskOf(i), k).forEachSet {
-                    if (has(near, it) && !(borders[it] || outlineInk[it] || keptLines[it]) &&
-                        (standsOut[it] || lines.label(it) == i)
+                    if ((whole || has(near, it)) && !(borders[it] || outlineInk[it] || keptLines[it]) &&
+                        (whole || standsOut[it] || lines.label(it) == i)
                     ) {
                         erase[it] = true
                     }
                 }
             }
         }
+    }
+
+    // The lines left out of [r]'s text that read as more of it: columns the block rule dropped beside its own, one after
+    // another, and a single glyph carried just past the model's box to the head or foot of one
+    private fun columnsOf(r: Region, own: Set<Int>): Set<Int> {
+        val more = sortedSetOf<Int>()
+        fun beside(i: Int) = (own + more).any { j ->
+            j != i && sameText(line(i), line(j)) && !crosses(line(i), line(j), nearText7)
+        }
+        var grew = true
+        while (grew) {
+            grew = false
+            for (i in r.dropped.sorted()) {
+                if (i !in own && i !in more && beside(i)) {
+                    more += i
+                    grew = true
+                }
+            }
+        }
+        val model = r.model ?: return more
+        for (i in linesIn(model.grown(25, within = page)).sorted()) {
+            val b = line(i)
+            val glyph = maxOf(b.width, b.height) <= 1.5 * minOf(b.width, b.height)
+            if (i != 0 && i !in own && i !in more && glyph && beside(i)) more += i
+        }
+        return more
     }
 
     // Long straight ink, a panel's border: segments of the dark ink's edges, drawn back at the ink's width
@@ -929,4 +981,35 @@ class PageErase(
             return doubleArrayOf(a, b - 2 * a * mean, a * mean * mean - b * mean + c0)
         }
     }
+}
+
+/**
+ * Whether lines [a] and [b] read as columns (or lines) of one text: parallel, alongside for most of the shorter, and
+ * within three times the thinner's thickness, or a single glyph within three of the line's.
+ */
+internal fun sameText(a: Box, b: Box): Boolean {
+    // A single glyph, no longer than one and a half times its thickness, runs either way
+    val aGlyph = maxOf(a.width, a.height) <= 1.5 * minOf(a.width, a.height)
+    val bGlyph = maxOf(b.width, b.height) <= 1.5 * minOf(b.width, b.height)
+    val tall = if (aGlyph) b.height > b.width else a.height > a.width
+    if (!aGlyph && !bGlyph && tall != (b.height > b.width)) return false
+    val along = if (tall) {
+        minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+    } else {
+        minOf(a.right, b.right) -
+            maxOf(a.left, b.left)
+    }
+    val across = if (tall) {
+        maxOf(a.left, b.left) - minOf(a.right, b.right)
+    } else {
+        maxOf(a.top, b.top) -
+            minOf(a.bottom, b.bottom)
+    }
+    val short = if (tall) minOf(a.height, b.height) else minOf(a.width, b.width)
+    // A glyph is held to the column's width, two lines to the thinner one's
+    val thick = when {
+        aGlyph || bGlyph -> if (tall) maxOf(a.width, b.width) else maxOf(a.height, b.height)
+        else -> if (tall) minOf(a.width, b.width) else minOf(a.height, b.height)
+    }
+    return along >= 0.8 * short && across <= 3 * thick
 }

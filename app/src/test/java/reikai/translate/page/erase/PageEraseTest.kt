@@ -111,6 +111,90 @@ class PageEraseTest {
         (if (secondLeft == 0) 0 else -1) shouldBe left
     }
 
+    @Test
+    fun `a bubble line's strokes past a notch in SAM's shape go, though the shape holds its core`() {
+        // The lettering's tops run above the detector's core, and SAM's shape is notched over the right half of them
+        val core = mask { x, y -> x in 185 until 215 && y in 186 until 220 }
+        val strokes = { x: Int, y: Int -> x in 185 until 215 && y in 182 until 220 && (x / 4 + y / 4) % 2 == 0 }
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) ||
+                strokes(it % width, it / width)
+            ) {
+                20
+            } else {
+                245
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
+            shape { x, y -> disk(x, y) && !(x >= 200 && y < 185) }
+        }
+
+        val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello")))
+
+        result.letters.single().bubble shouldBe 1
+        count { x, y -> strokes(x, y) && !result.erase[y * width + x] } shouldBe 0
+    }
+
+    @ParameterizedTest(name = "an outline between the columns: {0}")
+    @CsvSource("false, 0", "true, -1")
+    fun `a raw caption's next column just past its block goes, a sign and art beside it stay`(
+        outlined: Boolean,
+        secondLeft: Int,
+    ) {
+        // Two columns 35 px apart, past the two glyphs that join lines into a block, the sentence's last glyph carried
+        // to the head of a third just outside the model's box, a sign further below, and art beside them outside it
+        val first = { x: Int, y: Int -> x in 195 until 210 && y in 100 until 290 }
+        val second = { x: Int, y: Int -> x in 145 until 160 && y in 110 until 280 }
+        val carried = { x: Int, y: Int -> x in 115 until 126 && y in 110 until 121 }
+        val sign = { x: Int, y: Int -> x in 140 until 220 && y in 345 until 360 }
+        val art = { x: Int, y: Int -> x in 240 until 255 && y in 100 until 290 }
+        // Glyph-sized marks, not one long stroke, which the erase keeps as a panel border
+        val ink = { x: Int, y: Int ->
+            carried(x, y) || ((first(x, y) || second(x, y) || sign(x, y) || art(x, y)) && x % 18 < 12 && y % 18 < 12)
+        }
+        val outline = { x: Int, y: Int -> outlined && x in 175 until 178 && y in 60 until 330 }
+        val core = mask { x, y -> first(x, y) || second(x, y) || carried(x, y) || sign(x, y) || art(x, y) }
+        val gray = IntArray(width * height) {
+            if (ink(it % width, it / width) ||
+                outline(it % width, it / width)
+            ) {
+                20
+            } else {
+                230
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(listOf(EraseRegion(Box(337, 237, 575, 950), "ヒメノアト\nカレルコノハ", "The princess")))
+
+        val left = count { x, y -> (second(x, y) || carried(x, y)) && ink(x, y) && !result.erase[y * width + x] }
+        (if (left == 0) 0 else -1) shouldBe secondLeft
+        count { x, y -> sign(x, y) && result.erase[y * width + x] } shouldBe 0
+        count { x, y -> art(x, y) && x >= 250 && result.erase[y * width + x] } shouldBe 0
+    }
+
+    @ParameterizedTest(name = "{0}: {3}")
+    @CsvSource(
+        "two columns side by side, 195;100;210;290, 145;110;160;280, true",
+        "a sign across the column's foot, 195;100;210;290, 140;345;220;360, false",
+        "a line across the column, 195;100;210;290, 150;200;260;215, false",
+        "a column alongside under half of it, 195;100;210;290, 145;220;160;410, false",
+        "a column four widths away, 195;100;210;290, 120;100;135;290, false",
+        "a column four of the thinner's widths away, 195;100;210;290, 105;100;135;290, false",
+        "two lines one over the other, 100;100;290;115, 110;140;280;155, true",
+        "a single glyph at the head of the next column, 234;1052;244;1060, 276;1053;293;1355, true",
+    )
+    fun `two lines read as one text's columns when parallel, alongside and close`(
+        case: String,
+        a: String,
+        b: String,
+        same: Boolean,
+    ) {
+        fun box(s: String) = s.split(';').map(String::toInt).let { Box(it[0], it[1], it[2], it[3]) }
+
+        sameText(box(a), box(b)) shouldBe same
+    }
+
     @ParameterizedTest(name = "outline drawn: {0}")
     @CsvSource("true, 1", "false, 0")
     fun `a shape SAM cut short of half its text is a bubble only when an outline closes it`(
