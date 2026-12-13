@@ -22,9 +22,10 @@ data class LetterLine(val text: String, val mid: Double, val top: Double, val si
 
 /**
  * Lays each region's English out where its original was. In a bubble every line takes the bubble's width at its own
- * height; a caption on art takes its original's box, widened when the original ran down a column. Sizes are tried
- * from large to small until the words fit, then capped near the page's typical bubble so bubbles look alike, and
- * lines of the same role share one size. The rules and their reasons: `docs/dev/subsystems/manga-page-translation.md`.
+ * height; a caption on art takes its original's box, widened when the original ran down a column, and the art around
+ * it when the words fit there at no readable size. Sizes are tried from large to small until the words fit, then
+ * capped near the page's typical bubble so bubbles look alike, and lines of the same role share one size. The rules
+ * and their reasons: `docs/dev/subsystems/manga-page-translation.md`.
  */
 class Lettering(private val measure: Measure) {
 
@@ -90,24 +91,35 @@ class Lettering(private val measure: Measure) {
             captionArea(l.textBox)
         }
         var (one, fit) = fits(l, area, centreY)
-        if (shape != null && fit < WIDEN_BELOW * l.glyph) {
+        val wider = when {
+            // A caption that fits at no size from FIT_MIN up in its own box takes the art around it
+            shape == null -> if (fit == null) widerCaptionArea(l, letters, page) else null
             // The bubble's shape is only the text's own column (text on open paper): take the plain paper around it too
             // Keeping the bubble's own margin: open paper has no outline to keep clear of
-            shapeArea(withOpenPaper(shape, l.textBox, page), margin(shape)!!, page)?.let { (wider, wideY) ->
-                val (wideOne, wideFit) = fits(l, wider, wideY)
-                if (wideFit > fit) {
-                    area = wider
-                    centreY = wideY
-                    one = wideOne
-                    fit = wideFit
-                }
+            (fit ?: FIT_MIN) < WIDEN_BELOW * l.glyph -> shapeArea(
+                withOpenPaper(shape, l.textBox, page),
+                margin(shape)!!,
+                page,
+            )
+            else -> null
+        }
+        wider?.let { (wideArea, wideY) ->
+            val (wideOne, wideFit) = fits(l, wideArea, wideY)
+            if ((wideFit ?: FIT_MIN) > (fit ?: FIT_MIN)) {
+                area = wideArea
+                centreY = wideY
+                one = wideOne
+                fit = wideFit
             }
         }
-        return Plan(l, area, centreY, one != null, fit)
+        return Plan(l, area, centreY, one != null, fit ?: FIT_MIN)
     }
 
-    /** The one-line size, where a short line written across keeps to one, and the largest size that fits at all. */
-    private fun fits(l: Letter, area: Area, centreY: Double): Pair<Int?, Int> {
+    /**
+     * The one-line size, where a short line written across keeps to one, and the largest size that fits at all, null
+     * where none from [FIT_MIN] up does.
+     */
+    private fun fits(l: Letter, area: Area, centreY: Double): Pair<Int?, Int?> {
         val box = l.textBox
         val top = maxOf(MAX_START, l.glyph.toInt())
         // A short line written across (a name, an age) stays on one line unless that makes it tiny
@@ -116,8 +128,7 @@ class Lettering(private val measure: Measure) {
         } else {
             null
         }
-        val fit =
-            one ?: (top downTo FIT_MIN).firstOrNull { layout(l.lettering, it, area, centreY, null) != null } ?: FIT_MIN
+        val fit = one ?: (top downTo FIT_MIN).firstOrNull { layout(l.lettering, it, area, centreY, null) != null }
         return one to fit
     }
 
@@ -354,6 +365,47 @@ class Lettering(private val measure: Measure) {
             override fun across(y: Double) = if (y in from..to) (mid - half) to (mid + half) else null
         }
         return area to (box.top + box.bottom) / 2.0
+    }
+
+    /**
+     * The art around a caption: its box grown by its longer side, each row running out from the box's middle until a
+     * bubble's paper or another region's text, over the unbroken rows round the box's middle.
+     */
+    private fun widerCaptionArea(l: Letter, letters: List<Letter>, page: Page): Pair<Area, Double>? {
+        val box = l.textBox
+        val near = box.grown(maxOf(box.width, box.height), within = page.bounds)
+        val others = letters.filter { it !== l }.map { it.textBox.grown(HIT_MARGIN, within = page.bounds) }
+            .filter { it.left < near.right && it.right > near.left && it.top < near.bottom && it.bottom > near.top }
+        val mid = (box.left + box.right) / 2
+        fun free(x: Int, y: Int) = page.labels[y * page.width + x] == 0 &&
+            others.none { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+        fun span(y: Int): Pair<Double, Double>? {
+            if (!free(mid, y)) return null
+            var first = mid
+            while (first > near.left && free(first - 1, y)) first--
+            var last = mid
+            while (last < near.right - 1 && free(last + 1, y)) last++
+            return first.toDouble() to last.toDouble()
+        }
+        val middle = (box.top + box.bottom) / 2
+        if (middle < near.top || middle >= near.bottom) return null
+        val rows = mutableMapOf(middle to (span(middle) ?: return null))
+        var from = middle
+        while (from > near.top) {
+            rows[from - 1] = span(from - 1) ?: break
+            from--
+        }
+        var to = middle
+        while (to < near.bottom - 1) {
+            rows[to + 1] = span(to + 1) ?: break
+            to++
+        }
+        val area = object : Area {
+            override val onArt = true
+            override val widest = rows.values.maxOf { it.second - it.first }
+            override fun across(y: Double): Pair<Double, Double>? = rows[y.toInt()]
+        }
+        return area to (from + to) / 2.0
     }
 
     private companion object {

@@ -3,6 +3,8 @@ package reikai.translate.page.letter
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.erase.Letter
 import reikai.translate.page.image.Box
 import kotlin.math.hypot
@@ -109,5 +111,51 @@ class LetteringTest {
         val half = line.text.length * line.size * 0.25
         (line.size >= 30) shouldBe true
         (line.mid - half >= 120 && line.mid + half <= 290) shouldBe true
+    }
+
+    @Test
+    fun `a caption that fits its box small beside its original stays in its box`() {
+        // Under 0.6 of its original's glyph size, where a bubble would look for more paper
+        val caption = Letter("Wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 60.0)
+
+        val lines = lettering.lay(listOf(caption), IntArray(size * size), IntArray(size * size) { 255 }, size, size)
+
+        lines.shouldNotBeEmpty()
+        lines.count { it.mid + it.text.length * it.size * 0.25 > 221 || it.top < 188 } shouldBe 0
+    }
+
+    @ParameterizedTest(
+        name = "bubble from x {0} above y {1}, other text from x {2}: size {3}, within x {4} and below y {5}",
+    )
+    @CsvSource(
+        // Open art: out to the box grown by its longer side
+        "400, 250, 380, 16, 260, 150",
+        // Stops before a bubble's paper
+        "225, 250, 380, 16, 225, 150",
+        // Stops before another region's text and its margin
+        "400, 250, 230, 16, 224, 150",
+        // Centred on the rows left below a bubble across the box's top
+        "0, 185, 380, 16, 260, 185",
+    )
+    fun `a caption that fits its box at no size letters larger on the art around it`(
+        bubbleLeft: Int,
+        bubbleBottom: Int,
+        otherLeft: Int,
+        expected: Int,
+        right: Double,
+        top: Double,
+    ) {
+        val labels = IntArray(size * size) {
+            if (it % size >= bubbleLeft && it / size in 150 until bubbleBottom) 1 else 0
+        }
+        val caption = Letter("Wee-woo wee-woo wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 20.0)
+        val other = Letter("Hi", Box(otherLeft, 195, otherLeft + 20, 205), otherLeft + 10.0, 200.0, 0, 0, 10.0)
+
+        val lines = lettering.lay(listOf(caption, other), labels, IntArray(size * size) { 255 }, size, size)
+            .filter { it.text != "Hi" }
+
+        lines.map { it.size }.distinct() shouldBe listOf(expected)
+        lines.count { it.mid + it.text.length * it.size * 0.25 > right } shouldBe 0
+        lines.count { it.top < top } shouldBe 0
     }
 }
