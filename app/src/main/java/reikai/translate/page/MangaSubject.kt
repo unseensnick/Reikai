@@ -12,10 +12,17 @@ import reikai.translate.TranslationSubject
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
- * A manga page as a part of a run: its place, the key its kept file is named by, its image read again when its turn
- * comes, so a long queue of pages holds no copies of the originals, and the size it is decoded at.
+ * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
+ * again when its turn comes, so a long queue of pages holds no copies of the originals, and the size it is decoded at.
  */
-class MangaPart(val index: Int, val key: String, val width: Int, val height: Int, val read: suspend () -> ByteArray)
+class MangaPart(
+    val index: Int,
+    val key: String,
+    val record: String,
+    val width: Int,
+    val height: Int,
+    val read: suspend () -> ByteArray,
+)
 
 /**
  * A manga chapter's pages as a [reikai.translate.TranslationRun] translates them: each read by [run]'s reader, its
@@ -61,8 +68,9 @@ internal class MangaSubject(
         pages.read(run, parts, session, gate, failed)
 
     // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
-    // it left no region of unanswered, which no rewrite makes whole
+    // it left no region of unanswered, which no rewrite makes whole; a page's read record holds its answers already
     override fun units(read: PageRead): List<String> = when {
+        read.recorded -> emptyList()
         !run.readsWhole -> read.regions.map { it.original }
         run.rewrite == null || read.regions.any(MissedText::unanswered) -> emptyList()
         else -> read.regions.map { it.lettering }

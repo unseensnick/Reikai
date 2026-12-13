@@ -162,9 +162,29 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
             key: String,
             decision: String,
             bytes: ByteArray,
+        ): PageWrite = keepPage(chapter, to, decision) { files.writePage(chapter, to, index, key, bytes, it) }
+
+        suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+            files.readRecord(chapter, to, index, key)
+
+        /** Keeps page [index]'s read record by [writePage]'s rules, so a superseded plan keeps none. */
+        suspend fun writeRecord(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            decision: String,
+            bytes: ByteArray,
+        ): PageWrite = keepPage(chapter, to, decision) { files.writeRecord(chapter, to, index, key, bytes, it) }
+
+        private suspend fun keepPage(
+            chapter: TranslatedChapter,
+            to: String,
+            decision: String,
+            write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
             if (generation != since) return@withLock PageWrite.SUPERSEDED
-            files.writePage(chapter, to, index, key, bytes) {
+            write {
                 // A chapter never planned this run has no newer page to lose
                 plannedPages[chapter.key to to]?.let { it.second == decision } ?: true
             }

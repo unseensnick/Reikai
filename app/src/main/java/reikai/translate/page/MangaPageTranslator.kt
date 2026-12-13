@@ -125,6 +125,8 @@ class MangaPageTranslator(
             val checks: Boolean = false,
             /** The language the reader line names: [from], or auto when a whole-page reader read whatever was there. */
             val shownFrom: String = from,
+            /** The part of [decision] that decides a page's read, which its kept read record is named by. */
+            val readDecision: String = decision,
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -206,7 +208,7 @@ class MangaPageTranslator(
             else -> listOf(reader.cacheKey, to, spec.epoch) + listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
                 rewrittenBy
         }
-        val decision = (listOf(PIPELINE_VERSION.toString(), font) + translatedBy).joinToString("\u0000")
+        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, translatedBy)
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -222,7 +224,7 @@ class MangaPageTranslator(
             decision,
             rewriteSpec ?: spec,
             reader,
-            // Not the font or the pipeline: a page drawn again asks nothing again
+            // Not the font or the versions: a page read or drawn again asks only a question it never asked
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             roles,
@@ -232,6 +234,7 @@ class MangaPageTranslator(
             rewrite,
             checks,
             if (readsWhole && from == ChapterTranslationService.AUTO) from else engineFrom,
+            readDecision,
         )
     }
 
@@ -261,7 +264,8 @@ class MangaPageTranslator(
         val sample = sampleOf(bounds.outWidth, bounds.outHeight)
         val width = bounds.outWidth / sample
         val height = bounds.outHeight / sample
-        return MangaPart(index, keyOf(run, image, StripTiles.isStrip(width, height)), width, height, read)
+        val hash = Hash.sha256(image)
+        return MangaPart(index, keyOf(hash, run.decision), keyOf(hash, run.readDecision), width, height, read)
     }
 
     // One batch's pages and one model at a time across the reader and the queue, as a small phone holds no more
@@ -292,6 +296,24 @@ class MangaPageTranslator(
     ): List<PartRead<PageRead>> = withIOContext {
         // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
         gate.check()
+        // A page read before under what decides its read is drawn from its record, asking nothing and loading no model
+        val recorded = parts.map { part ->
+            (session.readRecord(run.chapter, run.to, part.index, part.record) as? KeptPage.Bytes)
+                ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
+        }
+        val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
+        val reads = if (unread.isEmpty()) emptyList() else readPages(run, unread, session, gate, failed)
+        var next = 0
+        recorded.map { it?.let { record -> PartRead.Ok(record) } ?: reads[next++] }
+    }
+
+    private suspend fun readPages(
+        run: Plan.Run,
+        parts: List<MangaPart>,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PartRead<PageRead>> {
         val reader = (run.reader as? ReadsImages)?.let {
             GatedImages(it, gate.isOpen, ImageAnswers(session, run.readKey))
         }
@@ -306,7 +328,7 @@ class MangaPageTranslator(
         val reads = pipeline(run).read(open, parts.size, { decode(parts[it].read()) }) {
             codeOf(it) in TranslationRun.FATAL
         }
-        reads.map { read ->
+        return reads.map { read ->
             read.fold(
                 { PartRead.Ok(if (run.mode == PageMode.OVERLAID) respelled(it, run) else it) },
                 { PartRead.Failed(failure(it, failed)) },
@@ -358,6 +380,14 @@ class MangaPageTranslator(
             val engine = (page.result as? PartResult.Whole)?.engine?.takeIf { !run.readsWhole } ?: run.engine
             return PartResult.Whole(page.result.answers, engine)
         }
+        // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again; a
+        // record that could not be kept only costs a read after the next draw change
+        lettered.forEach { (i, regions) ->
+            val page = pages[i]
+            if (page.read.recorded) return@forEach
+            val record = PageRecord.encode(PageRead(regions, page.read.core), page.part.width, page.part.height)
+            val _ = session.writeRecord(run.chapter, run.to, page.part.index, page.part.record, run.decision, record)
+        }
         val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
@@ -402,10 +432,6 @@ class MangaPageTranslator(
         )
     }
 
-    // A strip's key is marked, so a strip drawn whole before tiling is drawn again and no other page is
-    private fun keyOf(run: Plan.Run, image: ByteArray, strip: Boolean) =
-        Hash.sha256(Hash.sha256(image) + "\u0000" + run.decision + if (strip) "\u0000$TILED" else "").take(KEY_LENGTH)
-
     // A user's font that has gone letters in the bundled one, as a missing reader font falls back
     private suspend fun painter(font: String): LetterPainter {
         if (font.isNotBlank()) {
@@ -444,8 +470,31 @@ class MangaPageTranslator(
     }
 
     companion object {
-        /** Raised when a change to the pipeline changes the pixels it draws, so every kept page is drawn again. */
-        const val PIPELINE_VERSION = 5
+        /** Raised when a change to reading a page changes its regions, so every kept page is read and drawn again. */
+        const val READ_VERSION = 1
+
+        /**
+         * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
+         * again from its read record, asking nothing again.
+         */
+        const val DRAW_VERSION = 1
+
+        /**
+         * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the
+         * [drawVersion] and the [font].
+         */
+        internal fun decisions(readVersion: Int, drawVersion: Int, font: String, translatedBy: List<String>) =
+            (listOf(READ_VERSION_MARK + readVersion) + translatedBy).joinToString("\u0000").let { read ->
+                read to listOf(read, DRAW_VERSION_MARK + drawVersion, font).joinToString("\u0000")
+            }
+
+        /** A page's file, or its read record, named by its image's [hash] and what decided it. */
+        internal fun keyOf(hash: String, decision: String) =
+            Hash.sha256(hash + "\u0000" + decision).take(KEY_LENGTH)
+
+        // So no key matches one from before reads and draws were versioned apart
+        private const val READ_VERSION_MARK = "read "
+        private const val DRAW_VERSION_MARK = "draw "
 
         /** Every role a manga chapter may use; which of them one does is known only once its series is planned. */
         val ROLES = EngineRole.entries.toSet()
@@ -500,8 +549,6 @@ class MangaPageTranslator(
 
         // What the rest of the app holds, a reader open included
         private const val RESERVE = 128L * 1024 * 1024
-
-        private const val TILED = "tiled"
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90

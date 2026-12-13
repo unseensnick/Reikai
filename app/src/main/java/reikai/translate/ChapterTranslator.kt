@@ -89,6 +89,19 @@ interface TranslationFiles {
         isCurrent: () -> Boolean,
     ): PageWrite = PageWrite.KEPT
 
+    /** A manga chapter's read record of page [index] whose read [key] decided, in [to], kept beside its pages. */
+    suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage = KeptPage.None
+
+    /** Keeps a page's read record in place of its earlier ones, by [writePage]'s rules. */
+    suspend fun writeRecord(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite = PageWrite.KEPT
+
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean = true
 

@@ -113,11 +113,35 @@ class TranslationFolder(
         }
     }
 
-    override suspend fun readPage(
+    override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+        readKept(chapter, to, pageName(index, key))
+
+    override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+        readKept(chapter, to, recordName(index, key))
+
+    override suspend fun writePage(
         chapter: TranslatedChapter,
         to: String,
         index: Int,
         key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ) = writeKept(chapter, to, pageName(index, key), "$index.", bytes, isCurrent)
+
+    override suspend fun writeRecord(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ) = writeKept(chapter, to, recordName(index, key), "$RECORD$index.", bytes, isCurrent)
+
+    // A file in [chapter]'s pages folder: a drawn page or a page's read record
+    private suspend fun readKept(
+        chapter: TranslatedChapter,
+        to: String,
+        name: String,
     ): KeptPage = locked(chapter.owner) {
         val dir = when (val found = seriesDir(chapter.owner, make = false)) {
             is Lookup.Found -> found.dir
@@ -126,7 +150,7 @@ class TranslationFolder(
         }
         // By the kept listings, so a chapter's pages not drawn yet cost no listing each
         val page = when (val pages = listedChild(dir, pagesName(chapter, to))) {
-            is Lookup.Found -> listedChild(pages.dir, pageName(index, key))
+            is Lookup.Found -> listedChild(pages.dir, name)
             else -> pages
         }
         when (page) {
@@ -141,11 +165,12 @@ class TranslationFolder(
         }
     }
 
-    override suspend fun writePage(
+    // [name] in place of the files of the same page and kind, those starting [same]
+    private suspend fun writeKept(
         chapter: TranslatedChapter,
         to: String,
-        index: Int,
-        key: String,
+        name: String,
+        same: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
     ): PageWrite = locked(chapter.owner) {
@@ -153,7 +178,6 @@ class TranslationFolder(
         val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked PageWrite.NOT_STORED
         val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked PageWrite.NOT_STORED
         namesIn(dir)?.add(pagesName(chapter, to))
-        val name = pageName(index, key)
         try {
             pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
         } catch (e: Exception) {
@@ -163,7 +187,7 @@ class TranslationFolder(
         namesIn(pages)?.add(name)
         // The page's files under other keys; one left only costs space, so the page counts as kept either way
         pages.listOrNull(context).orEmpty()
-            .filter { it.name?.let { other -> other != name && other.startsWith("$index.") } == true }
+            .filter { it.name?.let { other -> other != name && other.startsWith(same) } == true }
             .forEach { if (it.delete()) namesIn(pages)?.remove(it.name) }
         PageWrite.KEPT
     }
@@ -365,6 +389,9 @@ class TranslationFolder(
 
     private fun pageName(index: Int, key: String) = "$index.$key$PAGE"
 
+    // Never matched by a page's own prefix, so a page and its record each replace only their own kind
+    private fun recordName(index: Int, key: String) = "$RECORD$index.$key$JSON"
+
     // By the chapter's address, which a rename at the source leaves alone
     private fun fileBase(chapter: TranslatedChapter) = hashed(chapter.chapterUrl)
 
@@ -486,6 +513,7 @@ class TranslationFolder(
         private const val HASH_LENGTH = 16
         private const val PAGES = ".pages"
         private const val PAGE = ".webp"
+        private const val RECORD = "read."
 
         // Never a chapter's file, which is named by a hash
         private const val FINISHED = "finished."

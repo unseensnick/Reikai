@@ -21,6 +21,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
+import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
@@ -57,7 +58,21 @@ class MangaSubjectTest {
             bytes: ByteArray,
             isCurrent: () -> Boolean,
         ) = (if (isCurrent()) writes else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) written += index }
+
+        override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+            records[key]?.let { KeptPage.Bytes(it) } ?: KeptPage.None
+
+        override suspend fun writeRecord(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            bytes: ByteArray,
+            isCurrent: () -> Boolean,
+        ) = if (isCurrent()) PageWrite.KEPT.also { records[key] = bytes } else PageWrite.SUPERSEDED
     }
+    private val records = mutableMapOf<String, ByteArray>()
+    private val storage = TranslationStorage(mockk(), files)
 
     private fun run(reader: String) = MangaPageTranslator.Plan.Run(
         chapter,
@@ -76,7 +91,7 @@ class MangaSubjectTest {
         emptyFlow(),
         1,
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
-        TranslationStorage(mockk(), files).session(),
+        storage.session(),
         shown = { _, _ -> },
         failed = {},
     )
@@ -85,23 +100,26 @@ class MangaSubjectTest {
         PageRegion(PageBox(0f, 0f, 1f, 1f), original, lettering, letterBox = null)
 
     // A line said twice is sent once; a reader that translated as it read sends only a cleaned page's rewrite, and
-    // only of a page it answered whole
-    @ParameterizedTest(name = "{0}, a region missed {1}: {2}")
+    // only of a page it answered whole; a page drawn from its read record has its answers already
+    @ParameterizedTest(name = "{0}, a region missed {1}, from its record {2}: {3}")
     @CsvSource(
-        "phone, false, ダメ|おはよう",
-        "vision, false, ''",
-        "rewrite, false, No|Morning",
-        "rewrite, true, ''",
+        "phone, false, false, ダメ|おはよう",
+        "vision, false, false, ''",
+        "rewrite, false, false, No|Morning",
+        "rewrite, true, false, ''",
+        "phone, false, true, ''",
+        "rewrite, false, true, ''",
     )
     fun `a page sends the text engine its lines once each, or nothing a reader already translated`(
         reader: String,
         missed: Boolean,
+        recorded: Boolean,
         sent: String,
     ) {
         val regions = listOf(region("ダメ", "No"), region("おはよう", "Morning"), region("ダメ", "No")) +
             region(" ", "") + listOfNotNull(region("はい", "").takeIf { missed })
 
-        val units = subject(reader).units(PageRead(regions, BooleanArray(0)))
+        val units = subject(reader).units(PageRead(regions, BooleanArray(0), recorded))
 
         units shouldBe sent.split('|').filter { it.isNotEmpty() }
     }
@@ -122,7 +140,8 @@ class MangaSubjectTest {
                 Triple("rewrite", listOf(region("", "No")), PartResult.Partial(emptyMap(), Reason.INCOMPLETE))
             else -> Triple("vision", listOf(region("はい", "")), PartResult.Whole(emptyMap(), "Engine"))
         }
-        val page = Answered(MangaPart(0, "k", 1000, 1400) { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
+        val page =
+            Answered(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
 
         val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
 
@@ -142,7 +161,7 @@ class MangaSubjectTest {
             else -> KeptPage.Unknown
         }
 
-        val result = subject("phone").kept(MangaPart(0, "k", 1000, 1400) { ByteArray(0) })
+        val result = subject("phone").kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
 
         result shouldBe when (settled) {
             "whole" -> PartResult.Whole(emptyMap(), "Engine")
@@ -157,7 +176,7 @@ class MangaSubjectTest {
     @CsvSource("phone, Text + Backup", "vision, Engine")
     fun `a kept page names the engines that answered its text`(reader: String, named: String) = runTest {
         val page = Answered(
-            MangaPart(0, "k", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Text + Backup"),
         )
@@ -173,7 +192,7 @@ class MangaSubjectTest {
     fun `a page counts done only once the folder kept it`(write: PageWrite) = runTest {
         writes = write
         val page = Answered(
-            MangaPart(0, "k", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Engine"),
         )
@@ -186,4 +205,60 @@ class MangaSubjectTest {
             PageWrite.NOT_STORED -> PartResult.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
         }
     }
+
+    @ParameterizedTest(name = "{0}: from its record {1}")
+    @CsvSource(
+        "kept at the size it is decoded at, true",
+        "kept at another size, false",
+        "kept for another read, false",
+        "none kept, false",
+    )
+    fun `a page read before under what decides its read is drawn from its record, its image never read`(
+        case: String,
+        fromRecord: Boolean,
+    ) = runTest {
+        records[if (case == "kept for another read") "other" else "r"] = PageRecord.encode(
+            PageRead(listOf(region("ダメ", "No")), BooleanArray(if (case == "kept at another size") 4 else 6)),
+            2,
+            if (case == "kept at another size") 2 else 3,
+        )
+        if (case == "none kept") records.clear()
+        var imageRead = false
+        val part = MangaPart(0, "k", "r", 2, 3) {
+            imageRead = true
+            ByteArray(0)
+        }
+
+        // A page without a record goes to the readers, which have no models here
+        val read = runCatching { subject("phone").read(listOf(part), SpendGate { true }) }.getOrNull()?.single()
+
+        ((read as? PartRead.Ok)?.read?.recorded == true) shouldBe fromRecord
+        imageRead shouldBe false
+    }
+
+    // Kept before the draw, so a page whose draw fails is drawn again from its read rather than read again
+    @ParameterizedTest(name = "{0}: kept {1}")
+    @CsvSource(
+        "answered whole, true",
+        "planned again since, false",
+        "drawn from its record, false",
+        "not answered whole, false",
+    )
+    fun `a page answered whole keeps its read with its answers before it is drawn`(case: String, kept: Boolean) =
+        runTest {
+            if (case == "planned again since") storage.planPages(chapter, "en", "later", storage.planStamp())
+            val result = if (case == "not answered whole") {
+                PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
+            } else {
+                PartResult.Whole(mapOf("ダメ" to "No"), "Engine")
+            }
+            val read = PageRead(listOf(region("ダメ", "")), BooleanArray(6), recorded = case == "drawn from its record")
+            val page = Answered(MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }, read, result)
+
+            // The draw itself needs the models, which are not here
+            val _ = runCatching { subject("phone").apply(listOf(page), SpendGate { true }) }
+
+            records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
+                listOf("No").takeIf { kept }
+        }
 }

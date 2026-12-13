@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationCacheRepository
@@ -163,6 +164,49 @@ class TranslationFolderSeriesTest {
         (fresh.readPage(one, "en", 0, "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
         fresh.finished(listOf(one), "en") shouldBe mapOf(one.chapterId to "One")
         fresh.keptEpochs(one.owner) shouldBe SeriesEpochs("epoch")
+    }
+
+    // Translate again deletes only the units here: its new epoch names a new record, which replaces the old one
+    @ParameterizedTest(name = "{0}: record kept {1}, page kept {2}")
+    @CsvSource(
+        "Delete translation, false, false",
+        "Translate again, true, true",
+        "Clear translations, false, false",
+        "the page drawn again, true, false",
+        "the page read again, false, true",
+    )
+    fun `a page's read record goes with what each verb removes, and each kind replaces only its own`(
+        verb: String,
+        recordKept: Boolean,
+        pageKept: Boolean,
+    ) = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val _ = folder.writePage(manga, "en", 3, "k", byteArrayOf(1)) { true }
+        val _ = folder.writeRecord(manga, "en", 3, "r", byteArrayOf(2)) { true }
+
+        when (verb) {
+            "Delete translation" -> folder.delete(listOf(manga))
+            "Translate again" -> folder.deleteUnits(listOf(manga))
+            "Clear translations" -> TranslationStorage(NoCache, folder).clear()
+            "the page drawn again" -> folder.writePage(manga, "en", 3, "k2", byteArrayOf(3)) { true }
+            else -> folder.writeRecord(manga, "en", 3, "r2", byteArrayOf(4)) { true }
+        }
+
+        val fresh = newFolder()
+        (fresh.readRecord(manga, "en", 3, "r") is KeptPage.Bytes) shouldBe recordKept
+        (fresh.readPage(manga, "en", 3, "k") is KeptPage.Bytes) shouldBe pageKept
+    }
+
+    @Test
+    fun `a read record from a plan begun before the latest is not kept`() = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        val late = storage.session()
+        storage.planPages(manga, "en", "new", storage.planStamp())
+
+        val _ = late.writeRecord(manga, "en", 3, "r", "old", byteArrayOf(1))
+
+        folder.readRecord(manga, "en", 3, "r") shouldBe KeptPage.None
     }
 
     // A plan begun before the renewal answers under the old epoch, so what it files would bring a deleted file back

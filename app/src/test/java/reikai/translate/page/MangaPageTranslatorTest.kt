@@ -326,7 +326,54 @@ class MangaPageTranslatorTest {
         MangaPageTranslator.drawFits(sizes, 512 * MB) shouldBe fits
     }
 
+    // A draw change draws again from the page's read record; a read change, or a new epoch, reads the page again
+    @ParameterizedTest(name = "{0}: drawn again {1}, read again {2}")
+    @CsvSource(
+        "nothing, false, false",
+        "draw version raised, true, false",
+        "font changed, true, false",
+        "read version raised, true, true",
+        "new epoch, true, true",
+    )
+    fun `which change reads a kept page again and which only draws it again`(
+        change: String,
+        drawn: Boolean,
+        read: Boolean,
+    ) {
+        fun keys(readVersion: Int, drawVersion: Int, font: String, epoch: String) =
+            MangaPageTranslator.decisions(readVersion, drawVersion, font, listOf("engine", "en", epoch)).let {
+                MangaPageTranslator.keyOf(IMAGE, it.second) to MangaPageTranslator.keyOf(IMAGE, it.first)
+            }
+        val before = keys(1, 1, "", "1")
+
+        val after = when (change) {
+            "draw version raised" -> keys(1, 2, "", "1")
+            "font changed" -> keys(1, 1, "Serif", "1")
+            "read version raised" -> keys(2, 1, "", "1")
+            "new epoch" -> keys(1, 1, "", "2")
+            else -> keys(1, 1, "", "1")
+        }
+
+        (after.first != before.first) shouldBe drawn
+        (after.second != before.second) shouldBe read
+    }
+
+    @Test
+    fun `a planned chapter's pages keep their reads under what decides the read alone`() = runTest {
+        val run = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+            as MangaPageTranslator.Plan.Run
+
+        run.readDecision shouldBe MangaPageTranslator.decisions(
+            MangaPageTranslator.READ_VERSION,
+            MangaPageTranslator.DRAW_VERSION,
+            "",
+            listOf(vision.cacheKey, "en", "1"),
+        ).first
+        run.decision shouldNotBe run.readDecision
+    }
+
     private companion object {
+        const val IMAGE = "image"
         val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
         const val MATCHED_STAMP = 7L

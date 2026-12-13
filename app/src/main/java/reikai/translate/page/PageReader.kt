@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,6 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** A rectangle as fractions of a page's width and height, so it holds at any resolution the page is decoded at. */
+@Serializable
 data class PageBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     /** This box in the pixels of a [width] by [height] page. */
     fun inPixels(width: Int, height: Int) =
@@ -30,6 +32,7 @@ fun Box.onPage(width: Int, height: Int) =
  * translation, or the English already over it), and where all its lettering is, the original and any English over it
  * ([letterBox], from the close-up read).
  */
+@Serializable
 data class PageRegion(val box: PageBox, val original: String, val lettering: String, val letterBox: PageBox?)
 
 /** A JPEG of the page, whole or a part, and the size it was encoded at, which pixel boxes are given in. */
