@@ -24,6 +24,33 @@ class MissedTextTest {
         (stray in regions) shouldBe kept
     }
 
+    // Two lines of a caption, 30 px glyphs at y 300 to 370, on a 720 x 1500 page; the region spans x 72 to 432
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "on its text, '', 290, 320, true, true",
+        "drifted above its text by under a glyph, '', 250, 280, true, true",
+        "drifted a glyph above its text, '', 240, 270, true, true",
+        "a glyph and a fifth above its text, '', 234, 264, true, false",
+        "over bare art, '', 150, 200, true, false",
+        "over bare art with an original, ドン, 150, 200, true, true",
+        "on a page the detector found no text on, '', 150, 200, false, true",
+    )
+    fun `a region with no original and no text within a glyph of it was invented, and goes`(
+        case: String,
+        original: String,
+        top: Int,
+        bottom: Int,
+        detected: Boolean,
+        kept: Boolean,
+    ) {
+        val lines = listOf(Box(100, 300, 400, 330), Box(100, 340, 400, 370)).takeIf { detected }.orEmpty()
+        val read = PageRegion(PageBox(0.1f, top / 1500f, 0.6f, bottom / 1500f), original, "THUD", letterBox = null)
+
+        val regions = MissedText.withoutInvented(listOf(read), lines, 720, 1500)
+
+        (read in regions) shouldBe kept
+    }
+
     @Test
     fun `a note's first row, run by the detector into a bubble's line, stays with the note`() {
         // The first line runs from under the region out to the note; the note's next line sits a row lower

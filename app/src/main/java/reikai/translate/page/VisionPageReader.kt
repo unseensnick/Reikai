@@ -16,6 +16,8 @@ internal class VisionPageReader(
     session: OrtSession,
     private val engine: ReadsImages,
     private val mode: PageMode,
+    /** The page's language, which decides whether a region with no original read was invented. */
+    private val from: String,
     /** The language the engine is asked to translate into, by its English name. */
     private val target: String,
     /** Check readings, or null while it is off or the page is not raw. */
@@ -26,7 +28,7 @@ internal class VisionPageReader(
     override suspend fun read(page: Raster): PageRead {
         val found = detector.detect(page)
         val image = RasterPageImage(page)
-        val regions = PageReader(engine) { found.lines }.read(image, mode, target)
+        val regions = PageReader(engine) { found.lines }.read(image, mode, from, target)
         return PageRead(readingCheck?.let { checked(it, page, image, found.lines, regions) } ?: regions, found.core)
     }
 
@@ -54,12 +56,14 @@ internal class VisionPageReader(
             fileOf: (PageModel) -> File,
             engine: ReadsImages,
             mode: PageMode,
+            from: String,
             target: String,
             checks: Boolean,
         ) = VisionPageReader(
             session(PageModel.TEXT_DETECTOR),
             engine,
             mode,
+            from,
             target,
             ReadingCheck.openIf(checks && mode == PageMode.RAW, session, fileOf),
         )

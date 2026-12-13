@@ -322,7 +322,7 @@ class MangaPageTranslator(
             reader == null -> { s -> FreePageReader.open(s, fileOf) }
             run.led -> { s -> LedPageReader.open(s, fileOf, reader, run.checks) }
             else -> { s ->
-                VisionPageReader.open(s, fileOf, reader, run.mode, AiEngine.languageName(run.to), run.checks)
+                VisionPageReader.open(s, fileOf, reader, run.mode, run.from, AiEngine.languageName(run.to), run.checks)
             }
         }
         val reads = pipeline(run).read(open, parts.size, { decode(parts[it].read()) }) {
@@ -471,7 +471,7 @@ class MangaPageTranslator(
 
     companion object {
         /** Raised when a change to reading a page changes its regions, so every kept page is read and drawn again. */
-        const val READ_VERSION = 1
+        const val READ_VERSION = 3
 
         /**
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn

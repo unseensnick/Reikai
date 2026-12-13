@@ -81,8 +81,11 @@ enum class PageMode {
  */
 class PageReader(private val engine: ReadsImages, private val textLines: PageTextLines) {
 
-    /** [page]'s regions; on a raw page it builds several page-sized masks, so it runs off the main thread. */
-    suspend fun read(page: PageImage, mode: PageMode, targetLanguage: String): List<PageRegion> {
+    /**
+     * [page]'s regions, the page in [from] (the series' language, Japanese when unknown); on a raw page it builds
+     * several page-sized masks, so it runs off the main thread.
+     */
+    suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val ask =
             suspend {
@@ -97,9 +100,16 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         } catch (_: IllegalArgumentException) {
             ask()
         }
-        val regions = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
+        val lines = textLines.of(page)
+        val read = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
+        // Before anything is asked about them, so a region the model invented costs no close-up; only where a real
+        // region's original is in the scripts a cleaned or raw page letters over, or a Latin page would lose its own
+        val regions = if (mode == PageMode.OVERLAID || MissedText.isWrittenInOriginal(from)) {
+            MissedText.withoutInvented(read, lines, page.width, page.height)
+        } else {
+            read
+        }
         val found = if (mode == PageMode.RAW) {
-            val lines = textLines.of(page)
             val joined = readJoined(page, lines, regions, targetLanguage)
             // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
             val missed = readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)

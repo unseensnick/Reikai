@@ -110,12 +110,33 @@ internal object MissedText {
      * would be erased and lettered over the art.
      */
     fun withoutStrays(regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): List<PageRegion> {
-        fun onText(region: PageRegion) = region.box.inPixels(width, height).let { b ->
-            lines.any { it.left < b.right && b.left < it.right && it.top < b.bottom && b.top < it.bottom }
-        }
+        fun onText(region: PageRegion) = touches(region.box.inPixels(width, height), lines)
         val boxed = regions.filter(::onText)
         return regions.filter { r -> onText(r) || boxed.none { repeats(r.original, it.original) } }
     }
+
+    /**
+     * [regions] without one a model invented: no original read, and no detector text within a glyph of its box, as
+     * a sound effect it added over bare art. A box drifted off its caption sits within the glyph; a real lettering
+     * the detector missed, a stylised sound effect say, keeps its original. With no text found, nothing is dropped.
+     */
+    fun withoutInvented(regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): List<PageRegion> {
+        if (lines.isEmpty()) return regions
+        val glyph = TextBlocks.glyphOf(lines)
+        return regions.filter { r ->
+            hasOriginal(r.original) || r.box.inPixels(width, height).let { b ->
+                // One more, as touching is strict, so a line exactly a glyph off counts as within it
+                val reach = glyph + 1
+                touches(Box(b.left - reach, b.top - reach, b.right + reach, b.bottom + reach), lines)
+            }
+        }
+    }
+
+    private fun touches(b: Box, lines: List<Box>) =
+        lines.any { it.left < b.right && b.left < it.right && it.top < b.bottom && b.top < it.bottom }
+
+    /** Whether [language] is written in the scripts [hasOriginal] reads, so a real region's original holds them. */
+    fun isWrittenInOriginal(language: String) = language.substringBefore('-').lowercase() in ORIGINAL_LANGUAGES
 
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
@@ -131,6 +152,7 @@ internal object MissedText {
         return mine.isNotEmpty() && (mine intersect theirs).size >= REPEAT * mine.size
     }
 
+    private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
     private const val STRAY = 4
     private const val COVERED = 0.2f

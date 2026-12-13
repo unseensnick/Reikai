@@ -29,7 +29,7 @@ class PageReaderTest {
     }
 
     /**
-     * Answers by question: the page read with [whole], each red-box read, alone or paired, in turn from [reads] (blank
+     * Answers by question: the page read, raw or overlaid, with [whole], each red-box read, alone or paired, in turn from [reads] (blank
      * once they run out), and anything else, a close-up, with the whole crop.
      */
     private class ByQuestion(private val whole: String, vararg reads: String) : ReadsImages {
@@ -37,7 +37,7 @@ class PageReaderTest {
         private val left = ArrayDeque(reads.toList())
 
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
-            prompt.startsWith("List every") -> whole
+            prompt.startsWith("List every") || prompt.startsWith("On this manga page") -> whole
             prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
                 left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
             else -> """{"box": [0, 0, 1000, 1000]}"""
@@ -67,7 +67,8 @@ class PageReaderTest {
         mode: PageMode = PageMode.OVERLAID,
         lines: List<Box> = emptyList(),
         page: PageImage = Sheet(),
-    ) = PageReader(engine) { lines }.read(page, mode, "Spanish")
+        from: String = "ja",
+    ) = PageReader(engine) { lines }.read(page, mode, from, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -120,11 +121,44 @@ class PageReaderTest {
         regions.joinToString("|") { it.lettering } shouldBe lettered
     }
 
+    // The engine is given one close-up answer only, so a close-up asked about the invented region fails the read
+    @Test
+    fun `a region the model invented over bare art is dropped before anything is asked about it`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE."}, """ +
+                """{"box": [250, 700, 500, 800], "text": "", "english": "THUD"}]}""",
+            """{"english": "BUBBLE.", "box": [0, 0, 1000, 1000]}""",
+        )
+
+        val regions = read(engine, lines = listOf(Box(200, 160, 340, 190)))
+
+        regions.map { it.lettering } shouldBe listOf("BUBBLE.")
+    }
+
+    // A page in Latin letters has its originals in them, so a real region whose box drifted off its text looks invented
+    @ParameterizedTest(name = "{0} page in {1}: kept {2}")
+    @CsvSource("RAW, ja, false", "RAW, ko, false", "RAW, fr, true", "OVERLAID, en, false")
+    fun `a region over bare art is dropped only where a real one would have its original in the page's script`(
+        mode: PageMode,
+        from: String,
+        kept: Boolean,
+    ) = runTest {
+        val engine = ByQuestion(
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hi", "english": "HI."}, """ +
+                """{"box": [250, 700, 500, 800], "text": "BOOM", "translation": "CRACK", "english": "CRACK"}]}""",
+        )
+
+        val regions = read(engine, mode, listOf(Box(200, 160, 340, 190)), from = from)
+
+        (regions.size == 2) shouldBe kept
+    }
+
     @Test
     fun `a page read answered as a bare list of regions is read as the regions`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
-            """[{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]""",
+            """[{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]""",
             """{"box": [0, 0, 1000, 1000]}""",
         )
 
@@ -136,7 +170,7 @@ class PageReaderTest {
         val engine = Engine(
             BoxStyle.XY_1000,
             """["Hola"]""",
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
             """{"box": [0, 0, 1000, 1000]}""",
         )
 
@@ -147,7 +181,7 @@ class PageReaderTest {
     fun `a raw page's regions are lettered with their translation`() = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
             """{"box": [0, 0, 1000, 1000]}""",
         )
 
@@ -269,7 +303,7 @@ class PageReaderTest {
         val engine = Engine(
             BoxStyle.XY_1000,
             """{"regions": [{"box": [250, 100, "500, 200]: "x", "translation": "Hola"}]}""",
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
             """{"box": [0, 0, 1000, 1000]}""",
         )
 
@@ -310,7 +344,7 @@ class PageReaderTest {
         missed: String?,
         lettering: List<String>,
     ) = runTest {
-        val whole = """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}$others]}"""
+        val whole = """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}$others]}"""
         val answers = listOfNotNull(whole, missed) + List(4) { """{"box": [0, 0, 1000, 1000]}""" }
 
         val regions = read(Engine(BoxStyle.XY_1000, *answers.toTypedArray()), PageMode.RAW, listOf(line))
@@ -319,7 +353,7 @@ class PageReaderTest {
     }
 
     @ParameterizedTest(name = "the page read had: {0}")
-    @CsvSource("行くだ, Hola", "x, Come on")
+    @CsvSource("行くだ, Hola", "ア, Come on")
     fun `a column of a region's own bubble grows the region's box, its lettering kept only if the read had it`(
         readText: String,
         lettering: String,
@@ -375,8 +409,8 @@ class PageReaderTest {
         // A at 180..360 px across and C at 360..540, a missed line below each
         val engine = Engine(
             BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"},""" +
-                """ {"box": [500, 100, 750, 200], "text": "y", "translation": "Hey"}]}""",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"},""" +
+                """ {"box": [500, 100, 750, 200], "text": "イ", "translation": "Hey"}]}""",
             "$PAIR, \"same_bubble\": false}",
             """{"red": {"text": "よ", "translation": "now"}, "blue": {"text": "行く", "translation": "Go"},""" +
                 """ "same_bubble": false}""",
@@ -422,7 +456,7 @@ class PageReaderTest {
             Arguments.of(
                 "text the whole read left out",
                 listOf(far),
-                """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+                """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
                 """{"text": "ダメ", "translation": ""}""",
                 """{"text": "ダメ", "translation": "No"}""",
                 listOf("Hola", "No"),
@@ -431,7 +465,7 @@ class PageReaderTest {
             Arguments.of(
                 "text the whole read left out beside a region",
                 listOf(below),
-                """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "translation": "Hola"}]}""",
+                """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
                 """{"red": {"text": "だ", "translation": ""}, "blue": {"text": "行く", "translation": "Come"}}""",
                 "$PAIR, \"same_bubble\": false}",
                 listOf("Come", "on"),
