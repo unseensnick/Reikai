@@ -113,6 +113,51 @@ class LetteringTest {
         (line.mid - half >= 120 && line.mid + half <= 290) shouldBe true
     }
 
+    @ParameterizedTest(name = "spans {0}: axis {1}")
+    @CsvSource(
+        // Held by the most lines before reaching furthest: the wide line's own middle is held by it alone
+        "0-10;0-10;0-1000, 5.0",
+        // Of the middles every line holds, the one they reach furthest from
+        "0-60;0-100;0-100, 50.0",
+        // Two middles with equal room: the first from the top
+        "0-20;1-21, 10.0",
+    )
+    fun `the axis is the middle the most lines hold, then the one with most room`(spans: String, axis: Double) {
+        val parsed = spans.split(';').map { span -> span.split('-').let { it[0].toDouble() to it[1].toDouble() } }
+
+        axisOf(parsed) shouldBe axis
+    }
+
+    @Test
+    fun `a line holds an axis only strictly inside it`() {
+        reach(0.0 to 10.0, 10.0) shouldBe null
+        reach(0.0 to 10.0, 4.0) shouldBe (0.0 to 8.0)
+    }
+
+    @Test
+    fun `a notched box's lines all centre on one axis, beside the notch`() {
+        // A corner cut out at the top right, as a panel's corner notches a box
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            if (x in 100 until 300 && y in 100 until 300 && !(x >= 220 && y < 170)) 1 else 0
+        }
+        val bubble = Letter(
+            "While seriously considering whether tomatoes are fruits or not I suddenly remember you",
+            Box(120, 120, 280, 280),
+            200.0,
+            200.0,
+            1,
+            0,
+            20.0,
+        )
+
+        val lines = lettering.lay(listOf(bubble), labels, IntArray(size * size) { 255 }, size, size)
+
+        lines.shouldNotBeEmpty()
+        lines.map { it.mid }.distinct() shouldBe listOf(159.5)
+    }
+
     @Test
     fun `a caption that fits its box small beside its original stays in its box`() {
         // Under 0.6 of its original's glyph size, where a bubble would look for more paper

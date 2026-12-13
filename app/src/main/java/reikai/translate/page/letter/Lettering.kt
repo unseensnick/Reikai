@@ -180,13 +180,19 @@ class Lettering(private val measure: Measure) {
         val words = words(text)
         for (n in 1..minOf(words.size, maxLines ?: words.size)) {
             val top = centreY - n * lineHeight / 2
-            val lines = mutableListOf<LetterLine>()
-            var i = 0
+            val spans = ArrayList<Pair<Double, Double>>(n)
             for (k in 0 until n) {
                 val lo = area.across(top + k * lineHeight) ?: break
                 val hi = area.across(top + (k + 1) * lineHeight) ?: break
-                val left = maxOf(lo.first, hi.first)
-                val right = minOf(lo.second, hi.second)
+                spans += maxOf(lo.first, hi.first) to minOf(lo.second, hi.second)
+            }
+            if (spans.size < n) continue
+            // Every line on one axis, as a letterer keeps a balloon's lines, not each on its own span's middle
+            val axis = axisOf(spans)
+            val lines = mutableListOf<LetterLine>()
+            var i = 0
+            for (k in 0 until n) {
+                val (left, right) = reach(spans[k], axis) ?: break
                 val line = mutableListOf<String>()
                 while (i < words.size && measure.width(join(line + words[i]), size) <= right - left) line += words[i++]
                 if (line.isEmpty()) break
@@ -484,4 +490,39 @@ class Lettering(private val measure: Measure) {
                 }
             }
     }
+}
+
+/**
+ * The axis a block's lines centre on, Koharu's rule: of the lines' spans' middles, the one the most lines reach out
+ * from on both sides, then the one they reach furthest from, so a notch, a tail or one wide line cannot pull it
+ * aside. The first such middle from the top wins a tie.
+ */
+internal fun axisOf(spans: List<Pair<Double, Double>>): Double {
+    var best = 0.0
+    var bestRows = -1
+    var bestLength = -1.0
+    val tried = HashSet<Double>()
+    for (span in spans) {
+        val axis = (span.first + span.second) / 2
+        if (!tried.add(axis)) continue
+        var rows = 0
+        var length = 0.0
+        for (other in spans) {
+            val r = reach(other, axis) ?: continue
+            rows++
+            length += r.second - r.first
+        }
+        if (rows > bestRows || (rows == bestRows && length > bestLength)) {
+            best = axis
+            bestRows = rows
+            bestLength = length
+        }
+    }
+    return best
+}
+
+/** The part of [span] as far each side of [axis] as the nearer end, null where [span] does not hold [axis]. */
+internal fun reach(span: Pair<Double, Double>, axis: Double): Pair<Double, Double>? {
+    val d = minOf(axis - span.first, span.second - axis)
+    return if (d > 0) (axis - d) to (axis + d) else null
 }

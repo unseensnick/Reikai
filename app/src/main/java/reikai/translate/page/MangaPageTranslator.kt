@@ -477,7 +477,7 @@ class MangaPageTranslator(
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
          * again from its read record, asking nothing again.
          */
-        const val DRAW_VERSION = 2
+        const val DRAW_VERSION = 3
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the
