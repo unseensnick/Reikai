@@ -60,7 +60,7 @@ class LetteringParityTest {
             return "${page.name}: ${e.message}"
         }
         val ours = lines.map {
-            listOf(it.text, it.mid - measure.width(it.text, it.size) / 2, it.top, it.size, it.outline)
+            listOf(it.text, it.mid - measure.width(it.text, it.size) / 2, it.top, it.size, it.outline, it.light)
         }
         val theirs = record.getValue("drawn").jsonArray.map { it.jsonObject }.map {
             listOf(
@@ -69,6 +69,8 @@ class LetteringParityTest {
                 it.getValue("top").jsonPrimitive.double,
                 it.getValue("size").jsonPrimitive.int,
                 it.getValue("stroke").jsonPrimitive.int,
+                // Recorded before the ink was: black throughout
+                it["fill"]?.jsonPrimitive?.content == "white",
             )
         }
         val firstApart = ours.indices.firstOrNull { it >= theirs.size || ours[it] != theirs[it] }

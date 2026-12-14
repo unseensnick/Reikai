@@ -6,8 +6,8 @@
 # Usage: scripts/ci/fetch-test-pages.sh <dir>. In a GitHub Actions job it also exports RK_ERASE_PARITY.
 set -euo pipefail
 
-url="https://github.com/unseensnick/reikai-models/releases/download/test-pages-8/test-pages-8.zip"
-sha256="ec11cb8da538419c1ab3af05ac6fcc727d592def0a32fb28aa3ebcea7be0fb77"
+url="https://github.com/unseensnick/reikai-models/releases/download/test-pages-9/test-pages-9.zip"
+sha256="f1d15c4c666c4a61c19e615b05e7811379068b170a65c4d6259afbcff5f554e5"
 dir="${1:?dir}"
 
 mkdir -p "$dir"

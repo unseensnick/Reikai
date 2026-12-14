@@ -14,10 +14,20 @@ fun interface Measure {
     fun width(text: String, size: Int): Double
 }
 
-/** One line of lettering: centred on [mid], its line box starting at [top], [outlined] in white on art. */
-data class LetterLine(val text: String, val mid: Double, val top: Double, val size: Int, val outlined: Boolean) {
-    /** The white outline's width, a little under an eighth of the size, as the spike drew it. */
-    val outline: Int get() = if (outlined) maxOf(2, size / 8) else 0
+/**
+ * One line of lettering: centred on [mid], its line box starting at [top], [outlined] in white on art. A [light] line
+ * goes on a dark ground, white outlined in black.
+ */
+data class LetterLine(
+    val text: String,
+    val mid: Double,
+    val top: Double,
+    val size: Int,
+    val outlined: Boolean,
+    val light: Boolean = false,
+) {
+    /** The outline's width, a little under an eighth of the size, as the spike drew it. */
+    val outline: Int get() = if (outlined || light) maxOf(2, size / 8) else 0
 }
 
 /**
@@ -49,7 +59,24 @@ class Lettering(private val measure: Measure) {
                 75.0,
             )
         }
-        return plans.indices.flatMap { i -> place(plans[i], shared[i], typical, letters, page) }
+        return plans.indices.flatMap { i -> onGround(place(plans[i], shared[i], typical, letters, page), page) }
+    }
+
+    /**
+     * A region's [lines], all [LetterLine.light] when the filled ground under them is dark: the median grey of their
+     * boxes under [DARK_GROUND] (narration on black). Black lettering there read as a white blot.
+     */
+    private fun onGround(lines: List<LetterLine>, page: Page): List<LetterLine> {
+        val under = lines.flatMap { line ->
+            val half = measure.width(line.text, line.size) / 2
+            val x0 = maxOf(0, (line.mid - half).toInt())
+            val x1 = minOf(page.width, (line.mid + half).toInt() + 1)
+            val y0 = maxOf(0, line.top.toInt())
+            val y1 = minOf(page.height, (line.top + line.size * LINE_HEIGHT).toInt() + 1)
+            (y0 until y1).flatMap { y -> (x0 until x1).map { x -> page.gray[y * page.width + x] } }
+        }.sorted()
+        val dark = under.isNotEmpty() && under[under.size / 2] < DARK_GROUND
+        return if (dark) lines.map { it.copy(light = true) } else lines
     }
 
     /** Where one letter may go, and the largest size that fits there. */
@@ -416,6 +443,7 @@ class Lettering(private val measure: Measure) {
 
     internal companion object {
         const val LINE_HEIGHT = 1.12
+        const val DARK_GROUND = 110
         const val MAX_START = 44
         const val SHORT_WORDS = 3
         const val ONE_LINE_MIN = 12

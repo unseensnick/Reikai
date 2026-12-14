@@ -158,6 +158,17 @@ class LetteringTest {
         lines.map { it.mid }.distinct() shouldBe listOf(159.5)
     }
 
+    @ParameterizedTest(name = "on grey {0}: light {1}")
+    @CsvSource("0, true", "109, true", "110, false", "255, false")
+    fun `lettering on a dark ground is light`(ground: Int, light: Boolean) {
+        val caption = Letter("It was a dark night", Box(100, 180, 300, 220), 200.0, 200.0, 0, 0, 20.0)
+
+        val lines = lettering.lay(listOf(caption), IntArray(size * size), IntArray(size * size) { ground }, size, size)
+
+        lines.shouldNotBeEmpty()
+        lines.map { it.light }.distinct() shouldBe listOf(light)
+    }
+
     @Test
     fun `a caption that fits its box small beside its original stays in its box`() {
         // Under 0.6 of its original's glyph size, where a bubble would look for more paper

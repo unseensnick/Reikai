@@ -9,8 +9,8 @@ import android.graphics.Typeface
 
 /**
  * Measures and draws the lettering in one typeface, by Android's own text engine, so the widths the layout fits to are
- * the widths drawn. Black lettering; a caption on art outlined in white under it. Holds one [Paint], so it is used
- * from one thread at a time.
+ * the widths drawn. Black lettering, a caption on art outlined in white under it; on a dark ground white, outlined in
+ * black. Holds one [Paint], so it is used from one thread at a time.
  */
 class LetterPainter(typeface: Typeface) : Measure {
 
@@ -44,6 +44,8 @@ class LetterPainter(typeface: Typeface) : Measure {
             val x = (line.mid - fill.measureText(line.text) / 2).toFloat()
             // A line's place is the top of its box, where the font's ascent starts, as the spike placed it
             val baseline = (line.top - fill.fontMetrics.ascent).toFloat()
+            fill.color = if (line.light) Color.WHITE else Color.BLACK
+            stroke.color = if (line.light) Color.BLACK else Color.WHITE
             if (line.outline > 0) {
                 stroke.textSize = line.size.toFloat()
                 // A stroke straddles the glyph's edge, so twice the outline reaches the outline's width outside it

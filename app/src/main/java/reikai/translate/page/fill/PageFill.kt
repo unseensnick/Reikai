@@ -140,8 +140,8 @@ class PageFill(private val inpainter: Inpainter) {
         }
 
         /**
-         * What is left, by [inpainter] on patches: nearby holes share one, each cut to its holes and a margin of the
-         * drawing around them and read at half size, which kept white from bleeding in past a panel's border.
+         * What is left, by [inpainter] on patches: nearby holes share one, each cut to its holes and [CONTEXT] of the
+         * drawing around them and read at its own size; holes too big for one [PATCH] are read scaled down to it.
          */
         fun patches(inpainter: Inpainter) {
             val grown = MaskOps.components(MaskOps.dilate(Mask.page(width, height, hole), 9), eight = true)
@@ -181,11 +181,7 @@ class PageFill(private val inpainter: Inpainter) {
             val left = minOf(maxOf(0, cx - pw / 2), maxOf(0, width - pw))
             val top = minOf(maxOf(0, cy - ph / 2), maxOf(0, height - ph))
             val crop = Box(left, top, minOf(width, left + pw), minOf(height, top + ph))
-            val (mw, mh) = if (pw <= PATCH && ph <= PATCH) {
-                listOf(pw, ph).map { minOf(PATCH, maxOf(MIN_READ, ceil32((it * READ_SCALE).toInt()))) }
-            } else {
-                listOf(PATCH, PATCH)
-            }
+            val (mw, mh) = if (pw <= PATCH && ph <= PATCH) listOf(pw, ph) else listOf(PATCH, PATCH)
             val cw = crop.width
             val ch = crop.height
             val mine = BooleanArray(crop.area) {
@@ -271,8 +267,6 @@ class PageFill(private val inpainter: Inpainter) {
         const val SPAN = PATCH - 2 * 48
         const val CONTEXT = 96
         const val MIN_SIDE = 128
-        const val MIN_READ = 64
-        const val READ_SCALE = 0.5
 
         fun ceil32(v: Int) = (v + 31) / 32 * 32
     }

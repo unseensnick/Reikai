@@ -61,8 +61,8 @@ class PageFillTest {
 
         val filled = PageFill(asked).run(page { x, y -> (x * 7 + y * 13) % 200 }, mask(text), IntArray(size * size))
 
-        // 40 x 30 of holes grown by 4 a side with 96 px of drawing round them, in steps of 32: 256 square, read at half
-        asked.sizes shouldBe listOf(128 to 128)
+        // 40 x 30 of holes grown by 4 a side with 96 px of drawing round them, in steps of 32: 256 square, read so
+        asked.sizes shouldBe listOf(256 to 256)
         (filled.argb[200 * size + 200] and 0xFF) shouldBe 77
         (filled.argb[100 * size + 100] and 0xFF) shouldBe (100 * 7 + 100 * 13) % 200
     }
