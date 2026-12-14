@@ -649,12 +649,12 @@ class PageErase(
         val py = maxOf(6, Math.floorDiv(e.height, 12))
         var m = Mask.of(width, height, e.grown(px, py, within = page)) { true }
         // A detected line mostly in that box goes whole, grown by its own thickness; one mostly elsewhere belongs to
-        // other lettering
+        // other lettering. A slanted line's box is far thicker than its strokes, so its thickness is its band's
         val inside = IntArray(lines.parts.size + 1)
         m.forEachSet { inside[lines.label(it)]++ }
         for (i in 1..lines.parts.size) {
             if (inside[i] <= 0.5 * pixels(i)) continue
-            val k = maxOf(5, (minOf(line(i).width, line(i).height) * 1.5).toInt())
+            val k = maxOf(5, grownBy(i))
             m += MaskOps.dilate(lines.maskOf(i), k)
         }
         // The original's end can run past both boxes: small marks that stand out from the art and touch the erase's
@@ -878,6 +878,14 @@ class PageErase(
         return text.grown(maxOf(5, reach), within = page)
     }
 
+    // A caption line's growth: half again its thickness, its box's short side, or for a slanted line, whose box is
+    // well over its strokes, twice its deepest pixel (the spike's float32 arithmetic, so the two grow alike)
+    private fun grownBy(i: Int): Int {
+        val side = minOf(line(i).width, line(i).height)
+        val band = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
+        return if (band < SLANTED * side) (band * 1.5f).toInt() else (side * 1.5).toInt()
+    }
+
     // How much of [a] lies in [b]: a region or line inside drawn lettering, never drawn lettering inside a big region
     private fun within(a: Box, b: Box): Double {
         val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))
@@ -950,6 +958,9 @@ class PageErase(
 
     internal companion object {
         private const val EDGE = 4
+
+        // A line whose stroke band is under this share of its box's short side is slanted or curved
+        private const val SLANTED = 0.6
         private const val QUARTER = 0.25
         const val OUTLINE_BAND = 7
 

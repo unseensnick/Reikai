@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -341,5 +342,33 @@ class PageEraseTest {
         ("Heavenly Demon" in lettered) shouldBe !drawing
         ("Hello" in lettered) shouldBe true
         ("Big" in lettered) shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a slanted line grows by its band, not its tall box | true  | 19
+        a straight line grows by its box's short side      | false | 31""",
+    )
+    fun `a caption's line is grown by its strokes' thickness, so a slanted one takes no art round it`(
+        case: String,
+        slanted: Boolean,
+        rows: Int,
+    ) {
+        // A line of text on mid-grey art running on past its caption's box: a band 7 rows tall climbing 100 over 200,
+        // or one 13 thick. Past the box's own padding, only the line's growth is erased
+        val line = { x: Int, y: Int ->
+            x in 100 until 300 && if (slanted) abs(y - (300 - (x - 100) / 2)) < 4 else y in 200 until 213
+        }
+        val core = mask { x, y -> line(x, y) }
+        val gray = IntArray(width * height) { if (line(it % width, it / width)) 20 else 150 }
+        val box = if (slanted) Box(250, 565, 600, 760) else Box(250, 500, 600, 532)
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(listOf(EraseRegion(box, "急げ", "Hurry")))
+
+        val erasedAt280 = (0 until height).count { result.erase[it * width + 280] }
+        erasedAt280 shouldBe rows
     }
 }
