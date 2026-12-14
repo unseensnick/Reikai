@@ -414,7 +414,7 @@ class Lettering(private val measure: Measure) {
         return area to (from + to) / 2.0
     }
 
-    private companion object {
+    internal companion object {
         const val LINE_HEIGHT = 1.12
         const val MAX_START = 44
         const val SHORT_WORDS = 3

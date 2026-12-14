@@ -25,6 +25,12 @@ class LetterPainter(typeface: Typeface) : Measure {
         strokeJoin = Paint.Join.ROUND
     }
 
+    private val paper = Paint().apply { color = Color.WHITE }
+    private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+    }
+
     override fun width(text: String, size: Int): Double {
         fill.textSize = size.toFloat()
         return fill.measureText(text).toDouble()
@@ -46,6 +52,25 @@ class LetterPainter(typeface: Typeface) : Measure {
             }
             canvas.drawText(line.text, x, baseline, fill)
         }
+    }
+
+    /** Draws [notes] onto [page], each a white box edged in black round its lines. */
+    fun drawNotes(page: Bitmap, notes: List<Note>) {
+        val canvas = Canvas(page)
+        for (note in notes) {
+            val b = note.box
+            val edge = maxOf(1f, note.lines.first().size / 12f)
+            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), paper)
+            box.strokeWidth = edge
+            canvas.drawRect(
+                b.left + edge / 2,
+                b.top + edge / 2,
+                b.right - edge / 2,
+                b.bottom - edge / 2,
+                box,
+            )
+        }
+        draw(page, notes.flatMap { it.lines })
     }
 
     companion object {

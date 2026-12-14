@@ -507,4 +507,53 @@ class PageReaderTest {
             ),
         )
     }
+
+    /** A raw page with a sign of [sign] and a bubble; the crop question about the sign answered [answer]. */
+    private class Signed(private val sign: String, private val answer: String) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        var asked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+            prompt.startsWith("List every") || prompt.startsWith("On this manga page") ->
+                """{"regions": [{"box": [100, 100, 400, 200], "text": "$sign", """ +
+                    """"translation": "Demon Hall", "english": "Demon Hall"}, """ +
+                    """{"box": [600, 600, 900, 800], "text": "こんにちは", "translation": "Hello", "english": "Hello"}]}"""
+            prompt.contains("part of the drawing") -> answer.also { asked++ }
+            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
+                """{"text": "", "translation": ""}"""
+            else -> """{"box": [0, 0, 1000, 1000]}"""
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        sign answered drawing                 | 天魔殿 | 40 | RAW      | '{"drawing": true}'  | 1 | true
+        sign answered not drawing             | 天魔殿 | 40 | RAW      | '{"drawing": false}' | 1 | false
+        answer that cannot be read            | 天魔殿 | 40 | RAW      | 'not json'           | 1 | false
+        two characters, a sound more often    | 魔殿   | 40 | RAW      | '{"drawing": true}'  | 0 | false
+        glyphs near the page's own            | 天魔殿 | 12 | RAW      | '{"drawing": true}'  | 0 | false
+        an overlaid page is never asked       | 天魔殿 | 40 | OVERLAID | '{"drawing": true}'  | 0 | false""",
+    )
+    fun `big lettering of three characters or more on a raw page is asked whether it is drawn into the scene`(
+        case: String,
+        sign: String,
+        glyph: Int,
+        mode: PageMode,
+        answer: String,
+        asked: Int,
+        drawing: Boolean,
+    ) = runTest {
+        val engine = Signed(sign, answer)
+        // The sign's line in its box, the bubble's many small ones in its own: the page's glyph is the small one
+        val lines = listOf(Box(80, 160, 80 + glyph, 290)) +
+            (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) } +
+            // Small lines straight below the sign, outside its box though across its width
+            (0 until 3).map { Box(90 + 30 * it, 400, 102 + 30 * it, 640) }
+        val regions = read(engine, mode, lines)
+        engine.asked shouldBe asked
+        regions.single { it.lettering == "Demon Hall" }.drawing shouldBe drawing
+        regions.single { it.lettering == "Hello" }.drawing shouldBe false
+    }
 }

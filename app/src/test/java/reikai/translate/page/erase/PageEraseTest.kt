@@ -299,4 +299,47 @@ class PageEraseTest {
 
         erased.letters.size shouldBe 0
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a sign drawn into the scene stays, with its text read twice | true
+        the same sign unflagged is erased and lettered as a caption | false""",
+    )
+    fun `lettering drawn into the scene is left as drawn and handed on for a note`(case: String, drawing: Boolean) {
+        // A sign's strokes on mid-grey art, its detected line running past the reader's box and its strokes a little
+        // past the line, and a caption's close enough for its sweep to reach the sign
+        val sign = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val caption = { x: Int, y: Int -> x in 195 until 225 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> (x in 100 until 172 || x in 195 until 225) && y in 100 until 130 }
+        val gray = IntArray(width * height) {
+            if (sign(it % width, it / width) ||
+                caption(it % width, it / width)
+            ) {
+                20
+            } else {
+                150
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+        // A big caption round the whole sign is no copy of it, the small box within it is
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(250, 250, 400, 325), "天魔殿", "Demon Hall", drawing = drawing),
+                EraseRegion(Box(262, 255, 390, 320), "天魔殿", "Heavenly Demon"),
+                EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"),
+                EraseRegion(Box(200, 200, 450, 400), "大きい字", "Big"),
+            ),
+        )
+
+        val signErased = count { x, y -> sign(x, y) && result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        (signErased == 0) shouldBe drawing
+        result.drawn.map { it.lettering } shouldBe if (drawing) listOf("Demon Hall") else emptyList()
+        ("Demon Hall" in lettered) shouldBe !drawing
+        ("Heavenly Demon" in lettered) shouldBe !drawing
+        ("Hello" in lettered) shouldBe true
+        ("Big" in lettered) shouldBe true
+    }
 }

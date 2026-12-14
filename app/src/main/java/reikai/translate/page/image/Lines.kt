@@ -17,6 +17,17 @@ data class Segment(val x0: Int, val y0: Int, val x1: Int, val y1: Int)
  */
 object Lines {
 
+    /** A panel's straight borders on a page of [gray] levels: long dark lines, drawn back only where the page is dark. */
+    fun panelBorders(gray: IntArray, width: Int, height: Int): BooleanArray {
+        val dark = IntArray(gray.size) { if (gray[it] < BORDER_INK) 255 else 0 }
+        val drawn = BooleanArray(gray.size)
+        segments(edges(dark, width, height), width, height, threshold = 60, minLength = 80, maxGap = 4)
+            .forEach { draw(drawn, width, height, it, thickness = 5) }
+        return BooleanArray(gray.size) { drawn[it] && gray[it] < BORDER_INK }
+    }
+
+    private const val BORDER_INK = 110
+
     /** The edges of [image] (0 to 255), as `Canny(image, [low], [high])` finds them with a 3x3 Sobel. */
     fun edges(image: IntArray, width: Int, height: Int, low: Int = 50, high: Int = 150): BooleanArray {
         fun v(x: Int, y: Int) = image[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]

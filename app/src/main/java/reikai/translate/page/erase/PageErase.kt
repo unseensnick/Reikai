@@ -15,7 +15,8 @@ import kotlin.math.round
 
 /**
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
- * [lettered] for original text whose English is already lettered beside it, where only the glyphs go.
+ * [lettered] for original text whose English is already lettered beside it, where only the glyphs go; [drawing] for
+ * lettering drawn into the scene, which stays as drawn.
  */
 data class EraseRegion(
     val box: Box,
@@ -23,15 +24,28 @@ data class EraseRegion(
     val lettering: String,
     val letterBox: Box? = null,
     val lettered: Boolean = false,
+    val drawing: Boolean = false,
 )
+
+/** Lettering drawn into the scene, left as drawn: its English and its original's box in the page's pixels. */
+data class Drawn(val lettering: String, val box: Box)
 
 /** Cuts a shape out of the page: around [box], or from [point] on it when one is given (the box is then unused). */
 fun interface Segmenter {
     fun cut(box: Box, point: Point?): Mask
 }
 
-/** What the erase found: the pixels to fill, each bubble's label, the lines kept, and where the lettering goes. */
-class Erased(val erase: BooleanArray, val labels: IntArray, val keptLines: BooleanArray, val letters: List<Letter>)
+/**
+ * What the erase found: the pixels to fill, each bubble's label, the lines kept, where the lettering goes, and the
+ * lettering left as drawn, whose English goes in a note.
+ */
+class Erased(
+    val erase: BooleanArray,
+    val labels: IntArray,
+    val keptLines: BooleanArray,
+    val letters: List<Letter>,
+    val drawn: List<Drawn> = emptyList(),
+)
 
 /**
  * Erases a page's lettering and nothing else: no outline is redrawn and no art repainted. The spike's rules, ported
@@ -71,7 +85,7 @@ class PageErase(
     private val marks by lazy { MaskOps.components(Mask.page(width, height, standsOut), eight = true) }
 
     // Read only by a caption and a raw page's sweep
-    private val borders by lazy { borders() }
+    private val borders by lazy { Lines.panelBorders(gray, width, height) }
     private val borderParts by lazy { MaskOps.components(Mask.page(width, height, borders), eight = true) }
     private val nearText5 by lazy { MaskOps.dilate(Mask.page(width, height, area), 5).toPage() }
     private val nearText7 by lazy { MaskOps.dilate(coreMask, 7).toPage() }
@@ -99,6 +113,7 @@ class PageErase(
         var letterBox = source.letterBox
         val lettering = source.lettering
         val lettered = source.lettered
+        val drawing = source.drawing
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
         var dropped: Set<Int> = emptySet()
@@ -108,12 +123,18 @@ class PageErase(
     }
 
     fun run(input: List<EraseRegion>): Erased {
-        val regions = filtered(input).map(::Region)
+        val all = filtered(input).map(::Region)
+        // Lettering drawn into the scene stays, with any region mostly inside it: the same text read again
+        val drawn = all.filter { it.drawing }
+        val regions = all.filter { r -> drawn.none { within(r.box, it.box) > 0.5 } }
         for (r in regions) {
             if (r.lettering.isBlank()) continue
-            if (r.lettered) glyphsOnly(r) else cleaned(r, regions)
+            // Drawn lettering is still a neighbour no other region's box may grow onto
+            if (r.lettered) glyphsOnly(r) else cleaned(r, all)
         }
         if (raw) sweep(regions)
+        // Lettering left as drawn stays whole, whatever box round it another region's erase took
+        for (d in drawn) forEachIn(drawnArea(px(d.box))) { erase[it] = false }
         // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules
         for (i in 0 until size) if (keptLines[i] && bubbleWiped[i] && !captionErased[i]) erase[i] = false
         // LaMa darkens the page edge it is given
@@ -122,7 +143,15 @@ class PageErase(
             val y = i / width
             if (x < EDGE || y < EDGE || x >= width - EDGE || y >= height - EDGE) erase[i] = false
         }
-        return Erased(erase, labels, keptLines, Letters.arranged(letters, lines))
+        return Erased(
+            erase,
+            labels,
+            keptLines,
+            Letters.arranged(letters, lines),
+            drawn.map {
+                Drawn(it.lettering, px(it.box))
+            },
+        )
     }
 
     // Original text whose English is already lettered beside it: only the glyphs go, as SAM cuts them from the box,
@@ -806,13 +835,6 @@ class PageErase(
     }
 
     // Long straight ink, a panel's border: segments of the dark ink's edges, drawn back at the ink's width
-    private fun borders(): BooleanArray {
-        val dark = IntArray(size) { if (gray[it] < BORDER_INK) 255 else 0 }
-        val drawn = BooleanArray(size)
-        Lines.segments(Lines.edges(dark, width, height), width, height, threshold = 60, minLength = 80, maxGap = 4)
-            .forEach { Lines.draw(drawn, width, height, it, thickness = 5) }
-        return BooleanArray(size) { drawn[it] && gray[it] < BORDER_INK }
-    }
 
     private fun filtered(input: List<EraseRegion>): List<EraseRegion> {
         // A reader's box held to the page; one of no size in pixels, or wholly off it, has no text to erase
@@ -846,6 +868,22 @@ class PageErase(
         b.right.coerceIn(0, 1000),
         b.bottom.coerceIn(0, 1000),
     )
+
+    // Drawn lettering's detected lines, those mostly in the reader's box, out to their strokes as the sweep reaches
+    // them; a reader's box can run far past its text into a bubble, so it stands in only where it holds no line
+    private fun drawnArea(box: Box): Box {
+        val own = (1..lines.parts.size).filter { within(line(it), box) > 0.5 }
+        val reach = own.maxOfOrNull { (minOf(line(it).width, line(it).height) * 0.35).toInt() } ?: 0
+        val text = if (own.isEmpty()) box else Box.around(own.map(::line))
+        return text.grown(maxOf(5, reach), within = page)
+    }
+
+    // How much of [a] lies in [b]: a region or line inside drawn lettering, never drawn lettering inside a big region
+    private fun within(a: Box, b: Box): Double {
+        val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))
+        val iy = maxOf(0, minOf(a.bottom, b.bottom) - maxOf(a.top, b.top))
+        return ix * iy.toDouble() / maxOf(1, a.area)
+    }
 
     private fun overlap(a: Box, b: Box): Double {
         val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))
@@ -912,7 +950,6 @@ class PageErase(
 
     internal companion object {
         private const val EDGE = 4
-        private const val BORDER_INK = 110
         private const val QUARTER = 0.25
         const val OUTLINE_BAND = 7
 

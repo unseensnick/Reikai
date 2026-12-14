@@ -18,9 +18,11 @@ import reikai.translate.page.free.Lama
 import reikai.translate.page.free.Onnx
 import reikai.translate.page.free.Sam
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Lines
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.letter.Lettering
+import reikai.translate.page.letter.NoteLayout
 import reikai.translate.page.model.PageModel
 import java.io.File
 
@@ -123,10 +125,27 @@ internal class PagePipeline(
     }
 
     private fun letter(raster: Raster, marks: Erased): Bitmap {
-        val lines = Lettering(painter).lay(marks.letters, marks.labels, raster.gray(), raster.width, raster.height)
+        val gray = raster.gray()
+        val lines = Lettering(painter).lay(marks.letters, marks.labels, gray, raster.width, raster.height)
         val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
             .copy(Bitmap.Config.ARGB_8888, true)
         painter.draw(bitmap, lines)
+        if (marks.drawn.isNotEmpty()) {
+            val set = lines.map { line ->
+                val half = painter.width(line.text, line.size) / 2 + line.outline
+                Box(
+                    (line.mid - half).toInt(),
+                    line.top.toInt() - line.outline,
+                    (line.mid + half).toInt() + 1,
+                    (line.top + line.size * Lettering.LINE_HEIGHT).toInt() + line.outline + 1,
+                )
+            }
+            val borders = Lines.panelBorders(gray, raster.width, raster.height)
+            painter.drawNotes(
+                bitmap,
+                NoteLayout(painter).place(marks.drawn, borders, marks.labels, set, raster.width, raster.height),
+            )
+        }
         return bitmap
     }
 
@@ -157,6 +176,7 @@ internal class PagePipeline(
             original = region.original,
             lettering = region.lettering,
             letterBox = region.letterBox?.thousandths(),
+            drawing = region.drawing,
         )
 
         private fun PageBox.thousandths() = Box(t(left), t(top), t(right), t(bottom))

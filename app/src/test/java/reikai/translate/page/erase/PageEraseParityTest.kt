@@ -97,6 +97,7 @@ class PageEraseParityTest {
         lettering = o["english"]?.jsonPrimitive?.content.orEmpty(),
         letterBox = (o["letter_box"] as? JsonArray)?.let(::spikeBox),
         lettered = o["lettered"]?.jsonPrimitive?.boolean == true,
+        drawing = o["drawing"]?.jsonPrimitive?.boolean == true,
     )
 
     private fun mask(file: File): BooleanArray {

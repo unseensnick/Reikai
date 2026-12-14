@@ -30,10 +30,18 @@ fun Box.onPage(width: Int, height: Int) =
 /**
  * One region of lettering on a page: where the original text is ([box]), what it says, what to letter there (its
  * translation, or the English already over it), and where all its lettering is, the original and any English over it
- * ([letterBox], from the close-up read).
+ * ([letterBox], from the close-up read). [drawing] marks lettering drawn into the scene (a sign, a logo), which
+ * stays as drawn with its English in a note beside it; false is left out of a read record, so an older record reads
+ * as before.
  */
 @Serializable
-data class PageRegion(val box: PageBox, val original: String, val lettering: String, val letterBox: PageBox?)
+data class PageRegion(
+    val box: PageBox,
+    val original: String,
+    val lettering: String,
+    val letterBox: PageBox?,
+    val drawing: Boolean = false,
+)
 
 /** A JPEG of the page, whole or a part, and the size it was encoded at, which pixel boxes are given in. */
 class EncodedImage(val jpeg: ByteArray, val width: Int, val height: Int)
@@ -122,8 +130,46 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             regions
         }
         val boxed = found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
-        return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else boxed
+        return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else withDrawn(page, boxed, lines)
     }
+
+    /**
+     * [regions] with the lettering drawn into the scene marked: a region of at least [DRAWN_CHARACTERS] characters
+     * whose lines are [DRAWN_GLYPH] times the page's is asked about alone, boxed in a crop. Shorter ones are sound
+     * effects and stray strokes far more often than signs, so they go as any other region.
+     */
+    private suspend fun withDrawn(page: PageImage, regions: List<PageRegion>, lines: List<Box>): List<PageRegion> {
+        val w = page.width
+        val h = page.height
+        val pageGlyph = TextBlocks.glyphOf(lines)
+        return regions.map { region ->
+            if (region.lettering.isBlank() || characters(region.original) < DRAWN_CHARACTERS) return@map region
+            val box = region.box.inPixels(w, h)
+            val own = lines.filter { (it.left + it.right) / 2 in box.left..box.right }
+                .filter { (it.top + it.bottom) / 2 in box.top..box.bottom }
+            if (own.isEmpty() || TextBlocks.glyphOf(own) < DRAWN_GLYPH * pageGlyph) return@map region
+            val mx = (box.width * DRAWN_REACH).toInt() + DRAWN_MARGIN
+            val my = (box.height * DRAWN_REACH).toInt() + DRAWN_MARGIN
+            val crop = page.part(
+                max(0, box.left - mx),
+                max(0, box.top - my),
+                min(w, box.right + mx),
+                min(h, box.bottom + my),
+                CROP_SIDE,
+                outlines = listOf(box),
+            )
+            val asked = engine.askAboutImage(crop.jpeg, DRAWN_PROMPT) { drawnIn(it) != null }
+            if (drawnIn(asked) == true) region.copy(drawing = true) else region
+        }
+    }
+
+    private fun drawnIn(asked: String): Boolean? = try {
+        (AiEngine.answerObject(asked)["drawing"] as? JsonPrimitive)?.booleanOrNull
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun characters(text: String) = text.codePoints().filter(Character::isLetterOrDigit).count()
 
     /**
      * [regions] of an overlaid page with the notes beside them read apart: a model reading the page whole folds a
@@ -463,6 +509,17 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         internal const val SOUND_EFFECTS =
             "Translate a sound effect or an exclamation into an English one, never Japanese spelled in Latin " +
                 "letters, and give one translation, with no alternatives and no explanation in brackets."
+
+        // Measured on 64 crops from four sources: every sign was 3 characters or more, every false answer 2 or fewer
+        private const val DRAWN_CHARACTERS = 3
+        private const val DRAWN_GLYPH = 1.4
+        private const val DRAWN_REACH = 0.75
+        private const val DRAWN_MARGIN = 40
+
+        private const val DRAWN_PROMPT = "This crop is from a manga page. Is the lettering inside the red box " +
+            "part of the drawing itself, such as a title, a logo, a sign, a poster or a label in the scene? Answer " +
+            "false for a sound effect, a shout, speech or a narration caption. Reply with only JSON: " +
+            "{\"drawing\": true or false}."
 
         private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
             "original text, which was never erased. It has a red box and a blue box. For each box give the English " +
