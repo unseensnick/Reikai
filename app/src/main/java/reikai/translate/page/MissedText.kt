@@ -105,14 +105,14 @@ internal object MissedText {
     }
 
     /**
-     * [regions] without one boxed where the detector found no text whose original a region boxed on text already
-     * holds: a model's box can sit lines off its caption, which this pass then reads where it is, and the stray box
-     * would be erased and lettered over the art.
+     * Whether [region] is boxed where the detector found no text and its original repeats one of [regions] boxed on
+     * text: a model's box can sit lines off its caption, which the missed-text pass then reads where it is, and the
+     * stray box would be erased and lettered over the art. A short line can repeat by chance (うん in 思うんだ),
+     * so the caller asks the stray's own crop before dropping it.
      */
-    fun withoutStrays(regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): List<PageRegion> {
-        fun onText(region: PageRegion) = touches(region.box.inPixels(width, height), lines)
-        val boxed = regions.filter(::onText)
-        return regions.filter { r -> onText(r) || boxed.none { repeats(r.original, it.original) } }
+    fun isStray(region: PageRegion, regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): Boolean {
+        fun onText(r: PageRegion) = touches(r.box.inPixels(width, height), lines)
+        return !onText(region) && regions.any { onText(it) && repeats(region.original, it.original) }
     }
 
     /**

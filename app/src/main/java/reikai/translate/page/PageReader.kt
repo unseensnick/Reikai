@@ -123,8 +123,13 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             val missed = readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
             val margin = 2 * TextBlocks.glyphOf(lines)
             // A region still without English is read once more alone; what is left unanswered after is the caller's
-            MissedText.withoutStrays(missed, lines, page.width, page.height).map {
-                if (MissedText.unanswered(it)) reread(page, it, margin, targetLanguage) else it
+            missed.mapNotNull {
+                when {
+                    MissedText.isStray(it, missed, lines, page.width, page.height) ->
+                        stray(page, it, margin, targetLanguage)
+                    MissedText.unanswered(it) -> reread(page, it, margin, targetLanguage)
+                    else -> it
+                }
             }
         } else {
             regions
@@ -233,6 +238,34 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
 
     /** [region] read again alone in a crop [margin] wider, or as it was when the answer cannot be used. */
     private suspend fun reread(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion {
+        // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
+        // may rightly read as nothing, and is not paid for again
+        val needsAnswer = MissedText.hasOriginal(region.original)
+        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it) != null }
+        return answeredBy(region, asked) ?: region
+    }
+
+    /**
+     * A stray box ([MissedText.isStray]) as its own crop reads it, or null when the crop shows no original text: a
+     * piece of a caption boxed over the art reads as nothing, a short line that only repeats by chance reads back.
+     * An answer finding text it leaves untranslated is not kept, so Retry asks again, as [reread]'s are.
+     */
+    private suspend fun stray(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? {
+        val asked = askAlone(page, region, margin, target) {
+            val answer = runCatching { AiEngine.answerObject(it) }.getOrNull()
+            answer != null && (answeredBy(region, it) != null || !MissedText.hasOriginal(answer.text("text")))
+        }
+        return answeredBy(region, asked)
+    }
+
+    /** The answer to [region] asked about alone, boxed in a crop [margin] wider; [usable] decides what is kept. */
+    private suspend fun askAlone(
+        page: PageImage,
+        region: PageRegion,
+        margin: Int,
+        target: String,
+        usable: (String) -> Boolean,
+    ): String {
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
@@ -244,13 +277,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             CROP_SIDE,
             outlines = listOf(box),
         )
-        // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
-        // may rightly read as nothing, and is not paid for again
-        val needsAnswer = MissedText.hasOriginal(region.original)
-        val asked = engine.askAboutImage(crop.jpeg, missedPrompt(false, target)) {
-            !needsAnswer || answeredBy(region, it) != null
-        }
-        return answeredBy(region, asked) ?: region
+        return engine.askAboutImage(crop.jpeg, missedPrompt(false, target), usable)
     }
 
     /** Whether a missed block's [asked] answer can be read and translates any original text it found. */

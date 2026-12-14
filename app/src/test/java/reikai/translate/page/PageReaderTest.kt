@@ -246,20 +246,31 @@ class PageReaderTest {
         read(engine, PageMode.RAW, lines).single().lettering shouldBe "One and two"
     }
 
-    @Test
-    fun `a caption boxed far off its text is read where it is, and the stray box goes`() = runTest {
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "its crop shows nothing | {\"text\": \"\", \"translation\": \"\"} | Engineers too",
+            "its crop cannot be read | not an answer | Engineers too",
+            "its crop reads it back | {\"text\": \"工程\", \"translation\": \"Works\"} | Works, Engineers too",
+        ],
+    )
+    fun `a caption boxed far off its text is read where it is, and the stray box goes unless its crop shows text`(
+        case: String,
+        crop: String,
+        lettering: String,
+    ) = runTest {
         // The model boxes the caption 120 px above its line, over the art; the missed pass finds the line
-        val engine = Engine(
-            BoxStyle.XY_1000,
+        val engine = ByQuestion(
             """{"regions": [{"box": [100, 100, 500, 120], "text": "工程單位", "translation": "Units"}]}""",
             """{"red": {"text": "對於公路，工程單位也", "translation": "Engineers too"},""" +
                 """ "blue": {"text": "", "translation": ""}, "same_bubble": false}""",
-            """{"box": [0, 0, 1000, 1000]}""",
+            crop,
         )
 
         val regions = read(engine, PageMode.RAW, listOf(Box(80, 300, 360, 315)))
 
-        regions.map { it.lettering } shouldBe listOf("Engineers too")
+        regions.joinToString { it.lettering } shouldBe lettering
     }
 
     @ParameterizedTest(name = "{0}")
@@ -470,6 +481,16 @@ class PageReaderTest {
                 "$PAIR, \"same_bubble\": false}",
                 listOf("Come", "on"),
                 listOf("This", "This"),
+            ),
+            Arguments.of(
+                "a stray box whose crop read its text with no English",
+                listOf(far),
+                """{"regions": [{"box": [690, 660, 730, 740], "text": "思うんだ", "translation": "I think"},""" +
+                    """ {"box": [250, 100, 500, 200], "text": "うん", "translation": "Yeah"}]}""",
+                """{"text": "うん", "translation": ""}""",
+                """{"text": "うん", "translation": "Yeah"}""",
+                listOf("I think", "Yeah"),
+                listOf("Read", "This"),
             ),
         )
 
