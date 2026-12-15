@@ -26,10 +26,14 @@ internal object LineRegions {
             if (it.lettering.isBlank()) {
                 null
             } else {
-                // A box taller than the block it covers is a bubble's, not part of a caption
+                // A box taller than a caption's lines is a bubble's, not part of the caption. A box over columns
+                // can run past them, drifted off its bubble, and [columns] decides those
                 blockOf(box, blocks, glyph, width)?.takeIf { k ->
                     val of = linesOf[k].orEmpty()
-                    of.isNotEmpty() && box.height <= of.maxOf { l -> l.bottom } - of.minOf { l -> l.top } + 2 * glyph
+                    of.isNotEmpty() && (
+                        of.all { l -> l.width <= l.height } ||
+                            box.height <= of.maxOf { l -> l.bottom } - of.minOf { l -> l.top } + 2 * glyph
+                        )
                 }
             }
         }

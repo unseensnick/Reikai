@@ -33,6 +33,48 @@ class MissedTextTest {
         MissedText.isStray(region, listOf(onText, region), lines, 1000, 1500) shouldBe stray
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "the same words, 行く, 行く, true",
+        "a line of a longer text, 来ました!!, 来ました!!/救急車到着です!!, true",
+        "the same kana out of order, ものや, やもの, false",
+        "kana shared with another line, 好きなものや, 嫌いなものがわかりやすい, false",
+        "no original, Hola, Hola, false",
+        "small kana read plain, いねぇ…, ボスがいねえ…, true",
+        "a long-vowel mark read past, パーティなのに, パーティーなのに, true",
+    )
+    fun `a text is within another only as its characters run there in order`(
+        case: String,
+        text: String,
+        other: String,
+        within: Boolean,
+    ) {
+        MissedText.within(text, other.replace('/', '\n')) shouldBe within
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "the same text, one box inside the other | 私の家も報酬は | 0.12 | 1",
+            "the same text in two bubbles apart | 私の家も報酬は | 0.5 | 2",
+            "a line of the other's text, overlapping | 報酬は | 0.12 | 1",
+            "a line under three characters, overlapping | 報酬 | 0.12 | 2",
+            "other text, overlapping | 黙ってて | 0.12 | 2",
+        ],
+    )
+    fun `a region another overlapping region already holds goes`(
+        case: String,
+        original: String,
+        top: Float,
+        count: Int,
+    ) {
+        val outer = PageRegion(PageBox(0.1f, 0.1f, 0.4f, 0.3f), "私の家も/報酬は", "Mine", letterBox = null)
+        val other = PageRegion(PageBox(0.15f, top, 0.35f, top + 0.1f), original, "It", letterBox = null)
+
+        MissedText.withoutRepeated(listOf(outer, other), 1000, 1500).size shouldBe count
+    }
+
     @ParameterizedTest(name = "a box over the line reading {0}: {1} block left")
     @CsvSource("'', 1", "!!, 1", "字, 0", "Hola, 0")
     fun `a box with no original read hides no text from the missed-text pass`(original: String, blocks: Int) {

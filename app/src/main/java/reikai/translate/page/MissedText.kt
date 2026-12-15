@@ -157,7 +157,47 @@ internal object MissedText {
         return mine.isNotEmpty() && (mine intersect theirs).size >= REPEAT * mine.size
     }
 
+    /**
+     * Whether [text]'s original characters run, in order and unbroken, inside [other]'s: the same words, where
+     * [repeats] counts a share of characters, which kana alone give two unrelated lines (好きなものや, 嫌いなものが).
+     * Small kana and the long-vowel mark are read plain, as two reads of one line differ there (いねぇ, いねえ).
+     */
+    fun within(text: String, other: String): Boolean {
+        val mine = plain(text)
+        return mine.isNotEmpty() && mine in plain(other)
+    }
+
+    /**
+     * [regions] without one whose original another region overlapping its box already holds in order: a crop answer
+     * that hands a region several bubbles' text, one of them read already, comes back split into that bubble twice.
+     * Of two the same, the first stays. A line under [REPEATED] characters stays, as a short one (え, あっ) can sit
+     * inside a longer neighbour by chance.
+     */
+    fun withoutRepeated(regions: List<PageRegion>, width: Int, height: Int): List<PageRegion> {
+        val boxes = regions.map { it.box.inPixels(width, height) }
+        val dropped = mutableSetOf<Int>()
+        for (i in regions.indices) {
+            val a = boxes[i]
+            dropped += regions.indices.filter { j ->
+                val b = boxes[j]
+                j != i && i !in dropped && j !in dropped && plain(regions[j].original).length >= REPEATED &&
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom &&
+                    within(regions[j].original, regions[i].original)
+            }
+        }
+        return regions.filterIndexed { i, _ -> i !in dropped }
+    }
+
+    private fun plain(text: String) = ORIGINAL.findAll(text).joinToString("") { it.value }
+        .filter { it != LONG_VOWEL }
+        .map { SMALL_KANA.indexOf(it).let { k -> if (k < 0) it else FULL_KANA[k] } }
+        .joinToString("")
+
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
+    private const val SMALL_KANA = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"
+    private const val FULL_KANA = "あいうえおつやゆよわアイウエオツヤユヨワ"
+    private const val LONG_VOWEL = 'ー'
+    private const val REPEATED = 3
     private val ORIGINAL_NAMES = setOf("japanese", "chinese", "korean")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
     private const val STRAY = 4

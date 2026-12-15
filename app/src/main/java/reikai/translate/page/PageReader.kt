@@ -120,7 +120,11 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val found = if (mode == PageMode.RAW) {
             val joined = readJoined(page, lines, regions, targetLanguage)
             // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
-            val missed = readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage)
+            val missed = MissedText.withoutRepeated(
+                readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage),
+                page.width,
+                page.height,
+            )
             val margin = 2 * TextBlocks.glyphOf(lines)
             // A region still without English is read once more alone; what is left unanswered after is the caller's
             missed.mapNotNull {
@@ -398,15 +402,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
                         max(it.bottom, block.bottom),
                     )
                 }
-                val lettering = if (MissedText.repeats(
-                        text,
-                        region.original,
-                    )
-                ) {
-                    region.lettering
-                } else {
-                    answer.text("together")
-                }
+                val readHadIt = MissedText.repeats(text, region.original)
+                val lettering = if (readHadIt) region.lettering else answer.text("together")
                 read[near] = region.copy(
                     box = grown.onPage(w, h),
                     original = blue?.text("text").orEmpty() + text,
@@ -426,11 +423,39 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         for (i in split.sorted()) {
             val repeat = read.indices.any {
                 it != i && it !in dropped &&
-                    MissedText.repeats(read[i].original, read[it].original)
+                    MissedText.within(read[i].original, read[it].original)
             }
             if (repeat) dropped += i
         }
-        return read.filterIndexed { i, _ -> i !in dropped } + added
+        val kept = read.filterIndexed { i, _ -> i !in dropped }
+        return kept.map { withoutAdded(page, it, added, lines, margin, target) } + added
+    }
+
+    /**
+     * [region] read again in a crop around its own detected lines when it holds the text of a block [added] read on
+     * its own: boxed off its bubble, it took a neighbour's line too (来ました!! with 救急車到着です!!), and a crop of
+     * its box still shows that line. It stays as it was when the crop still holds the line, cannot be used, or its box
+     * covers no line of its own.
+     */
+    private suspend fun withoutAdded(
+        page: PageImage,
+        region: PageRegion,
+        added: List<PageRegion>,
+        lines: List<Box>,
+        margin: Int,
+        target: String,
+    ): PageRegion {
+        val w = page.width
+        val h = page.height
+        val box = region.box.inPixels(w, h)
+        fun overlaps(a: Box, b: Box) = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+        val taken = added.filter { MissedText.within(it.original, region.original) }
+        // A block counts as missed with a fifth of it under a box, so a line the box clips may be the added one
+        val away = taken.map { it.box.inPixels(w, h) }
+        val own = lines.filter { line -> overlaps(line, box) && away.none { overlaps(line, it) } }
+        if (taken.isEmpty() || own.isEmpty()) return region
+        val read = reread(page, region.copy(box = Box.around(own).onPage(w, h)), margin, target)
+        return if (taken.any { MissedText.within(it.original, read.original) }) region else read
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion, mode: PageMode): PageRegion {

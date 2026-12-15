@@ -472,7 +472,7 @@ class MangaPageTranslator(
 
     companion object {
         /** Raised when a change to reading a page changes its regions, so every kept page is read and drawn again. */
-        const val READ_VERSION = 5
+        const val READ_VERSION = 6
 
         /**
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn

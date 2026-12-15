@@ -107,6 +107,31 @@ class LineRegionsTest {
             lettering.split(";").map { it.replace('/', '\n') }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "columns, the box drifted below them | 400, 300, 415, 400; 370, 300, 385, 400 | 360, 290, 398, 520 | 1",
+            "a caption's lines, the box a bubble's | 100, 300, 400, 315; 100, 320, 400, 335 | 90, 316, 410, 450 | 2",
+        ],
+    )
+    fun `a box past its block joins over columns, not over a caption's lines`(
+        case: String,
+        lines: String,
+        tall: String,
+        count: Int,
+    ) {
+        fun box(spec: String) = spec.split(",").map { it.trim().toInt() }.let { (l, t, r, b) -> Box(l, t, r, b) }
+        val of = lines.split(";").map(::box)
+        val first = of.first()
+        val regions = listOf(
+            region(Box(first.left - 5, first.top - 5, first.right + 5, first.bottom + 3), "この本", "This book"),
+            region(box(tall), "読んだことがある", "I've read"),
+        )
+
+        LineRegions.joined(of, regions, W, H).size shouldBe count
+    }
+
     @Test
     fun `one column read in two touching pieces becomes one`() {
         val lines = listOf(Box(400, 300, 415, 400))

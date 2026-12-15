@@ -399,16 +399,17 @@ class PageReaderTest {
         regions.map { it.lettering } shouldBe lettering
     }
 
-    @ParameterizedTest(name = "the page read had: {0}")
-    @CsvSource("行くだ, Hola", "ア, Come on")
+    @ParameterizedTest(name = "the column {0}, the page read had: {1}")
+    @CsvSource("だ, 行くだ, Hola", "だ, ア, Come on")
     fun `a column of a region's own bubble grows the region's box, its lettering kept only if the read had it`(
+        column: String,
         readText: String,
         lettering: String,
     ) = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
             """{"regions": [{"box": [250, 100, 500, 200], "text": "$readText", "translation": "Hola"}]}""",
-            """{"red": {"text": "だ", "translation": "on"}, "blue": {"text": "行く", "translation": "Come"},""" +
+            """{"red": {"text": "$column", "translation": "on"}, "blue": {"text": "行く", "translation": "Come"},""" +
                 """ "same_bubble": true, "together": "Come on"}""",
             """{"box": [0, 0, 1000, 1000]}""",
         )
@@ -417,7 +418,7 @@ class PageReaderTest {
 
         // the line, grown by a glyph (20 px) to its block, reaches down to 410 px
         region.box shouldBe PageBox(0.25f, 0.1f, 0.5f, 410f / 1500)
-        region.original shouldBe "行くだ"
+        region.original shouldBe "行く$column"
         region.lettering shouldBe lettering
     }
 
@@ -449,6 +450,82 @@ class PageReaderTest {
         val regions = read(engine, PageMode.RAW, PAGE_01_LINES, Sheet(1000, 1414))
 
         regions.map { it.lettering } shouldBe listOfNotNull("I'd never pick someone like you!", second)
+    }
+
+    @Test
+    fun `a split sharing kana with another region out of order stays`() = runTest {
+        val engine = ByQuestion(
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"},""" +
+                """ {"box": [100, 900, 300, 950], "text": "嫌いなものがわかりやすい", "translation": "Easy to tell"}]}""",
+            """{"red": {"text": "素直で", "translation": "Honest"}, "blue": {"text": "好きなものや",""" +
+                """ "translation": "What she likes"}, "same_bubble": false}""",
+        )
+
+        val regions = read(engine, PageMode.RAW, listOf(Box(200, 320, 220, 400)))
+
+        regions.map { it.lettering } shouldBe listOf("What she likes", "Easy to tell", "Honest")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "its own lines read alone | 来ました/救急車到着です | 200 | 救急車到着です | Ambulance | Ambulance",
+            "still read with the line | 来ました/救急車到着です | 200 | 来ました救急車到着です | Here, ambulance | Here! Ambulance",
+            "no line under its box | 来ました/救急車到着です |  | 救急車到着です | Ambulance | Here! Ambulance",
+            "none of the added text held | 救急車到着です | 200 | 救急車 | Ambulance | Here! Ambulance",
+        ],
+    )
+    fun `a region holding a line read on its own beside it is read again around its own lines`(
+        case: String,
+        original: String,
+        ownTop: Int?,
+        text: String,
+        translation: String,
+        lettering: String,
+    ) = runTest {
+        // The region at 180..360 x 150..300 px, its own line inside it where there is one; the added line far right
+        val engine = ByQuestion(
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "${original.replace("/", "\\n")}",""" +
+                """ "translation": "Here! Ambulance"}]}""",
+            """{"red": {"text": "来ました", "translation": "Here!"}, "blue": {"text": "", "translation": ""},""" +
+                """ "same_bubble": false}""",
+            """{"text": "$text", "translation": "$translation"}""",
+        )
+        val lines = listOfNotNull(ownTop?.let { Box(200, it, 220, it + 60) }, Box(520, 160, 540, 260))
+
+        val regions = read(engine, PageMode.RAW, lines)
+
+        regions.map { it.lettering } shouldBe listOf(lettering, "Here!")
+    }
+
+    @Test
+    fun `a line its box clips under the added block stays out of the re-read crop`() = runTest {
+        // The added column, tall enough that the box's corner over it leaves the block missed, reaches into the box
+        val engine = ByQuestion(
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "来ました\n救急車到着です",""" +
+                """ "translation": "Here! Ambulance"}]}""",
+            """{"red": {"text": "来ました", "translation": "Here!"}, "blue": {"text": "", "translation": ""},""" +
+                """ "same_bubble": false}""",
+            """{"text": "救急車到着です", "translation": "Ambulance"}""",
+        )
+        val own = Box(200, 200, 220, 260)
+
+        val regions = read(engine, PageMode.RAW, listOf(own, Box(355, 160, 375, 560)))
+
+        regions.first().box shouldBe own.onPage(720, 1500)
+    }
+
+    @Test
+    fun `a raw page's region another overlapping region already holds goes`() = runTest {
+        val engine = ByQuestion(
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "私の家も", "translation": "My home"},""" +
+                """ {"box": [260, 110, 490, 190], "text": "私の家も", "translation": "My house"}]}""",
+        )
+
+        val regions = read(engine, PageMode.RAW)
+
+        regions.map { it.lettering } shouldBe listOf("My home")
     }
 
     @Test
