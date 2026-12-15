@@ -10,7 +10,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Mutex
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -52,6 +51,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.FreePageReader
+import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModel
@@ -269,8 +269,10 @@ class MangaPageTranslator(
         return MangaPart(index, keyOf(hash, run.decision), keyOf(hash, run.readDecision), width, height, read)
     }
 
-    // One batch's pages and one model at a time across the reader and the queue, as a small phone holds no more
-    private val work = Mutex()
+    // One model at a time across the reader and the queue, as a small phone holds no more, reads ahead of draws, and
+    // the heap shared out between a draw and the reads waiting on an engine beside it
+    private val phone = PhoneLock()
+    private val shares = HeapShares(Runtime.getRuntime().maxMemory() - RESERVE)
 
     /**
      * [run]'s chapter as the parts of one [reikai.translate.TranslationRun]: [parts] of [count] pages, each kept and
@@ -295,17 +297,24 @@ class MangaPageTranslator(
         gate: SpendGate,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> = withIOContext {
-        // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
-        gate.check()
-        // A page read before under what decides its read is drawn from its record, asking nothing and loading no model
-        val recorded = parts.map { part ->
-            (session.readRecord(run.chapter, run.to, part.index, part.record) as? KeptPage.Bytes)
-                ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
+        // Due from the start, so a draw beginning beside it, as the group before this one is drawn, lets it ask first
+        val due = phone.due()
+        try {
+            // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
+            gate.check()
+            // A page read before under what decides its read is drawn from its record, asking nothing and loading
+            // no model
+            val recorded = parts.map { part ->
+                (session.readRecord(run.chapter, run.to, part.index, part.record) as? KeptPage.Bytes)
+                    ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
+            }
+            val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
+            val reads = if (unread.isEmpty()) emptyList() else readPages(run, unread, session, gate, due, failed)
+            var next = 0
+            recorded.map { it?.let { record -> PartRead.Ok(record) } ?: reads[next++] }
+        } finally {
+            due.done()
         }
-        val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
-        val reads = if (unread.isEmpty()) emptyList() else readPages(run, unread, session, gate, failed)
-        var next = 0
-        recorded.map { it?.let { record -> PartRead.Ok(record) } ?: reads[next++] }
     }
 
     private suspend fun readPages(
@@ -313,21 +322,32 @@ class MangaPageTranslator(
         parts: List<MangaPart>,
         session: TranslationStorage.Session,
         gate: SpendGate,
+        due: PhoneLock.Due,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> {
         val reader = (run.reader as? ReadsImages)?.let {
             GatedImages(it, gate.isOpen, ImageAnswers(session, run.readKey))
         }
         val fileOf = models::fileOf
-        val open: ((PageModel) -> OrtSession) -> PageReading = when {
-            reader == null -> { s -> FreePageReader.open(s, fileOf) }
-            run.led -> { s -> LedPageReader.open(s, fileOf, reader, run.checks) }
-            else -> { s ->
-                VisionPageReader.open(s, fileOf, reader, run.mode, run.from, AiEngine.languageName(run.to), run.checks)
+        val pipeline = pipeline(run)
+        val count = parts.size
+        val pixels = { i: Int -> parts[i].width.toLong() * parts[i].height }
+        val page: suspend (Int) -> Raster = { decode(parts[it].read()) }
+        val ends = { e: Exception -> codeOf(e) in TranslationRun.FATAL }
+        val detecting = { session: (PageModel) -> OrtSession -> TextDetector(session(PageModel.TEXT_DETECTOR))::detect }
+        val reads = when {
+            reader == null ->
+                pipeline.readOnPhone({ FreePageReader.open(it, fileOf) }, count, pixels, page, due, ends)
+            run.led -> {
+                val led = LedPageReader(pipeline, fileOf, reader, run.checks)
+                pipeline.read(led, detecting, count, pixels, page, due, ends)
             }
-        }
-        val reads = pipeline(run).read(open, parts.size, { decode(parts[it].read()) }) {
-            codeOf(it) in TranslationRun.FATAL
+            else -> {
+                val target = AiEngine.languageName(run.to)
+                val checks = run.checks && run.mode == PageMode.RAW
+                val vision = VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, checks)
+                pipeline.read(vision, detecting, count, pixels, page, due, ends)
+            }
         }
         return reads.map { read ->
             read.fold(
@@ -396,7 +416,8 @@ class MangaPageTranslator(
             PagePipeline.Drawing({ decode(pages[i].part.read()) }, regions, pages[i].read.core)
         }
         try {
-            pipeline(run).draw(gate.isOpen, drawings).forEachIndexed { k, drawn ->
+            val bytes = drawBytes(drawing.map { (i, _) -> pages[i].part.width to pages[i].part.height })
+            pipeline(run).draw(gate.isOpen, drawings, bytes).forEachIndexed { k, drawn ->
                 val i = drawing[k].first
                 results[i] = drawn.fold({ keep(i, encode(it)) }, { PartResult.Failed(failure(it, failed)) })
             }
@@ -416,7 +437,7 @@ class MangaPageTranslator(
     }
 
     private suspend fun pipeline(run: Plan.Run) =
-        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, work)
+        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, phone, shares)
 
     private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
 
@@ -540,12 +561,16 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
          * [HELD_BYTES] a pixel until the batch ends, and the largest tile worked at [WORK_BYTES] a pixel more. Measured
          * on a Galaxy A22: a 16 MP page drawn whole needed at least 35 bytes a pixel, and four 1.4 MP pages 149 MB.
          */
-        internal fun drawFits(sizes: List<Pair<Int, Int>>, heap: Long = Runtime.getRuntime().maxMemory()): Boolean {
+        internal fun drawFits(sizes: List<Pair<Int, Int>>, heap: Long = Runtime.getRuntime().maxMemory()): Boolean =
+            sizes.size <= BATCH && drawBytes(sizes) <= heap - RESERVE
+
+        /** What a draw of pages decoded at [sizes] holds of the heap, as [drawFits] counts it. */
+        internal fun drawBytes(sizes: List<Pair<Int, Int>>): Long {
             val held = sizes.sumOf { (w, h) -> HELD_BYTES * w * h }
             val working = sizes.maxOf { (w, h) ->
                 WORK_BYTES * minOf(w.toLong() * h, (StripTiles.TALL * w * w).toLong())
             }
-            return sizes.size <= BATCH && held + working <= heap - RESERVE
+            return held + working
         }
 
         // Pages a draw takes at most, so the reader shows its first pages soon

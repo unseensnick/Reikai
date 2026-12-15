@@ -6,14 +6,13 @@ import android.graphics.Canvas
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import reikai.translate.Stopped
 import reikai.translate.page.erase.EraseRegion
 import reikai.translate.page.erase.Erased
 import reikai.translate.page.erase.PageErase
 import reikai.translate.page.erase.Segmenter
 import reikai.translate.page.fill.PageFill
+import reikai.translate.page.free.Detection
 import reikai.translate.page.free.Lama
 import reikai.translate.page.free.Onnx
 import reikai.translate.page.free.Sam
@@ -27,41 +26,86 @@ import reikai.translate.page.model.PageModel
 import java.io.File
 
 /**
- * Turns raw pages into lettered ones with the phone's own models, a batch at a time: each page read by a reader
- * opened once for the batch, then, once its text has its English, erased, filled and lettered again. Each model is
- * opened for the batch and closed before the next, since two of them together outgrow a small phone's memory, and
- * [work] is held through the read and through the whole draw, pixels decoded included, so the runs sharing it hold
- * one batch's pages and one model at a time. A page that fails is its own: the rest of its batch goes on. A tall strip
- * goes through as its tiles ([StripTiles]), each a page to the models.
+ * Turns raw pages into lettered ones with the phone's own models, a batch at a time: each page read, then, once its
+ * text has its English, erased, filled and lettered again. Each model is opened for its step and closed before the
+ * next, since two of them together outgrow a small phone's memory; [phone] is held through each step and each draw,
+ * so the runs sharing it hold one model at a time, and a read waiting on an engine holds neither it nor a session.
+ * Every read and draw first takes its bytes from [shares]. A page that fails is its own, and a tall strip goes through
+ * as its tiles ([StripTiles]).
  */
 internal class PagePipeline(
     private val fileOf: (PageModel) -> File,
     private val painter: LetterPainter,
     /** Whether the pages are in their original language, rather than a scanlation lettered over it. */
     private val raw: Boolean,
-    private val work: Mutex,
-) {
+    private val phone: PhoneLock,
+    private val shares: HeapShares,
+) : PhoneStep {
 
     /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
     class Drawing(val raster: suspend () -> Raster, val regions: List<PageRegion>, val core: BooleanArray)
 
+    override suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
+        phone.step { sessions(block) }
+
     /**
-     * Reads [count] pages by the reader [open] builds over the sessions it is handed, all closed after the batch; a
-     * failure that [ends] the batch is every later page's, unread.
+     * Reads [count] pages by [reader], holding a share of the heap for all their [pixels]: every page decoded and its
+     * lettering found by the detector [detecting] opens, in one step on the phone, so the batch's requests then go out
+     * while another batch draws; [due] is done once that step ends. A failure that [ends] the batch is every later
+     * page's, unread.
      */
     suspend fun read(
+        reader: DetectedReading,
+        detecting: (session: (PageModel) -> OrtSession) -> (Raster) -> Detection,
+        count: Int,
+        pixels: (Int) -> Long,
+        page: suspend (Int) -> Raster,
+        due: PhoneLock.Due,
+        ends: (Exception) -> Boolean,
+    ): List<Result<PageRead>> = shares.taking(readBytes((0 until count).map(pixels))) {
+        val found = try {
+            run { session ->
+                val detect = detecting(session)
+                (0 until count).map { i -> attempt { page(i).let { it to detectTiles(detect, it) } } }
+            }
+        } finally {
+            due.done()
+        }
+        pages(count, ends) { i -> found[i].then { (raster, detected) -> readTiles(reader, raster, detected) } }
+    }
+
+    /**
+     * Reads [count] pages by the reader [open] builds over the sessions of one step holding the phone for the batch,
+     * since it reads on the models alone; its share is the largest page's, as it reads one page at a time, and [due]
+     * is done once the step ends.
+     */
+    suspend fun readOnPhone(
         open: (session: (PageModel) -> OrtSession) -> PageReading,
         count: Int,
+        pixels: (Int) -> Long,
         page: suspend (Int) -> Raster,
+        due: PhoneLock.Due,
         ends: (Exception) -> Boolean,
-    ): List<Result<PageRead>> = work.withLock {
-        sessions { session ->
-            val reader = open(session)
-            var end: Exception? = null
-            (0 until count).map { i ->
-                end?.let { return@map Result.failure<PageRead>(it) }
-                attempt { readTiles(reader, page(i)) }.onFailure { if (it is Exception && ends(it)) end = it }
+    ): List<Result<PageRead>> = shares.taking(readBytes((0 until count).map(pixels))) {
+        try {
+            run { session ->
+                val reader = open(session)
+                pages(count, ends) { i -> attempt { readTiles(reader, page(i)) } }
             }
+        } finally {
+            due.done()
+        }
+    }
+
+    private suspend fun pages(
+        count: Int,
+        ends: (Exception) -> Boolean,
+        read: suspend (Int) -> Result<PageRead>,
+    ): List<Result<PageRead>> {
+        var end: Exception? = null
+        return (0 until count).map { i ->
+            end?.let { return@map Result.failure<PageRead>(it) }
+            read(i).onFailure { if (it is Exception && ends(it)) end = it }
         }
     }
 
@@ -73,8 +117,33 @@ internal class PagePipeline(
         return StripTiles.joined(reads, tiles, page.width, page.height)
     }
 
-    /** Each of [pages] drawn with its English; throws [Stopped] before each model once nobody is [wanted] any more. */
-    suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>): List<Result<Bitmap>> = work.withLock {
+    private fun detectTiles(detect: (Raster) -> Detection, page: Raster): List<Detection> {
+        val tiles = StripTiles.rows(page)
+        if (tiles.size == 1) return listOf(detect(page))
+        return tiles.map { detect(page.rows(StripTiles.readRows(it, page.width, page.height))) }
+    }
+
+    private suspend fun readTiles(reader: DetectedReading, page: Raster, found: List<Detection>): PageRead {
+        val tiles = StripTiles.rows(page)
+        if (tiles.size == 1) return reader.read(page, found.single())
+        val reads = tiles.mapIndexed { i, tile ->
+            reader.read(page.rows(StripTiles.readRows(tile, page.width, page.height)), found[i])
+        }
+        return StripTiles.joined(reads, tiles, page.width, page.height)
+    }
+
+    /**
+     * Each of [pages] drawn with its English, holding [bytes] of the heap; throws [Stopped] before each model once
+     * nobody is [wanted] any more.
+     */
+    suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>, bytes: Long): List<Result<Bitmap>> =
+        phone.draw(shares, bytes) { held -> drawn(wanted, pages, held) }
+
+    private suspend fun drawn(
+        wanted: () -> Boolean,
+        pages: List<Drawing>,
+        held: PhoneLock.Held,
+    ): List<Result<Bitmap>> {
         // A strip's tiles each go through as a page, and are stitched back into it at the end
         val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()
@@ -87,6 +156,8 @@ internal class PagePipeline(
             }
         }
         if (!wanted()) throw Stopped()
+        // SAM is closed and LaMa not yet open, so a read waiting for its step takes it here rather than after the draw
+        held.handOver()
         val filled = sessions { session ->
             val fill = PageFill(Lama(session(PageModel.LAMA))::fill)
             tiles.zip(erased).map { (tile, marks) ->
@@ -96,7 +167,7 @@ internal class PagePipeline(
         }
         val lettered = filled.zip(erased).map { (raster, marks) -> raster.then { letter(it, marks.getOrThrow()) } }
         var next = 0
-        split.map { page ->
+        return split.map { page ->
             page.then { own ->
                 val drawn = lettered.subList(next, next + own.size)
                 next += own.size
@@ -154,6 +225,16 @@ internal class PagePipeline(
         sessions({ Onnx.session(fileOf(it)) }, block)
 
     companion object {
+        /**
+         * What a batch of pages of [pixels] holds of the heap while it is read: each page its pixels and the detector's
+         * mask of its lettering (5 bytes a pixel) through every request, and the page in hand its working room (10): a
+         * strip's tile, the greys a reader groups lines or votes by, the missed-text masks.
+         */
+        fun readBytes(pixels: List<Long>): Long = HELD_READ_BYTES * pixels.sum() + WORK_READ_BYTES * pixels.max()
+
+        private const val HELD_READ_BYTES = 5L
+        private const val WORK_READ_BYTES = 10L
+
         /**
          * [block] handed a way to open sessions through [open], every one it opened closed after it, whatever it ends
          * with: an Error (out of memory opening the next model) too, or the sessions before it stay held.

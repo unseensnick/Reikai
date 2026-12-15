@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -157,7 +158,9 @@ class SpendGate(val isOpen: () -> Boolean) : AbstractCoroutineContextElement(Spe
  * Translates a chapter of either type as its parts, the one place a chapter is recorded translated whole. A part in
  * flight is joined, with its callers, by any run answering alike, so two callers never pay for one part; it stops at
  * its next paid call once none of them wants it. A caller that may not pay starts nothing: it gets the parts kept and
- * what the text jobs stored. A rate limit or a key the engine refuses ends the rest of its own run.
+ * what the text jobs stored. A rate limit or a key the engine refuses ends the rest of its own run. A group of parts
+ * is read and answered while the group before it is applied, so a manga page's model requests are out while the
+ * page before is drawn.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -179,6 +182,12 @@ class TranslationRun(
 
     private class PartJob {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // Done once its read and text are, with whether a part of its work ended the run there
+        val read = CompletableDeferred<Boolean>()
+
+        // Given by the run that started it once the group before is applied, so groups are applied in order
+        val turn = CompletableDeferred<Unit>()
         val result = CompletableDeferred<PartResult>()
     }
 
@@ -224,6 +233,8 @@ class TranslationRun(
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
         }
+        // A text engine on the phone has no wait to hide, and answered beside a draw would hold its model beside one
+        val readsAhead = listOfNotNull(plan.text, plan.text.backup).none { it.engine.isOffline }
         try {
             coroutineScope {
                 val queue = Channel<P>(Channel.UNLIMITED)
@@ -241,7 +252,9 @@ class TranslationRun(
                     }
                     queue.close()
                 }
-                var fatal: ErrorCode? = null
+                val fatal = AtomicReference<ErrorCode?>()
+                // The group being applied, which the next one is read beside
+                var applying: Job? = null
                 // A part that would not join the group before it starts the next one
                 var carried: P? = null
                 while (true) {
@@ -250,8 +263,9 @@ class TranslationRun(
                     val group = mutableListOf<P>()
                     var next: P? = first
                     while (next != null) {
+                        val ended = fatal.get()
                         when {
-                            fatal != null -> results[subject.partId(next)] = PartResult.Failed(fatal)
+                            ended != null -> results[subject.partId(next)] = PartResult.Failed(ended)
                             group.isEmpty() || subject.joins(group, next) -> group += next
                             else -> {
                                 carried = next
@@ -261,12 +275,27 @@ class TranslationRun(
                         next = queue.tryReceive().getOrNull()
                     }
                     report()
-                    if (group.isNotEmpty()) {
-                        val answered = translate(subject, group, caller, previous)
-                        group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
-                        fatal = answered.firstNotNullOfOrNull(::fatalOf)
+                    if (group.isEmpty()) continue
+                    // Whether the group's read and text ended with a part that ends the run
+                    val read = CompletableDeferred<Boolean>()
+                    val before = applying
+                    applying = launch {
+                        try {
+                            // Applied only once the group before is, so two groups are never drawn at once
+                            val answered = translate(subject, group, caller, previous, { before?.join() }) {
+                                read.complete(it)
+                            }
+                            group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
+                            answered.firstNotNullOfOrNull(::fatalOf)?.let { fatal.compareAndSet(null, it) }
+                            report()
+                        } finally {
+                            read.complete(false)
+                        }
                     }
-                    report()
+                    // The next group is read while this one is applied, never further ahead, unless an engine on the
+                    // phone answers its text or this one's read already ended the run
+                    if (read.await() || !readsAhead) applying.join()
+                    before?.join()
                 }
             }
         } finally {
@@ -311,8 +340,15 @@ class TranslationRun(
         group: List<P>,
         caller: TranslationCaller,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
+        turn: suspend () -> Unit,
+        read: (ending: Boolean) -> Unit,
     ): List<PartResult> {
-        if (!caller.canTranslate) return work(subject, group, SpendGate { false }, caller, previous)
+        if (!caller.canTranslate) {
+            return work(subject, group, SpendGate { false }, caller, previous) { ending ->
+                read(ending)
+                turn()
+            }
+        }
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
@@ -322,9 +358,16 @@ class TranslationRun(
             if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh, previous)
             keys.map { jobs.getValue(it).also { job -> job.callers += caller } }
         }
+        // The parts this run started wait on its turn to be applied; a part joined goes in its own run's turn
+        val mine = keys.indices.filter { keys[it] in started }.map(own::get)
         val results = try {
+            read(own.map { it.read.await() }.any { it })
+            turn()
+            mine.forEach { it.turn.complete(Unit) }
             own.map { it.result.await() }
         } finally {
+            // A run let go hands its parts on, so they end rather than wait on a turn nobody gives them
+            mine.forEach { it.turn.complete(Unit) }
             synchronized(jobs) { own.forEach { it.callers -= caller } }
         }
         // A part joined was made through the run that started it, so this subject takes its output as kept
@@ -348,14 +391,18 @@ class TranslationRun(
         }
         appScope.launch {
             try {
-                val results =
-                    work(subject, parts, gate, TranslationCaller(canTranslate = true, gate.isOpen), previous)
+                val caller = TranslationCaller(canTranslate = true, gate.isOpen)
+                val results = work(subject, parts, gate, caller, previous) { ending ->
+                    own.values.forEach { it.read.complete(ending) }
+                    own.values.forEach { it.turn.await() }
+                }
                 own.values.zip(results).forEach { (job, result) -> job.result.complete(result) }
             } catch (e: Throwable) {
                 // Every caller gets the failure rather than waiting on a part that is gone, an error included
                 own.values.forEach { it.result.completeExceptionally(e) }
                 if (e !is Exception || e is CancellationException) throw e
             } finally {
+                own.values.forEach { it.read.complete(false) }
                 synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
             }
         }
@@ -367,6 +414,8 @@ class TranslationRun(
         gate: SpendGate,
         caller: TranslationCaller,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
+        // Told when the parts are read and answered, then returns once they may be applied
+        read: suspend (ending: Boolean) -> Unit,
     ): List<PartResult> {
         val reads = try {
             subject.read(parts, gate)
@@ -384,6 +433,10 @@ class TranslationRun(
                     .also { answered -> previous.set(part to leadOf(units, answered.result)) }
             }
         }
+        read(
+            reads.any { it is PartRead.Failed && it.code in FATAL } ||
+                answered.any { fatalOf(it.result) != null },
+        )
         val applied = subject.apply(answered, gate).iterator()
         return reads.map { read ->
             when (read) {

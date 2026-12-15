@@ -1,27 +1,46 @@
 package reikai.translate.page
 
+import ai.onnxruntime.OrtSession
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
 import reikai.translate.page.model.PageModel
 
-/** A batch of pages read by one reader, each page's failure its own. */
+/** A batch of pages read on the phone's models and by an engine, each page's failure its own. */
 class PagePipelineTest {
 
-    private class Reader(private val failing: Int) : PageReading {
+    private val phone = PhoneLock()
+
+    private fun pipeline(budget: Long = Long.MAX_VALUE) =
+        PagePipeline({ mockk() }, mockk(), raw = true, phone, HeapShares(budget))
+
+    // The detector as the tests see it: nothing found, the page's heights recorded
+    private val detected = mutableListOf<Int>()
+    private val detecting: (session: (PageModel) -> OrtSession) -> (Raster) -> Detection = {
+        { page ->
+            detected += page.height
+            Detection(BooleanArray(page.width * page.height), emptyList())
+        }
+    }
+
+    private class Reader(private val failing: Int) : DetectedReading {
         val read = mutableListOf<Int>()
 
-        override suspend fun read(page: Raster): PageRead {
+        override suspend fun read(page: Raster, found: Detection): PageRead {
             val index = page.width
             read += index
             if (index == failing) error("page $index failed")
-            return PageRead(emptyList(), BooleanArray(0))
+            return PageRead(emptyList(), found.core)
         }
     }
 
@@ -33,34 +52,177 @@ class PagePipelineTest {
         failed: String,
     ) = runTest {
         val reader = Reader(failing = 1)
-        val pipeline = PagePipeline({ mockk() }, mockk(), raw = true, Mutex())
 
         // Each page's index is its width, so the reader can tell them apart
-        val results = pipeline.read({ _ -> reader }, 3, { Raster(it, 1, IntArray(it)) }) { ends }
+        val results = pipeline().read(reader, detecting, 3, { 1L }, { Raster(it, 1, IntArray(it)) }, phone.due()) {
+            ends
+        }
 
         reader.read shouldBe read.split('|').map(String::toInt)
         results.indices.filter { results[it].isFailure } shouldBe failed.split('|').map(String::toInt)
     }
 
     @Test
-    fun `a tall strip is read as overlapping tiles, each region kept once`() = runTest {
+    fun `a tall strip is detected and read as overlapping tiles, each region kept once`() = runTest {
         val heights = mutableListOf<Int>()
         // Each tile read finds one region at its middle
-        val reader = object : PageReading {
-            override suspend fun read(page: Raster): PageRead {
+        val reader = object : DetectedReading {
+            override suspend fun read(page: Raster, found: Detection): PageRead {
                 heights += page.height
                 val region = PageRegion(PageBox(0f, 0.45f, 1f, 0.55f), "原文", "", null)
-                return PageRead(listOf(region), BooleanArray(page.width * page.height))
+                return PageRead(listOf(region), found.core)
             }
         }
-        val pipeline = PagePipeline({ mockk() }, mockk(), raw = true, Mutex())
 
-        val read = pipeline.read({ _ -> reader }, 1, { Raster(100, 500, IntArray(100 * 500)) }) { false }
-            .single().getOrThrow()
+        val read = pipeline().read(reader, detecting, 1, {
+            1L
+        }, { Raster(100, 500, IntArray(100 * 500)) }, phone.due()) {
+            false
+        }.single().getOrThrow()
 
+        detected shouldBe listOf(175, 200, 225)
         heights shouldBe listOf(175, 200, 225)
         read.regions.size shouldBe 3
         read.core.size shouldBe 100 * 500
+    }
+
+    @Test
+    fun `a batch's pages are all detected first, so their requests go out while a draw holds the phone`() = runTest {
+        val pipeline = pipeline()
+        val drawing = CompletableDeferred<Unit>()
+        val asked = mutableListOf<Int>()
+        val reader = object : DetectedReading {
+            override suspend fun read(page: Raster, found: Detection): PageRead {
+                // The first request lets a draw take the phone, as the batch before is drawn
+                if (asked.isEmpty()) launch { phone.draw(HeapShares(Long.MAX_VALUE), 0) { drawing.await() } }
+                yield()
+                asked += page.width
+                return PageRead(emptyList(), found.core)
+            }
+        }
+
+        val reading = launch {
+            val _ = pipeline.read(reader, detecting, 3, { 1L }, { Raster(it + 1, 1, IntArray(it + 1)) }, phone.due()) {
+                false
+            }
+        }
+        runCurrent()
+        val askedWhileDrawn = asked.toList()
+        drawing.complete(Unit)
+        reading.join()
+
+        askedWhileDrawn shouldBe listOf(1, 2, 3)
+    }
+
+    // A page read that waits on its engine, [request], then takes a step of its own on the phone
+    private class Waiting(private val phone: PhoneStep, private val request: CompletableDeferred<Unit>) :
+        DetectedReading, PageReading {
+        override suspend fun read(page: Raster, found: Detection): PageRead {
+            request.await()
+            phone.run { }
+            return PageRead(emptyList(), found.core)
+        }
+
+        override suspend fun read(page: Raster): PageRead {
+            request.await()
+            return PageRead(emptyList(), BooleanArray(0))
+        }
+    }
+
+    private val page: suspend (Int) -> Raster = { Raster(1, 1, IntArray(1)) }
+
+    internal enum class Path {
+        // An engine reader, its pages detected in one step and its requests made with the phone let go
+        ENGINE {
+            override suspend fun read(test: PagePipelineTest, request: CompletableDeferred<Unit>) {
+                val pipeline = test.pipeline()
+                val waiting = Waiting(pipeline, request)
+                val _ = pipeline.read(waiting, test.detecting, 1, { 1L }, test.page, test.phone.due()) { false }
+            }
+        },
+
+        // The phone's own reader, the batch in one step
+        ON_PHONE {
+            override suspend fun read(test: PagePipelineTest, request: CompletableDeferred<Unit>) {
+                val pipeline = test.pipeline()
+                val waiting = Waiting(pipeline, request)
+                val _ = pipeline.readOnPhone({ waiting }, 1, { 1L }, test.page, test.phone.due()) { false }
+            }
+        }, ;
+
+        abstract suspend fun read(test: PagePipelineTest, request: CompletableDeferred<Unit>)
+    }
+
+    @ParameterizedTest(name = "{0}: another step runs while the read waits on its engine {1}")
+    @CsvSource("ENGINE, true", "ON_PHONE, false")
+    internal fun `a read waiting on its engine holds the phone only when it reads on the phone alone`(
+        path: Path,
+        phoneFree: Boolean,
+    ) = runTest {
+        val request = CompletableDeferred<Unit>()
+        val reading = launch { path.read(this@PagePipelineTest, request) }
+        runCurrent()
+
+        var stepped = false
+        launch { pipeline().run { stepped = true } }
+        runCurrent()
+        val steppedDuringRequest = stepped
+        request.complete(Unit)
+        reading.join()
+
+        steppedDuringRequest shouldBe phoneFree
+    }
+
+    @Test
+    fun `a batch on the phone takes its heap first, so a read waiting beside it takes its next step and ends`() =
+        runTest {
+            // Room for one page's read at a time
+            val pipeline = pipeline(budget = PagePipeline.readBytes(listOf(100L)) * 3 / 2)
+            val request = CompletableDeferred<Unit>()
+            val engineRead = launch {
+                val _ = pipeline.read(Waiting(pipeline, request), detecting, 1, { 100L }, page, phone.due()) { false }
+            }
+            runCurrent()
+            var phoneReadStarted = false
+            val reader = object : PageReading {
+                override suspend fun read(page: Raster): PageRead {
+                    phoneReadStarted = true
+                    return PageRead(emptyList(), BooleanArray(0))
+                }
+            }
+            val phoneRead = launch {
+                val _ = pipeline.readOnPhone({ reader }, 1, { 100L }, page, phone.due()) { false }
+            }
+            runCurrent()
+
+            val startedBeside = phoneReadStarted
+            request.complete(Unit)
+            runCurrent()
+
+            startedBeside shouldBe false
+            engineRead.isCompleted shouldBe true
+            phoneRead.isCompleted shouldBe true
+        }
+
+    @ParameterizedTest(name = "{0} pages of {1} x {2} read beside their draw on a 512 MB heap {3}")
+    @CsvSource(
+        // A raw chapter's pages, decoded at half size, as the A22 reads them
+        "4, 1447, 2046, true",
+        "1, 1600, 10000, false",
+    )
+    fun `a batch's read fits beside the draw of a batch like it on a small phone's heap, a long strip's does not`(
+        count: Int,
+        width: Int,
+        height: Int,
+        fits: Boolean,
+    ) {
+        val sizes = List(count) { width to height }
+        // The heap less what MangaPageTranslator leaves the rest of the app
+        val budget = 512L * 1024 * 1024 - 128L * 1024 * 1024
+
+        val both = MangaPageTranslator.drawBytes(sizes) + PagePipeline.readBytes(sizes.map { (w, h) -> w.toLong() * h })
+
+        (both <= budget) shouldBe fits
     }
 
     private class Session : AutoCloseable {

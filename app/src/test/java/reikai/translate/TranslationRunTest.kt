@@ -43,7 +43,8 @@ class TranslationRunTest {
         override val id = 9L
         override val name = "Engine"
         override val requiresApiKey = false
-        override val isOffline = true
+        var offline = true
+        override val isOffline get() = offline
         override val tags = TagHandling.AS_WRITTEN
         override val cacheKey = "engine"
         val requests = mutableListOf<List<String>>()
@@ -104,6 +105,11 @@ class TranslationRunTest {
         private val alone: Set<String> = emptySet(),
         // Whether each part follows the one before it in [ids], as a manga page does
         private val inSequence: Boolean = false,
+        // An apply of a part [held] picks waits for this, as a page's draw takes its time
+        private val applyGate: CompletableDeferred<Unit>? = null,
+        private val held: (String) -> Boolean = { true },
+        // Parts whose apply fails, as a page the folder cannot keep
+        private val applyFailures: Map<String, ErrorCode> = emptyMap(),
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -133,9 +139,13 @@ class TranslationRunTest {
         override fun units(read: String) = listOf("$read-1", "$read-2")
 
         override suspend fun apply(parts: List<Answered<String, String>>, gate: SpendGate): List<PartResult> {
+            if (parts.any { held(it.part) }) applyGate?.await()
             applied += parts.map { it.part }
             stored += parts.filter { it.result is PartResult.Whole }.map { it.part }
-            return parts.map { it.result }
+            return parts.map { answered ->
+                applyFailures[answered.part]?.let { PartResult.Failed(it) }
+                    ?: answered.result
+            }
         }
     }
 
@@ -414,5 +424,81 @@ class TranslationRunTest {
 
         run.isCompleted shouldBe true
         run.await().exceptionOrNull()?.message shouldBe "page"
+    }
+
+    @ParameterizedTest(name = "text engine offline {0}, a2 failing {1}: read while a draws {2}, read in all {3}")
+    @CsvSource(
+        "false, , a|a2|b|b2, a|a2|b|b2|c|c2",
+        // An engine on the phone has no wait to hide
+        "true, , a|a2, a|a2|b|b2|c|c2",
+        // A read that ends the run is waited out, so nothing is read after it
+        "false, RATE_LIMITED, a|a2, a|a2",
+        "false, UNKNOWN, a|a2|b|b2, a|a2|b|b2|c|c2",
+    )
+    fun `the next group is read while one is applied, never two ahead`(
+        offline: Boolean,
+        failure: ErrorCode?,
+        readWhileApplied: String,
+        readInAll: String,
+    ) = runTest {
+        engine.offline = offline
+        val applying = CompletableDeferred<Unit>()
+        val subject = Subject(
+            listOf("a", "a2", "b", "b2", "c", "c2"),
+            batch = 2,
+            failures = listOfNotNull(failure?.let { "a2" to it }).toMap(),
+            applyGate = applying,
+            held = { it == "a" },
+        )
+        val run = async { runs().run(subject, always) }
+        runCurrent()
+
+        val beside = subject.reads.flatten().joinToString("|")
+        applying.complete(Unit)
+        run.await()
+
+        beside shouldBe readWhileApplied
+        subject.reads.flatten().joinToString("|") shouldBe readInAll
+    }
+
+    @Test
+    fun `a group read ahead is applied only after the group before it, so two are never drawn at once`() = runTest {
+        engine.offline = false
+        val applying = CompletableDeferred<Unit>()
+        val subject = Subject(
+            listOf("a", "a2", "b", "b2"),
+            batch = 2,
+            applyGate = applying,
+            held = { it == "a" },
+        )
+        val run = async { runs().run(subject, always) }
+        runCurrent()
+
+        val appliedWhileHeld = subject.applied.toList()
+        applying.complete(Unit)
+        run.await()
+
+        appliedWhileHeld shouldBe emptyList()
+        subject.applied shouldBe listOf(listOf("a", "a2"), listOf("b", "b2"))
+    }
+
+    @Test
+    fun `a part the folder cannot keep ends the run after the group already read beside it`() = runTest {
+        engine.offline = false
+        val applying = CompletableDeferred<Unit>()
+        val subject = Subject(
+            listOf("a", "b", "c"),
+            applyGate = applying,
+            held = { it == "a" },
+            applyFailures = mapOf("a" to ErrorCode.STORAGE_FAILED),
+        )
+        val run = async { runs().run(subject, always) }
+        runCurrent()
+        applying.complete(Unit)
+
+        val result = run.await()
+
+        subject.reads.flatten() shouldBe listOf("a", "b")
+        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
     }
 }

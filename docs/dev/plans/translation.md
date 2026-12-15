@@ -16,7 +16,7 @@ Speed first, by the owner's ruling, since every later item is tested on the devi
 
 - `app/src/main/java/reikai/translate/TranslationRun.kt` (`work`, `translate`), `TranslationQueue.kt`, `TranslationPlanning.kt` (`Global`)
 - `app/src/main/java/reikai/translate/engine/TranslationEngines.kt` (`EngineSelection`), `AiEngine.kt`, `TranslationHttp.kt` (`paced`)
-- `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt` (`work`, `drawFits`, `sampleOf`, `READ_VERSION`, `DRAW_VERSION`), `PagePipeline.kt` (`read`, `draw`, `sessions`)
+- `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt` (`work`, `drawFits`, `sampleOf`, `READ_VERSION`, `DRAW_VERSION`), `PagePipeline.kt` (`read`, `draw`, `sessions`, `readBytes`), `PhoneLock.kt`, `HeapShares.kt`
 - `app/src/main/java/reikai/translate/page/PageReader.kt` (`read`, `withMissed`), `MissedText.kt`, `LineRegions.kt`
 - `app/src/main/java/reikai/translate/page/erase/PageErase.kt`, `fill/PageFill.kt`, `free/Sam.kt`, `free/Lama.kt`, `free/Onnx.kt`, `letter/Lettering.kt`
 - `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt`, `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt`
@@ -24,14 +24,14 @@ Speed first, by the owner's ruling, since every later item is tested on the devi
 
 ## Open questions
 
-1. **Does step 11b keep the one-model-at-a-time rule?** (non-blocking) The `work` lock exists so two models are never open together on a 4 GB phone; 11b splits it so a model request no longer holds the phone. Options: release the lock only while a request is out, or a lock for the models and none for requests. Recommended: the second, since the memory rule is about models, not requests; settled when 11b is built.
-2. **Bilingual layout on a phone** (non-blocking, step 15). Side by side may read badly on a narrow screen. Recommended: mock both layouts before building.
+1. **Bilingual layout on a phone** (non-blocking, step 15). Side by side may read badly on a narrow screen. Recommended: mock both layouts before building.
 
 ## Decisions & tradeoffs
 
 - **Speed before everything else open** (owner ruling): a slow chapter slows the user and every device test, so step 11 comes before the remaining quality items and the settings steps.
 - **Measured before and after on the A22.** Every page change is measured on the recorded pages and a real chapter on the Galaxy A22 (`R9WT40VZ33T`); a Sonnet run says its cost before spending.
 - **Timings, one-shot chapter on the A22** (Qwen3-VL 32B answers replayed from the cache, so these are the phone's share): erase 25.6 s a page (SAM's embed 5.3 s of it), fill 12.8 s (LaMa 8 s), read 9.6 s, lettering 1.1 s; about 50 s a page and 18.5 minutes for 20 pages. With qwen4 on a PC, 52 pages took 61 minutes with the PC busy about 5 of them.
+- **Timings after 11b, the same chapter, live Qwen3-VL 32B reads in LM Studio.** Debug build: 36.5 minutes before, 27.1 after. Release-like (benchmark) build: 29.65 before, 22.8 after; native peak 897 and 851 MB, Java peak 310 and 357 MB of a 512 MB heap. After 11b the model is busy 17.5 of the 22.8 minutes, so the model is now the limit. Its 279 requests a chapter (LM Studio's own log) are almost all image prompt processing, about 3 s each: 144 close-ups that only refine a region's lettering box (7.2 minutes, 42%), 54 missed-text crops (3.7), 21 whole-page reads (3.4), 46 region re-reads (2.4) and 13 Check readings re-reads. On the phone the release build takes about 12.5 of HEAD's 29.65 minutes; the debug build's interpreter adds about 7.
 - **The audit's low findings are listed here, not in a separate file.** Each line below names the code it is about; the findings file they came from is retired once this plan holds them.
 - **Parked:** a glossary for every series with replacement rules ([parked.md](../parked.md)); trimming ONNX Runtime to the page models' operators (same file).
 
@@ -64,7 +64,8 @@ Speed first, by the owner's ruling, since every later item is tested on the devi
     - **Docs:** `translation.md` says nothing sets the fix-English maps or glossary uses yet; `ModelDownloader`'s "a hundred megabytes" comment.
 11. **Page speed: the phone and the model at once.** Manga only: novels have no draw stage. Reading and drawing take one lock (`MangaPageTranslator.work`) held through every model request, so the model idles while a group of up to four pages is drawn and the phone idles while the next is read; SAM and LaMa reopen for every group. Cheapest first, each its own session, each measured on the A22 before and after:
     - **11a, time each stage.** Done as a measurement (Decisions, "Timings"); the timing build is a throwaway, not code to keep.
-    - **11b, read the next group while this one draws.** Split the lock so a model request no longer holds the phone's work, within the memory guards (`drawFits`, one model open at a time; Open question 1).
+    - **11b, read the next group while this one draws.** Done: one model at a time through `PhoneLock`, a batch's pages detected in one step before its requests, reads ahead of draws, the heap shared out in bytes (`HeapShares`), and the run applying its groups in order while reading one ahead (manga-page-translation.md, translation.md). Measured in Decisions ("Timings after 11b"): 23% faster on the release build. Left: with Check readings on, each page's vote step waits for a draw's hand-over; and the gain is capped by the model, which is now the larger share.
+    - **11f, the model's share** (proposed after 11b, owner's call on quality): the close-ups that only refine a lettering box are 42% of the model's time; options are deriving the box from the detector's lines, sending smaller crops, or several crops a request, each checked on the recorded pages. A smaller reading model (Qwen3-VL 8B) would cut prompt time about fourfold, but needs a reading check on these pages. Concurrent requests gain little, since the time is prompt processing on one GPU.
     - **11c, keep SAM and LaMa open across groups** where memory allows, measured against the native memory record in manga-page-translation.md.
     - **11d, the erase's own cost.** At about 20 s a page beyond SAM's embed it is half the phone's time; profile it and cut what dominates, pixel-identical where the parity tests pin it.
     - **11e, outside ideas, measured on the recorded pages:** a dedicated bubble detector in place of SAM (comic-translate detects bubbles and text with one RT-DETR model and takes the shape from the box), and LaMa only where a hole is not flat; check each model's licence first.

@@ -1,8 +1,7 @@
 package reikai.translate.page
 
-import ai.onnxruntime.OrtSession
 import reikai.translate.engine.ReadsImages
-import reikai.translate.page.free.TextDetector
+import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
@@ -15,41 +14,48 @@ import kotlin.math.min
  * Reads pages led by the phone's text detector: its lines grouped into blocks as the free reader groups them, and each
  * block read by an engine that reads images from a crop with the block boxed in red, since the crop's margin shows
  * the neighbouring text and an unboxed crop had a model transcribe that too. The regions come back untranslated, for
- * the text engine. A small local model reads a page this way far better than it finds the bubbles itself.
+ * the text engine. A small local model reads a page this way far better than it finds the bubbles itself. The
+ * detector runs in its batch's step before any request, so the phone is free while the engine answers.
  */
 internal class LedPageReader(
-    session: OrtSession,
+    private val phone: PhoneStep,
+    private val fileOf: (PageModel) -> File,
     private val engine: ReadsImages,
-    /** Check readings, or null while it is off. */
-    private val readingCheck: ReadingCheck? = null,
-) : PageReading {
-    private val detector = TextDetector(session)
+    /** Check readings. */
+    private val checks: Boolean,
+) : DetectedReading {
 
-    override suspend fun read(page: Raster): PageRead {
+    override suspend fun read(page: Raster, found: Detection): PageRead {
         val w = page.width
         val h = page.height
-        val gray = page.gray()
-        val found = detector.detect(page)
-        val blocks = TextBlocks.of(gray, found.lines, w, h)
+        val blocks = TextBlocks.of(page.gray(), found.lines, w, h)
         val image = RasterPageImage(page)
-        var checked = 0
-        var doubted = 0
-        val regions = blocks.mapNotNull { block ->
+        // A drawing or English the detector took for text reads as nothing, or as no Japanese
+        val read = blocks.mapNotNull { block ->
             val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT).trim()
-            // A drawing or English the detector took for text reads as nothing, or as no Japanese
-            if (!JAPANESE_TEXT.containsMatchIn(text)) return@mapNotNull null
-            val read = text.replace("\n", "")
-            val vote = readingCheck?.vote(page, gray, block.lines, block.box)
-            if (vote != null) checked++
-            val doubting = vote?.takeIf { it(read) > 0 }
+            if (JAPANESE_TEXT.containsMatchIn(text)) block to text.replace("\n", "") else null
+        }
+        // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
+        val votes = if (!checks || read.isEmpty()) {
+            null
+        } else {
+            phone.run { session ->
+                ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
+                    val gray = page.gray()
+                    read.map { (block, _) -> check.vote(page, gray, block.lines, block.box) }
+                }
+            }
+        }
+        var doubted = 0
+        val regions = read.mapIndexed { i, (block, text) ->
+            val doubting = votes?.get(i)?.takeIf { it(text) > 0 }
             if (doubting != null) doubted++
             val again = doubting?.let { v ->
-                ReadingCheck.transcribe(engine, image, block.box)?.takeIf { ReadingCheck.better(it, read, v) }
+                ReadingCheck.transcribe(engine, image, block.box)?.takeIf { ReadingCheck.better(it, text, v) }
             }
-            val original = again ?: read
-            PageRegion(block.box.onPage(w, h), original = original, lettering = "", letterBox = null)
+            PageRegion(block.box.onPage(w, h), original = again ?: text, lettering = "", letterBox = null)
         }
-        if (readingCheck != null) ReadingCheck.logged(checked, doubted)
+        if (votes != null) ReadingCheck.logged(votes.size, doubted)
         return PageRead(regions, found.core)
     }
 
@@ -80,12 +86,5 @@ internal class LedPageReader(
         private const val PAD = 10
         private const val OUTLINE_GAP = 6
         private const val CROP_SIDE = 768
-
-        fun open(
-            session: (PageModel) -> OrtSession,
-            fileOf: (PageModel) -> File,
-            engine: ReadsImages,
-            checks: Boolean,
-        ) = LedPageReader(session(PageModel.TEXT_DETECTOR), engine, ReadingCheck.openIf(checks, session, fileOf))
     }
 }

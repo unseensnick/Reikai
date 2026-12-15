@@ -20,7 +20,7 @@ import kotlin.math.min
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
  * ([ReadingVote]), and a region they both doubt read again by the engine from a close crop, told nothing of what
- * they read. Open for one batch beside its reader, about 140 MB held until it is closed.
+ * they read. Open for one page's votes, about 140 MB held until its step ends.
  */
 internal class ReadingCheck(private val recogniser: TextRecogniser, private val mangaOcr: MangaOcr) {
 
@@ -111,7 +111,7 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
             vote: (Box) -> (String) -> Int,
             again: suspend (Box) -> Pair<String, String>?,
         ): List<PageRegion> {
-            val checked = regions.filter { it.lettering.isNotBlank() && JAPANESE_TEXT.containsMatchIn(it.original) }
+            val checked = regions.filter(::isChecked)
             var doubted = 0
             return regions.map { region ->
                 val box = region.box.inPixels(width, height)
@@ -124,6 +124,10 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
                 region.copy(original = original, lettering = english)
             }.also { logged(checked.size, doubted) }
         }
+
+        /** Whether [region] is one [checkedRegions] has the vote on: translated, its original in Japanese. */
+        fun isChecked(region: PageRegion) =
+            region.lettering.isNotBlank() && JAPANESE_TEXT.containsMatchIn(region.original)
 
         /** Whether the vote, as [suspects], doubts the re-read [again] less than [first]: a re-read can misread too. */
         fun better(again: String, first: String, suspects: (String) -> Int) = suspects(again) < suspects(first)
