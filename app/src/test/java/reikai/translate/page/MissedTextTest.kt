@@ -33,6 +33,15 @@ class MissedTextTest {
         MissedText.isStray(region, listOf(onText, region), lines, 1000, 1500) shouldBe stray
     }
 
+    @ParameterizedTest(name = "a box over the line reading {0}: {1} block left")
+    @CsvSource("'', 1", "!!, 1", "字, 0", "Hola, 0")
+    fun `a box with no original read hides no text from the missed-text pass`(original: String, blocks: Int) {
+        val lines = listOf(Box(400, 300, 430, 420))
+        val box = PageRegion(PageBox(0.39f, 0.19f, 0.44f, 0.29f), original, "!!", letterBox = null)
+
+        MissedText.find(lines, listOf(box), 1000, 1500).blocks.size shouldBe blocks
+    }
+
     // Two lines of a caption, 30 px glyphs at y 300 to 370, on a 720 x 1500 page; the region spans x 72 to 432
     @ParameterizedTest(name = "{0}")
     @CsvSource(

@@ -44,6 +44,20 @@ class PageReaderTest {
         }
     }
 
+    /** The page read with [whole], the drawn-marks question with [marks], counted, any other with nothing found. */
+    private class Marks(private val whole: String, private val marks: String) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        var asked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+            prompt.startsWith("List every") || prompt.startsWith("On this manga page") -> whole
+            prompt.startsWith("Look at the marks") -> marks.also { asked++ }
+            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
+                """{"text": "", "translation": ""}"""
+            else -> """{"box": [0, 0, 1000, 1000]}"""
+        }
+    }
+
     /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for. */
     private class Sheet(override val width: Int = 720, override val height: Int = 1500) : PageImage {
 
@@ -210,6 +224,8 @@ class PageReaderTest {
         value = [
             "read whole | {\"text\": \"一二\", \"translation\": \"One and two\"} | One and two",
             "read unusable | not an answer | One two",
+            "read only in part | {\"text\": \"一\", \"translation\": \"One\"} | One two",
+            "read with Chinese in its English | {\"text\": \"一二\", \"translation\": \"One 和 two\"} | One two",
         ],
     )
     fun `a raw page's caption read a line at a time is joined, then read again whole`(
@@ -228,6 +244,26 @@ class PageReaderTest {
         val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
 
         read(engine, PageMode.RAW, lines).single().lettering shouldBe lettering
+    }
+
+    @ParameterizedTest(name = "{0}, its crop answered lettering {1}")
+    @CsvSource("三, false, '', 1", "三, true, Three!, 1", "ゴシ, false, Gosh, 0")
+    fun `a single stroke-like character goes when its crop shows drawn marks, and only such is asked`(
+        original: String,
+        lettering: Boolean,
+        kept: String,
+        asks: Int,
+    ) = runTest {
+        val engine = Marks(
+            """{"regions": [{"box": [100, 195, 500, 215], "text": "$original", "translation": "${kept.ifEmpty {
+                "Three!"
+            }}"}]}""",
+            """{"lettering": $lettering}""",
+        )
+
+        val regions = read(engine, PageMode.RAW, listOf(Box(80, 300, 360, 315)))
+
+        (regions.joinToString { it.lettering } to engine.asked) shouldBe (kept to asks)
     }
 
     @Test

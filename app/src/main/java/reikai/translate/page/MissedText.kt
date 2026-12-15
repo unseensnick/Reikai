@@ -19,7 +19,9 @@ internal object MissedText {
         // Lines a glyph apart join into a block: a bubble's columns, a caption's lines
         val core = TextBlocks.coreOf(lines, width, height)
         val joined = MaskOps.components(MaskOps.dilate(core, glyph), eight = true)
-        val covered = coveredBy(regions, width, height)
+        // A box read as no letters at all (a lone "!!") hides no text: a column it overlaps is still read. One read in
+        // any script covers its own, so a Latin-script page asks nothing more
+        val covered = coveredBy(regions.filter { r -> r.original.any(Char::isLetterOrDigit) }, width, height)
         val blocks = joined.parts.mapIndexedNotNull { i, part ->
             // A stray mark, not a line of text
             if (part.pixels < STRAY * glyph * glyph) return@mapIndexedNotNull null
@@ -138,6 +140,9 @@ internal object MissedText {
     /** Whether [language] is written in the scripts [hasOriginal] reads, so a real region's original holds them. */
     fun isWrittenInOriginal(language: String) = language.substringBefore('-').lowercase() in ORIGINAL_LANGUAGES
 
+    /** Whether the language [name] (its English name, as a prompt gives it) is written in such a script. */
+    fun namesOriginalScript(name: String) = ORIGINAL_NAMES.any { name.trim().lowercase().startsWith(it) }
+
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
 
@@ -153,6 +158,7 @@ internal object MissedText {
     }
 
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
+    private val ORIGINAL_NAMES = setOf("japanese", "chinese", "korean")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
     private const val STRAY = 4
     private const val COVERED = 0.2f

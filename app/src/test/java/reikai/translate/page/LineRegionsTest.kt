@@ -54,9 +54,76 @@ class LineRegionsTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "overlapping columns, one repeating the other | 395, 420, 貴女 | 365, 405, 強い貴女 | 400, 370 | 1",
+            "a column repeating its neighbour, side by side apart | 395, 420, 貴女 | 365, 388, 強い貴女 | 400, 370 | 1",
+            "two columns touching, sharing no text | 395, 420, 貴女 | 365, 395, 強い | 400, 370 | 1",
+            "two columns side by side, not touching | 395, 420, 貴女 | 365, 390, 強い | 400, 370 | 2",
+            "a single character beside a column holding it | 395, 420, 女 | 365, 390, 強い貴女 | 400, 370 | 2",
+            "overlapping boxes across the widest gap of three columns | 395, 420, 貴女 | 335, 397, 強い貴女 | 400, 380, 340 | 2",
+        ],
+    )
+    fun `vertical columns read as overlapping or repeating regions become one`(
+        case: String,
+        first: String,
+        second: String,
+        columns: String,
+        count: Int,
+    ) {
+        // Two columns 15 px wide and 100 px tall at the given lefts
+        val lines = columns.split(",").map { it.trim().toInt() }.map { Box(it, 300, it + 15, 400) }
+        val regions = listOf(first, second).map { spec ->
+            val (left, right, original) = spec.split(",").map { it.trim() }
+            region(Box(left.toInt(), 290, right.toInt(), 410), original, original)
+        }
+
+        LineRegions.joined(lines, regions, W, H).size shouldBe count
+    }
+
+    @ParameterizedTest(name = "the lower box top at {0}")
+    @CsvSource("360", "339")
+    fun `two bubbles stacked in one block stay apart, though their text shares kana`(top: Int) {
+        // One column of text 20 px under another, the model's boxes apart or drifted a pixel into each other: within
+        // the two glyphs that join a block
+        val lines = listOf(Box(400, 300, 415, 335), Box(400, 355, 415, 395))
+        val regions = listOf(
+            region(Box(395, 290, 420, 340), "どうだった？", "How did it go?"),
+            region(Box(395, top, 420, 410), "ダメだった。", "It didn't work out."),
+        )
+
+        LineRegions.joined(lines, regions, W, H) shouldBe regions
+    }
+
+    @ParameterizedTest(name = "lines {0} px apart: {1}")
+    @CsvSource(delimiter = '|', value = ["25 | One/Two", "35 | One;Two"])
+    fun `a block's one gap splits it only past two lines`(gap: Int, lettering: String) {
+        // Two lines 15 px high in one block, one region over both with a line of each language each
+        val lines = listOf(Box(100, 300, 400, 315), Box(100, 315 + gap, 400, 330 + gap))
+        val region = region(Box(90, 290, 410, 340 + gap), "一\n二", "One\nTwo")
+
+        LineRegions.joined(lines, listOf(region), W, H).map { it.lettering } shouldBe
+            lettering.split(";").map { it.replace('/', '\n') }
+    }
+
+    @Test
+    fun `one column read in two touching pieces becomes one`() {
+        val lines = listOf(Box(400, 300, 415, 400))
+        val regions =
+            listOf(
+                region(Box(395, 290, 420, 340), "この本", "This book"),
+                region(Box(395, 340, 420, 410), "読んだことがある", "I've read"),
+            )
+
+        LineRegions.joined(lines, regions, W, H).size shouldBe 1
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("apartCases")
     fun `lines that are not one caption stay apart`(case: String, lines: List<Box>, boxes: List<Box>) {
-        val regions = boxes.mapIndexed { i, b -> region(b, "字$i", "Word $i") }
+        // A different character each, so no region repeats another
+        val regions = boxes.mapIndexed { i, b -> region(b, "一二三四"[i].toString(), "Word $i") }
 
         LineRegions.joined(lines, regions, W, H) shouldBe regions
     }

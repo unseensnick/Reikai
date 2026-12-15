@@ -35,7 +35,11 @@ internal object LineRegions {
         }
         val members = regions.indices
             .groupBy { blockOf[it] }
-            .filter { (block, of) -> block != null && of.size > 1 && oneCaption(linesOf[block].orEmpty()) }
+            .filter { (block, of) ->
+                val ofLines = linesOf[block].orEmpty()
+                block != null && of.size > 1 &&
+                    (oneCaption(ofLines) || columns(ofLines, of.map { regions[it] }, width, height))
+            }
             .values
         val joinedAt = members.associateBy { it.first() }
         val dropped = members.flatMap { it.drop(1) }.toSet()
@@ -95,7 +99,8 @@ internal object LineRegions {
         for (k in gaps.indices) {
             val others = gaps.filterIndexed { i, _ -> i != k }.sorted()
             val spacing = others.getOrElse((others.size - 1) / 2) { 0 }
-            if (gaps[k] > APART * line && gaps[k] > SPACED * spacing) {
+            // With one gap there is no other spacing to compare it with: a bubble's two lines sit over a line apart
+            if (gaps[k] > (if (others.isEmpty()) ONE_GAP else APART) * line && gaps[k] > SPACED * spacing) {
                 groups += runs[k + 1]
             } else {
                 groups.last() += runs[k + 1]
@@ -120,6 +125,34 @@ internal object LineRegions {
             .minByOrNull { it.second }?.first
     }
 
+    // Vertical columns read as regions that are pieces of one caption, a pair of them anywhere in the block: side by
+    // side and touching or repeating (強い貴女 and 貴女 over 貴女強いのね!!), or one detected column read in two
+    // touching pieces (10, 年後), within one group of [apart]. A pair stacked over two columns (two bubbles,
+    // どうだった？ over ダメだった。) does not count, nor a repeat of a single character, which lines share by chance
+    private fun columns(lines: List<Box>, of: List<PageRegion>, width: Int, height: Int): Boolean {
+        if (lines.isEmpty() || lines.any { it.width > it.height }) return false
+        val groups = apart(lines)
+        val boxes = of.map { it.box.inPixels(width, height) }
+        fun groupOf(b: Box) = groups.indexOfFirst { g -> g.any { overlaps(it, b) } }
+        if (boxes.map(::groupOf).distinct().size != 1) return false
+        fun pieces(i: Int, j: Int): Boolean {
+            val a = boxes[i]
+            val c = boxes[j]
+            val across = minOf(a.right, c.right) - maxOf(a.left, c.left)
+            val down = minOf(a.bottom, c.bottom) - maxOf(a.top, c.top)
+            val beside = down >= minOf(a.height, c.height) / 2
+            return (beside && (across >= 0 || repeated(of[i].original, of[j].original))) ||
+                (across >= minOf(a.width, c.width) / 2 && down >= 0 && lines.any { overlaps(it, a) && overlaps(it, c) })
+        }
+        return of.indices.any { i -> of.indices.any { j -> i != j && pieces(i, j) } }
+    }
+
+    private fun repeated(a: String, b: String) = MissedText.repeats(a, b) &&
+        listOf(a, b).all { text -> text.count { MissedText.hasOriginal(it.toString()) } > 1 }
+
+    private fun overlaps(a: Box, b: Box) =
+        minOf(a.right, b.right) > maxOf(a.left, b.left) && minOf(a.bottom, b.bottom) > maxOf(a.top, b.top)
+
     // Horizontal lines of one size: a name over an age, its lines of two sizes, stays apart, as do vertical columns
     private fun oneCaption(lines: List<Box>): Boolean {
         if (lines.isEmpty() || lines.any { it.width <= it.height }) return false
@@ -132,5 +165,6 @@ internal object LineRegions {
 
     private const val SAME_SIZE = 1.5f
     private const val APART = 1.5
+    private const val ONE_GAP = 2.0
     private const val SPACED = 3
 }

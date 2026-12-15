@@ -134,7 +134,9 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         } else {
             regions
         }
-        val boxed = found.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+        val raw = mode == PageMode.RAW
+        val kept = if (raw) withoutMarks(page, found, 2 * TextBlocks.glyphOf(lines), targetLanguage) else found
+        val boxed = kept.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
         return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else withDrawn(page, boxed, lines)
     }
 
@@ -232,7 +234,16 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val margin = 2 * TextBlocks.glyphOf(lines)
         // A block split off with no text that the re-read finds none in goes; the missed-text pass tries it again
         return LineRegions.joined(lines, regions, page.width, page.height).mapNotNull { region ->
-            if (region in regions) region else reread(page, region, margin, target).takeIf { it.lettering.isNotBlank() }
+            if (region in regions) {
+                region
+            } else {
+                // A crop read of a joined caption that leaves most of its parts' text out (素直で for 素直で好きなものや)
+                // keeps the parts' reading
+                val read = reread(page, region, margin, target)
+                val partial =
+                    MissedText.hasOriginal(region.original) && !MissedText.repeats(region.original, read.original)
+                (if (partial) region else read).takeIf { it.lettering.isNotBlank() }
+            }
         }
     }
 
@@ -241,8 +252,8 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
         // may rightly read as nothing, and is not paid for again
         val needsAnswer = MissedText.hasOriginal(region.original)
-        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it) != null }
-        return answeredBy(region, asked) ?: region
+        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it, target) != null }
+        return answeredBy(region, asked, target) ?: region
     }
 
     /**
@@ -253,9 +264,31 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
     private suspend fun stray(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? {
         val asked = askAlone(page, region, margin, target) {
             val answer = runCatching { AiEngine.answerObject(it) }.getOrNull()
-            answer != null && (answeredBy(region, it) != null || !MissedText.hasOriginal(answer.text("text")))
+            answer != null && (answeredBy(region, it, target) != null || !MissedText.hasOriginal(answer.text("text")))
         }
-        return answeredBy(region, asked)
+        return answeredBy(region, asked, target)
+    }
+
+    /**
+     * [regions] without a single stroke-like character (三, ＝) that its crop shows to be drawn marks, speed lines
+     * read as a character. Only such characters are asked: a stylised sound effect (ゴシ) can read as drawing too.
+     */
+    private suspend fun withoutMarks(
+        page: PageImage,
+        regions: List<PageRegion>,
+        margin: Int,
+        target: String,
+    ): List<PageRegion> = regions.filterNot { region ->
+        val chars = region.original.filterNot { it.isWhitespace() || it in MARK_PUNCTUATION }
+        chars.length == 1 && chars[0] in STROKE_LIKE &&
+            askAlone(page, region, margin, target, DRAWN_MARKS) { drawnMarks(it) != null }.let(::drawnMarks) == true
+    }
+
+    // Whether an answer to DRAWN_MARKS says the marks are drawing, or null when it cannot be read
+    private fun drawnMarks(asked: String): Boolean? = try {
+        (AiEngine.answerObject(asked)["lettering"] as? JsonPrimitive)?.booleanOrNull?.not()
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     /** The answer to [region] asked about alone, boxed in a crop [margin] wider; [usable] decides what is kept. */
@@ -264,6 +297,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         region: PageRegion,
         margin: Int,
         target: String,
+        prompt: String = missedPrompt(false, target),
         usable: (String) -> Boolean,
     ): String {
         val w = page.width
@@ -277,7 +311,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             CROP_SIDE,
             outlines = listOf(box),
         )
-        return engine.askAboutImage(crop.jpeg, missedPrompt(false, target), usable)
+        return engine.askAboutImage(crop.jpeg, prompt, usable)
     }
 
     /** Whether a missed block's [asked] answer can be read and translates any original text it found. */
@@ -291,15 +325,21 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         return !MissedText.hasOriginal(red.text("text")) || red.text("translation").isNotBlank()
     }
 
-    /** [region] as a re-read [asked] reads it, or null when the answer cannot be read or leaves it unanswered. */
-    private fun answeredBy(region: PageRegion, asked: String): PageRegion? {
+    /**
+     * [region] as a re-read [asked] reads it, or null when the answer cannot be read, leaves it unanswered, or slips
+     * original characters into a [target] written in another script (陆续 in an English sentence).
+     */
+    private fun answeredBy(region: PageRegion, asked: String, target: String): PageRegion? {
         val answer = try {
             AiEngine.answerObject(asked)
         } catch (_: IllegalArgumentException) {
             return null
         }
         return region.copy(original = answer.text("text"), lettering = answer.text("translation"))
-            .takeUnless { MissedText.unanswered(it) || !MissedText.hasOriginal(it.original) }
+            .takeUnless {
+                MissedText.unanswered(it) || !MissedText.hasOriginal(it.original) ||
+                    (MissedText.hasOriginal(it.lettering) && !MissedText.namesOriginalScript(target))
+            }
     }
 
     /**
@@ -528,6 +568,12 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         private const val WHOLE_SIDE = 1568
         private const val WHOLE_PIXELS = 1_150_000
         private const val CROP_SIDE = 1000
+        private const val STROKE_LIKE = "一二三ー－―＝=川ノ彡ミ｜|〃"
+        private const val MARK_PUNCTUATION = "!！?？…。、・"
+        private const val DRAWN_MARKS = "Look at the marks inside the red box of this manga crop. Are they written " +
+            "lettering (characters a reader reads, including a sound effect), or part of the drawing (speed lines, " +
+            "motion or emphasis strokes, effect marks) that only look like a character? Reply with only JSON: " +
+            "{\"lettering\": true or false}."
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
