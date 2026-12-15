@@ -8,6 +8,7 @@ import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Point
 import reikai.translate.page.image.ShapeOps
+import reikai.translate.page.image.hull
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -178,6 +179,19 @@ class PageErase(
             val all = inBox
             inBox = inBox.zip(block).filter { it.second == main }.map { it.first }
             r.dropped = all.toSet() - inBox.toSet()
+            // A dropped line that carries the main block's column on (across it by half, within a line and a half
+            // down it, no outline between) is the same text: a column whose glyphs the core marks apart
+            var grew = true
+            while (grew) {
+                grew = false
+                for (i in r.dropped.toList()) {
+                    if (inBox.any { carries(i, it) }) {
+                        inBox = inBox + i
+                        r.dropped = r.dropped - i
+                        grew = true
+                    }
+                }
+            }
         }
         // The original's glyph size (the detector marks about three quarters of a glyph), the lettering's guide
         val glyph = inBox.map { minOf(line(it).width, line(it).height) }.median()?.let { 1.3 * it } ?: 0.0
@@ -264,6 +278,15 @@ class PageErase(
         val dx = maxOf(0, maxOf(a.left, b.left) - minOf(a.right, b.right))
         val dy = maxOf(0, maxOf(a.top, b.top) - minOf(a.bottom, b.bottom))
         return dx <= reach && dy <= reach && !crosses(a, b, nearText)
+    }
+
+    private fun carries(i: Int, j: Int): Boolean {
+        val a = line(i)
+        val b = line(j)
+        val across = minOf(a.right, b.right) - maxOf(a.left, b.left)
+        val down = maxOf(a.top, b.top) - minOf(a.bottom, b.bottom)
+        val thick = maxOf(minOf(a.width, a.height), minOf(b.width, b.height))
+        return across >= 0.5 * minOf(a.width, b.width) && down <= 1.5 * thick && !crosses(a, b, nearText7)
     }
 
     // Whether the way between two lines' centres crosses dark ink that is not text: another bubble's outline
@@ -652,10 +675,33 @@ class PageErase(
         // other lettering. A slanted line's box is far thicker than its strokes, so its thickness is its band's
         val inside = IntArray(lines.parts.size + 1)
         m.forEachSet { inside[lines.label(it)]++ }
+        // A caption whose every line is slanted erases its lines' convex hull grown by their deepest band, not the
+        // upright box, which takes a wedge of art each side of the slant
+        val held = (1..lines.parts.size).filter { inside[it] > 0.5 * pixels(it) }
+        val slanted = held.isNotEmpty() && r.letterBox == null && held.all { band(it) < SLANTED * side(it) }
+        if (slanted) {
+            val filled = BooleanArray(width * height)
+            val points = held.flatMap { i -> lines.pixelsOf(i).map { Point(it % width, it / width) } }
+            Lines.fillConvexPoly(filled, width, height, hull(points))
+            m = MaskOps.dilate(Mask.page(width, height, filled), maxOf(1, held.maxOf { band(it) }.toInt()))
+        }
         for (i in 1..lines.parts.size) {
             if (inside[i] <= 0.5 * pixels(i)) continue
             val k = maxOf(5, grownBy(i))
             m += MaskOps.dilate(lines.maskOf(i), k)
+        }
+        // Lettered in light fill and dark outline, as a slanted sound effect over art is (0.43 of 分秒必爭's core),
+        // only its strokes go, grown a pixel for their anti-aliased edge: the art between and under the glyphs stays
+        // for the fill to meet. Coloured lettering, its outline alone dark, keeps the hull; on white or black ground
+        // the ground reads as strokes and the hull goes whole, its lettering's fill inside the detected lines anyway
+        if (slanted) {
+            fun ink(p: Int) = gray[p] > STROKE_LIGHT || gray[p] < STROKE_DARK
+            val core = held.flatMap { lines.pixelsOf(it).asList() }
+            if (core.count(::ink) >= STROKE_SHARE * core.size) {
+                val whole = m
+                val strokes = MaskOps.dilate(Mask.of(width, height, whole.win) { whole[it] && ink(it) }, STROKE_GROW)
+                m = Mask.of(width, height, strokes.win) { strokes[it] && whole[it] }
+            }
         }
         // The original's end can run past both boxes: small marks that stand out from the art and touch the erase's
         // edge go too, judged by the part sticking out past it
@@ -881,10 +927,14 @@ class PageErase(
     // A caption line's growth: half again its thickness, its box's short side, or for a slanted line, whose box is
     // well over its strokes, twice its deepest pixel (the spike's float32 arithmetic, so the two grow alike)
     private fun grownBy(i: Int): Int {
-        val side = minOf(line(i).width, line(i).height)
-        val band = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
-        return if (band < SLANTED * side) (band * 1.5f).toInt() else (side * 1.5).toInt()
+        val band = band(i)
+        return if (band < SLANTED * side(i)) (band * 1.5f).toInt() else (side(i) * 1.5).toInt()
     }
+
+    private fun side(i: Int) = minOf(line(i).width, line(i).height)
+
+    // Twice a line's deepest pixel: its strokes' thickness, whatever its box
+    private fun band(i: Int) = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
 
     // How much of [a] lies in [b]: a region or line inside drawn lettering, never drawn lettering inside a big region
     private fun within(a: Box, b: Box): Double {
@@ -961,6 +1011,10 @@ class PageErase(
 
         // A line whose stroke band is under this share of its box's short side is slanted or curved
         private const val SLANTED = 0.6
+        private const val STROKE_LIGHT = 200
+        private const val STROKE_DARK = 70
+        private const val STROKE_GROW = 3
+        private const val STROKE_SHARE = 0.3
         private const val QUARTER = 0.25
         const val OUTLINE_BAND = 7
 

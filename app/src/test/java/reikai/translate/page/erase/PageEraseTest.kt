@@ -344,6 +344,106 @@ class PageEraseTest {
         ("Big" in lettered) shouldBe true
     }
 
+    @ParameterizedTest(name = "an outline between the pieces: {0}")
+    @CsvSource("false, 0", "true, 1")
+    fun `a raw column's next piece its block rule dropped is erased with it, unless an outline divides them`(
+        outlined: Boolean,
+        pieceLeft: Int,
+    ) {
+        // A column read as a larger piece 30 px thick and a smaller one 40 px thick 50 px below: thin lines elsewhere
+        // hold the page's glyph to 6 px, so the block rule takes them for two blocks, keeps the larger, and the
+        // model's loose box shrinks to it, past its own text's reach (a line and a half of its 30 px)
+        val upper = { x: Int, y: Int -> x in 200 until 230 && y in 80 until 150 }
+        val lower = { x: Int, y: Int -> x in 195 until 235 && y in 200 until 245 }
+        val thin = { x: Int, y: Int ->
+            y in 340 until 346 &&
+                (x in 20 until 120 || x in 140 until 240 || x in 260 until 360)
+        }
+        // An outline crossing the way between the pieces
+        val outline = { x: Int, y: Int -> outlined && y in 172 until 178 && x in 205 until 225 }
+        val core = mask { x, y -> upper(x, y) || lower(x, y) || thin(x, y) }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            if (((upper(x, y) || lower(x, y)) && x % 10 < 7 && y % 10 < 7) || thin(x, y) || outline(x, y)) 20 else 230
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(listOf(EraseRegion(Box(375, 150, 700, 650), "キャあ", "Yaaah!")))
+
+        val left = count { x, y -> lower(x, y) && gray[y * width + x] < 128 && !result.erase[y * width + x] }
+        (if (left > 0) 1 else 0) shouldBe pieceLeft
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        dark lines on mid-tone art: strokes go | 20  | false | 150 | true  | false | 0 | 0 | 1 | 0
+        light fill, dark outline: strokes go   | 230 | true  | 150 | true  | false | 0 | 0 | 1 | 0
+        mid-grey lines: hull goes              | 120 | false | 150 | true  | false | 1 | 0 | 1 | 1
+        grey fill, dark outline, white: hull   | 120 | true  | 250 | true  | false | 1 | 0 | 1 | 1
+        a slanted and an upright line: box     | 20  | false | 150 | false | false | 1 | 1 | 1 | 1
+        a close-up's box: box goes             | 20  | false | 150 | true  | true  | 1 | 1 | 1 | 1""",
+    )
+    fun `a slanted caption erases its lines' strokes or hull, not the art in its upright box's corners`(
+        case: String,
+        ink: Int,
+        outlined: Boolean,
+        art: Int,
+        bothSlanted: Boolean,
+        lettered: Boolean,
+        betweenErased: Int,
+        cornerErased: Int,
+        fringeErased: Int,
+        farErased: Int,
+    ) {
+        // Two lines of text inside a caption's box, bands 11 rows tall climbing 60 over 120, 50 px apart, past each
+        // line's own growth; or the second one upright. Outlined lettering is filled inside a dark outline; a mid-grey
+        // anti-aliased fringe runs a pixel above the first band. The art between the bands is inside their hull, the
+        // box's top left corner far above them
+        fun d(x: Int, y: Int) = y - (275 - (x - 110) / 2)
+        val first = { x: Int, y: Int -> x in 110 until 230 && abs(d(x, y)) < 6 }
+        val fringe = { x: Int, y: Int -> x in 110 until 230 && d(x, y) == -6 }
+        val second = { x: Int, y: Int ->
+            x in 110 until 230 && if (bothSlanted) abs(y - (325 - (x - 110) / 2)) < 6 else y in 300 until 313
+        }
+        val core = mask { x, y -> first(x, y) || second(x, y) }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                first(x, y) || second(x, y) -> if (outlined && abs(d(x, y)) >= 4 && first(x, y)) 20 else ink
+                fringe(x, y) -> 120
+                else -> art
+            }
+        }
+        val box = Box(250, 500, 600, 825)
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(EraseRegion(box, "分秒必爭", "Every second", letterBox = if (lettered) box else null)),
+        )
+
+        fun erased(test: (Int, Int) -> Boolean) = if (count { x, y -> test(x, y) && result.erase[y * width + x] } >
+            0
+        ) {
+            1
+        } else {
+            0
+        }
+        // Halfway between the bands, along their slant; a pixel above the first band, and three, which the stepped
+        // band's next column already reaches diagonally at two
+        val between = erased { x, y -> x in 150 until 190 && abs(y - (300 - (x - 110) / 2)) < 2 }
+        val corner = erased { x, y -> x in 102 until 120 && y in 204 until 214 }
+        val fringeHit = erased { x, y -> x in 150 until 190 && d(x, y) == -6 }
+        val far = erased { x, y -> x in 150 until 190 && d(x, y) == -8 }
+        // And all of the first band's own lettering, fill and outline alike
+        val left = count { x, y -> first(x, y) && !result.erase[y * width + x] }
+        listOf(between, corner, fringeHit, far, left) shouldBe
+            listOf(betweenErased, cornerErased, fringeErased, farErased, 0)
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -362,7 +462,8 @@ class PageEraseTest {
             x in 100 until 300 && if (slanted) abs(y - (300 - (x - 100) / 2)) < 4 else y in 200 until 213
         }
         val core = mask { x, y -> line(x, y) }
-        val gray = IntArray(width * height) { if (line(it % width, it / width)) 20 else 150 }
+        // Mid-grey lettering, so a slanted caption erases its hull rather than its strokes alone
+        val gray = IntArray(width * height) { if (line(it % width, it / width)) 120 else 150 }
         val box = if (slanted) Box(250, 565, 600, 760) else Box(250, 500, 600, 532)
         val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape { _, _ -> false } }
 

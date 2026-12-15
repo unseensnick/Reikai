@@ -229,6 +229,18 @@ object Lines {
         disk(target, width, height, x1, y1, radius)
     }
 
+    /** The convex polygon through [points] filled into [target], as `fillConvexPoly` fills whole-pixel points. */
+    fun fillConvexPoly(target: BooleanArray, width: Int, height: Int, points: List<Point>) {
+        if (points.isEmpty()) return
+        fillConvex(
+            target,
+            width,
+            height,
+            LongArray(points.size) { points[it].x.toLong() shl FIX },
+            LongArray(points.size) { points[it].y.toLong() shl FIX },
+        )
+    }
+
     // OpenCV's FillConvexPoly for a non-antialiased fill: two edges walked down from the topmost vertex, each row
     // filled between them rounded to the nearest pixel
     private fun fillConvex(target: BooleanArray, width: Int, height: Int, vx: LongArray, vy: LongArray) {

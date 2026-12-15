@@ -90,7 +90,7 @@ private fun polygonArea(points: List<Point>): Double {
 }
 
 // Andrew's monotone chain
-private fun hull(points: List<Point>): List<Point> {
+internal fun hull(points: List<Point>): List<Point> {
     val sorted = points.distinct().sortedWith(compareBy({ it.x }, { it.y }))
     if (sorted.size < 3) return sorted
     fun cross(o: Point, a: Point, b: Point) =
