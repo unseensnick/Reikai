@@ -364,3 +364,25 @@ Clear, act, dump:
 To exercise an updated plugin end to end, install it (Browse, Extensions, Novels chip), browse the
 source (popular, latest and search), open a novel (`parseNovel`, plus page 2 on a paged source) and open
 a chapter (`parseChapter`), watching those lines at each step.
+
+### Attacking a paid engine without paying
+
+Translation's money rules (nothing automatic spends, a pause stops spending, a failure keeps what was paid for)
+are tested on a device against a fake paid engine: `spikescripts/fake_paid.py` in the spike repo
+(`E:\Code\yokai-y2k\manga-translate-spike`), an OpenAI-compatible proxy that forwards every request to LM Studio,
+logs each one with a running count to `requests.log`, and injects faults read fresh from `mode.json` on every
+request: `blank_every` (blank every Nth region of a page read), `fail_from` with `fail_code` (answer every request
+from that number on with that status, a 429 say) and `delay` (seconds to wait first).
+
+1. Load a vision model in LM Studio, then start the proxy on another port:
+   `uv run python -I fake_paid.py 1235 http://localhost:1234 <model> <dir>` (the proxy appends the request path).
+2. `adb -s <serial> reverse tcp:1235 tcp:1235`, and in the app's AI presets pick **Other** with base URL
+   `http://localhost:1235/v1` and any placeholder key, so the app treats it as charging. Never use the OpenAI
+   preset for this: its base URL is the real API, and a placeholder key there sends real requests (one got a 401).
+3. Run each attack on a chapter, counting requests in `requests.log` before and after:
+   - **Pause** a paid chapter mid-run: nothing is sent after the request in flight.
+   - **Blank answers** (`blank_every: 2`): blank regions are asked again alone, and only whole pages are kept.
+   - **A 429 part way** (`fail_from`): every page answered before it is kept; Retry replays those from the cache
+     and sends only what failed.
+
+Compare four runs before calling a page fault fixed, since a local model answers a little differently each time.

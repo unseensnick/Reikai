@@ -10,7 +10,7 @@ The owner's gate list for 0.6.0: the cut waits for each of these.
 
 ## Next batch
 
-The owner's choice to do together, after the 0.6.0 gate: local volumes' open choices (Local files) and the translation items marked _batch_ below, page translation speed first, with the translation rework that steadies them. [Plan](docs/dev/plans/translation-stability.md).
+The owner's choice to do together, after the 0.6.0 gate: local volumes' open choices (Local files) and the translation items marked _batch_ below, page translation speed first, with the translation rework that steadies them. [Plan](docs/dev/plans/translation.md).
 
 ## Later
 
@@ -26,12 +26,11 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Translation
 
-- **Translation UX review** `[M]` - walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds.
-- **Manga page quality, the rest** `[M]` _batch_ - small sound effects left in the original, lettering that crosses a bubble outline, an exclamation still sometimes romanised, and a device check of the Check page readings vote. [Doc](docs/dev/subsystems/manga-page-translation.md).
-- **Translation audit leftovers** `[M]` _batch_ - the low findings the rework did not reach: editors closing on rotation, a prompt deleted with no confirm, glossary edits applied out of order, a deleted learned name learned again, a merged manga queuing a copy not downloaded, a Custom HTTP engine's own headers unredacted, Other sending local-only sampling to a hosted server, and tests that cannot fail. [Doc](docs/dev/subsystems/translation.md).
-- **Translation settings from other readers** `[L]` - skip text already in the target language, a large-batch warning, tone and style pickers, read aloud in the translation, lettering style, detection tuning, page export, page prompt instructions, and per-engine batch and pacing defaults. [Plan](docs/dev/plans/translation-stability.md).
-- **Page translation speed: the phone and the model at once** `[L]` _batch_ - a chapter takes tens of minutes on a low-end phone because the model and the phone take turns under one lock; overlap them, keep the models open across groups and cut the erase's cost. [Plan](docs/dev/plans/translation-stability.md).
-- **Page pipeline speed and memory on low-end phones** `[M]` _batch_ - the whole-page median blur (about 1 s a page on a Galaxy A22), a tall webtoon strip squeezed into SAM's 1024 square, webtoon tiling, text-block masks held per bubble, and the image code's restated helpers (box grow and clamp, union, median). [Doc](docs/dev/subsystems/manga-page-translation.md).
+- **Translation UX review** `[M]` - walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds. [Plan](docs/dev/plans/translation.md).
+- **Manga page quality, the rest** `[M]` _batch_ - text still lost or garbled on some pages (long English in small bubbles, missed sound effects, romanised katakana, lettering crossing a bubble outline, title ink colour) and a device check of the Check page readings vote. [Plan](docs/dev/plans/translation.md).
+- **Translation audit leftovers** `[M]` _batch_ - the low findings the rework did not reach, one session per area: engines and requests, the queue, storage, the reader, glossary and prompts, manga pages, settings and tests. [Plan](docs/dev/plans/translation.md).
+- **Translation settings from other readers** `[L]` - skip text already in the target language, a large-batch warning, tone and style pickers, read aloud in the translation, lettering style, detection tuning, page export, page prompt instructions, and per-engine batch and pacing defaults. [Plan](docs/dev/plans/translation.md).
+- **Page translation speed: the phone and the model at once** `[L]` _batch_ - a chapter takes tens of minutes on a low-end phone because the model and the phone take turns under one lock; overlap them, keep the models open across groups and cut the erase's cost. [Plan](docs/dev/plans/translation.md).
 
 ### Anime
 
