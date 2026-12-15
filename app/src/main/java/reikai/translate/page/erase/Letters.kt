@@ -21,6 +21,8 @@ data class Letter(
 
 internal object Letters {
 
+    private const val SAME_ROWS = 1.1
+
     /** [letters] with one bubble's side-by-side columns joined and a name plate's lines split, as they are lettered. */
     fun arranged(letters: List<Letter>, lines: Components): List<Letter> = split(joined(letters), lines)
 
@@ -70,7 +72,12 @@ internal object Letters {
             it.width > it.height && b.left - 4 <= it.left && it.right <= b.right + 4 &&
                 b.top - 4 <= it.top && it.bottom <= b.bottom + 4
         }.sortedBy { it.top }
-        if (parts.size < 2 || parts.size != rows.size) return@flatMap listOf(l)
+        // Rows of one size are a bubble's lines (a date over a time), lettered together; a plate's name and age differ
+        if (parts.size < 2 || parts.size != rows.size ||
+            rows.maxOf { it.height } <= SAME_ROWS * rows.minOf { it.height }
+        ) {
+            return@flatMap listOf(l)
+        }
         parts.zip(rows).map { (text, row) ->
             l.copy(
                 lettering = text,
