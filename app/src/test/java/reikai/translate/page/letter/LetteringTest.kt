@@ -28,6 +28,7 @@ class LetteringTest {
         val lines = lettering.lay(
             listOf(bubble, caption),
             labels,
+            BooleanArray(size * size),
             IntArray(size * size) {
                 255
             },
@@ -46,6 +47,7 @@ class LetteringTest {
         val lines = lettering.lay(
             listOf(caption),
             IntArray(size * size),
+            BooleanArray(size * size),
             IntArray(size * size) {
                 255
             },
@@ -62,7 +64,16 @@ class LetteringTest {
         val left = Letter("", Box(60, 100, 180, 130), 120.0, 115.0, 0, 0, 30.0)
         val right = Letter("Kazu", Box(220, 100, 340, 130), 280.0, 115.0, 0, 0, 30.0)
 
-        val lines = lettering.lay(listOf(left, right), IntArray(size * size), IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(left, right),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
 
         lines.map { it.text to it.size } shouldBe listOf("Kazu" to 24)
     }
@@ -82,7 +93,16 @@ class LetteringTest {
         val small = Letter("Where did everyone go", Box(40, 185, 80, 215), 60.0, 200.0, 1, 0, 30.0)
         val big = Letter("Hi", Box(280, 185, 320, 215), 300.0, 200.0, 2, 0, 30.0)
 
-        val lines = lettering.lay(listOf(small, big), labels, IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(small, big),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
 
         lines.last().size shouldBe 44
     }
@@ -93,7 +113,16 @@ class LetteringTest {
         // Either word alone is wider than the bubble, so the two stack, each let out only as far as it needs
         val tiny = Letter("Hippopotamus Rhinoceros", Box(190, 190, 210, 210), 200.0, 200.0, 1, 0, 10.0)
 
-        val lines = lettering.lay(listOf(tiny), labels, IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(tiny),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
 
         lines.map { Triple(it.text, it.size, it.mid) } shouldBe
             listOf(Triple("Hippopotamus", 8, 200.0), Triple("Rhinoceros", 8, 200.0))
@@ -106,7 +135,7 @@ class LetteringTest {
         val gray = IntArray(size * size) { if (it % size < 120 || it % size >= 290) 20 else 245 }
         val column = Letter("Crybaby!", Box(192, 155, 213, 255), 202.0, 205.0, 1, 0, 27.0)
 
-        val line = lettering.lay(listOf(column), labels, gray, size, size).single()
+        val line = lettering.lay(listOf(column), labels, BooleanArray(size * size), gray, size, size).single()
 
         val half = line.text.length * line.size * 0.25
         (line.size >= 30) shouldBe true
@@ -134,6 +163,29 @@ class LetteringTest {
         reach(0.0 to 10.0, 4.0) shouldBe (0.0 to 8.0)
     }
 
+    @ParameterizedTest(name = "the hole is a drawing the erase kept: {0}")
+    @CsvSource("true", "false")
+    fun `a bubble's lines go round a drawing the erase kept in it, and across any other hole`(drawing: Boolean) {
+        // A square bubble with a figure in its middle, which its label leaves out
+        val figure = { x: Int, y: Int -> x in 175 until 225 && y in 175 until 225 }
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            if (x in 100 until 300 && y in 100 until 300 && !figure(x, y)) 1 else 0
+        }
+        val drawings = BooleanArray(size * size) { drawing && figure(it % size, it / size) }
+        val bubble = Letter("A few words here and there", Box(150, 150, 250, 250), 200.0, 200.0, 1, 0, 20.0)
+
+        val lines = lettering.lay(listOf(bubble), labels, drawings, IntArray(size * size) { 255 }, size, size)
+
+        val over = lines.count { line ->
+            val half = line.text.length * line.size * 0.5 / 2
+            line.mid - half < 225 && line.mid + half > 175 && line.top < 225 && line.top + line.size > 175
+        }
+        lines.shouldNotBeEmpty()
+        (over == 0) shouldBe drawing
+    }
+
     @Test
     fun `a notched box's lines all centre on one axis, beside the notch`() {
         // A corner cut out at the top right, as a panel's corner notches a box
@@ -152,7 +204,16 @@ class LetteringTest {
             20.0,
         )
 
-        val lines = lettering.lay(listOf(bubble), labels, IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(bubble),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
 
         lines.shouldNotBeEmpty()
         lines.map { it.mid }.distinct() shouldBe listOf(159.5)
@@ -163,7 +224,16 @@ class LetteringTest {
     fun `lettering on a dark ground is light`(ground: Int, light: Boolean) {
         val caption = Letter("It was a dark night", Box(100, 180, 300, 220), 200.0, 200.0, 0, 0, 20.0)
 
-        val lines = lettering.lay(listOf(caption), IntArray(size * size), IntArray(size * size) { ground }, size, size)
+        val lines = lettering.lay(
+            listOf(caption),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                ground
+            },
+            size,
+            size,
+        )
 
         lines.shouldNotBeEmpty()
         lines.map { it.light }.distinct() shouldBe listOf(light)
@@ -174,7 +244,16 @@ class LetteringTest {
         // Under 0.6 of its original's glyph size, where a bubble would look for more paper
         val caption = Letter("Wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 60.0)
 
-        val lines = lettering.lay(listOf(caption), IntArray(size * size), IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(caption),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
 
         lines.shouldNotBeEmpty()
         lines.count { it.mid + it.text.length * it.size * 0.25 > 221 || it.top < 188 } shouldBe 0
@@ -207,7 +286,16 @@ class LetteringTest {
         val caption = Letter("Wee-woo wee-woo wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 20.0)
         val other = Letter("Hi", Box(otherLeft, 195, otherLeft + 20, 205), otherLeft + 10.0, 200.0, 0, 0, 10.0)
 
-        val lines = lettering.lay(listOf(caption, other), labels, IntArray(size * size) { 255 }, size, size)
+        val lines = lettering.lay(
+            listOf(caption, other),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
             .filter { it.text != "Hi" }
 
         lines.map { it.size }.distinct() shouldBe listOf(expected)

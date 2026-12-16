@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
+import reikai.translate.page.image.Point
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -58,6 +59,72 @@ class PageEraseTest {
         result.letters.single().bubble shouldBe 1
         textLeft shouldBe 0
         outlineTaken shouldBe 0
+    }
+
+    @ParameterizedTest(name = "the shapes leave drawings out: {0}")
+    @CsvSource("true", "false")
+    fun `a drawing a bubble's shape leaves out is kept and handed to the lettering, a hole in SAM's is not`(
+        leaves: Boolean,
+    ) {
+        // A dark figure in the bubble beside its lettering, the shape holed round it
+        val figure = { x: Int, y: Int -> x in 220 until 250 && y in 210 until 240 }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            if (ring(x, y) || text(x, y) || figure(x, y)) 20 else 245
+        }
+        val shapes = object : Segmenter {
+            override fun cut(box: Box, point: Point?) = shape { x, y -> disk(x, y) && !figure(x, y) }
+            override val leavesDrawings = leaves
+        }
+
+        val result = PageErase(gray, core, width, height, raw = false, shapes = shapes)
+            .run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello")))
+
+        val figureErased = count { x, y -> figure(x, y) && result.erase[y * width + x] }
+        val figureHanded = count { x, y -> figure(x, y) && result.drawings[y * width + x] }
+        val textLeft = count { x, y -> text(x, y) && !result.erase[y * width + x] }
+        (figureErased == 0) shouldBe leaves
+        (figureHanded == 900) shouldBe leaves
+        textLeft shouldBe 0
+    }
+
+    @Test
+    fun `a bubble inside a bubble is never taken for the outer one's drawing`() {
+        // A small bubble with its own lettering in the middle of a larger one lettered above and below it; the shapes
+        // hold the small one whole in the larger, as its lettering fills that hole
+        val inner = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) < 25.0 }
+        val innerRing = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) in 25.0..27.0 }
+        val lines = listOf(
+            (192 until 208) to (192 until 208),
+            (185 until 215) to (140 until 160),
+            (185 until 215) to (240 until 260),
+        )
+        val lettered = { x: Int, y: Int -> lines.any { (xs, ys) -> x in xs && y in ys && (x / 4 + y / 4) % 2 == 0 } }
+        val core = mask { x, y -> lines.any { (xs, ys) -> x in xs && y in ys } }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            if (ring(x, y) || innerRing(x, y) || lettered(x, y)) 20 else 245
+        }
+        val shapes = object : Segmenter {
+            override fun cut(box: Box, point: Point?): Mask {
+                val at = point ?: Point((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+                return if (inner(at.x, at.y)) shape { x, y -> inner(x, y) } else shape(::disk)
+            }
+            override val leavesDrawings = true
+        }
+
+        val result = PageErase(gray, core, width, height, raw = false, shapes = shapes).run(
+            listOf(
+                EraseRegion(Box(480, 480, 520, 520), "やあ", "Hi"),
+                EraseRegion(Box(462, 350, 538, 400), "こんにちは", "Hello"),
+                EraseRegion(Box(462, 600, 538, 650), "さようなら", "Bye"),
+            ),
+        )
+
+        count { x, y -> inner(x, y) && result.drawings[y * width + x] } shouldBe 0
+        result.letters.map { it.lettering }.toSet() shouldBe setOf("Hi", "Hello", "Bye")
     }
 
     @Test

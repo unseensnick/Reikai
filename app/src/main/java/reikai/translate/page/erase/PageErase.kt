@@ -34,15 +34,19 @@ data class Drawn(val lettering: String, val box: Box)
 /** Cuts a shape out of the page: around [box], or from [point] on it when one is given (the box is then unused). */
 fun interface Segmenter {
     fun cut(box: Box, point: Point?): Mask
+
+    /** Whether a hole in a cut is a drawing left out on purpose, kept by the erase; SAM's holes were its own noise. */
+    val leavesDrawings: Boolean get() = false
 }
 
 /**
- * What the erase found: the pixels to fill, each bubble's label, the lines kept, where the lettering goes, and the
- * lettering left as drawn, whose English goes in a note.
+ * What the erase found: the pixels to fill, each bubble's label, the drawings kept in bubbles, the lines kept, where the
+ * lettering goes, and the lettering left as drawn, whose English goes in a note.
  */
 class Erased(
     val erase: BooleanArray,
     val labels: IntArray,
+    val drawings: BooleanArray,
     val keptLines: BooleanArray,
     val letters: List<Letter>,
     val drawn: List<Drawn> = emptyList(),
@@ -102,6 +106,7 @@ class PageErase(
     private val outlineInk = BooleanArray(size)
     private val innerAll = BooleanArray(size)
     private val labels = IntArray(size)
+    private val drawings = BooleanArray(size)
 
     // Each bubble's box, so a bubble is read back without a pass over the page
     private val bubbles = HashMap<Int, Box>()
@@ -147,6 +152,7 @@ class PageErase(
         return Erased(
             erase,
             labels,
+            drawings,
             keptLines,
             Letters.arranged(letters, lines),
             drawn.map {
@@ -335,11 +341,18 @@ class PageErase(
         val point = far?.let { Point(it % width, it / width) }
         val ownText = Mask.of(width, height, inPage(t)) { area[it] }
         val known = labels[(t.top + t.bottom) / 2 * width + (t.left + t.right) / 2]
-        var mask = when {
+        var given = when {
             known != 0 -> Mask.of(width, height, bubbles.getValue(known)) { labels[it] == known }
-            // Ink lines and text are walls: a caption across the outline closes the gap it made
-            point != null -> piece(shapes.cut(grown, point).tight(), point, minOf(110.0, paperLevel - 60), ownText)
+            point != null -> shapes.cut(grown, point).tight()
             else -> Mask.empty(width, height)
+        }
+        // Ink lines and text are walls: a caption across the outline closes the gap it made
+        var mask = if (known == 0 &&
+            point != null
+        ) {
+            piece(given, point, minOf(110.0, paperLevel - 60), ownText)
+        } else {
+            given
         }
         // The point gave nothing bubble-sized: fall back to the box, unless the paper spans the box (a box drawn round
         // a caption's frame holds a little more than the paper, and a shape from the box can spill past the frame)
@@ -347,11 +360,26 @@ class PageErase(
         val span = (extent.width - 1) * (extent.height - 1)
         val count = mask.count()
         val spans = span >= 0.85 * t.area && count >= 0.7 * span
-        if (known == 0 && count < t.area && !spans) mask = shapes.cut(grown, null).tight()
+        if (known == 0 && count < t.area && !spans) {
+            given = shapes.cut(grown, null).tight()
+            mask = given
+        }
         val (contours, contourParts) = Contours.outer(mask)
         // OpenCV lists contours last found first, so of two the same size the later one wins, as there
         val largest = contours.withIndex().maxWithOrNull(compareBy({ it.value.area }, { it.index }))?.value
         var solid = largest?.let { Contours.fill(it, contourParts) } ?: Mask.empty(width, height)
+        // A drawing in the bubble stays out of it, so it is kept and lettered round rather than wiped. A known bubble's
+        // label holes another bubble's label too, so there only the drawings found when it was cut count
+        if (shapes.leavesDrawings) {
+            val filled = ShapeOps.fillHoles(given)
+            val drawn = Mask.of(width, height, filled.win) {
+                filled[it] && !given[it] && solid[it] && (known == 0 || drawings[it])
+            }
+            if (!drawn.isEmpty()) {
+                drawn.into(drawings)
+                solid = Mask.of(width, height, solid.win) { solid[it] && !drawn[it] }
+            }
+        }
         val bg = ShapeOps.erode(solid, 7).let { cut ->
             buildList { cut.forEachSet { if (!area[it]) add(gray[it]) } }.median()
         } ?: 255.0

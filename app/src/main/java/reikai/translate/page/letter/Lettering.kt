@@ -40,11 +40,18 @@ data class LetterLine(
 class Lettering(private val measure: Measure) {
 
     /**
-     * The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks, [gray] the filled page's
-     * grey levels, which show where open paper runs on past a bubble's shape.
+     * The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks, with the [drawings] the
+     * erase kept in them, [gray] the filled page's grey levels, which show where open paper runs on past a bubble's shape.
      */
-    fun lay(letters: List<Letter>, labels: IntArray, gray: IntArray, width: Int, height: Int): List<LetterLine> {
-        val page = Page(labels, gray, width, height)
+    fun lay(
+        letters: List<Letter>,
+        labels: IntArray,
+        drawings: BooleanArray,
+        gray: IntArray,
+        width: Int,
+        height: Int,
+    ): List<LetterLine> {
+        val page = Page(labels, drawings, gray, width, height)
         // A blank answer has nothing to letter, and as a plan it would pull a matching plate's size down to the floor
         val plans = letters.indices.mapNotNull { i ->
             if (runs(letters[i].lettering).isEmpty()) null else plan(i, letters, page)
@@ -83,7 +90,13 @@ class Lettering(private val measure: Measure) {
     private class Plan(val letter: Letter, val area: Area, val centreY: Double, val oneLine: Boolean, val fit: Int)
 
     /** The page the lettering goes on. */
-    private class Page(val labels: IntArray, val gray: IntArray, val width: Int, val height: Int) {
+    private class Page(
+        val labels: IntArray,
+        val drawings: BooleanArray,
+        val gray: IntArray,
+        val width: Int,
+        val height: Int,
+    ) {
         val bounds = Box(0, 0, width, height)
 
         // Each bubble's box, found in one pass rather than one a letter
@@ -346,14 +359,33 @@ class Lettering(private val measure: Measure) {
         val mask = shape.mask
         // On the window's own grid: its one pixel of margin keeps the window's edge from counting as the page's
         val eroded = ShapeOps.erode(Mask.page(win.width, win.height, mask), 2 * steps + 1).toPage()
+        // In a bubble with a drawing the erase kept, kept as far from it as from the outline, a row takes only its
+        // widest run, so no line crosses the drawing
+        val drawn = Mask.page(
+            win.width,
+            win.height,
+            BooleanArray(win.area) { k ->
+                page.drawings[(win.top + k / win.width) * page.width + win.left + k % win.width]
+            },
+        )
+        val blocked = if (drawn.isEmpty()) null else MaskOps.dilate(drawn, 2 * steps + 1).toPage()
         val rows = Array(win.height) { y ->
             val row = y * win.width
             var first = -1
             var last = -1
-            for (x in 0 until win.width) {
-                if (!eroded[row + x]) continue
-                if (first < 0) first = x
-                last = x
+            var from = -1
+            for (x in 0..win.width) {
+                val open = x < win.width && eroded[row + x] && blocked?.get(row + x) != true
+                if (open && from < 0) from = x
+                if (open || from < 0) continue
+                if (first < 0) first = from
+                if (blocked == null) {
+                    last = x - 1
+                } else if (x - 1 - from > last - first) {
+                    first = from
+                    last = x - 1
+                }
+                from = -1
             }
             if (first < 0) null else (win.left + first).toDouble() to (win.left + last).toDouble()
         }

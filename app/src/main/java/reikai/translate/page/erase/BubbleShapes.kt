@@ -6,17 +6,21 @@ import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Point
 
 /**
- * Bubble shapes from the detected [bubbles] on a [width] by [height] page of [gray] levels: a bubble's paper, filled
- * from the point asked about (or the box's middle) to the ink round it, its lettering's holes filled, and grown onto
- * the outline's inner edge, so the erase's bubble rules see a bubble's paper and its rim as they were measured on. The rules and the
- * measurements: `docs/dev/subsystems/manga-page-translation.md`.
+ * Bubble shapes from the detected [bubbles] on a [width] by [height] page of [gray] levels, its detected [text] lines
+ * marked: a bubble's paper, filled from the point asked about (or the box's middle) to the ink round it, its lettering's
+ * holes filled but a drawing in it left out, and grown onto the outline's inner edge, so the erase's bubble rules see a
+ * bubble's paper and its rim as they were measured on. The rules and the measurements:
+ * `docs/dev/subsystems/manga-page-translation.md`.
  */
 class BubbleShapes(
     private val gray: IntArray,
+    private val text: BooleanArray,
     private val width: Int,
     private val height: Int,
     private val bubbles: List<Box>,
 ) : Segmenter {
+
+    override val leavesDrawings = true
 
     /**
      * The bubble holding [point], or [box]'s middle where there is none, the smallest of several. Where no bubble was
@@ -32,18 +36,27 @@ class BubbleShapes(
         }.minByOrNull { it.area }
         if (bubble == null) {
             if (point != null) return Mask.empty(width, height)
-            return paper(box, x, y, BOX_MARGIN, FLAT_SPREAD, WHITE_PAPER)
+            return paper(box, x, y, BOX_MARGIN, FLAT_SPREAD, WHITE_PAPER, bubble = false)
         }
         // A detected box can sit just inside its bubble's outline, so the paper is looked for a little past it
         val margin = maxOf(MIN_MARGIN, (MARGIN * maxOf(bubble.width, bubble.height)).toInt())
-        return MaskOps.dilate(paper(bubble, x, y, margin, PAPER_SPREAD, DARKEST_PAPER), RIM)
+        return MaskOps.dilate(paper(bubble, x, y, margin, PAPER_SPREAD, DARKEST_PAPER, bubble = true), RIM)
     }
 
     /**
      * The paper within [spread] grey levels of the brightest pixel near (x, y), joined to it within [around] grown by
-     * [margin], with its holes; nothing where that pixel is darker than [minBrightness].
+     * [margin], with its holes; nothing where that pixel is darker than [minBrightness]. A [bubble]'s paper leaves out
+     * what leaks past a dashed outline, and a drawing in it.
      */
-    private fun paper(around: Box, x: Int, y: Int, margin: Int, spread: Int, minBrightness: Int): Mask {
+    private fun paper(
+        around: Box,
+        x: Int,
+        y: Int,
+        margin: Int,
+        spread: Int,
+        minBrightness: Int,
+        bubble: Boolean,
+    ): Mask {
         val win = Box(
             maxOf(0, around.left - margin),
             maxOf(0, around.top - margin),
@@ -67,8 +80,10 @@ class BubbleShapes(
         }
         if (g(seed) < minBrightness) return Mask.empty(width, height)
         val level = maxOf(DARKEST_PAPER, g(seed) - spread)
-        val inside = BooleanArray(w * h)
-        fill(w, h, inside, intArrayOf(seed)) { g(it) >= level }
+        fun isText(k: Int) = text[(win.top + k / w) * width + win.left + k % w]
+        val reach = BooleanArray(w * h)
+        fill(w, h, reach, intArrayOf(seed)) { g(it) >= level }
+        val inside = if (bubble) sealed(reach, w, h, ::isText) else reach
         // What the window's edge reaches round the paper is outside; everything else, the lettering included, is in
         val outside = BooleanArray(w * h)
         val edge = IntArray(2 * (w + h))
@@ -79,7 +94,65 @@ class BubbleShapes(
             if ((ex == 0 || ey == 0 || ex == w - 1 || ey == h - 1) && !inside[k]) edge[n++] = k
         }
         fill(w, h, outside, edge.copyOf(n)) { !inside[it] }
-        return Mask(width, height, win, BooleanArray(w * h) { !outside[it] })
+        val shape = BooleanArray(w * h) { !outside[it] }
+        // A drawing in the bubble (a small figure, an icon) is a hole that holds no text, a quarter of the bubble's shorter
+        // side or more each way, far larger than a glyph the text detector missed: left out, it is kept and lettered round
+        if (bubble) {
+            val holes = MaskOps.components(
+                Mask.page(
+                    w,
+                    h,
+                    BooleanArray(w * h) {
+                        shape[it] && !inside[it]
+                    },
+                ),
+                eight = false,
+            )
+            val least = minOf(around.width, around.height) / DRAWING
+            for ((i, part) in holes.parts.withIndex()) {
+                if (part.box.width < least || part.box.height < least) continue
+                val pixels = holes.pixelsOf(i + 1)
+                if (pixels.none(::isText)) pixels.forEach { shape[it] = false }
+            }
+        }
+        return Mask(width, height, win, shape)
+    }
+
+    /**
+     * [reach] less the paper past a dashed outline: ink that is not text grown by half [GAP] closes the dashes' gaps, and
+     * a piece of paper that cuts off, running out to the window's edge and under a quarter of the largest, goes, as
+     * far as the ink was grown round it but not what borders a piece kept. Text is never grown: lettering near a
+     * caption's frame would cut its paper into strips out to the window's edge.
+     */
+    private fun sealed(reach: BooleanArray, w: Int, h: Int, isText: (Int) -> Boolean): BooleanArray {
+        val walled = MaskOps.dilateWhole(BooleanArray(w * h) { !reach[it] && !isText(it) }, w, h, GAP, GAP)
+        val pieces = MaskOps.components(
+            Mask.page(
+                w,
+                h,
+                BooleanArray(w * h) {
+                    reach[it] && !walled[it]
+                },
+            ),
+            eight = false,
+        )
+        val largest = pieces.parts.maxOfOrNull { it.pixels } ?: 0
+        val leaked = BooleanArray(pieces.parts.size + 1)
+        pieces.parts.forEachIndexed { i, part ->
+            val b = part.box
+            leaked[i + 1] = (b.left == 0 || b.top == 0 || b.right == w || b.bottom == h) && part.pixels * LEAK < largest
+        }
+        if (leaked.none { it }) return reach
+        fun near(leak: Boolean) = MaskOps.dilateWhole(
+            BooleanArray(w * h) { pieces.label(it) != 0 && leaked[pieces.label(it)] == leak },
+            w,
+            h,
+            GAP,
+            GAP,
+        )
+        val out = near(true)
+        val kept = near(false)
+        return BooleanArray(w * h) { reach[it] && !(out[it] && !kept[it]) }
     }
 
     // Marks every pixel 4-joined to [seeds] that [joins] takes, on a [w] by [h] window
@@ -114,6 +187,13 @@ class BubbleShapes(
 
         // A kernel's width, as MaskOps.dilate takes it: about two pixels onto the outline
         const val RIM = 4
+
+        // A kernel's width: closes a dashed outline's gaps, about 5 px on a page read 1447 px wide
+        const val GAP = 7
+
+        // Shares: a leaked piece under a quarter of the largest, a drawing a quarter of its bubble's shorter side
+        const val LEAK = 4
+        const val DRAWING = 4
         const val SEED_REACH = 15
         const val DARKEST_PAPER = 120
         const val PAPER_SPREAD = 60

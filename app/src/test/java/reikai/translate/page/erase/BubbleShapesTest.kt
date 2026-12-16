@@ -27,7 +27,7 @@ class BubbleShapesTest {
         fill(160, 150, 300, 195, 225)
         fill(225, 160, 231, 185, 255)
     }
-    private val shapes = BubbleShapes(gray, width, 200, listOf(Box(52, 42, 148, 138)))
+    private val shapes = BubbleShapes(gray, BooleanArray(width * 200), width, 200, listOf(Box(52, 42, 148, 138)))
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -59,5 +59,58 @@ class BubbleShapesTest {
         val art = listOf(shape[160, 90], shape[60, 175], shape[250, 175])
         (listOf(shape[51, 90], shape[85, 90], shape[49, 90], shape[240, 50]) to art) shouldBe
             (listOf(paper, lettering, outline, caption) to listOf(false, false, false))
+    }
+
+    // A 400 x 300 page: a panel's white paper between borders at 46..50 and 250..254, mid-grey art above and below; a
+    // bubble at 120 onwards closed on its left by a dashed line (8 px dashes, 4 px gaps), the panel's paper past it;
+    // in the bubble a figure outlined in black at 140..200 x 170..230, a small mark at 160..172 x 80..92, a figure at
+    // 196..252 x 60..116 over a column of lettering at 240..260 x 80..200, and a second column at 340..352, 50..250,
+    // whose glyphs lie 6 px apart; the detector's box is the bubble's left part
+    private val dashedWidth = 400
+    private val dashedText = BooleanArray(dashedWidth * 300)
+    private val dashedGray = IntArray(dashedWidth * 300) { 150 }.also { g ->
+        fun fill(l: Int, t: Int, r: Int, b: Int, v: Int) {
+            for (y in t until b) for (x in l until r) g[y * dashedWidth + x] = v
+        }
+        fun figure(l: Int, t: Int, r: Int, b: Int) {
+            fill(l, t, r, b, 0)
+            fill(l + 2, t + 2, r - 2, b - 2, 230)
+        }
+        fill(0, 46, 400, 254, 0)
+        fill(0, 50, 400, 250, 255)
+        for (y in 50 until 250) if (y % 12 < 8) fill(120, y, 122, y + 1, 0)
+        figure(140, 170, 200, 230)
+        fill(160, 80, 172, 92, 0)
+        figure(196, 60, 252, 116)
+        for ((l, r) in listOf(240 to 260, 340 to 352)) {
+            for (y in 50 until 250) {
+                if (l == 240 && y !in 80 until 200) continue
+                for (x in l until r) dashedText[y * dashedWidth + x] = true
+                if (y % 12 < 6) fill(l, y, r, y + 1, 20)
+            }
+        }
+    }
+    private val dashed = BubbleShapes(dashedGray, dashedText, dashedWidth, 300, listOf(Box(122, 50, 360, 250)))
+        .cut(Box(122, 50, 360, 250), Point(300, 150))
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the bubble's paper                           | 130, 150 | true
+        the panel's paper past the dashes            | 113, 150 | false
+        a figure's paper, a drawing                  | 170, 200 | false
+        a small mark, a glyph the detector missed    | 166, 86  | true
+        a figure over lettering                      | 210, 90  | true
+        paper beside lettering at the window's edge  | 365, 150 | true""",
+    )
+    fun `a dashed bubble's shape stops at its dashes and leaves out a drawing, never a mark or text`(
+        case: String,
+        point: String,
+        inShape: Boolean,
+    ) {
+        val (x, y) = point.split(",").map { it.trim().toInt() }
+
+        dashed[x, y] shouldBe inShape
     }
 }

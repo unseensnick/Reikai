@@ -180,7 +180,7 @@ internal class PagePipeline(
     private fun erase(detector: BubbleDetector, tile: StripTiles.Tile): Erased {
         val raster = tile.raster
         val gray = raster.gray()
-        val shapes = BubbleShapes(gray, raster.width, raster.height, detector.detect(raster))
+        val shapes = BubbleShapes(gray, tile.core, raster.width, raster.height, detector.detect(raster))
         return PageErase(gray, tile.core, raster.width, raster.height, raw = raw, shapes = shapes)
             .run(tile.regions.map(::eraseRegion))
     }
@@ -199,7 +199,8 @@ internal class PagePipeline(
 
     private fun letter(raster: Raster, marks: Erased): Bitmap {
         val gray = raster.gray()
-        val lines = Lettering(painter).lay(marks.letters, marks.labels, gray, raster.width, raster.height)
+        val lines = Lettering(painter)
+            .lay(marks.letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
         val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
             .copy(Bitmap.Config.ARGB_8888, true)
         painter.draw(bitmap, lines)
