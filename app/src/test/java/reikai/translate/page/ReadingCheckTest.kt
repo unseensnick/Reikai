@@ -29,6 +29,8 @@ class ReadingCheckTest {
 
         override fun whole(maxSide: Int, maxPixels: Int) = EncodedImage(ByteArray(0), width, height)
 
+        override fun numbered(boxes: List<Box>, maxSide: Int, maxPixels: Int) = whole(maxSide, maxPixels)
+
         override fun part(left: Int, top: Int, right: Int, bottom: Int, longSide: Int, outlines: List<Box>) =
             EncodedImage(ByteArray(0), longSide, longSide)
     }

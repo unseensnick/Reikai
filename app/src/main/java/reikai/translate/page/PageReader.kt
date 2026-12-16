@@ -6,11 +6,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
 import kotlin.math.max
 import kotlin.math.min
@@ -55,6 +57,12 @@ interface PageImage {
     fun whole(maxSide: Int, maxPixels: Int): EncodedImage
 
     /**
+     * The whole page scaled as [whole] scales it, each of [boxes] (page pixels) outlined in red and numbered from 1
+     * beside it, the labels sized for the image sent.
+     */
+    fun numbered(boxes: List<Box>, maxSide: Int, maxPixels: Int): EncodedImage
+
+    /**
      * A part of the page at full resolution, in its pixels, scaled so its long side is [longSide], with [outlines]
      * (page pixels) drawn on it before it is scaled: the first in red, the next in blue.
      */
@@ -73,6 +81,11 @@ fun interface PageTextLines {
     suspend fun of(page: PageImage): List<Box>
 }
 
+/** The text detector's lines on a page grouped into blocks read as one ([TextBlocks]), in reading order. */
+fun interface PageTextBlocks {
+    suspend fun of(page: PageImage): List<TextBlock>
+}
+
 enum class PageMode {
     /** A page in its original language, to translate. */
     RAW,
@@ -82,24 +95,26 @@ enum class PageMode {
 }
 
 /**
- * Reads a manga page with an engine that looks at images: one read of the whole page lists its lettering, then on an
- * overlaid page a close-up of each region boxes all its lettering, since the whole page shrunk to the model's size
- * blurs tangled lettering. The lettering stays the first read's, since on a degraded crop the close-up can invent a
- * sentence. A raw page asks no close-up: the erase grows its box to the detected text, and the close-up's box only
- * reached past it onto art. On a raw page the detector's text no region touches is read again first ([MissedText]).
+ * Reads a manga page with an engine that looks at images. A raw page is read in one request: the phone's text blocks
+ * numbered on the whole page, each answered with its text and translation, blocks holding one sentence joined, and
+ * text outside every block listed with its own box. An overlaid page is read whole, then a close-up of each region
+ * boxes all its lettering, since the whole page shrunk to the model's size blurs tangled lettering; its lettering
+ * stays the first read's, since on a degraded crop the close-up can invent a sentence.
  */
-class PageReader(private val engine: ReadsImages, private val textLines: PageTextLines) {
+class PageReader(
+    private val engine: ReadsImages,
+    private val textLines: PageTextLines,
+    private val textBlocks: PageTextBlocks,
+) {
 
-    /**
-     * [page]'s regions, the page in [from] (the series' language, Japanese when unknown); on a raw page it builds
-     * several page-sized masks, so it runs off the main thread.
-     */
+    /** [page]'s regions, the page in [from] (the series' language, Japanese when unknown). */
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
+        if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val ask =
             suspend {
                 AiEngine.answerObject(
-                    engine.askAboutImage(sent.jpeg, wholePrompt(mode, targetLanguage, sent)),
+                    engine.askAboutImage(sent.jpeg, wholePrompt(sent)),
                     regionList,
                 )
             }
@@ -110,76 +125,134 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             ask()
         }
         val lines = textLines.of(page)
-        val read = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
-        // Before anything is asked about them, so an invented region costs no further request; only where a real
-        // region's original is in the scripts a cleaned or raw page letters over, or a Latin page would lose its own
-        val regions = if (mode == PageMode.OVERLAID || MissedText.isWrittenInOriginal(from)) {
-            MissedText.withoutInvented(read, lines, page.width, page.height)
-        } else {
-            read
-        }
-        val found = if (mode == PageMode.RAW) {
-            val joined = readJoined(page, lines, regions, targetLanguage)
-            // Again after: text the whole read left out is read a block at a time, and a caption's lines can be blocks
-            val missed = MissedText.withoutRepeated(
-                readJoined(page, lines, withMissed(page, joined, lines, targetLanguage), targetLanguage),
-                page.width,
-                page.height,
-            )
-            val margin = 2 * TextBlocks.glyphOf(lines)
-            // A region still without English is read once more alone; what is left unanswered after is the caller's
-            missed.mapNotNull {
-                when {
-                    MissedText.isStray(it, missed, lines, page.width, page.height) ->
-                        stray(page, it, margin, targetLanguage)
-                    MissedText.unanswered(it) -> reread(page, it, margin, targetLanguage)
-                    else -> it
-                }
-            }
-        } else {
-            regions
-        }
-        val raw = mode == PageMode.RAW
-        val kept = if (raw) withoutMarks(page, found, 2 * TextBlocks.glyphOf(lines), targetLanguage) else found
-        val boxed = if (raw) kept else kept.map { if (it.lettering.isBlank()) it else closeUp(page, it) }
-        return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else withDrawn(page, boxed, lines)
+        val read = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent) }
+        // Before anything is asked about them, so an invented region costs no further request
+        val regions = MissedText.withoutInvented(read, lines, page.width, page.height)
+        return withSideNotes(page, regions.map { if (it.lettering.isBlank()) it else closeUp(page, it) })
     }
 
     /**
-     * [regions] with the lettering drawn into the scene marked: a region of at least [DRAWN_CHARACTERS] characters
-     * whose lines are [DRAWN_GLYPH] times the page's is asked about alone, boxed in a crop. Shorter ones are sound
-     * effects and stray strokes far more often than signs, so they go as any other region.
+     * A raw page's regions from one numbered read, its blocks joined as [joined] rules, and a box answered as no text
+     * gone; where the page is in an original script ([MissedText]), text with none of it (a lone "!!", English already
+     * lettered) stays as lettered. A region left untranslated, or left blank there (each block of a refused join), is
+     * read once more alone; what is still unanswered after is the caller's, asked again on Retry.
      */
-    private suspend fun withDrawn(page: PageImage, regions: List<PageRegion>, lines: List<Box>): List<PageRegion> {
+    private suspend fun readNumbered(page: PageImage, from: String, target: String): List<PageRegion> {
         val w = page.width
         val h = page.height
-        val pageGlyph = TextBlocks.glyphOf(lines)
-        return regions.map { region ->
-            if (region.lettering.isBlank() || characters(region.original) < DRAWN_CHARACTERS) return@map region
-            val box = region.box.inPixels(w, h)
-            val own = lines.filter { (it.left + it.right) / 2 in box.left..box.right }
-                .filter { (it.top + it.bottom) / 2 in box.top..box.bottom }
-            if (own.isEmpty() || TextBlocks.glyphOf(own) < DRAWN_GLYPH * pageGlyph) return@map region
-            val mx = (box.width * DRAWN_REACH).toInt() + DRAWN_MARGIN
-            val my = (box.height * DRAWN_REACH).toInt() + DRAWN_MARGIN
-            val crop = page.part(
-                max(0, box.left - mx),
-                max(0, box.top - my),
-                min(w, box.right + mx),
-                min(h, box.bottom + my),
-                CROP_SIDE,
-                outlines = listOf(box),
+        val blocks = textBlocks.of(page)
+        // An engine answering in pixels answers in the image it scaled to, so it is sent no larger than that
+        val sent = if (engine.boxes == BoxStyle.PIXELS) {
+            page.numbered(blocks.map { it.box }, WHOLE_SIDE, WHOLE_PIXELS)
+        } else {
+            page.numbered(blocks.map { it.box }, NUMBERED_SIDE, NUMBERED_PIXELS)
+        }
+        val prompt = numberedPrompt(target, sent)
+        // A model sampling its answer can garble one; asked again, it usually answers whole. One unread is not kept, so
+        // Retry asks twice afresh rather than replaying it
+        val answer = numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
+            ?: numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
+            ?: throw IllegalArgumentException("A page read could not be read twice")
+        val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
+            .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
+            .filter { (i, _) -> i in blocks.indices }
+            .distinctBy { it.first }
+            .toMap()
+        val written = MissedText.isWrittenInOriginal(from)
+        val pageGlyph = TextBlocks.glyphOf(blocks.flatMap { it.lines })
+        val numbered = joined(blocks, answers, 2 * pageGlyph).map { join ->
+            val own = join.blocks.map { blocks[it] }
+            val box = Box.around(own.map { it.box }).onPage(w, h)
+            // A refused join's first box answered for the whole bubble, so each block is read alone for its own part
+            if (join.refused) return@map PageRegion(box, "", "", letterBox = null)
+            val parts = join.blocks.mapNotNull { answers[it] }.filter { it.text("text").isNotBlank() }
+            // A partner can repeat its own part of the text the first box answered whole
+            val whole = parts.firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
+            val used = whole?.let(::listOf) ?: parts
+            val original = used.joinToString("") { it.text("text").trim() }
+            PageRegion(
+                box,
+                original,
+                used.map { it.text("translation").trim() }.filter { it.isNotEmpty() }.joinToString(" "),
+                letterBox = null,
+                drawing =
+                used.any { it.text("kind") == SIGN } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
             )
-            val asked = engine.askAboutImage(crop.jpeg, DRAWN_PROMPT) { drawnIn(it) != null }
-            if (drawnIn(asked) == true) region.copy(drawing = true) else region
+        }
+        val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
+            val box = o.boxIn(sent) ?: return@mapNotNull null
+            val px = box.inPixels(w, h)
+            // The model lists boxed text here again at times, and a stretch of art with no text in it
+            PageRegion(box, o.text("text").trim(), o.text("translation").trim(), letterBox = null).takeIf {
+                (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> overlaps(b.box, px) }
+            }
+        }
+        return (numbered + outside).mapNotNull { region ->
+            // A block answered blank is most often a join's partner, the join refused, its text given to the first box
+            val blank = region.original.isBlank() && region.lettering.isBlank()
+            // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
+            val asked = (blank && written) || MissedText.unanswered(region)
+            val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
+            read.takeUnless {
+                (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
+            }
         }
     }
 
-    private fun drawnIn(asked: String): Boolean? = try {
-        (AiEngine.answerObject(asked)["drawing"] as? JsonPrimitive)?.booleanOrNull
+    private fun numberedAnswer(text: String): JsonObject? = try {
+        AiEngine.answerObject(text).takeIf { it["boxes"] is JsonArray }
     } catch (_: IllegalArgumentException) {
         null
     }
+
+    /**
+     * The blocks read as one region each: every block answered as text, joined to those its answer lists in "with"
+     * (numbers from 1). A listed block the model answered as no text, or left out, joins too, as the model often answers
+     * a joined bubble's other columns so, but only within [reach] of the block that lists it, so a speck boxed at the
+     * page's edge does not stretch a region across the art. A join is broken up where the box round it would take in
+     * another block answered as text, each of its blocks answered as text then read alone. In the order of their first
+     * block.
+     */
+    private fun joined(blocks: List<TextBlock>, answers: Map<Int, JsonObject>, reach: Int): List<Join> {
+        val texted = answers.filterValues { it.text("kind") != NO_TEXT }.keys
+        val root = IntArray(blocks.size) { it }
+        fun find(i: Int): Int = if (root[i] == i) i else find(root[i]).also { root[i] = it }
+        for (i in texted) {
+            for (j in answers.getValue(i).numbers("with").map { it - 1 }) {
+                if (j == i || j !in blocks.indices) continue
+                if (j in texted || gap(blocks[i].box, blocks[j].box) <= reach) root[find(j)] = find(i)
+            }
+        }
+        return blocks.indices.groupBy(::find).values.filter { group -> group.any { it in texted } }.flatMap { group ->
+            val around = Box.around(group.map { blocks[it].box })
+            if (group.size > 1 && texted.any { it !in group && overlaps(blocks[it].box, around) }) {
+                group.filter { it in texted }.map { Join(listOf(it), refused = true) }
+            } else {
+                listOf(Join(group, refused = false))
+            }
+        }.sortedBy { it.blocks.first() }
+    }
+
+    private class Join(val blocks: List<Int>, val refused: Boolean)
+
+    private fun bare(text: String) = text.filterNot(Char::isWhitespace)
+
+    private fun gap(a: Box, b: Box) = maxOf(
+        maxOf(a.left, b.left) - minOf(a.right, b.right),
+        maxOf(a.top, b.top) - minOf(a.bottom, b.bottom),
+        0,
+    )
+
+    private fun overlaps(a: Box, b: Box) = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+    /**
+     * Whether text answered as a sign is drawn into the scene: [DRAWN_CHARACTERS] or more of them, in [lines] at least
+     * [DRAWN_GLYPH] times the page's glyph. Shorter or smaller ones are sound effects and stray strokes far more often
+     * than signs, so they go as any other region.
+     */
+    private fun isDrawn(original: String, lines: List<Box>, pageGlyph: Int) =
+        characters(original) >= DRAWN_CHARACTERS && lines.isNotEmpty() &&
+            TextBlocks.glyphOf(lines) >= DRAWN_GLYPH * pageGlyph
 
     private fun characters(text: String) = text.codePoints().filter(Character::isLetterOrDigit).count()
 
@@ -224,34 +297,6 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         return read + added
     }
 
-    /**
-     * [regions] with a caption read a line or two at a time joined ([LineRegions]), and each caption so joined read
-     * again whole in one crop: its parts' English, read apart, can repeat a sentence or break off mid-way, and pasted
-     * together it would be lettered so. An answer that cannot be used keeps the parts' English. A region over several
-     * blocks is split, and each block whose lines it could not hand out is read alone.
-     */
-    private suspend fun readJoined(
-        page: PageImage,
-        lines: List<Box>,
-        regions: List<PageRegion>,
-        target: String,
-    ): List<PageRegion> {
-        val margin = 2 * TextBlocks.glyphOf(lines)
-        // A block split off with no text that the re-read finds none in goes; the missed-text pass tries it again
-        return LineRegions.joined(lines, regions, page.width, page.height).mapNotNull { region ->
-            if (region in regions) {
-                region
-            } else {
-                // A crop read of a joined caption that leaves most of its parts' text out (素直で for 素直で好きなものや)
-                // keeps the parts' reading
-                val read = reread(page, region, margin, target)
-                val partial =
-                    MissedText.hasOriginal(region.original) && !MissedText.repeats(region.original, read.original)
-                (if (partial) region else read).takeIf { it.lettering.isNotBlank() }
-            }
-        }
-    }
-
     /** [region] read again alone in a crop [margin] wider, or as it was when the answer cannot be used. */
     private suspend fun reread(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion {
         // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
@@ -261,48 +306,13 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         return answeredBy(region, asked, target) ?: region
     }
 
-    /**
-     * A stray box ([MissedText.isStray]) as its own crop reads it, or null when the crop shows no original text: a
-     * piece of a caption boxed over the art reads as nothing, a short line that only repeats by chance reads back.
-     * An answer finding text it leaves untranslated is not kept, so Retry asks again, as [reread]'s are.
-     */
-    private suspend fun stray(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? {
-        val asked = askAlone(page, region, margin, target) {
-            val answer = runCatching { AiEngine.answerObject(it) }.getOrNull()
-            answer != null && (answeredBy(region, it, target) != null || !MissedText.hasOriginal(answer.text("text")))
-        }
-        return answeredBy(region, asked, target)
-    }
-
-    /**
-     * [regions] without a single stroke-like character (三, ＝) that its crop shows to be drawn marks, speed lines
-     * read as a character. Only such characters are asked: a stylised sound effect (ゴシ) can read as drawing too.
-     */
-    private suspend fun withoutMarks(
-        page: PageImage,
-        regions: List<PageRegion>,
-        margin: Int,
-        target: String,
-    ): List<PageRegion> = regions.filterNot { region ->
-        val chars = region.original.filterNot { it.isWhitespace() || it in MARK_PUNCTUATION }
-        chars.length == 1 && chars[0] in STROKE_LIKE &&
-            askAlone(page, region, margin, target, DRAWN_MARKS) { drawnMarks(it) != null }.let(::drawnMarks) == true
-    }
-
-    // Whether an answer to DRAWN_MARKS says the marks are drawing, or null when it cannot be read
-    private fun drawnMarks(asked: String): Boolean? = try {
-        (AiEngine.answerObject(asked)["lettering"] as? JsonPrimitive)?.booleanOrNull?.not()
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-
     /** The answer to [region] asked about alone, boxed in a crop [margin] wider; [usable] decides what is kept. */
     private suspend fun askAlone(
         page: PageImage,
         region: PageRegion,
         margin: Int,
         target: String,
-        prompt: String = missedPrompt(false, target),
+        prompt: String = missedPrompt(target),
         usable: (String) -> Boolean,
     ): String {
         val w = page.width
@@ -317,17 +327,6 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             outlines = listOf(box),
         )
         return engine.askAboutImage(crop.jpeg, prompt, usable)
-    }
-
-    /** Whether a missed block's [asked] answer can be read and translates any original text it found. */
-    private fun answersMissed(asked: String, paired: Boolean): Boolean {
-        val answer = try {
-            AiEngine.answerObject(asked)
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
-        val red = (if (paired) answer["red"] as? JsonObject else answer) ?: return false
-        return !MissedText.hasOriginal(red.text("text")) || red.text("translation").isNotBlank()
     }
 
     /**
@@ -345,118 +344,6 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
                 MissedText.unanswered(it) || !MissedText.hasOriginal(it.original) ||
                     (MissedText.hasOriginal(it.lettering) && !MissedText.namesOriginalScript(target))
             }
-    }
-
-    /**
-     * [regions] with the text the whole read left out, each missed block read in a crop beside its nearest region,
-     * both boxed, so a sentence run across two bubbles is split between them.
-     */
-    private suspend fun withMissed(
-        page: PageImage,
-        regions: List<PageRegion>,
-        lines: List<Box>,
-        target: String,
-    ): List<PageRegion> {
-        val w = page.width
-        val h = page.height
-        val found = MissedText.find(lines, regions, w, h)
-        val read = regions.toMutableList()
-        val split = mutableSetOf<Int>()
-        val added = mutableListOf<PageRegion>()
-        val margin = 2 * found.glyph
-        for (block in found.blocks) {
-            val near = MissedText.nearest(block, read, w, h)
-            val boxes = listOfNotNull(block, near?.let { read[it].box.inPixels(w, h) })
-            val crop = page.part(
-                max(0, boxes.minOf { it.left } - margin),
-                max(0, boxes.minOf { it.top } - margin),
-                min(w, boxes.maxOf { it.right } + margin),
-                min(h, boxes.maxOf { it.bottom } + margin),
-                CROP_SIDE,
-                outlines = boxes,
-            )
-            // A request that fails fails the page, as a close-up's does; an answer that cannot be read skips the block,
-            // and is asked again on Retry, as is one leaving original text untranslated
-            val asked = engine.askAboutImage(crop.jpeg, missedPrompt(near != null, target)) {
-                answersMissed(it, paired = near != null)
-            }
-            val answer = try {
-                AiEngine.answerObject(asked)
-            } catch (_: IllegalArgumentException) {
-                continue
-            }
-            val red = (if (near == null) answer else answer["red"] as? JsonObject) ?: continue
-            val text = red.text("text")
-            val translation = red.text("translation")
-            // Only text in another script is erased and lettered; a sign in the target's letters or a lone "!" stays
-            if (!MissedText.hasOriginal(text) || translation.isBlank()) continue
-            val blue = answer["blue"] as? JsonObject
-            if (near != null && answer.flag("same_bubble") && answer.text("together").isNotBlank()) {
-                // A column the region's box left out of its own bubble: the box grows to it. The lettering stays when
-                // the page read had the column's text; a read that left it out lettered part of the bubble
-                val region = read[near]
-                val grown = region.box.inPixels(w, h).let {
-                    Box(
-                        min(it.left, block.left),
-                        min(it.top, block.top),
-                        max(it.right, block.right),
-                        max(it.bottom, block.bottom),
-                    )
-                }
-                val readHadIt = MissedText.repeats(text, region.original)
-                val lettering = if (readHadIt) region.lettering else answer.text("together")
-                read[near] = region.copy(
-                    box = grown.onPage(w, h),
-                    original = blue?.text("text").orEmpty() + text,
-                    lettering = lettering,
-                )
-                continue
-            }
-            if (near != null && blue != null && blue.text("translation").isNotBlank()) {
-                read[near] = read[near].copy(original = blue.text("text"), lettering = blue.text("translation"))
-                split += near
-            }
-            added += PageRegion(block.onPage(w, h), text, translation, letterBox = null)
-        }
-        // A split can hand a region the text of a bubble another region already reads, its box having sat between
-        // one at a time, so of two that repeat each other the second, its twin gone, stays
-        val dropped = mutableSetOf<Int>()
-        for (i in split.sorted()) {
-            val repeat = read.indices.any {
-                it != i && it !in dropped &&
-                    MissedText.within(read[i].original, read[it].original)
-            }
-            if (repeat) dropped += i
-        }
-        val kept = read.filterIndexed { i, _ -> i !in dropped }
-        return kept.map { withoutAdded(page, it, added, lines, margin, target) } + added
-    }
-
-    /**
-     * [region] read again in a crop around its own detected lines when it holds the text of a block [added] read on
-     * its own: boxed off its bubble, it took a neighbour's line too (来ました!! with 救急車到着です!!), and a crop of
-     * its box still shows that line. It stays as it was when the crop still holds the line, cannot be used, or its box
-     * covers no line of its own.
-     */
-    private suspend fun withoutAdded(
-        page: PageImage,
-        region: PageRegion,
-        added: List<PageRegion>,
-        lines: List<Box>,
-        margin: Int,
-        target: String,
-    ): PageRegion {
-        val w = page.width
-        val h = page.height
-        val box = region.box.inPixels(w, h)
-        fun overlaps(a: Box, b: Box) = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-        val taken = added.filter { MissedText.within(it.original, region.original) }
-        // A block counts as missed with a fifth of it under a box, so a line the box clips may be the added one
-        val away = taken.map { it.box.inPixels(w, h) }
-        val own = lines.filter { line -> overlaps(line, box) && away.none { overlaps(line, it) } }
-        if (taken.isEmpty() || own.isEmpty()) return region
-        val read = reread(page, region.copy(box = Box.around(own).onPage(w, h)), margin, target)
-        return if (taken.any { MissedText.within(it.original, read.original) }) region else read
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
@@ -495,14 +382,9 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         )
     }
 
-    private fun JsonObject.region(image: EncodedImage, mode: PageMode): PageRegion? {
+    private fun JsonObject.region(image: EncodedImage): PageRegion? {
         val box = boxIn(image) ?: return null
-        return PageRegion(box, text("text"), text(letteringKey(mode)), letterBox = null)
-    }
-
-    private fun letteringKey(mode: PageMode) = when (mode) {
-        PageMode.RAW -> "translation"
-        PageMode.OVERLAID -> "english"
+        return PageRegion(box, text("text"), text("english"), letterBox = null)
     }
 
     /** The answer's box as fractions of [image], read in the convention the engine's model was asked for. */
@@ -528,6 +410,11 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
 
     private fun JsonObject.text(key: String) = this[key]?.stringOrNull().orEmpty()
 
+    private fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.numbers(key: String) =
+        (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+
     private fun boxShape(image: EncodedImage) = when (engine.boxes) {
         BoxStyle.PIXELS -> "\"box\": [x0, y0, x1, y1]" to "box in pixels of this ${image.width}x${image.height} image"
         BoxStyle.YX_1000 ->
@@ -535,27 +422,34 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         BoxStyle.XY_1000 -> "\"box\": [x0, y0, x1, y1]" to "box in 0-1000 coordinates of the image width and height"
     }
 
-    private fun wholePrompt(mode: PageMode, target: String, image: EncodedImage): String {
+    // By block, not by place: asked for every place characters show, Qwen3-VL gave a region per word
+    private fun wholePrompt(image: EncodedImage): String {
         val (shape, unit) = boxShape(image)
-        val ask = when (mode) {
-            PageMode.RAW ->
-                "List every text region on this manga page (speech bubbles, captions, sound effects), with its " +
-                    "original text and its translation into $target. $SOUND_EFFECTS"
-            // By block, not by place: asked for every place characters show, Qwen3-VL gave a region per word
-            PageMode.OVERLAID ->
-                "On this manga page English lettering was drawn over the original Japanese text, which was " +
-                    "never erased, so in places both overlap. List each separate block of lettering where Japanese, " +
-                    "Chinese or Korean characters are still visible, including ones touching the English: a speech " +
-                    "bubble, each part of two bubbles joined together, a caption, a sign, or a note written outside " +
-                    "a bubble, which is its own block and never part of the bubble's. For each give one box " +
-                    "covering the original and the English lettered on it, and all of that block's English, word " +
-                    "for word. Do not read or transcribe the original."
-        }
-        val lettering = when (mode) {
-            PageMode.RAW -> "\"translation\": its translation into $target"
-            PageMode.OVERLAID -> "\"english\": the English lettered there"
-        }
-        return "$ask Reply with only JSON: {\"regions\": [{$shape, \"text\": original text, $lettering}]}, $unit."
+        return "On this manga page English lettering was drawn over the original Japanese text, which was never " +
+            "erased, so in places both overlap. List each separate block of lettering where Japanese, Chinese or " +
+            "Korean characters are still visible, including ones touching the English: a speech bubble, each part " +
+            "of two bubbles joined together, a caption, a sign, or a note written outside a bubble, which is its " +
+            "own block and never part of the bubble's. For each give one box covering the original and the English " +
+            "lettered on it, and all of that block's English, word for word. Do not read or transcribe the " +
+            "original. Reply with only JSON: {\"regions\": [{$shape, \"text\": original text, \"english\": the " +
+            "English lettered there}]}, $unit."
+    }
+
+    // The labels are named as labels, since a model read a lone number on the page as its text
+    private fun numberedPrompt(target: String, image: EncodedImage): String {
+        val (shape, unit) = boxShape(image)
+        return "This manga page has numbered red boxes around text found on it. The red numbers are labels added " +
+            "for you, not text on the page. For each numbered box, read the text inside that box and translate it " +
+            "into $target, as dialogue in the context of the whole page. A box may hold a speech bubble, a " +
+            "caption, a sound effect, a sign in the scene, or no text at all (part of the drawing): then give " +
+            "empty strings and kind \"$NO_TEXT\". When several boxes hold the parts of one speech bubble or one " +
+            "sentence, answer them as one: give the first box the whole text and its whole translation, and list " +
+            "the other boxes' numbers in its \"with\". Then list any text on the page that is outside every box, " +
+            "such as a sound effect drawn into the art. $SOUND_EFFECTS Reply with only JSON: {\"boxes\": " +
+            "[{\"n\": 1, \"with\": [], \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\" | " +
+            "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
+            "\"outside\": [{$shape, \"text\": original text, \"translation\": its translation}]}, each outside " +
+            "$unit."
     }
 
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
@@ -568,32 +462,23 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
             "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
     }
 
-    private fun missedPrompt(paired: Boolean, target: String) = if (paired) {
-        "This crop from a manga page has a red box and a blue box. Read the Japanese, Chinese or Korean text inside " +
-            "each box only. The two may be one sentence split across two speech bubbles: then give each box the " +
-            "translation into $target of its own part only, so that read in order the two parts make the " +
-            "sentence. If the red box holds no such text (only Latin letters, or a drawing), give it empty " +
-            "strings. Set same_bubble to true when both boxes sit inside one speech bubble, and then give together " +
-            "the translation of all of that bubble's text read in order. $SOUND_EFFECTS Reply with only JSON: " +
-            "{\"red\": {\"text\": \"...\", \"translation\": \"...\"}, \"blue\": {\"text\": \"...\", " +
-            "\"translation\": \"...\"}, \"same_bubble\": false, \"together\": \"...\"}."
-    } else {
+    private fun missedPrompt(target: String) =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target. If it holds no such text, give empty strings. $SOUND_EFFECTS Reply with only JSON: " +
             "{\"text\": \"...\", \"translation\": \"...\"}."
-    }
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent
         private const val WHOLE_SIDE = 1568
         private const val WHOLE_PIXELS = 1_150_000
         private const val CROP_SIDE = 1000
-        private const val STROKE_LIKE = "一二三ー－―＝=川ノ彡ミ｜|〃"
-        private const val MARK_PUNCTUATION = "!！?？…。、・"
-        private const val DRAWN_MARKS = "Look at the marks inside the red box of this manga crop. Are they written " +
-            "lettering (characters a reader reads, including a sound effect), or part of the drawing (speed lines, " +
-            "motion or emphasis strokes, effect marks) that only look like a character? Reply with only JSON: " +
-            "{\"lettering\": true or false}."
+
+        // A numbered page is read at about its full size: shrunk to the size above, a model misread one character
+        // for another of like shape (貴女 for 貢女), and a misread name or word carries into the translation
+        private const val NUMBERED_SIDE = 2100
+        private const val NUMBERED_PIXELS = 3_000_000
+        private const val NO_TEXT = "none"
+        private const val SIGN = "sign"
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
@@ -606,13 +491,6 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         // Measured on 64 crops from four sources: every sign was 3 characters or more, every false answer 2 or fewer
         private const val DRAWN_CHARACTERS = 3
         private const val DRAWN_GLYPH = 1.4
-        private const val DRAWN_REACH = 0.75
-        private const val DRAWN_MARGIN = 40
-
-        private const val DRAWN_PROMPT = "This crop is from a manga page. Is the lettering inside the red box " +
-            "part of the drawing itself, such as a title, a logo, a sign, a poster or a label in the scene? Answer " +
-            "false for a sound effect, a shout, speech or a narration caption. Reply with only JSON: " +
-            "{\"drawing\": true or false}."
 
         private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
             "original text, which was never erased. It has a red box and a blue box. For each box give the English " +

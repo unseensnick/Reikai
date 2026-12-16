@@ -228,7 +228,7 @@ internal class PagePipeline(
         /**
          * What a batch of pages of [pixels] holds of the heap while it is read: each page its pixels and the detector's
          * mask of its lettering (5 bytes a pixel) through every request, and the page in hand its working room (10): a
-         * strip's tile, the greys a reader groups lines or votes by, the missed-text masks.
+         * strip's tile, the greys a reader groups lines or votes by, the masks lines are grouped into blocks by.
          */
         fun readBytes(pixels: List<Long>): Long = HELD_READ_BYTES * pixels.sum() + WORK_READ_BYTES * pixels.max()
 

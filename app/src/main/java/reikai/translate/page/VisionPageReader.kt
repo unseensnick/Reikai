@@ -3,13 +3,14 @@ package reikai.translate.page
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
+import reikai.translate.page.image.TextBlocks
 import reikai.translate.page.model.PageModel
 import java.io.File
 
 /**
  * Reads pages with an engine that looks at images, through [PageReader], which translates as it reads. The phone's
  * text detector still runs, in its batch's step before any request, for the lettering mask the erase reads and the
- * lines [PageReader] finds missed text by, so the phone is free while the engine answers.
+ * blocks [PageReader] numbers on a raw page, so the phone is free while the engine answers.
  */
 internal class VisionPageReader(
     private val phone: PhoneStep,
@@ -26,7 +27,8 @@ internal class VisionPageReader(
 
     override suspend fun read(page: Raster, found: Detection): PageRead {
         val image = RasterPageImage(page)
-        val regions = PageReader(engine) { found.lines }.read(image, mode, from, target)
+        val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, page.width, page.height) }
+        val regions = PageReader(engine, { found.lines }, blocks).read(image, mode, from, target)
         if (!checks || regions.none(ReadingCheck::isChecked)) return PageRead(regions, found.core)
         // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
         val votes = phone.run { session ->

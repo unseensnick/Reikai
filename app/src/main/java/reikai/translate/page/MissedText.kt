@@ -5,47 +5,31 @@ import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.TextBlocks
 
 /**
- * Text a whole-page read left out: the detector's blocks no region's box touches. A model reading a page whole
- * sometimes runs two bubbles of one sentence into one region and boxes only one of them, so the other keeps its
- * original and the translation lands in the wrong bubble.
+ * Text an overlaid page's whole read left out (the detector's blocks no region covers), and which text is in the
+ * scripts the pipeline letters over.
  */
 internal object MissedText {
 
-    /** The page's missed blocks in pixels, and its glyph size, which the crops around them are padded by. */
+    /** The page's uncovered blocks in pixels, and its glyph size, which the crops around them are padded by. */
     class Found(val blocks: List<Box>, val glyph: Int)
 
-    fun find(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): Found {
+    // Lines a glyph apart join into a block: a bubble's columns, a caption's lines; a stray mark is no block
+    private fun blocks(lines: List<Box>, width: Int, height: Int): List<Box> {
         val glyph = TextBlocks.glyphOf(lines)
-        // Lines a glyph apart join into a block: a bubble's columns, a caption's lines
         val core = TextBlocks.coreOf(lines, width, height)
         val joined = MaskOps.components(MaskOps.dilate(core, glyph), eight = true)
-        // A box read as no letters at all (a lone "!!") hides no text: a column it overlaps is still read. One read in
-        // any script covers its own, so a Latin-script page asks nothing more
-        val covered = coveredBy(regions.filter { r -> r.original.any(Char::isLetterOrDigit) }, width, height)
-        val blocks = joined.parts.mapIndexedNotNull { i, part ->
-            // A stray mark, not a line of text
-            if (part.pixels < STRAY * glyph * glyph) return@mapIndexedNotNull null
-            var inside = 0
-            for (y in part.box.top until part.box.bottom) {
-                for (x in part.box.left until part.box.right) {
-                    val at = y * width + x
-                    if (joined.label(at) == i + 1 && covered[at]) inside++
-                }
-            }
-            part.box.takeIf { inside <= COVERED * part.pixels }
-        }
-        return Found(blocks, glyph)
+        return joined.parts.filter { it.pixels >= STRAY * glyph * glyph }.map { it.box }
     }
 
     /**
      * On an overlaid page, the blocks of what no region covers: a note beside a bubble often shares a detector line
-     * with the bubble's text, which [find]'s grouping joins into the bubble's own block, so each line is cut to its
+     * with the bubble's text, which grouping lines into blocks joins into the bubble's own block, so each line is cut to its
      * uncovered part before the rest are grouped, and the note keeps its own first row.
      */
     fun findBeside(lines: List<Box>, regions: List<PageRegion>, width: Int, height: Int): Found {
         val covered = coveredBy(regions, width, height)
         val free = lines.mapNotNull { line -> uncovered(line, covered, width) }
-        return Found(find(free, emptyList(), width, height).blocks, TextBlocks.glyphOf(lines))
+        return Found(blocks(free, width, height), TextBlocks.glyphOf(lines))
     }
 
     // [line] cut to its longest stretch along its length where most of its thickness is uncovered, null when none is
@@ -107,17 +91,6 @@ internal object MissedText {
     }
 
     /**
-     * Whether [region] is boxed where the detector found no text and its original repeats one of [regions] boxed on
-     * text: a model's box can sit lines off its caption, which the missed-text pass then reads where it is, and the
-     * stray box would be erased and lettered over the art. A short line can repeat by chance (うん in 思うんだ),
-     * so the caller asks the stray's own crop before dropping it.
-     */
-    fun isStray(region: PageRegion, regions: List<PageRegion>, lines: List<Box>, width: Int, height: Int): Boolean {
-        fun onText(r: PageRegion) = touches(r.box.inPixels(width, height), lines)
-        return !onText(region) && regions.any { onText(it) && repeats(region.original, it.original) }
-    }
-
-    /**
      * [regions] without one a model invented: no original read, and no detector text within a glyph of its box, as
      * a sound effect it added over bare art. A box drifted off its caption sits within the glyph; a real lettering
      * the detector missed, a stylised sound effect say, keeps its original. With no text found, nothing is dropped.
@@ -150,58 +123,9 @@ internal object MissedText {
     fun unanswered(region: PageRegion) = hasOriginal(region.original) &&
         (region.lettering.isBlank() || region.lettering.trim() == region.original.trim())
 
-    /** Whether most of [text]'s original characters are in [other]: a split that handed a region another's bubble. */
-    fun repeats(text: String, other: String): Boolean {
-        val mine = ORIGINAL.findAll(text).map { it.value }.toSet()
-        val theirs = ORIGINAL.findAll(other).map { it.value }.toSet()
-        return mine.isNotEmpty() && (mine intersect theirs).size >= REPEAT * mine.size
-    }
-
-    /**
-     * Whether [text]'s original characters run, in order and unbroken, inside [other]'s: the same words, where
-     * [repeats] counts a share of characters, which kana alone give two unrelated lines (好きなものや, 嫌いなものが).
-     * Small kana and the long-vowel mark are read plain, as two reads of one line differ there (いねぇ, いねえ).
-     */
-    fun within(text: String, other: String): Boolean {
-        val mine = plain(text)
-        return mine.isNotEmpty() && mine in plain(other)
-    }
-
-    /**
-     * [regions] without one whose original another region overlapping its box already holds in order: a crop answer
-     * that hands a region several bubbles' text, one of them read already, comes back split into that bubble twice.
-     * Of two the same, the first stays. A line under [REPEATED] characters stays, as a short one (え, あっ) can sit
-     * inside a longer neighbour by chance.
-     */
-    fun withoutRepeated(regions: List<PageRegion>, width: Int, height: Int): List<PageRegion> {
-        val boxes = regions.map { it.box.inPixels(width, height) }
-        val dropped = mutableSetOf<Int>()
-        for (i in regions.indices) {
-            val a = boxes[i]
-            dropped += regions.indices.filter { j ->
-                val b = boxes[j]
-                j != i && i !in dropped && j !in dropped && plain(regions[j].original).length >= REPEATED &&
-                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom &&
-                    within(regions[j].original, regions[i].original)
-            }
-        }
-        return regions.filterIndexed { i, _ -> i !in dropped }
-    }
-
-    private fun plain(text: String) = ORIGINAL.findAll(text).joinToString("") { it.value }
-        .filter { it != LONG_VOWEL }
-        .map { SMALL_KANA.indexOf(it).let { k -> if (k < 0) it else FULL_KANA[k] } }
-        .joinToString("")
-
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
-    private const val SMALL_KANA = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"
-    private const val FULL_KANA = "あいうえおつやゆよわアイウエオツヤユヨワ"
-    private const val LONG_VOWEL = 'ー'
-    private const val REPEATED = 3
     private val ORIGINAL_NAMES = setOf("japanese", "chinese", "korean")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
     private const val STRAY = 4
-    private const val COVERED = 0.2f
     private const val NEAR = 3
-    private const val REPEAT = 0.6f
 }

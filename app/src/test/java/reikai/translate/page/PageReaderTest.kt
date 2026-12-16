@@ -17,6 +17,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.TextBlock
 
 class PageReaderTest {
 
@@ -28,40 +29,32 @@ class PageReaderTest {
             left.removeFirst() ?: throw TranslationFailure("HTTP 429", ErrorCode.RATE_LIMITED)
     }
 
-    /**
-     * Answers by question: the page read, raw or overlaid, with [whole], each red-box read, alone or paired, in turn from [reads] (blank
-     * once they run out), and anything else, a close-up, with the whole crop.
-     */
-    private class ByQuestion(private val whole: String, vararg reads: String) : ReadsImages {
+    /** Answers the numbered page read with [page], and each block read again alone in turn from [rereads]. */
+    private class Numbered(private val page: String, vararg rereads: String) : ReadsImages {
         override val boxes = BoxStyle.XY_1000
-        private val left = ArrayDeque(reads.toList())
+        private val left = ArrayDeque(rereads.toList())
+        var readAgain = 0
 
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
-            prompt.startsWith("List every") || prompt.startsWith("On this manga page") -> whole
-            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+            if (prompt.startsWith("This manga page has numbered")) {
+                page
+            } else {
+                readAgain++
                 left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
-            else -> """{"box": [0, 0, 1000, 1000]}"""
-        }
-    }
-
-    /** The page read with [whole], the drawn-marks question with [marks], counted, any other with nothing found. */
-    private class Marks(private val whole: String, private val marks: String) : ReadsImages {
-        override val boxes = BoxStyle.XY_1000
-        var asked = 0
-
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
-            prompt.startsWith("List every") || prompt.startsWith("On this manga page") -> whole
-            prompt.startsWith("Look at the marks") -> marks.also { asked++ }
-            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
-                """{"text": "", "translation": ""}"""
-            else -> """{"box": [0, 0, 1000, 1000]}"""
-        }
+            }
     }
 
     /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for. */
     private class Sheet(override val width: Int = 720, override val height: Int = 1500) : PageImage {
 
+        var numberedAt: Pair<Int, Int>? = null
+
         override fun whole(maxSide: Int, maxPixels: Int) = EncodedImage(ByteArray(0), width, height)
+
+        override fun numbered(boxes: List<Box>, maxSide: Int, maxPixels: Int): EncodedImage {
+            numberedAt = maxSide to maxPixels
+            return EncodedImage(ByteArray(0), width, height)
+        }
 
         override fun part(
             left: Int,
@@ -82,7 +75,8 @@ class PageReaderTest {
         lines: List<Box> = emptyList(),
         page: PageImage = Sheet(),
         from: String = "ja",
-    ) = PageReader(engine) { lines }.read(page, mode, from, "Spanish")
+        blocks: List<TextBlock> = emptyList(),
+    ) = PageReader(engine, { lines }, { blocks }).read(page, mode, from, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -150,239 +144,6 @@ class PageReaderTest {
         regions.map { it.lettering } shouldBe listOf("BUBBLE.")
     }
 
-    // A page in Latin letters has its originals in them, so a real region whose box drifted off its text looks invented
-    @ParameterizedTest(name = "{0} page in {1}: kept {2}")
-    @CsvSource("RAW, ja, false", "RAW, ko, false", "RAW, fr, true", "OVERLAID, en, false")
-    fun `a region over bare art is dropped only where a real one would have its original in the page's script`(
-        mode: PageMode,
-        from: String,
-        kept: Boolean,
-    ) = runTest {
-        val engine = ByQuestion(
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hi", "english": "HI."}, """ +
-                """{"box": [250, 700, 500, 800], "text": "BOOM", "translation": "CRACK", "english": "CRACK"}]}""",
-        )
-
-        val regions = read(engine, mode, listOf(Box(200, 160, 340, 190)), from = from)
-
-        (regions.size == 2) shouldBe kept
-    }
-
-    @Test
-    fun `a page read answered as a bare list of regions is read as the regions`() = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """[{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
-    }
-
-    @Test
-    fun `a page read answered as a bare list of strings is asked for again`() = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """["Hola"]""",
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
-    }
-
-    @Test
-    fun `a raw page's regions are lettered with their translation`() = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(delimiter = '|', value = ["answered blank | ''", "copied back | お前"])
-    fun `a raw page's region the whole read left unanswered is read once more alone`(
-        case: String,
-        translation: String,
-    ) = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "translation": "$translation"}]}""",
-            """{"text": "お前", "translation": "You"}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        read(engine, PageMode.RAW).single().lettering shouldBe "You"
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "read whole | {\"text\": \"一二\", \"translation\": \"One and two\"} | One and two",
-            "read unusable | not an answer | One two",
-            "read only in part | {\"text\": \"一\", \"translation\": \"One\"} | One two",
-            "read with Chinese in its English | {\"text\": \"一二\", \"translation\": \"One 和 two\"} | One two",
-        ],
-    )
-    fun `a raw page's caption read a line at a time is joined, then read again whole`(
-        case: String,
-        again: String,
-        lettering: String,
-    ) = runTest {
-        // Two lines 15 px high at 300 and 330 px; the model boxes each, a line high, at 270..300 and 300..330
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [100, 180, 500, 200], "text": "一", "translation": "One"},""" +
-                """ {"box": [100, 200, 500, 220], "text": "二", "translation": "two"}]}""",
-            again,
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-        val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
-
-        read(engine, PageMode.RAW, lines).single().lettering shouldBe lettering
-    }
-
-    @ParameterizedTest(name = "{0}, its crop answered lettering {1}")
-    @CsvSource("三, false, '', 1", "三, true, Three!, 1", "ゴシ, false, Gosh, 0")
-    fun `a single stroke-like character goes when its crop shows drawn marks, and only such is asked`(
-        original: String,
-        lettering: Boolean,
-        kept: String,
-        asks: Int,
-    ) = runTest {
-        val engine = Marks(
-            """{"regions": [{"box": [100, 195, 500, 215], "text": "$original", "translation": "${kept.ifEmpty {
-                "Three!"
-            }}"}]}""",
-            """{"lettering": $lettering}""",
-        )
-
-        val regions = read(engine, PageMode.RAW, listOf(Box(80, 300, 360, 315)))
-
-        (regions.joinToString { it.lettering } to engine.asked) shouldBe (kept to asks)
-    }
-
-    @Test
-    fun `a caption the whole read left out is read as one region, though its lines are read apart`() = runTest {
-        // Two lines 15 px high, 15 px apart: the missed-text pass reads each on its own
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": []}""",
-            """{"text": "一", "translation": "One"}""",
-            """{"text": "二", "translation": "two"}""",
-            """{"text": "一二", "translation": "One and two"}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-        val lines = listOf(Box(80, 300, 360, 315), Box(80, 330, 340, 345))
-
-        read(engine, PageMode.RAW, lines).single().lettering shouldBe "One and two"
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "its crop shows nothing | {\"text\": \"\", \"translation\": \"\"} | Engineers too",
-            "its crop cannot be read | not an answer | Engineers too",
-            "its crop reads it back | {\"text\": \"工程\", \"translation\": \"Works\"} | Works, Engineers too",
-        ],
-    )
-    fun `a caption boxed far off its text is read where it is, and the stray box goes unless its crop shows text`(
-        case: String,
-        crop: String,
-        lettering: String,
-    ) = runTest {
-        // The model boxes the caption 120 px above its line, over the art; the missed pass finds the line
-        val engine = ByQuestion(
-            """{"regions": [{"box": [100, 100, 500, 120], "text": "工程單位", "translation": "Units"}]}""",
-            """{"red": {"text": "對於公路，工程單位也", "translation": "Engineers too"},""" +
-                """ "blue": {"text": "", "translation": ""}, "same_bubble": false}""",
-            crop,
-        )
-
-        val regions = read(engine, PageMode.RAW, listOf(Box(80, 300, 360, 315)))
-
-        regions.joinToString { it.lettering } shouldBe lettering
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("blankRereads")
-    fun `Retry after a read answered blank asks that question again and replays the page read`(
-        case: String,
-        lines: List<Box>,
-        whole: String,
-        blank: String,
-        answered: String,
-        lettering: List<String>,
-        retried: List<String>,
-    ) = runTest {
-        val storage = TranslationStorage(
-            object : TranslationCacheRepository {
-                val rows = mutableMapOf<String, String>()
-                override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-                override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
-                override suspend fun clear() = rows.clear()
-            },
-            mockk(relaxed = true),
-        )
-        val engine = ByQuestion(whole, blank, answered)
-        val asked = mutableListOf<String>()
-        val counted = object : ReadsImages by engine {
-            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
-                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
-        }
-        suspend fun run() =
-            read(GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")), PageMode.RAW, lines)
-        val _ = run()
-        asked.clear()
-
-        val again = run()
-
-        (again.map { it.lettering } to asked) shouldBe (lettering to retried)
-    }
-
-    @Test
-    fun `a page read answered garbled is asked for once more`() = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, "500, 200]: "x", "translation": "Hola"}]}""",
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
-    }
-
-    // The erase grows a raw page's box to its detected text, and the close-up's box only reached past it onto art
-    @ParameterizedTest(name = "{0}: close-ups asked {1}")
-    @CsvSource("RAW, 0, false", "OVERLAID, 1, true")
-    fun `only an overlaid page asks a close-up for its lettering box`(mode: PageMode, asked: Int, boxed: Boolean) =
-        runTest {
-            val lettering = if (mode == PageMode.RAW) "translation" else "english"
-            val engine = object : ReadsImages {
-                override val boxes = BoxStyle.XY_1000
-                var closeUps = 0
-
-                override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
-                    prompt.startsWith("List every") || prompt.startsWith("On this manga page") ->
-                        """{"regions": [{"box": [250, 100, 500, 200], "text": "こんにちは", "$lettering": "HELLO"}]}"""
-                    prompt.startsWith("This crop") -> """{"english": "HELLO", "box": [0, 0, 1000, 1000]}""".also {
-                        closeUps++
-                    }
-                    else -> """{"text": "", "translation": ""}"""
-                }
-            }
-
-            val region = read(engine, mode, lines = listOf(Box(200, 160, 340, 190))).single()
-
-            engine.closeUps shouldBe asked
-            (region.letterBox != null) shouldBe boxed
-        }
-
     @Test
     fun `a close-up request that fails fails the page rather than dropping every region's box`() = runTest {
         val engine = Engine(
@@ -408,312 +169,315 @@ class PageReaderTest {
         region.letterBox shouldBe null
     }
 
+    // A and B stacked at the left, 20 px apart, C apart at the right; D below B, so the box round A and D takes in B.
+    // Each block is one line 100 px across, so a partner with no text joins within 200 px
     @ParameterizedTest(name = "{0}")
-    @MethodSource("missedCases")
-    fun `a raw page's text the whole read left out is read again beside its nearest region`(
+    @MethodSource("numberedCases")
+    fun `a raw page's numbered blocks become its regions as answered`(
         case: String,
-        others: String,
-        line: Box,
-        missed: String?,
-        lettering: List<String>,
+        from: String,
+        answers: String,
+        regions: String,
     ) = runTest {
-        val whole = """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}$others]}"""
-        val answers = listOfNotNull(whole, missed) + List(4) { """{"box": [0, 0, 1000, 1000]}""" }
+        val engine = Numbered("""{"boxes": [$answers]}""")
 
-        val regions = read(Engine(BoxStyle.XY_1000, *answers.toTypedArray()), PageMode.RAW, listOf(line))
+        val read = read(engine, PageMode.RAW, from = from, blocks = BLOCKS)
 
-        regions.map { it.lettering } shouldBe lettering
+        read.joinToString { "${it.lettering}@${named(it.box)}" } shouldBe regions
     }
 
-    @ParameterizedTest(name = "the column {0}, the page read had: {1}")
-    @CsvSource("だ, 行くだ, Hola", "だ, ア, Come on")
-    fun `a column of a region's own bubble grows the region's box, its lettering kept only if the read had it`(
-        column: String,
-        readText: String,
-        lettering: String,
-    ) = runTest {
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "$readText", "translation": "Hola"}]}""",
-            """{"red": {"text": "$column", "translation": "on"}, "blue": {"text": "行く", "translation": "Come"},""" +
-                """ "same_bubble": true, "together": "Come on"}""",
-            """{"box": [0, 0, 1000, 1000]}""",
-        )
-
-        val region = read(engine, PageMode.RAW, listOf(Box(260, 320, 280, 400))).single()
-
-        // the line, grown by a glyph (20 px) to its block, reaches down to 410 px
-        region.box shouldBe PageBox(0.25f, 0.1f, 0.5f, 410f / 1500)
-        region.original shouldBe "行く$column"
-        region.lettering shouldBe lettering
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "three lines of original | お前なんか/絶対選ばれなぃぞ！/くせーし！ | You're such a jerk! | Damn it!",
-            "four lines of original | お前なんか/絶対選ばれ/ないぞ！/くせーし! | Damn it! | Damn it!",
-            "the second bubble read as nothing | お前なんか/絶対/くせーし! | Damn it! | ",
-        ],
-    )
-    fun `a region read over two bubbles side by side is read a bubble at a time`(
-        case: String,
-        original: String,
-        english: String,
-        second: String?,
-    ) = runTest {
-        // Real answers for 01.jpg of the evidence: one region for the panel's two bubbles, whose lines do not pair up,
-        // and whose columns, 43 px apart at a page glyph of 22 px, are one block of the detector's text
-        val whole = """{"regions": [{"box": [461, 278, 950, 469], "text": "${original.replace("/", "\\n")}",""" +
-            """ "translation": "You'll never be chosen!\n$english"}]}"""
-        val engine = ByQuestion(
-            whole,
-            """{"text": "お前なんか絶対選ばれなぃぞ！", "translation": "I'd never pick someone like you!"}""",
-            """{"text": "${if (second == null) "" else "くせーし！"}", "translation": "${second.orEmpty()}"}""",
-        )
-
-        val regions = read(engine, PageMode.RAW, PAGE_01_LINES, Sheet(1000, 1414))
-
-        regions.map { it.lettering } shouldBe listOfNotNull("I'd never pick someone like you!", second)
-    }
-
-    @Test
-    fun `a split sharing kana with another region out of order stays`() = runTest {
-        val engine = ByQuestion(
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"},""" +
-                """ {"box": [100, 900, 300, 950], "text": "嫌いなものがわかりやすい", "translation": "Easy to tell"}]}""",
-            """{"red": {"text": "素直で", "translation": "Honest"}, "blue": {"text": "好きなものや",""" +
-                """ "translation": "What she likes"}, "same_bubble": false}""",
-        )
-
-        val regions = read(engine, PageMode.RAW, listOf(Box(200, 320, 220, 400)))
-
-        regions.map { it.lettering } shouldBe listOf("What she likes", "Easy to tell", "Honest")
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "its own lines read alone | 来ました/救急車到着です | 200 | 救急車到着です | Ambulance | Ambulance",
-            "still read with the line | 来ました/救急車到着です | 200 | 来ました救急車到着です | Here, ambulance | Here! Ambulance",
-            "no line under its box | 来ました/救急車到着です |  | 救急車到着です | Ambulance | Here! Ambulance",
-            "none of the added text held | 救急車到着です | 200 | 救急車 | Ambulance | Here! Ambulance",
-        ],
-    )
-    fun `a region holding a line read on its own beside it is read again around its own lines`(
-        case: String,
-        original: String,
-        ownTop: Int?,
-        text: String,
-        translation: String,
-        lettering: String,
-    ) = runTest {
-        // The region at 180..360 x 150..300 px, its own line inside it where there is one; the added line far right
-        val engine = ByQuestion(
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "${original.replace("/", "\\n")}",""" +
-                """ "translation": "Here! Ambulance"}]}""",
-            """{"red": {"text": "来ました", "translation": "Here!"}, "blue": {"text": "", "translation": ""},""" +
-                """ "same_bubble": false}""",
-            """{"text": "$text", "translation": "$translation"}""",
-        )
-        val lines = listOfNotNull(ownTop?.let { Box(200, it, 220, it + 60) }, Box(520, 160, 540, 260))
-
-        val regions = read(engine, PageMode.RAW, lines)
-
-        regions.map { it.lettering } shouldBe listOf(lettering, "Here!")
-    }
-
-    @Test
-    fun `a line its box clips under the added block stays out of the re-read crop`() = runTest {
-        // The added column, tall enough that the box's corner over it leaves the block missed, reaches into the box
-        val engine = ByQuestion(
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "来ました\n救急車到着です",""" +
-                """ "translation": "Here! Ambulance"}]}""",
-            """{"red": {"text": "来ました", "translation": "Here!"}, "blue": {"text": "", "translation": ""},""" +
-                """ "same_bubble": false}""",
-            """{"text": "救急車到着です", "translation": "Ambulance"}""",
-        )
-        val own = Box(200, 200, 220, 260)
-
-        val regions = read(engine, PageMode.RAW, listOf(own, Box(355, 160, 375, 560)))
-
-        regions.first().box shouldBe own.onPage(720, 1500)
-    }
-
-    @Test
-    fun `a raw page's region another overlapping region already holds goes`() = runTest {
-        val engine = ByQuestion(
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "私の家も", "translation": "My home"},""" +
-                """ {"box": [260, 110, 490, 190], "text": "私の家も", "translation": "My house"}]}""",
-        )
-
-        val regions = read(engine, PageMode.RAW)
-
-        regions.map { it.lettering } shouldBe listOf("My home")
-    }
-
-    @Test
-    fun `of two splits that repeat each other only the first goes`() = runTest {
-        // A at 180..360 px across and C at 360..540, a missed line below each
-        val engine = Engine(
-            BoxStyle.XY_1000,
-            """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"},""" +
-                """ {"box": [500, 100, 750, 200], "text": "イ", "translation": "Hey"}]}""",
-            "$PAIR, \"same_bubble\": false}",
-            """{"red": {"text": "よ", "translation": "now"}, "blue": {"text": "行く", "translation": "Go"},""" +
-                """ "same_bubble": false}""",
-            *Array(4) { """{"box": [0, 0, 1000, 1000]}""" },
-        )
-        val lines = listOf(Box(200, 320, 220, 400), Box(450, 320, 470, 400))
-
-        val regions = read(engine, PageMode.RAW, lines)
-
-        regions.map { it.lettering } shouldBe listOf("Go", "on", "now")
-    }
-
-    companion object {
-        // The text detector's lines on 01.jpg of the evidence
-        private val PAGE_01_LINES = listOf(
-            Box(830, 87, 843, 157), Box(382, 183, 404, 304), Box(92, 218, 113, 304), Box(395, 404, 418, 513),
-            Box(357, 407, 378, 541), Box(668, 409, 685, 507), Box(693, 408, 709, 489), Box(718, 410, 733, 513),
-            Box(750, 477, 760, 495), Box(608, 483, 625, 577), Box(117, 613, 146, 621), Box(809, 749, 841, 1008),
-            Box(866, 750, 894, 1004), Box(64, 799, 100, 973), Box(128, 800, 164, 998), Box(191, 804, 225, 997),
-            Box(827, 1013, 842, 1024), Box(272, 1210, 410, 1247), Box(564, 1214, 715, 1251), Box(295, 1262, 369, 1294),
-            Box(596, 1266, 684, 1295),
-        )
-
-        // The whole read's region A sits at 180..360 x 150..300 px; B, where present, far off at the bottom
-        private val inside = Box(200, 160, 220, 260)
-        private val far = Box(500, 1000, 520, 1100)
-        private val below = Box(260, 320, 280, 400)
-        private const val B = """, {"box": [100, 900, 300, 950], "text": "行く", "translation": "Go"}"""
-        private const val PAIR = """{"red": {"text": "だ", "translation": "on"},""" +
-            """ "blue": {"text": "行く", "translation": "Come"}"""
-
-        @JvmStatic
-        fun blankRereads() = listOf(
-            Arguments.of(
-                "a region read again alone",
-                emptyList<Box>(),
-                """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "translation": ""}]}""",
-                """{"text": "お前", "translation": ""}""",
-                """{"text": "お前", "translation": "You"}""",
-                listOf("You"),
-                listOf("Read"),
-            ),
-            Arguments.of(
-                "text the whole read left out",
-                listOf(far),
-                """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
-                """{"text": "ダメ", "translation": ""}""",
-                """{"text": "ダメ", "translation": "No"}""",
-                listOf("Hola", "No"),
-                listOf("Read"),
-            ),
-            Arguments.of(
-                "text the whole read left out beside a region",
-                listOf(below),
-                """{"regions": [{"box": [250, 100, 500, 200], "text": "ア", "translation": "Hola"}]}""",
-                """{"red": {"text": "だ", "translation": ""}, "blue": {"text": "行く", "translation": "Come"}}""",
-                "$PAIR, \"same_bubble\": false}",
-                listOf("Come", "on"),
-                listOf("This"),
-            ),
-            Arguments.of(
-                "a stray box whose crop read its text with no English",
-                listOf(far),
-                """{"regions": [{"box": [690, 660, 730, 740], "text": "思うんだ", "translation": "I think"},""" +
-                    """ {"box": [250, 100, 500, 200], "text": "うん", "translation": "Yeah"}]}""",
-                """{"text": "うん", "translation": ""}""",
-                """{"text": "うん", "translation": "Yeah"}""",
-                listOf("I think", "Yeah"),
-                listOf("Read"),
-            ),
-        )
-
-        @JvmStatic
-        fun missedCases() = listOf(
-            // An answer that would split A, were the line asked about
-            Arguments.of("inside A, not asked about", "", inside, "$PAIR, \"same_bubble\": false}", listOf("Hola")),
-            Arguments.of(
-                "far from every region, added",
-                "",
-                far,
-                """{"text": "ダメ", "translation": "No"}""",
-                listOf("Hola", "No"),
-            ),
-            Arguments.of(
-                "a sign in Latin letters, left as drawn",
-                "",
-                far,
-                """{"text": "EXIT", "translation": "EXIT"}""",
-                listOf("Hola"),
-            ),
-            Arguments.of(
-                "a sentence run across two bubbles, split",
-                "",
-                below,
-                "$PAIR, \"same_bubble\": false}",
-                listOf("Come", "on"),
-            ),
-            Arguments.of(
-                "a split handing A another bubble's text, A dropped",
-                B,
-                below,
-                "$PAIR, \"same_bubble\": false}",
-                listOf("Go", "on"),
-            ),
-        )
-    }
-
-    /** A raw page with a sign of [sign] and a bubble; the crop question about the sign answered [answer]. */
-    private class Signed(private val sign: String, private val answer: String) : ReadsImages {
-        override val boxes = BoxStyle.XY_1000
-        var asked = 0
-
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
-            prompt.startsWith("List every") || prompt.startsWith("On this manga page") ->
-                """{"regions": [{"box": [100, 100, 400, 200], "text": "$sign", """ +
-                    """"translation": "Demon Hall", "english": "Demon Hall"}, """ +
-                    """{"box": [600, 600, 900, 800], "text": "こんにちは", "translation": "Hello", "english": "Hello"}]}"""
-            prompt.contains("part of the drawing") -> answer.also { asked++ }
-            prompt.startsWith("Read the Japanese") || prompt.contains("a red box and a blue box") ->
-                """{"text": "", "translation": ""}"""
-            else -> """{"box": [0, 0, 1000, 1000]}"""
-        }
-    }
-
+    // Blocks A and B take x 100 to 200 and y 100 to 500 of the 720 x 1500 page; an outside box in 0-1000 of it. Read
+    // again alone, the outside text answers No
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        sign answered drawing                 | 天魔殿 | 40 | RAW      | '{"drawing": true}'  | 1 | true
-        sign answered not drawing             | 天魔殿 | 40 | RAW      | '{"drawing": false}' | 1 | false
-        answer that cannot be read            | 天魔殿 | 40 | RAW      | 'not json'           | 1 | false
-        two characters, a sound more often    | 魔殿   | 40 | RAW      | '{"drawing": true}'  | 0 | false
-        glyphs near the page's own            | 天魔殿 | 12 | RAW      | '{"drawing": true}'  | 0 | false
-        an overlaid page is never asked       | 天魔殿 | 40 | OVERLAID | '{"drawing": true}'  | 0 | false""",
+        apart from every block          | [500, 600, 700, 700] | ダメ | Nope | Hola, Nope
+        over a block                    | [150, 100, 250, 200] | ア   | Hi   | Hola
+        left untranslated, read again   | [500, 600, 700, 700] | ダメ | ''   | Hola, No
+        copied back, read again         | [500, 600, 700, 700] | ダメ | ダメ | Hola, No
+        a stretch of art with no text   | [0, 600, 1000, 900]  | ''   | ''   | Hola
+        no original on an original page | [500, 600, 700, 700] | !!   | !!   | Hola""",
     )
-    fun `big lettering of three characters or more on a raw page is asked whether it is drawn into the scene`(
+    fun `text the numbered read lists outside every block is a region of its own only apart from them`(
         case: String,
+        box: String,
+        text: String,
+        translation: String,
+        lettering: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}], """ +
+                """"outside": [{"box": $box, "text": "$text", "translation": "$translation"}]}""",
+            """{"text": "ダメ", "translation": "No"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(2))
+
+        read.joinToString { it.lettering } shouldBe lettering
+    }
+
+    // A, D and E (beside A) joined, refused as the box round them takes in B; the model gave A the whole sentence
+    @Test
+    fun `a refused join's blocks answered as text are each read alone, so no part is lettered twice`() = runTest {
+        val e = Box(210, 100, 300, 300)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [4, 5], "text": "アエ", "translation": "Hola bye"}, """ +
+                """{"n": 2, "text": "イ", "translation": "Hey"}, """ +
+                """{"n": 4, "with": [1], "text": "", "translation": ""}, """ +
+                """{"n": 5, "kind": "none", "text": "", "translation": ""}]}""",
+            """{"text": "ア", "translation": "Hola"}""",
+            """{"text": "エ", "translation": "Bye"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS + TextBlock(e, listOf(e)))
+
+        (read.joinToString { "${it.lettering}@${named(it.box)}" } to engine.readAgain) shouldBe
+            ("Hola@A, Hey@B, Bye@D" to 2)
+    }
+
+    // A block read again alone is a request paid for on a charging engine
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a block answered as no text          | ja | none
+        a blank block on a Latin-script page | fr | speech""",
+    )
+    fun `a block that cannot read into text costs no further request`(case: String, from: String, kind: String) =
+        runTest {
+            val engine = Numbered(
+                """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}, """ +
+                    """{"n": 3, "kind": "$kind", "text": "", "translation": ""}]}""",
+            )
+
+            read(engine, PageMode.RAW, from = from, blocks = BLOCKS)
+
+            engine.readAgain shouldBe 0
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = ["answered blank | ''", "copied back | お前"])
+    fun `a raw page's block the numbered read left untranslated is read once more alone`(
+        case: String,
+        translation: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "$translation"}]}""",
+            """{"text": "お前", "translation": "You"}""",
+        )
+
+        read(engine, PageMode.RAW, blocks = BLOCKS.take(1)).single().lettering shouldBe "You"
+    }
+
+    @Test
+    fun `Retry after a block answered blank asks only that block again and replays the page read`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "お前", "translation": ""}]}""",
+            """{"text": "お前", "translation": ""}""",
+            """{"text": "お前", "translation": "You"}""",
+        )
+        val asked = mutableListOf<String>()
+        val counted = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
+        }
+        suspend fun run() = read(
+            GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")),
+            PageMode.RAW,
+            blocks = BLOCKS.take(1),
+        )
+        val _ = run()
+        asked.clear()
+
+        val again = run()
+
+        (again.single().lettering to asked) shouldBe ("You" to listOf("Read"))
+    }
+
+    @Test
+    fun `a numbered read answered garbled is asked for once more`() = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}""",
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}]}""",
+        )
+
+        read(engine, PageMode.RAW, blocks = BLOCKS.take(1)).single().lettering shouldBe "Hola"
+    }
+
+    @Test
+    fun `a numbered read answered garbled is not kept, so Retry asks twice afresh`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            "not json",
+            "not json",
+            "not json",
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}]}""",
+        )
+        suspend fun run() = read(
+            GatedImages(engine, { true }, ImageAnswers(storage.session(), "reader")),
+            PageMode.RAW,
+            blocks = BLOCKS.take(1),
+        )
+        val _ = runCatching { run() }
+
+        run().single().lettering shouldBe "Hola"
+    }
+
+    @Test
+    fun `a numbered read answered garbled twice fails the page`() = runTest {
+        val engine = Engine(BoxStyle.XY_1000, "not json", """{"regions": []}""")
+
+        shouldThrow<IllegalArgumentException> { read(engine, PageMode.RAW, blocks = BLOCKS.take(1)) }
+    }
+
+    // An engine answering in pixels answers in the image it scaled to, so the page goes no larger than that
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("PIXELS, 1568, 1150000", "XY_1000, 2100, 3000000", "YX_1000, 2100, 3000000")
+    fun `a numbered page is sent at the size the engine's boxes are read in`(
+        style: BoxStyle,
+        side: Int,
+        pixels: Int,
+    ) = runTest {
+        val page = Sheet()
+        val engine = Engine(style, """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}]}""")
+
+        read(engine, PageMode.RAW, page = page, blocks = BLOCKS.take(1))
+
+        page.numberedAt shouldBe (side to pixels)
+    }
+
+    // The sign's block has one line [glyph] wide; the bubble's six small lines set the page's glyph at 12
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        big sign of three characters    | sign   | 天魔殿 | 40 | true
+        answered as speech              | speech | 天魔殿 | 40 | false
+        two characters, a sound more often | sign | 魔殿 | 40 | false
+        glyphs near the page's own      | sign   | 天魔殿 | 12 | false""",
+    )
+    fun `big lettering answered as a sign is left as drawn into the scene`(
+        case: String,
+        kind: String,
         sign: String,
         glyph: Int,
-        mode: PageMode,
-        answer: String,
-        asked: Int,
         drawing: Boolean,
     ) = runTest {
-        val engine = Signed(sign, answer)
-        // The sign's line in its box, the bubble's many small ones in its own: the page's glyph is the small one
-        val lines = listOf(Box(80, 160, 80 + glyph, 290)) +
-            (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) } +
-            // Small lines straight below the sign, outside its box though across its width
-            (0 until 3).map { Box(90 + 30 * it, 400, 102 + 30 * it, 640) }
-        val regions = read(engine, mode, lines)
-        engine.asked shouldBe asked
-        regions.single { it.lettering == "Demon Hall" }.drawing shouldBe drawing
-        regions.single { it.lettering == "Hello" }.drawing shouldBe false
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 80 + glyph, 290), listOf(Box(80, 160, 80 + glyph, 290))),
+            TextBlock(Box(440, 910, 602, 1150), (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }),
+        )
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "$kind", "text": "$sign", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        (read.first().drawing to read.last().drawing) shouldBe (drawing to false)
+    }
+
+    private fun named(box: PageBox) = NAMES.entries.firstOrNull { it.value.onPage(720, 1500) == box }?.key ?: "$box"
+
+    companion object {
+        private val A = Box(100, 100, 200, 300)
+        private val B = Box(100, 320, 200, 500)
+        private val C = Box(400, 100, 500, 300)
+        private val D = Box(100, 600, 200, 800)
+        private val BLOCKS = listOf(A, B, C, D).map { TextBlock(it, listOf(it)) }
+        private val NAMES = mapOf(
+            "A" to A,
+            "B" to B,
+            "C" to C,
+            "D" to D,
+            "AB" to Box(100, 100, 200, 500),
+            "AD" to Box(100, 100, 200, 800),
+        )
+
+        private fun answer(
+            n: Int,
+            text: String,
+            translation: String,
+            with: List<Int> = emptyList(),
+            kind: String = "speech",
+        ) = """{"n": $n, "with": $with, "kind": "$kind", "text": "$text", "translation": "$translation"}"""
+
+        private fun case(name: String, from: String, regions: String, vararg answers: String) =
+            Arguments.of(name, from, answers.joinToString(), regions)
+
+        @JvmStatic
+        fun numberedCases() = listOf(
+            case("each block its own region", "ja", "Hola@A, Hey@B", answer(1, "ア", "Hola"), answer(2, "イ", "Hey")),
+            case(
+                "a block answered as no text",
+                "ja",
+                "Hola@A",
+                answer(1, "ア", "Hola"),
+                answer(2, "", "", kind = "none"),
+            ),
+            case(
+                "two blocks joined",
+                "ja",
+                "Hola hey@AB",
+                answer(1, "アイ", "Hola hey", with = listOf(2)),
+                answer(2, "", "", with = listOf(1)),
+            ),
+            case(
+                "a partner repeating its part of the first box's text",
+                "ja",
+                "Hola hey@AB",
+                answer(1, "アイ", "Hola hey", with = listOf(2)),
+                answer(2, "イ", "hey"),
+            ),
+            case(
+                "a join over a block answered as no text",
+                "ja",
+                "Hola bye@AD",
+                answer(1, "アエ", "Hola bye", with = listOf(4)),
+                answer(2, "", "", kind = "none"),
+                answer(4, "", "", with = listOf(1)),
+            ),
+            case(
+                "a partner answered as no text, beside its block",
+                "ja",
+                "Hola hey@AB",
+                answer(1, "アイ", "Hola hey", with = listOf(2)),
+                answer(2, "", "", kind = "none"),
+            ),
+            case(
+                "a partner listed but never answered",
+                "ja",
+                "Hola hey@AB",
+                answer(1, "アイ", "Hola hey", with = listOf(2)),
+            ),
+            case(
+                "a partner answered as no text, far from its block",
+                "ja",
+                "Hola@A",
+                answer(1, "ア", "Hola", with = listOf(4)),
+                answer(4, "", "", kind = "none"),
+            ),
+            case("no original on an original page", "ja", "Hey@B", answer(1, "!!", "!!"), answer(2, "イ", "Hey")),
+            case("no original on a Latin page", "fr", "BOOM@A", answer(1, "BOUM", "BOOM")),
+            case("a block answered empty", "fr", "BOOM@B", answer(1, "", ""), answer(2, "BOUM", "BOOM")),
+            case("a number past the last block", "ja", "Hey@B", answer(9, "ア", "Hola"), answer(2, "イ", "Hey")),
+            case("a number answered twice", "ja", "Hey@B", answer(2, "イ", "Hey"), answer(2, "ウ", "Oi")),
+        )
     }
 }
