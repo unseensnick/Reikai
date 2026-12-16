@@ -219,7 +219,7 @@ class PageReaderTest {
 
     // A, D and E (beside A) joined, refused as the box round them takes in B; the model gave A the whole sentence
     @Test
-    fun `a refused join's blocks answered as text are each read alone, so no part is lettered twice`() = runTest {
+    fun `a refused join's blocks are each read alone, its partner answered as no text too`() = runTest {
         val e = Box(210, 100, 300, 300)
         val engine = Numbered(
             """{"boxes": [{"n": 1, "with": [4, 5], "text": "アエ", "translation": "Hola bye"}, """ +
@@ -233,7 +233,38 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, blocks = BLOCKS + TextBlock(e, listOf(e)))
 
         (read.joinToString { "${it.lettering}@${named(it.box)}" } to engine.readAgain) shouldBe
-            ("Hola@A, Hey@B, Bye@D" to 2)
+            ("Hola@A, Hey@B, Bye@D" to 3)
+    }
+
+    // A and B joined by the model; each read again alone answers its own part
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        in one detected bubble                   | ja | 100 | Hola hey@AB
+        in two detected bubbles                  | ja | 300 | Hola@A, Hey@B
+        in no detected bubble                    | ja |  -1 | Hola hey@AB
+        in two bubbles, a page in Latin letters  | fr | 300 | Hola hey@AB""",
+    )
+    fun `a join across two detected bubbles is refused, so each bubble is read and lettered as its own`(
+        case: String,
+        from: String,
+        secondBubbleTop: Int,
+        regions: String,
+    ) = runTest {
+        val first = Box(50, 50, 250, 310).takeIf { secondBubbleTop >= 0 }
+        val second = first?.let { if (secondBubbleTop == 100) it else Box(50, 300, 250, 600) }
+        val blocks = listOf(TextBlock(A, listOf(A), first), TextBlock(B, listOf(B), second))
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [2], "text": "アイ", "translation": "Hola hey"}, """ +
+                """{"n": 2, "with": [1], "text": "", "translation": ""}]}""",
+            """{"text": "ア", "translation": "Hola"}""",
+            """{"text": "イ", "translation": "Hey"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, from = from, blocks = blocks)
+
+        read.joinToString { "${it.lettering}@${named(it.box)}" } shouldBe regions
     }
 
     // A block read again alone is a request paid for on a charging engine

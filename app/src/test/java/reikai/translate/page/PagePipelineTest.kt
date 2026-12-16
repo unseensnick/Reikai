@@ -29,7 +29,7 @@ class PagePipelineTest {
     private val detecting: (session: (PageModel) -> OrtSession) -> (Raster) -> Detection = {
         { page ->
             detected += page.height
-            Detection(BooleanArray(page.width * page.height), emptyList())
+            Detection(BooleanArray(page.width * page.height), emptyList(), emptyList())
         }
     }
 

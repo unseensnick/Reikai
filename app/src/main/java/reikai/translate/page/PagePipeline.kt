@@ -7,15 +7,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import reikai.translate.Stopped
+import reikai.translate.page.erase.BubbleShapes
 import reikai.translate.page.erase.EraseRegion
 import reikai.translate.page.erase.Erased
 import reikai.translate.page.erase.PageErase
-import reikai.translate.page.erase.Segmenter
 import reikai.translate.page.fill.PageFill
+import reikai.translate.page.free.BubbleDetector
 import reikai.translate.page.free.Detection
 import reikai.translate.page.free.Lama
 import reikai.translate.page.free.Onnx
-import reikai.translate.page.free.Sam
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Lines
 import reikai.translate.page.image.Raster
@@ -149,14 +149,14 @@ internal class PagePipeline(
         if (!wanted()) throw Stopped()
         val tiles = split.flatMap { it.getOrNull().orEmpty() }
         val erased = sessions { session ->
-            val sam = Sam(session(PageModel.SAM_ENCODER), session(PageModel.SAM_DECODER))
+            val detector = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
             tiles.map { tile ->
                 currentCoroutineContext().ensureActive()
-                attempt { erase(sam, tile) }
+                attempt { erase(detector, tile) }
             }
         }
         if (!wanted()) throw Stopped()
-        // SAM is closed and LaMa not yet open, so a read waiting for its step takes it here rather than after the draw
+        // The detector is closed and LaMa not yet open, so a read waiting for its step takes it here, not after the draw
         held.handOver()
         val filled = sessions { session ->
             val fill = PageFill(Lama(session(PageModel.LAMA))::fill)
@@ -176,10 +176,12 @@ internal class PagePipeline(
         }
     }
 
-    private fun erase(sam: Sam, tile: StripTiles.Tile): Erased = sam.embed(tile.raster).use { embedded ->
-        val cut = Segmenter { box, point -> if (point != null) sam.point(embedded, point) else sam.box(embedded, box) }
+    // The bubbles are found again here rather than kept with the read, so a page read before still draws (0.7 s a page)
+    private fun erase(detector: BubbleDetector, tile: StripTiles.Tile): Erased {
         val raster = tile.raster
-        PageErase(raster.gray(), tile.core, raster.width, raster.height, raw = raw, sam = cut)
+        val gray = raster.gray()
+        val shapes = BubbleShapes(gray, raster.width, raster.height, detector.detect(raster))
+        return PageErase(gray, tile.core, raster.width, raster.height, raw = raw, shapes = shapes)
             .run(tile.regions.map(::eraseRegion))
     }
 

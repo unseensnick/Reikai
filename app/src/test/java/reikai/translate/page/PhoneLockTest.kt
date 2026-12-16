@@ -70,7 +70,7 @@ class PhoneLockTest {
         val queued = CompletableDeferred<Unit>()
         launch {
             phone.draw(shares, 10) { held ->
-                order += "sam"
+                order += "erase"
                 queued.await()
                 held.handOver()
                 order += "lama"
@@ -82,6 +82,6 @@ class PhoneLockTest {
         queued.complete(Unit)
         runCurrent()
 
-        order shouldBe listOf("sam", "read", "lama")
+        order shouldBe listOf("erase", "read", "lama")
     }
 }

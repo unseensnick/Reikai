@@ -3,7 +3,7 @@ package reikai.translate.page.free
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.resample
 
-/** ImageNet's mean and spread, which both the text detector and SAM normalise by, in the order each takes its planes. */
+/** ImageNet's mean and spread, which the text detector normalises by, in the order it takes its planes. */
 internal val IMAGENET_MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
 internal val IMAGENET_STD = floatArrayOf(0.229f, 0.224f, 0.225f)
 

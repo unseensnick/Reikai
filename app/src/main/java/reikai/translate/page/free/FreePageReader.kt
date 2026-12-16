@@ -20,7 +20,11 @@ import kotlin.coroutines.CoroutineContext
  * lines, [TextBlocks] groups them into what is read as one, and manga-ocr reads each block's crops in order. A block
  * with no Japanese in its reading is art the detector took for text. The regions come back untranslated.
  */
-internal class FreePageReader(private val detector: TextDetector, private val ocr: MangaOcr) : PageReading {
+internal class FreePageReader(
+    private val detector: TextDetector,
+    private val bubbles: BubbleDetector,
+    private val ocr: MangaOcr,
+) : PageReading {
 
     /**
      * The page's regions and the detector's [Detection.core], which the erase reads to find lettering; read one page
@@ -31,8 +35,10 @@ internal class FreePageReader(private val detector: TextDetector, private val oc
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        val found = detector.detect(page)
-        val regions = TextBlocks.of(gray, found.lines, w, h).mapNotNull { block -> region(block, gray, w, h, context) }
+        val found = detector.detect(page, bubbles.detect(page))
+        val regions = TextBlocks.of(gray, found.lines, found.bubbles, w, h).mapNotNull { block ->
+            region(block, gray, w, h, context)
+        }
         return PageRead(regions, found.core)
     }
 
@@ -48,6 +54,10 @@ internal class FreePageReader(private val detector: TextDetector, private val oc
     companion object {
         /** The reader over sessions [session] opens, about 120 MB held for the batch, and the files [fileOf] gives. */
         fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File) =
-            FreePageReader(TextDetector(session(PageModel.TEXT_DETECTOR)), MangaOcr.open(session, fileOf))
+            FreePageReader(
+                TextDetector(session(PageModel.TEXT_DETECTOR)),
+                BubbleDetector(session(PageModel.BUBBLE_DETECTOR)),
+                MangaOcr.open(session, fileOf),
+            )
     }
 }

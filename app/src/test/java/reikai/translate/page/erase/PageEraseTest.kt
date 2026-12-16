@@ -11,7 +11,7 @@ import kotlin.math.hypot
 
 /**
  * The erase's promise on drawn pages: lettering goes, and nothing the artist drew around it does. Its rules one by one,
- * the layers that keep an outline SAM's shape runs into among them, are checked against the spike's own erase on real
+ * the layers that keep an outline the bubble's shape runs into among them, are checked against the spike's own erase on real
  * pages (`PageEraseParityTest`).
  */
 class PageEraseTest {
@@ -30,7 +30,7 @@ class PageEraseTest {
     // A bubble's outline round the page's centre, lettering in the middle of it
     private fun ring(x: Int, y: Int) = hypot(x - 200.0, y - 200.0) in 70.0..74.0
 
-    // As SAM cuts a bubble: its paper, up to the outline
+    // As a bubble's shape is cut: its paper, up to the outline
     private fun disk(x: Int, y: Int) = hypot(x - 200.0, y - 200.0) < 70.0
 
     private fun text(x: Int, y: Int) = x in 185 until 215 && y in 180 until 220 && (x / 4 + y / 4) % 2 == 0
@@ -48,7 +48,7 @@ class PageEraseTest {
                 245
             }
         }
-        // SAM cuts the bubble, whatever it is asked; not a raw page, whose sweep would take the text without it
+        // The shape is the bubble, whatever it is asked; not a raw page, whose sweep would take the text without it
         val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
 
         val result = erase.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello")))
@@ -63,7 +63,7 @@ class PageEraseTest {
     @Test
     fun `a raw bubble boxed over only the foot of its column is still a bubble`() {
         // A tall bubble with a column down its left side; the model's box covers the column's lower third and runs on
-        // below and to the right of it, and SAM's shape leaves the column out, as on a real page
+        // below and to the right of it, and the bubble's shape leaves the column out, as on a real page
         val bubble = { x: Int, y: Int -> hypot((x - 200) / 90.0, (y - 200) / 150.0) }
         val column = { x: Int, y: Int -> x in 150 until 170 && y in 120 until 290 }
         val core = mask { x, y -> column(x, y) }
@@ -85,8 +85,8 @@ class PageEraseTest {
 
     @ParameterizedTest(name = "under the last line: {0}")
     @CsvSource("paper, 0", "art, -1")
-    fun `a bubble's last line SAM's shape left out is erased only on the bubble's paper`(under: String, left: Int) {
-        // A long first line and a short second one in a round bubble; SAM's shape stops above the second line
+    fun `a bubble's last line the shape left out is erased only on the bubble's paper`(under: String, left: Int) {
+        // A long first line and a short second one in a round bubble; the shape stops above the second line
         val first = { x: Int, y: Int -> x in 130 until 270 && y in 160 until 180 }
         val second = { x: Int, y: Int -> x in 150 until 200 && y in 200 until 210 }
         val strokes = { x: Int, y: Int ->
@@ -113,8 +113,8 @@ class PageEraseTest {
     }
 
     @Test
-    fun `a bubble line's strokes past a notch in SAM's shape go, though the shape holds its core`() {
-        // The lettering's tops run above the detector's core, and SAM's shape is notched over the right half of them
+    fun `a bubble line's strokes past a notch in the shape go, though the shape holds its core`() {
+        // The lettering's tops run above the detector's core, and the shape is notched over the right half of them
         val core = mask { x, y -> x in 185 until 215 && y in 186 until 220 }
         val strokes = { x: Int, y: Int -> x in 185 until 215 && y in 182 until 220 && (x / 4 + y / 4) % 2 == 0 }
         val gray = IntArray(width * height) {
@@ -198,11 +198,11 @@ class PageEraseTest {
 
     @ParameterizedTest(name = "outline drawn: {0}")
     @CsvSource("true, 1", "false, 0")
-    fun `a shape SAM cut short of half its text is a bubble only when an outline closes it`(
+    fun `a shape cut short of half its text is a bubble only when an outline closes it`(
         drawn: Boolean,
         bubble: Int,
     ) {
-        // Two lines of one size; SAM's shape stops between them, so the second line's text lies outside it
+        // Two lines of one size; the shape stops between them, so the second line's text lies outside it
         val first = { x: Int, y: Int -> x in 130 until 270 && y in 160 until 180 }
         val second = { x: Int, y: Int -> x in 130 until 270 && y in 200 until 220 }
         val core = mask { x, y -> first(x, y) || second(x, y) }

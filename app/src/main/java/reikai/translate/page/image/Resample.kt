@@ -26,21 +26,6 @@ fun resample(plane: IntArray, width: Int, height: Int, toWidth: Int, toHeight: I
     return out
 }
 
-/** A plane of real values scaled by OpenCV's INTER_LINEAR weights, unrounded: a mask model's logits brought to the page. */
-fun resample(plane: FloatArray, width: Int, height: Int, toWidth: Int, toHeight: Int): FloatArray {
-    val across = Taps.of(width, toWidth, antialias = false)
-    val rows = FloatArray(toWidth * height)
-    for (y in 0 until height) {
-        for (x in 0 until toWidth) rows[y * toWidth + x] = across.sum(x) { plane[y * width + it].toDouble() }.toFloat()
-    }
-    val down = Taps.of(height, toHeight, antialias = false)
-    val out = FloatArray(toWidth * toHeight)
-    for (y in 0 until toHeight) {
-        for (x in 0 until toWidth) out[y * toWidth + x] = down.sum(y) { rows[it * toWidth + x].toDouble() }.toFloat()
-    }
-    return out
-}
-
 /** Each output position's first input index and its normalised weights. */
 private class Taps(val first: IntArray, val weights: Array<DoubleArray>) {
 

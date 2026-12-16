@@ -1,7 +1,10 @@
 package reikai.translate.page.image
 
-/** Text to read as one, a bubble's or a caption's: its box and its own lines' boxes. */
-data class TextBlock(val box: Box, val lines: List<Box>) {
+/**
+ * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
+ * null for text the bubble detector found no bubble round.
+ */
+data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null) {
 
     /**
      * The crops manga-ocr reads, in reading order, each line grown past the detector's core to the whole glyph. Lines
@@ -26,11 +29,12 @@ data class TextBlock(val box: Box, val lines: List<Box>) {
 }
 
 /**
- * The text detector's lines grouped into what is read as one. A line goes to the bubble whose paper surrounds it,
- * and within one bubble text more than two glyphs apart is two speakers (a joined bubble's lobes, captions whose
- * frames touch), so two bubbles the detector ran into one line come apart and a widely spaced caption stays whole.
- * Text on art, in no bubble, joins lines up to two glyphs apart, never across dark ink that is not text. The
- * blocks come back by rows of the page top to bottom, right to left within a row, as manga reads.
+ * The text detector's lines grouped into what is read as one. The lines inside one detected bubble (a line's middle in
+ * it, the smallest bubble holding it) are one block however far apart, as the bubble detector says where a bubble
+ * ends. Of the rest, a line goes to the bubble whose paper surrounds it, and within one bubble text more than two
+ * glyphs apart is two speakers (a joined bubble's lobes, captions whose frames touch); text on art joins lines up to
+ * two glyphs apart, never across dark ink that is not text. The blocks come back by rows of the page top to bottom,
+ * right to left within a row, as manga reads.
  */
 object TextBlocks {
 
@@ -54,14 +58,25 @@ object TextBlocks {
         return core
     }
 
-    /** The blocks of a page whose grey levels are [gray] and whose detected text [lines] are. */
-    fun of(gray: IntArray, lines: List<Box>, width: Int, height: Int): List<TextBlock> {
+    /** The blocks of a page whose grey levels are [gray], whose detected text [lines] and detected [bubbles] are. */
+    fun of(gray: IntArray, lines: List<Box>, bubbles: List<Box>, width: Int, height: Int): List<TextBlock> {
         val glyph = glyphOf(lines)
-        val core = coreOf(lines, width, height)
+        val owned = lines.groupBy { line ->
+            val x = (line.left + line.right) / 2
+            val y = (line.top + line.bottom) / 2
+            bubbles.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
+        }
+        val detected = owned.mapNotNull { (bubble, own) ->
+            // A short shout is a glyph or two; anything smaller is a stray mark
+            bubble?.takeIf {
+                own.sumOf { it.area } >= 0.8f * glyph * glyph
+            }?.let { TextBlock(Box.around(own), own, it) }
+        }
+        val core = coreOf(owned[null].orEmpty(), width, height)
         val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
         val groups = inBubbles + artGroups(gray, core, owner, glyph)
         val band = height / ROW_BANDS.toFloat()
-        return groups.mapNotNull { blockOf(it, glyph) }
+        return (detected + groups.mapNotNull { blockOf(it, glyph) })
             .sortedWith(
                 compareBy({
                     ((it.box.top + it.box.bottom) / 2 / band).toInt()

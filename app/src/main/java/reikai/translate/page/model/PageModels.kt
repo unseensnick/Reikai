@@ -75,8 +75,11 @@ class PageModels(
         return withIOContext { downloader.deleteAll() }
     }
 
-    internal suspend fun fetch(reader: PageReaderSetup, progress: (done: Long, total: Long) -> Unit): Boolean =
-        downloader.fetch(wanted(reader), progress)
+    // A model a later release dropped goes before anything is fetched, so its megabytes do not stay behind
+    internal suspend fun fetch(reader: PageReaderSetup, progress: (done: Long, total: Long) -> Unit): Boolean {
+        downloader.dropUnlisted(PageModel.entries)
+        return downloader.fetch(wanted(reader), progress)
+    }
 
     /** The models a download fetches: those the chosen reader needs, and Check readings' while it runs on [reader]. */
     internal fun wanted(reader: PageReaderSetup): List<PageModel> {

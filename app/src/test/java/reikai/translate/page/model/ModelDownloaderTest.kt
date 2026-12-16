@@ -132,6 +132,17 @@ class ModelDownloaderTest {
         (fetched to (consumed < served.size)) shouldBe (false to true)
     }
 
+    @Test
+    fun `a model a later release dropped is deleted, and a listed one and its part stay`() = runTest {
+        listOf("model.onnx", "model.onnx.part", "sam.onnx", "sam.onnx_data.part").forEach {
+            File(dir, it).writeText("x")
+        }
+
+        ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler)).dropUnlisted(listOf(model))
+
+        dir.list().orEmpty().sorted() shouldBe listOf("model.onnx", "model.onnx.part")
+    }
+
     private data class Model(override val bytes: Long, override val sha256: String) : ModelFile {
         override val fileName = "model.onnx"
         override val url = "https://example.invalid/model.onnx"

@@ -50,6 +50,8 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.free.BubbleDetector
+import reikai.translate.page.free.Detection
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.free.TextDetector
 import reikai.translate.page.image.Raster
@@ -334,7 +336,12 @@ class MangaPageTranslator(
         val pixels = { i: Int -> parts[i].width.toLong() * parts[i].height }
         val page: suspend (Int) -> Raster = { decode(parts[it].read()) }
         val ends = { e: Exception -> codeOf(e) in TranslationRun.FATAL }
-        val detecting = { session: (PageModel) -> OrtSession -> TextDetector(session(PageModel.TEXT_DETECTOR))::detect }
+        val detecting = { session: (PageModel) -> OrtSession ->
+            val text = TextDetector(session(PageModel.TEXT_DETECTOR))
+            val bubbles = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
+            val detect: (Raster) -> Detection = { page -> text.detect(page, bubbles.detect(page)) }
+            detect
+        }
         val reads = when {
             reader == null ->
                 pipeline.readOnPhone({ FreePageReader.open(it, fileOf) }, count, pixels, page, due, ends)

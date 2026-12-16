@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 /**
  * A tall strip cut into page-shaped tiles, each read, erased, filled and lettered as a page: a whole strip squeezed into
- * a vision model's image or SAM's square loses its text, and wipes art it takes for text. A page no taller than [TALL]
+ * a vision model's image or the bubble detector's square loses its text, and wipes art it takes for text. A page no taller than [TALL]
  * widths is one tile, itself, so it is handled exactly as before.
  */
 internal object StripTiles {

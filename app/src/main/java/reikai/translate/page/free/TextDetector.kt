@@ -9,20 +9,26 @@ import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
 
-/** What the detector found on a page: the [core] of its lettering, pixel by pixel, and a box round each line of it. */
-class Detection(val core: BooleanArray, val lines: List<Box>)
+/**
+ * What the detectors found on a page: the [core] of its lettering, pixel by pixel, a box round each line of it, and
+ * each speech bubble's box ([BubbleDetector]).
+ */
+class Detection(val core: BooleanArray, val lines: List<Box>, val bubbles: List<Box>)
 
 /** PaddleOCR's PP-OCRv5 text detector: where the lettering on a page is. */
 internal class TextDetector(private val session: OrtSession) {
 
-    /** The page's lettering; a tall strip is read in page-sized tiles, as the model shrinks a whole one too far. */
-    fun detect(page: Raster): Detection {
+    /**
+     * The page's lettering, with the [bubbles] found on it; a tall strip is read in page-sized tiles, as the model
+     * shrinks a whole one too far.
+     */
+    fun detect(page: Raster, bubbles: List<Box>): Detection {
         val core = BooleanArray(page.width * page.height)
         for (rows in tiles(page.width, page.height)) {
             val tileCore = coreOf(page.rows(rows))
             for (i in tileCore.indices) if (tileCore[i]) core[rows.first * page.width + i] = true
         }
-        return Detection(core, lines(core, page.width, page.height))
+        return Detection(core, lines(core, page.width, page.height), bubbles)
     }
 
     private fun coreOf(page: Raster): BooleanArray {

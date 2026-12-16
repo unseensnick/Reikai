@@ -63,7 +63,7 @@ class PageEraseParityTest {
             region(it.jsonObject)
         }
         val result = try {
-            PageErase(gray, core, width, height, raw = page.name.startsWith("raw_"), sam = sam).run(regions)
+            PageErase(gray, core, width, height, raw = page.name.startsWith("raw_"), shapes = sam).run(regions)
         } catch (e: IllegalStateException) {
             return "${page.name}: ${e.message}"
         }

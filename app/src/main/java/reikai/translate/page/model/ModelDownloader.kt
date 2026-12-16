@@ -41,6 +41,12 @@ class ModelDownloader(
      */
     suspend fun deleteAll(): Boolean = writing.withLock { dir.listFiles().orEmpty().map { it.delete() }.all { it } }
 
+    /** Deletes each file in the models' folder that is none of [listed], nor a part of one: a model since dropped. */
+    suspend fun dropUnlisted(listed: Collection<ModelFile>) = writing.withLock {
+        val names = listed.map { it.fileName }.toSet()
+        dir.listFiles().orEmpty().filter { it.name.removeSuffix(PART) !in names }.forEach { it.delete() }
+    }
+
     /** The bytes still to fetch for [models]. */
     fun missingBytes(models: Collection<ModelFile>): Long = models.filterNot(::has).sumOf { it.bytes }
 

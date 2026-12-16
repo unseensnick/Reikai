@@ -28,7 +28,7 @@ internal class LedPageReader(
     override suspend fun read(page: Raster, found: Detection): PageRead {
         val w = page.width
         val h = page.height
-        val blocks = TextBlocks.of(page.gray(), found.lines, w, h)
+        val blocks = TextBlocks.of(page.gray(), found.lines, found.bubbles, w, h)
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no Japanese
         val read = blocks.mapNotNull { block ->

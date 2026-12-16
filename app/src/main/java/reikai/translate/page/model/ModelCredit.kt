@@ -20,7 +20,12 @@ enum class ModelCredit(
         "https://huggingface.co/cl-tohoku/bert-base-japanese-char-v2",
         shareAlike = true,
     ),
-    SAM("SAM 2.1 tiny", "Meta, onnx-community", APACHE, "https://github.com/facebookresearch/sam2"),
+    COMIC_DETECTOR(
+        "Comic text and bubble detector",
+        "ogkalu, from RT-DETR-v2 by Wenyu Lv et al.",
+        APACHE,
+        "https://huggingface.co/ogkalu/comic-text-and-bubble-detector",
+    ),
     LAMA(
         "LaMa, tuned on manga and anime",
         "dreMaz, from Big LaMa by Roman Suvorov et al.",

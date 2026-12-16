@@ -50,7 +50,7 @@ class Erased(
 
 /**
  * Erases a page's lettering and nothing else: no outline is redrawn and no art repainted. The spike's rules, ported
- * whole. Inside a bubble SAM cuts out, everything that is not paper goes, kept inside the
+ * whole. Inside a bubble's shape ([Segmenter]), everything that is not paper goes, kept inside the
  * outline, while ink joined to the outline that is not text (a joined bubble's dividing line) stays. A caption on art
  * loses its box and the detected lines mostly inside it, never a panel border or a kept outline. On a raw page every
  * detected line near a region goes too. Each rule works on the box round the shapes it reads, never the whole page.
@@ -63,7 +63,7 @@ class PageErase(
     private val width: Int,
     private val height: Int,
     private val raw: Boolean,
-    private val sam: Segmenter,
+    private val shapes: Segmenter,
 ) {
     private val size = width * height
     private val page = Box(0, 0, width, height)
@@ -155,11 +155,11 @@ class PageErase(
         )
     }
 
-    // Original text whose English is already lettered beside it: only the glyphs go, as SAM cuts them from the box,
-    // so the art between them stays and the scanlator's English is kept rather than lettered again
+    // Original text whose English is already lettered beside it: only the glyphs go, as the shape cut from the box
+    // holds them, so the art between them stays and the scanlator's English is kept rather than lettered again
     private fun glyphsOnly(r: Region) {
         val box = px(r.box).heldTo(clip)
-        val glyphs = sam.cut(box, null)
+        val glyphs = shapes.cut(box, null)
         MaskOps.dilate(Mask.of(width, height, inPage(box)) { glyphs[it] }, 7).into(erase)
     }
 
@@ -303,7 +303,7 @@ class PageErase(
         return dark > 2
     }
 
-    // SAM is told "this box, and this blank paper inside it", so it returns the bubble rather than the text block
+    // The shape is asked for with the box and a point on its blank paper, so it is the bubble rather than the text block
     private fun shapeOf(r: Region, t: Box, s: Box, glyph: Double) {
         val grown = t.grown(Math.floorDiv(t.width, 6), Math.floorDiv(t.height, 6), within = clip)
         val searched = inPage(s)
@@ -338,16 +338,16 @@ class PageErase(
         var mask = when {
             known != 0 -> Mask.of(width, height, bubbles.getValue(known)) { labels[it] == known }
             // Ink lines and text are walls: a caption across the outline closes the gap it made
-            point != null -> piece(sam.cut(grown, point).tight(), point, minOf(110.0, paperLevel - 60), ownText)
+            point != null -> piece(shapes.cut(grown, point).tight(), point, minOf(110.0, paperLevel - 60), ownText)
             else -> Mask.empty(width, height)
         }
         // The point gave nothing bubble-sized: fall back to the box, unless the paper spans the box (a box drawn round
-        // a caption's frame holds a little more than the paper, and SAM's shape from the box spills past the frame)
+        // a caption's frame holds a little more than the paper, and a shape from the box can spill past the frame)
         val extent = mask.extent() ?: Box(0, 0, 1, 1)
         val span = (extent.width - 1) * (extent.height - 1)
         val count = mask.count()
         val spans = span >= 0.85 * t.area && count >= 0.7 * span
-        if (known == 0 && count < t.area && !spans) mask = sam.cut(grown, null).tight()
+        if (known == 0 && count < t.area && !spans) mask = shapes.cut(grown, null).tight()
         val (contours, contourParts) = Contours.outer(mask)
         // OpenCV lists contours last found first, so of two the same size the later one wins, as there
         val largest = contours.withIndex().maxWithOrNull(compareBy({ it.value.area }, { it.index }))?.value
@@ -364,7 +364,7 @@ class PageErase(
             val darkOut = MaskOps.dilate(Mask.of(width, height, near) { gray[it] < 110 && !solid[it] }, 7)
             rim.count { darkOut[it.x, it.y] } / rim.size.toDouble()
         }
-        // A shape an outline mostly closes takes its own lines before it is judged, or SAM's notch under them would fail
+        // A shape an outline mostly closes takes its own lines before it is judged, or a notch under them would fail
         // it as a bubble; open paper takes them only once it is one, or a word on the bare page would make it one
         val early = if (outlined > 0.5) ownLines(t, solid, bg).also { solid = it.second }.first else null
         val inner = ShapeOps.erode(solid, 7)
@@ -393,7 +393,7 @@ class PageErase(
         }
     }
 
-    // A line of the region's own text on the shape's paper joins the shape, with the paper around it, even where SAM's
+    // A line of the region's own text on the shape's paper joins the shape, with the paper around it, even where the
     // shape left a notch under it; the strokes returned are erased, if the shape is a bubble, whichever part of a joined
     // bubble they lie nearest, or their edges go to LaMa as art and come back as a ghost. Answers the strokes and the
     // shape with its lines
@@ -437,7 +437,7 @@ class PageErase(
         return strokes to solid
     }
 
-    // The paper inside SAM's shape that the point reaches without crossing a wall (darker than [wallBelow], or text),
+    // The paper inside the shape that the point reaches without crossing a wall (darker than [wallBelow], or text),
     // holes filled
     private fun piece(m: Mask, point: Point, wallBelow: Double, ownText: Mask): Mask {
         if (m.isEmpty()) return m
@@ -466,7 +466,7 @@ class PageErase(
         return filledWithin(part, m)
     }
 
-    // Text pressed against the outline leaves a notch, not a hole: closed, but only within SAM's own shape
+    // Text pressed against the outline leaves a notch, not a hole: closed, but only within the shape itself
     private fun filledWithin(part: Mask, m: Mask): Mask {
         val closed = ShapeOps.closeEllipse(part, 41)
         return ShapeOps.fillHoles(Mask.of(width, height, closed.win) { closed[it] && m[it] })
@@ -781,7 +781,7 @@ class PageErase(
             if (part.pixels <= 3000 || part.pixels >= QUARTER * size) continue
             val mine = paper.maskOf(j)
             val far = ShapeOps.distance(mine, 5).argmax()!!
-            val shape = sam.cut(part.box, Point(far % width, far / width)).tight()
+            val shape = shapes.cut(part.box, Point(far % width, far / width)).tight()
             val (contours, contourParts) = Contours.outer(shape)
             val big = contours.withIndex().maxWithOrNull(compareBy({ it.value.area }, { it.index }))?.value ?: continue
             if (big.hullArea == 0.0 || big.area / big.hullArea < 0.85 || big.area > QUARTER * size) continue

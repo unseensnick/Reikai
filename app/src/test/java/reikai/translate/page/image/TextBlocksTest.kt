@@ -11,6 +11,7 @@ class TextBlocksTest {
     private class Page(val width: Int = 400, val height: Int = 200, background: Int = 255) {
         val gray = IntArray(width * height) { background }
         val lines = mutableListOf<Box>()
+        val bubbles = mutableListOf<Box>()
 
         fun wall(left: Int, top: Int, right: Int, bottom: Int) {
             for (y in top until bottom) {
@@ -34,7 +35,36 @@ class TextBlocksTest {
             }
         }
 
-        fun blocks() = TextBlocks.of(gray, lines, width, height)
+        fun blocks() = TextBlocks.of(gray, lines, bubbles, width, height)
+    }
+
+    // One drawn bubble with two columns 90 px apart, which the paper alone splits into two speakers, and a 3 px speck
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        no bubble detected round them             | ''                          | 140 -, 40 -
+        a detected bubble round both columns      | 10 10 190 90                | 40 10
+        a detected bubble round one column        | 10 10 100 90                | 140 -, 40 10
+        a smaller bubble in a larger one          | 10 10 190 90; 120 15 170 85 | 140 120, 40 10
+        a detected bubble round the speck alone   | 60 140 80 160               | 140 -, 40 -""",
+    )
+    fun `the lines inside one detected bubble are one block that names it, the rest grouped by the paper`(
+        case: String,
+        bubbles: String,
+        blocks: String,
+    ) {
+        val page = Page().apply {
+            bubble(10, 10, 190, 90)
+            line(40, 30, 48, 70)
+            line(140, 30, 148, 70)
+            line(68, 148, 71, 151)
+            this.bubbles += bubbles.split(";").filter { it.isNotBlank() }.map { b ->
+                b.trim().split(" ").map(String::toInt).let { Box(it[0], it[1], it[2], it[3]) }
+            }
+        }
+
+        page.blocks().joinToString { "${it.box.left} ${it.bubble?.left ?: "-"}" } shouldBe blocks
     }
 
     @Test

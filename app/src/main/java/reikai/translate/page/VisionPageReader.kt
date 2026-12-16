@@ -27,7 +27,7 @@ internal class VisionPageReader(
 
     override suspend fun read(page: Raster, found: Detection): PageRead {
         val image = RasterPageImage(page)
-        val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, page.width, page.height) }
+        val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
         val regions = PageReader(engine, { found.lines }, blocks).read(image, mode, from, target)
         if (!checks || regions.none(ReadingCheck::isChecked)) return PageRead(regions, found.core)
         // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page

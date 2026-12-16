@@ -160,7 +160,7 @@ class PageReader(
             .toMap()
         val written = MissedText.isWrittenInOriginal(from)
         val pageGlyph = TextBlocks.glyphOf(blocks.flatMap { it.lines })
-        val numbered = joined(blocks, answers, 2 * pageGlyph).map { join ->
+        val numbered = joined(blocks, answers, 2 * pageGlyph, splitsBubbles = written).map { join ->
             val own = join.blocks.map { blocks[it] }
             val box = Box.around(own.map { it.box }).onPage(w, h)
             // A refused join's first box answered for the whole bubble, so each block is read alone for its own part
@@ -206,14 +206,19 @@ class PageReader(
     }
 
     /**
-     * The blocks read as one region each: every block answered as text, joined to those its answer lists in "with"
-     * (numbers from 1). A listed block the model answered as no text, or left out, joins too, as the model often answers
-     * a joined bubble's other columns so, but only within [reach] of the block that lists it, so a speck boxed at the
-     * page's edge does not stretch a region across the art. A join is broken up where the box round it would take in
-     * another block answered as text, each of its blocks answered as text then read alone. In the order of their first
-     * block.
+     * The blocks read as one region each, in the order of their first: every block answered as text, joined to those
+     * its answer lists in "with" (from 1). A listed block answered as no text, or left out, joins too, as the model
+     * answers a joined bubble's other columns so, but only within [reach], so a speck at the page's edge does not
+     * stretch a region across the art. A join is refused where it spans two detected bubbles and [splitsBubbles] (an
+     * original script, which a read alone can answer), as each bubble is erased and lettered as its own, or where its
+     * box takes in another block answered as text; each of its blocks is then read alone.
      */
-    private fun joined(blocks: List<TextBlock>, answers: Map<Int, JsonObject>, reach: Int): List<Join> {
+    private fun joined(
+        blocks: List<TextBlock>,
+        answers: Map<Int, JsonObject>,
+        reach: Int,
+        splitsBubbles: Boolean,
+    ): List<Join> {
         val texted = answers.filterValues { it.text("kind") != NO_TEXT }.keys
         val root = IntArray(blocks.size) { it }
         fun find(i: Int): Int = if (root[i] == i) i else find(root[i]).also { root[i] = it }
@@ -225,8 +230,12 @@ class PageReader(
         }
         return blocks.indices.groupBy(::find).values.filter { group -> group.any { it in texted } }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
-            if (group.size > 1 && texted.any { it !in group && overlaps(blocks[it].box, around) }) {
-                group.filter { it in texted }.map { Join(listOf(it), refused = true) }
+            val bubbles = group.mapNotNull { blocks[it].bubble }.distinct()
+            if (group.size > 1 &&
+                ((splitsBubbles && bubbles.size > 1) || texted.any { it !in group && overlaps(blocks[it].box, around) })
+            ) {
+                // Every block, as the model answers a joined bubble's other columns as no text
+                group.map { Join(listOf(it), refused = true) }
             } else {
                 listOf(Join(group, refused = false))
             }
