@@ -30,9 +30,9 @@ fun Box.onPage(width: Int, height: Int) =
 /**
  * One region of lettering on a page: where the original text is ([box]), what it says, what to letter there (its
  * translation, or the English already over it), and where all its lettering is, the original and any English over it
- * ([letterBox], from the close-up read). [drawing] marks lettering drawn into the scene (a sign, a logo), which
- * stays as drawn with its English in a note beside it; false is left out of a read record, so an older record reads
- * as before.
+ * ([letterBox], from an overlaid page's close-up read). [drawing] marks lettering drawn into the scene (a sign, a
+ * logo), which stays as drawn with its English in a note beside it; false is left out of a read record, so an older
+ * record reads as before.
  */
 @Serializable
 data class PageRegion(
@@ -82,10 +82,11 @@ enum class PageMode {
 }
 
 /**
- * Reads a manga page with an engine that looks at images: one read of the whole page lists its lettering, then a
- * close-up of each region boxes all its lettering, since the whole page shrunk to the model's size blurs tangled
- * lettering. The lettering stays the first read's, since on a degraded crop the close-up can invent a sentence.
- * On a raw page the detector's text no region touches is read again first ([MissedText]).
+ * Reads a manga page with an engine that looks at images: one read of the whole page lists its lettering, then on an
+ * overlaid page a close-up of each region boxes all its lettering, since the whole page shrunk to the model's size
+ * blurs tangled lettering. The lettering stays the first read's, since on a degraded crop the close-up can invent a
+ * sentence. A raw page asks no close-up: the erase grows its box to the detected text, and the close-up's box only
+ * reached past it onto art. On a raw page the detector's text no region touches is read again first ([MissedText]).
  */
 class PageReader(private val engine: ReadsImages, private val textLines: PageTextLines) {
 
@@ -110,7 +111,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         }
         val lines = textLines.of(page)
         val read = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent, mode) }
-        // Before anything is asked about them, so a region the model invented costs no close-up; only where a real
+        // Before anything is asked about them, so an invented region costs no further request; only where a real
         // region's original is in the scripts a cleaned or raw page letters over, or a Latin page would lose its own
         val regions = if (mode == PageMode.OVERLAID || MissedText.isWrittenInOriginal(from)) {
             MissedText.withoutInvented(read, lines, page.width, page.height)
@@ -140,7 +141,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         }
         val raw = mode == PageMode.RAW
         val kept = if (raw) withoutMarks(page, found, 2 * TextBlocks.glyphOf(lines), targetLanguage) else found
-        val boxed = kept.map { if (it.lettering.isBlank()) it else closeUp(page, it, mode) }
+        val boxed = if (raw) kept else kept.map { if (it.lettering.isBlank()) it else closeUp(page, it) }
         return if (mode == PageMode.OVERLAID) withSideNotes(page, boxed) else withDrawn(page, boxed, lines)
     }
 
@@ -458,7 +459,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         return if (taken.any { MissedText.within(it.original, read.original) }) region else read
     }
 
-    private suspend fun closeUp(page: PageImage, region: PageRegion, mode: PageMode): PageRegion {
+    private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
         val w = page.width
         val h = page.height
         val x0 = region.box.left * w
@@ -474,7 +475,7 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         val cy1 = min(h.toFloat(), y1 + py).toInt()
         if (cx1 <= cx0 || cy1 <= cy0) return region
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
-        val text = engine.askAboutImage(crop.jpeg, closeUpPrompt(crop, mode))
+        val text = engine.askAboutImage(crop.jpeg, closeUpPrompt(crop))
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves; a failed
         // request (a key refused, a rate limit) fails the page, as the next region's would fail too
         val inCrop = try {
@@ -557,20 +558,14 @@ class PageReader(private val engine: ReadsImages, private val textLines: PageTex
         return "$ask Reply with only JSON: {\"regions\": [{$shape, \"text\": original text, $lettering}]}, $unit."
     }
 
-    private fun closeUpPrompt(image: EncodedImage, mode: PageMode): String {
+    // Asked to transcribe too, since naming the words keeps the box on the right lettering
+    private fun closeUpPrompt(image: EncodedImage): String {
         val (shape, unit) = boxShape(image)
-        return when (mode) {
-            PageMode.RAW ->
-                "This crop is from a manga page. Give one box around all the lettering near the centre of the crop, " +
-                    "including any outline around the letters. Reply with only JSON: {$shape} with $unit."
-            // asked to transcribe too, since naming the words keeps the box on the right lettering
-            PageMode.OVERLAID ->
-                "This crop from a manga page has English lettering drawn over or beside the original text. " +
-                    "Transcribe the English that belongs with the text near the centre of the crop, word for word, " +
-                    "choosing the reading that fits the sentence where a word is unclear. Also give one box around " +
-                    "all of that lettering, the original and the English together, including any outline around the " +
-                    "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
-        }
+        return "This crop from a manga page has English lettering drawn over or beside the original text. " +
+            "Transcribe the English that belongs with the text near the centre of the crop, word for word, " +
+            "choosing the reading that fits the sentence where a word is unclear. Also give one box around " +
+            "all of that lettering, the original and the English together, including any outline around the " +
+            "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
     }
 
     private fun missedPrompt(paired: Boolean, target: String) = if (paired) {

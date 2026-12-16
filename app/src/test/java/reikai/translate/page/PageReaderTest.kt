@@ -357,6 +357,32 @@ class PageReaderTest {
         read(engine, PageMode.RAW).single().lettering shouldBe "Hola"
     }
 
+    // The erase grows a raw page's box to its detected text, and the close-up's box only reached past it onto art
+    @ParameterizedTest(name = "{0}: close-ups asked {1}")
+    @CsvSource("RAW, 0, false", "OVERLAID, 1, true")
+    fun `only an overlaid page asks a close-up for its lettering box`(mode: PageMode, asked: Int, boxed: Boolean) =
+        runTest {
+            val lettering = if (mode == PageMode.RAW) "translation" else "english"
+            val engine = object : ReadsImages {
+                override val boxes = BoxStyle.XY_1000
+                var closeUps = 0
+
+                override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+                    prompt.startsWith("List every") || prompt.startsWith("On this manga page") ->
+                        """{"regions": [{"box": [250, 100, 500, 200], "text": "こんにちは", "$lettering": "HELLO"}]}"""
+                    prompt.startsWith("This crop") -> """{"english": "HELLO", "box": [0, 0, 1000, 1000]}""".also {
+                        closeUps++
+                    }
+                    else -> """{"text": "", "translation": ""}"""
+                }
+            }
+
+            val region = read(engine, mode, lines = listOf(Box(200, 160, 340, 190))).single()
+
+            engine.closeUps shouldBe asked
+            (region.letterBox != null) shouldBe boxed
+        }
+
     @Test
     fun `a close-up request that fails fails the page rather than dropping every region's box`() = runTest {
         val engine = Engine(
@@ -575,7 +601,7 @@ class PageReaderTest {
                 """{"text": "お前", "translation": ""}""",
                 """{"text": "お前", "translation": "You"}""",
                 listOf("You"),
-                listOf("Read", "This"),
+                listOf("Read"),
             ),
             Arguments.of(
                 "text the whole read left out",
@@ -584,7 +610,7 @@ class PageReaderTest {
                 """{"text": "ダメ", "translation": ""}""",
                 """{"text": "ダメ", "translation": "No"}""",
                 listOf("Hola", "No"),
-                listOf("Read", "This"),
+                listOf("Read"),
             ),
             Arguments.of(
                 "text the whole read left out beside a region",
@@ -593,7 +619,7 @@ class PageReaderTest {
                 """{"red": {"text": "だ", "translation": ""}, "blue": {"text": "行く", "translation": "Come"}}""",
                 "$PAIR, \"same_bubble\": false}",
                 listOf("Come", "on"),
-                listOf("This", "This"),
+                listOf("This"),
             ),
             Arguments.of(
                 "a stray box whose crop read its text with no English",
@@ -603,7 +629,7 @@ class PageReaderTest {
                 """{"text": "うん", "translation": ""}""",
                 """{"text": "うん", "translation": "Yeah"}""",
                 listOf("I think", "Yeah"),
-                listOf("Read", "This"),
+                listOf("Read"),
             ),
         )
 
