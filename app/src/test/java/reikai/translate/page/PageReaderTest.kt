@@ -273,22 +273,72 @@ class PageReaderTest {
         engine.readAgain shouldBe 1
     }
 
-    // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
-    // (out 160 px each way, from 0 to 280 across and down) is asked for a box round all of the text
+    // A caption block (200 px square unless said) of 20 px lines, answered 懇請大家持續給予支持 (ten characters, 2,000
+    // px² needed at 20 px), and a block elsewhere answered as the second text, in the box given
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a glyph of a long line | 攜手同心共渡難關 | {"box": [0, 0, 1000, 500]} | 0, 0, 280, 140 | 1 | true
-        a glyph of a long line, no answer | 攜手同心共渡難關 | { | 100, 100, 120, 120 | 1 | false
-        a box leaving out the part found | 攜手同心共渡難關 | {"box": [0, 600, 400, 1000]} | 100, 100, 120, 120 | 1 | false
-        a box over another block's text | 攜手同心共渡難關 | {"box": [0, 0, 1000, 1000]} | 100, 100, 120, 120 | 1 | false
-        a block holding its text | 攜手 | {"box": [0, 0, 1000, 500]} | 100, 100, 120, 120 | 0 | false""",
+        a copy in a box far too short for it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 300, 300 | Please
+        a copy in a box that holds it        | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | Please, Please
+        another text in a short box          | 大家加油大家加油     | 400, 400, 460, 420 | 100, 100, 300, 300 | Please, Go
+        a copy too short to be one           | 懇請                 | 400, 400, 460, 420 | 100, 100, 300, 300 | Please, Go
+        both short, neither holds it         | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 180, 120 | Please, Please""",
+    )
+    fun `a block answered with a larger region's text, in a box too short for it, is no region`(
+        case: String,
+        second: String,
+        box: String,
+        first: String,
+        lettering: String,
+    ) = runTest {
+        fun boxOf(text: String) = text.split(",").map { it.trim().toInt() }.let { (l, t, r, b) -> Box(l, t, r, b) }
+        val caption = boxOf(first)
+        val other = boxOf(box)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "懇請大家持續給予支持", "translation": "Please"}, """ +
+                """{"n": 2, "text": "$second", "translation": "${if (second.startsWith(
+                        "懇請大",
+                    )
+                ) {
+                    "Please"
+                } else {
+                    "Go"
+                }}"}]}""",
+        )
+        val blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(other, listOf(other)))
+
+        val read = read(engine, PageMode.RAW, from = "zh", blocks = blocks)
+
+        read.joinToString { it.lettering } shouldBe lettering
+    }
+
+    // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
+    // (out 160 px each way, from 0 to 280 across and down) is asked for a box round all of the text, and a box running
+    // to the crop's right or bottom edge (280, short of the page's) is asked again from a crop three times as wide (out
+    // 480 px, 0 to 600 across and down). The other block is answered as given, as no text where its kind is none
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a glyph of a long line | 攜手同心共渡難關 | {"box": [100, 0, 900, 500]} | | イ | speech | 28, 0, 252, 140 | 1 | true
+        a glyph of a long line, no answer | 攜手同心共渡難關 | { | | イ | speech | 100, 100, 120, 120 | 1 | false
+        a box leaving out the part found | 攜手同心共渡難關 | {"box": [0, 600, 400, 900]} | | イ | speech | 100, 100, 120, 120 | 1 | false
+        a box over another block's text | 攜手同心共渡難關 | {"box": [100, 0, 900, 900]} | | イ | speech | 100, 100, 120, 120 | 1 | false
+        a box over a block read as no text | 攜手同心共渡難關 | {"box": [100, 0, 900, 900]} | | '' | none | 28, 0, 252, 252 | 1 | true
+        a box over a block answered blank, read alone | 攜手同心共渡難關 | {"box": [100, 0, 900, 900]} | | '' | speech | 100, 100, 120, 120 | 2 | false
+        a box cut at the crop's edge | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | {"box": [0, 0, 500, 200]} | イ | speech | 0, 0, 300, 120 | 2 | true
+        cut, and no answer wider | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | { | イ | speech | 28, 0, 280, 140 | 2 | true
+        cut, the wider box over another's text | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | {"box": [0, 0, 500, 500]} | イ | speech | 28, 0, 280, 140 | 2 | true
+        a block holding its text | 攜手 | {"box": [0, 0, 1000, 500]} | | イ | speech | 100, 100, 120, 120 | 0 | false""",
     )
     fun `a region whose block holds a glyph of its text is boxed round all of it`(
         case: String,
         text: String,
         answer: String,
+        wider: String?,
+        otherText: String?,
+        otherKind: String,
         box: String,
         asked: Int,
         whole: Boolean,
@@ -298,8 +348,8 @@ class PageReaderTest {
         val other = Box(200, 200, 240, 240)
         val engine = Numbered(
             """{"boxes": [{"n": 1, "text": "$text", "translation": "Together"}, """ +
-                """{"n": 2, "text": "イ", "translation": "Hi"}]}""",
-            answer,
+                """{"n": 2, "kind": "$otherKind", "text": "${otherText.orEmpty()}", "translation": "Hi"}]}""",
+            *listOfNotNull(answer, wider).toTypedArray(),
         )
 
         val read =
