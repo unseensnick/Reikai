@@ -25,9 +25,12 @@ fun interface Inpainter {
  */
 class PageFill(private val inpainter: Inpainter) {
 
-    /** [page] with [erase] filled; [labels] are the erase's bubbles, 0 off them. */
-    fun run(page: Raster, erase: BooleanArray, labels: IntArray): Raster {
-        val work = Work(page, erase, labels)
+    /**
+     * [page] with [erase] filled; [labels] are the erase's bubbles, 0 off them, and [wiped] the paper's grey of each
+     * bubble the erase wiped all but edge to edge.
+     */
+    fun run(page: Raster, erase: BooleanArray, labels: IntArray, wiped: Map<Int, Int>): Raster {
+        val work = Work(page, erase, labels, wiped)
         work.bubblePaper()
         work.plainHoles()
         work.strips()
@@ -36,7 +39,12 @@ class PageFill(private val inpainter: Inpainter) {
     }
 
     /** A page part-way through the fill: its planes so far and the hole still left, stage by stage. */
-    internal class Work(page: Raster, erase: BooleanArray, labels: IntArray) {
+    internal class Work(
+        page: Raster,
+        erase: BooleanArray,
+        private val labels: IntArray,
+        private val wiped: Map<Int, Int>,
+    ) {
         val width = page.width
         val height = page.height
         private val bounds = Box(0, 0, width, height)
@@ -66,6 +74,21 @@ class PageFill(private val inpainter: Inpainter) {
             for (part in MaskOps.components(candidates, eight = true).parts) {
                 blendInto(part.box, PAPER_SIGMA, PAPER_REACH, { if (inner[it] && !nearHole[it]) 1f else 0f }) {
                     inner[it] && hole[it]
+                }
+            }
+            // A bubble the erase wiped all but edge to edge keeps too little untouched paper in reach, and LaMa paints it
+            // from the art past its outline (a grey smear on an aged page's balloon): its own paper between the glyphs
+            // fills it instead, the pixels within TONE of the paper's grey the erase measured
+            if (wiped.isEmpty()) return
+            val left = Mask.of(width, height, inner.win) { inner[it] && hole[it] && labels[it] in wiped }
+            for (part in MaskOps.components(left, eight = true).parts) {
+                val held = (0 until part.box.area).map { labels[at(part.box, it)] }.filter { it in wiped }.distinct()
+                for (bubble in held) {
+                    val tone = wiped.getValue(bubble)
+                    val weight = { p: Int ->
+                        if (inner[p] && labels[p] == bubble && abs(gray[p] - tone) <= TONE) 1f else 0f
+                    }
+                    blendInto(part.box, PAPER_SIGMA, PAPER_REACH, weight) { left[it] && labels[it] == bubble }
                 }
             }
         }
@@ -245,6 +268,9 @@ class PageFill(private val inpainter: Inpainter) {
         const val PAPER_SIGMA = 25.0
         const val PAPER_REACH = 0.02f
         const val FLOOR = 1e-3f
+
+        // A bubble wiped all but edge to edge is filled from the pixels this close to its paper's grey
+        const val TONE = 12
 
         // A hole ringed by plain paper: the ring 2 to 5 px out, light, even, and no line crossing it
         const val RING_OUTER = 11

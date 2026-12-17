@@ -345,6 +345,57 @@ class PageEraseTest {
         result.letters.single().bubble shouldBe bubble
     }
 
+    // Aged paper (212, or toned 184 to 240 across): a round balloon closed by its outline, its model box round it, or a
+    // square of paper with no outline, its model box inside it; lettered by detected text that leaves only a strip of
+    // paper at the sides (edge to edge) or a short line in the middle
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        edge to edge, the detector's bubble        | 177, 172, 223, 228 | true  | false | true  | true  | 212
+        edge to edge, paper a box fell back to     | 177, 172, 223, 228 | true  | false | false | false |
+        a short line, the detector's bubble        | 195, 190, 205, 210 | true  | false | true  | true  |
+        edge to edge, no outline closing it        | 172, 166, 228, 234 | false | false | true  | true  |
+        edge to edge, toned paper                  | 177, 172, 223, 228 | true  | true  | true  | true  |""",
+    )
+    fun `a balloon lettered edge to edge is a bubble only where the detector found one, its paper's grey handed on`(
+        case: String,
+        lettering: String,
+        outlined: Boolean,
+        toned: Boolean,
+        found: Boolean,
+        bubble: Boolean,
+        wiped: Int?,
+    ) {
+        val (l, t, r, b) = lettering.split(",").map { it.trim().toInt() }
+        val ball = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) < 40.0 }
+        val square = { x: Int, y: Int -> x in 160 until 240 && y in 160 until 240 }
+        val core = mask { x, y -> x in l until r && y in t until b }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                outlined && hypot(x - 200.0, y - 200.0) in 40.0..43.0 -> 20
+                core[it] && (x / 4 + y / 4) % 2 == 0 -> 30
+                toned && ball(x, y) -> 212 + (x - 200) * 28 / 40
+                else -> 212
+            }
+        }
+        val shapes = object : Segmenter {
+            override fun cut(box: Box, point: Point?) = shape(if (outlined) ball else square)
+            override val leavesDrawings = true
+            override fun found(box: Box, point: Point?) = found
+        }
+        val box = if (outlined) Box(392, 392, 608, 608) else Box(425, 425, 575, 575)
+
+        val result = PageErase(gray, core, width, height, raw = false, shapes = shapes)
+            .run(listOf(EraseRegion(box, "シイタモママヤ", "Shiitamo")))
+
+        val label = result.letters.single().bubble
+        (label != 0) shouldBe bubble
+        result.wiped[label] shouldBe wiped
+    }
+
     @Test
     fun `a caption on art goes and the panel border through its margin stays`() {
         // A grey textured panel with a caption at its centre and a border line running across just under it

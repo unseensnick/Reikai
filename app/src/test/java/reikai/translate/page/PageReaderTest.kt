@@ -232,7 +232,8 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
-    // Block A answered ア; outside it, a near copy of a block's text or a text that reads as nothing alone from its box
+    // Block A answered ア; outside it, a near copy of a block's text, or a text that reads alone from its box as nothing or as
+    // none of its own characters
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -241,7 +242,8 @@ class PageReaderTest {
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
         a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
-        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope""",
+        a short text drawn twice         | アイ           | アイ           | アイ | Hola, Nope
+        an invented text, other alone    | ア             | ダメ           | ジ   | Hola""",
     )
     fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
         case: String,
@@ -291,7 +293,7 @@ class PageReaderTest {
         another text | 大家加油大家加油 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | '' | Please, Go | 0
         another text in a short box | 大家加油大家加油 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please, Go | 1
         both short, neither holds it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 180, 120 | 20 | 懇請大家持續給予支持 | Please, Please | 4
-        a copy too short to be one | 懇請 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please, Go | 0""",
+        a copy too short to be one | 懇請 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please, Go | 1""",
     )
     fun `a block answered with another region's text is no region, or reads its own alone`(
         case: String,
@@ -334,6 +336,122 @@ class PageReaderTest {
         (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
     }
 
+    // A balloon's two columns in a detected bubble (unless said), answered アレアレオヒメサマガデマシタヨ, and a block of
+    // two 30 px lines elsewhere (on the art unless said), answered as the text given and read alone as given
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a misread copy on the art, nothing alone   | アレアレカメヤマカデミンタ | true  | false | ''   | Ah                | 1
+        a misread copy on the art, its own alone   | アレアレカメヤマカデミンタ | true  | false | ハナ | Ah, Flower        | 1
+        a run too short to be a copy               | アレアカメヤマカデミンタ   | true  | false | ''   | Ah, Kameyama      | 0
+        a copy in a bubble of its own              | アレアレカメヤマカデミンタ | true  | true  | ''   | Ah, Kameyama      | 0
+        a run of a text on the art, not a bubble's | アレアレカメヤマカデミンタ | false | false | ''   | Ah, Kameyama      | 0""",
+    )
+    fun `a block on the art sharing a run of a bubble's text is read alone and keeps what it reads there`(
+        case: String,
+        text: String,
+        balloonInBubble: Boolean,
+        inBubble: Boolean,
+        alone: String,
+        lettering: String,
+        asked: Int,
+    ) = runTest {
+        val balloon = TextBlock(
+            Box(100, 100, 160, 400),
+            listOf(Box(100, 100, 130, 400), Box(130, 100, 160, 400)),
+            bubble = Box(80, 80, 180, 420).takeIf { balloonInBubble },
+        )
+        val leg = Box(400, 600, 460, 1000)
+        val block = TextBlock(leg, listOf(Box(400, 600, 430, 1000), Box(430, 600, 460, 1000)), leg.takeIf { inBubble })
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "アレアレオヒメサマガデマシタヨ", "translation": "Ah"}, """ +
+                """{"n": 2, "text": "$text", "translation": "Kameyama"}]}""",
+            """{"text": "$alone", "translation": "Flower"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(balloon, block))
+
+        read.joinToString { it.lettering } shouldBe lettering
+        engine.readAgain shouldBe asked
+    }
+
+    @Test
+    fun `a copy on the art left untranslated, read alone, is not asked the same again`() = runTest {
+        val balloon = TextBlock(
+            Box(100, 100, 160, 400),
+            listOf(Box(100, 100, 130, 400), Box(130, 100, 160, 400)),
+            bubble = Box(80, 80, 180, 420),
+        )
+        val leg = Box(400, 600, 460, 1000)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "アレアレオヒメサマガデマシタヨ", "translation": "Ah"}, """ +
+                """{"n": 2, "text": "アレアレカメヤマカデミンタ", "translation": ""}]}""",
+            """{"text": "アレアレカメヤマカデミンタ", "translation": ""}""",
+        )
+
+        val lines = listOf(Box(400, 600, 430, 1000), Box(430, 600, 460, 1000))
+
+        read(engine, PageMode.RAW, blocks = listOf(balloon, TextBlock(leg, lines)))
+
+        engine.readAgain shouldBe 1
+    }
+
+    @Test
+    fun `a short block on the art left untranslated, read alone, is not asked the same again`() = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "재잘", "translation": ""}]}""",
+            """{"text": "재잘", "translation": ""}""",
+        )
+
+        read(engine, PageMode.RAW, from = "ko", blocks = listOf(speech, TextBlock(mark, listOf(mark))))
+
+        engine.readAgain shouldBe 1
+    }
+
+    // A speech balloon in a detected bubble, and a block of one 30 px line elsewhere (on the art unless said) answered as
+    // the text given, read alone as given
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a squiggle answered as text, junk alone      | 느~       | false | ジ   | Hello         | 1
+        a squiggle answered as text, nothing alone   | 느~       | false | ''   | Hello         | 1
+        strokes answered as text, other text alone   | ハーッ    | false | ドン | Hello         | 1
+        a sound effect read alone as itself          | 재잘      | false | 재잘 | Hello, Chirp  | 1
+        a sound effect read alone in part            | 재잘      | false | 재채 | Hello, Chirp  | 1
+        read alone in the other kana                 | ハーッ    | false | はっ | Hello, Chirp  | 1
+        read alone garbled                           | 재잘      | false | {    | Hello, Chirp  | 1
+        a short line in a bubble                     | 느~       | true  | ''   | Hello, Chirp  | 0
+        a longer text on the art                     | 허구한날  | false | ''   | Hello, Chirp  | 0""",
+    )
+    fun `a short block on the art stays only where a read alone shares a character with it`(
+        case: String,
+        text: String,
+        inBubble: Boolean,
+        alone: String,
+        lettering: String,
+        asked: Int,
+    ) = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "$text", "translation": "Chirp"}]}""",
+            if (alone == "{") "{" else """{"text": "$alone", "translation": "Alone"}""",
+        )
+
+        val blocks = listOf(speech, TextBlock(mark, listOf(mark), mark.takeIf { inBubble }))
+
+        val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
+
+        read.joinToString { it.lettering } shouldBe lettering
+        engine.readAgain shouldBe asked
+    }
+
     // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
     // (out 160 px each way, from 0 to 280 across and down) is asked for a box round all of the text, and a box running
     // to the crop's right or bottom edge (280, short of the page's) is asked again from a crop three times as wide (out
@@ -351,7 +469,7 @@ class PageReaderTest {
         a box cut at the crop's edge | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | {"box": [0, 0, 500, 200]} | イ | speech | 0, 0, 300, 120 | 2 | true
         cut, and no answer wider | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | { | イ | speech | 28, 0, 280, 140 | 2 | true
         cut, the wider box over another's text | 攜手同心共渡難關 | {"box": [100, 0, 1000, 500]} | {"box": [0, 0, 500, 500]} | イ | speech | 28, 0, 280, 140 | 2 | true
-        a block holding its text | 攜手 | {"box": [0, 0, 1000, 500]} | | イ | speech | 100, 100, 120, 120 | 0 | false""",
+        a block holding its text | 攜手 | {"text": "攜手"} | | イ | speech | 100, 100, 120, 120 | 1 | false""",
     )
     fun `a region whose block holds a glyph of its text is boxed round all of it`(
         case: String,
@@ -377,7 +495,7 @@ class PageReaderTest {
             read(
                 engine,
                 PageMode.RAW,
-                blocks = listOf(TextBlock(glyph, listOf(glyph)), TextBlock(other, listOf(other))),
+                blocks = listOf(TextBlock(glyph, listOf(glyph)), TextBlock(other, listOf(other), bubble = other)),
             )
 
         read.first().whole shouldBe whole
@@ -425,7 +543,8 @@ class PageReaderTest {
         read.map { it.lettering } shouldBe listOfNotNull("Together", "Alone".takeIf { kept })
     }
 
-    // Only a block read alone is taken for a stroke: one the page read answered stays, inside the title or not
+    // Only a block read alone is taken for a stroke: one the page read answered stays, inside the title or not (read
+    // alone as itself, as a short block on the art is)
     @Test
     fun `a block the page read answered is no stroke, whatever box holds it`() = runTest {
         val title = Box(100, 100, 500, 150)
@@ -433,6 +552,7 @@ class PageReaderTest {
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "caption", "text": "攜手同心共渡難關", "translation": "Together"}, """ +
                 """{"n": 2, "kind": "caption", "text": "渡", "translation": "Ferry"}]}""",
+            """{"text": "渡", "translation": "Cross"}""",
         )
 
         val read =
@@ -803,11 +923,17 @@ class PageReaderTest {
                 listOf(Box(80, 160, 80 + glyph, 290)),
                 bubble = Box(60, 140, 140, 310).takeIf { inBubble },
             ),
-            TextBlock(Box(440, 910, 602, 1150), (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }),
+            TextBlock(
+                Box(440, 910, 602, 1150),
+                (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) },
+                bubble = Box(420, 890, 622, 1170),
+            ),
         )
+        // A short block on the art not left as drawn is read alone, as itself
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "$kind", "text": "$sign", "translation": "Demon Hall"}, """ +
                 """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"text": "$sign", "translation": "Demon Hall"}""",
         )
 
         val read = read(engine, PageMode.RAW, blocks = blocks)
@@ -822,7 +948,9 @@ class PageReaderTest {
         private val B = Box(100, 320, 200, 500)
         private val C = Box(400, 100, 500, 300)
         private val D = Box(100, 600, 200, 800)
-        private val BLOCKS = listOf(A, B, C, D).map { TextBlock(it, listOf(it)) }
+
+        // Speech, all in one detected bubble, so no join between them is refused for crossing two
+        private val BLOCKS = listOf(A, B, C, D).map { TextBlock(it, listOf(it), bubble = Box(0, 0, 720, 1500)) }
         private val NAMES = mapOf(
             "A" to A,
             "B" to B,

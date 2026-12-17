@@ -181,7 +181,8 @@ class PageReader(
             val others = blocks.filterIndexed { i, _ -> i !in join.blocks && answers[i]?.text("kind") != NO_TEXT }
                 .map { it.box }
             // A refused join's first box answered for the whole bubble, so each block is read alone for its own part
-            if (join.refused) return@map Read(PageRegion(box, "", "", letterBox = null), glyph, others)
+            val onArt = own.none { it.bubble != null }
+            if (join.refused) return@map Read(PageRegion(box, "", "", letterBox = null), glyph, others, onArt)
             val parts = join.blocks.mapNotNull { answers[it] }.filter { it.text("text").isNotBlank() }
             // A partner can repeat its own part of the text the first box answered whole
             val whole = parts.firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
@@ -197,7 +198,7 @@ class PageReader(
                     it.text("kind") == SIGN || (it.text("kind") == CAPTION && own.none { b -> b.bubble != null })
                 } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
             )
-            Read(region, glyph, others)
+            Read(region, glyph, others, onArt)
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
         // twice): a near copy, in a box far too short for it, of a region whose box holds that text goes before anything
@@ -209,13 +210,33 @@ class PageReader(
         }
         // Where both boxes could hold it, each copy is read alone and keeps what it reads there: nothing over texture
         // the detector took for text, its own text over a sound effect the model gave a neighbour's, the same line
-        // where it is lettered twice
+        // where it is lettered twice. A block over the art can be answered with a bubble's text misread past the
+        // ratio's reach (アレアレ, then names the balloon never had, on a girl's leg beside it): sharing a run of it, it
+        // is read alone too
+        val numberedAlone = mutableSetOf<PageRegion>()
         val numbered = kept.mapNotNull { r ->
-            if (!written || kept.none { o -> o !== r && repeats(r.region.original, o.region.original) }) {
-                r.region
+            val copied = written && kept.any { o ->
+                o !== r && (
+                    repeats(r.region.original, o.region.original) ||
+                        (r.onArt && !o.onArt && sharesRun(r.region.original, o.region.original))
+                    )
+            }
+            val region = if (copied) {
+                confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)?.also { numberedAlone += it }
             } else {
-                confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)
-            }?.let { if (written) wholeText(page, it, r.glyph, r.others) else it }
+                r.region
+            }
+            val whole = region?.let { if (written) wholeText(page, it, r.glyph, r.others) else it }
+            // A mark over the art answered as a few characters (느~ on a squiggle, ハーッ on a sound effect's strokes) is
+            // read alone and stays only where that read shares a character with the page read's
+            // A copy read alone already answered for its own box, short or not
+            if (whole != null && written && !copied && r.onArt && MissedText.hasOriginal(whole.original) &&
+                isShort(whole.original)
+            ) {
+                confirmed(page, whole, 2 * pageGlyph, target, sharing = true)?.also { numberedAlone += it }
+            } else {
+                whole
+            }
         }
         val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val box = o.boxIn(sent) ?: return@mapNotNull null
@@ -230,10 +251,16 @@ class PageReader(
         // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
         // twice, one copy boxed, is no copy of a block's text
         val confirmed = outside.filter { o -> numbered.none { repeats(o.original, it.original) } }.mapNotNull { o ->
-            if (written && MissedText.hasOriginal(o.original)) confirmed(page, o, 2 * pageGlyph, target) else o
+            if (written &&
+                MissedText.hasOriginal(o.original)
+            ) {
+                confirmed(page, o, 2 * pageGlyph, target, sharing = true)
+            } else {
+                o
+            }
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
-        val readAlone = confirmed.filter { written && MissedText.hasOriginal(it.original) }.toSet()
+        val readAlone = confirmed.filter { written && MissedText.hasOriginal(it.original) }.toSet() + numberedAlone
         val regions = (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
@@ -336,9 +363,9 @@ class PageReader(
     }
 
     /**
-     * [region] once read alone from its own box: null where that read finds no original text, answered by it where the
-     * page read left it unanswered or it [keepsOwn] not (a copy of another region's text), else as the page read answered
-     * it, with the page's context.
+     * [region] once read alone from its own box: null where that read finds no original text, or, [sharing], none of the
+     * page read's characters; answered by it where the page read left it unanswered or it [keepsOwn] not (a copy of
+     * another region's text), else as the page read answered it, with the page's context.
      */
     private suspend fun confirmed(
         page: PageImage,
@@ -346,6 +373,7 @@ class PageReader(
         margin: Int,
         target: String,
         keepsOwn: Boolean = true,
+        sharing: Boolean = false,
     ): PageRegion? {
         // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
         // copied text, which Retry would otherwise replay
@@ -360,11 +388,12 @@ class PageReader(
             return region
         }
         if (!MissedText.hasOriginal(answer.text("text"))) return null
+        if (sharing && originals(answer.text("text")).none { it in originals(region.original) }) return null
         return if (!keepsOwn || MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
     }
 
-    /** A numbered block's read: its region, the glyph of its lines, and the other blocks' boxes. */
-    private class Read(val region: PageRegion, val glyph: Int, val others: List<Box>)
+    /** A numbered block's read: its region, the glyph of its lines, the other blocks' boxes, and whether it is on the art. */
+    private class Read(val region: PageRegion, val glyph: Int, val others: List<Box>, val onArt: Boolean)
 
     // Its blocks hold far less than its original's characters need at [glyph]: part of its text, or none of it
     private fun holdsLittle(region: PageRegion, glyph: Int, w: Int, h: Int): Boolean {
@@ -375,6 +404,18 @@ class PageReader(
     // [text] is [of] listed again: long enough to be no sound effect drawn twice, and as like it as difflib's ratio says
     private fun repeats(text: String, of: String) = ReadingVote.normalized(text).size >= REPEAT_LEAST &&
         of.isNotBlank() && ReadingVote.similarity(text, of) >= REPEAT
+
+    // [text] and [of] share a run as long as a repeat must be
+    private fun sharesRun(text: String, of: String) = ReadingVote.longestRun(text, of) >= REPEAT_LEAST
+
+    // Too short to be told from a sound effect drawn twice
+    private fun isShort(text: String) = ReadingVote.normalized(text).size < REPEAT_LEAST
+
+    // The original script's characters in [text], as the vote compares them, katakana as hiragana (ドン read as どん)
+    private fun originals(text: String) = ReadingVote.normalized(text)
+        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
+        .map { if (it in KATAKANA) it - KANA_SHIFT else it }
+        .toSet()
 
     private fun numberedAnswer(text: String): JsonObject? = try {
         AiEngine.answerObject(text).takeIf { it["boxes"] is JsonArray }
@@ -678,6 +719,8 @@ class PageReader(
         // A text this like another's (difflib's ratio) is that one listed again
         private const val REPEAT = 0.8
         private const val REPEAT_LEAST = 4
+        private val KATAKANA = 0x30A1..0x30F6
+        private const val KANA_SHIFT = 0x60
 
         // A box read round a whole text may sit this many pixels inside the part found and still hold it, or of the
         // crop's edge and still run to it

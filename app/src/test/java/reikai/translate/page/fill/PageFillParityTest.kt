@@ -64,7 +64,7 @@ class PageFillParityTest {
             }
             planes(File(page, "lama_${k}_out.png"))
         }
-        val work = PageFill.Work(raster, erase, labels)
+        val work = PageFill.Work(raster, erase, labels, emptyMap())
         val gaps =
             listOf("s1" to work::bubblePaper, "s2" to work::plainHoles, "s3" to work::strips).map { (name, stage) ->
                 stage()

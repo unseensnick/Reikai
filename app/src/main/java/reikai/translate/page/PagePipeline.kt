@@ -162,7 +162,7 @@ internal class PagePipeline(
             val fill = PageFill(Lama(session(PageModel.LAMA))::fill)
             tiles.zip(erased).map { (tile, marks) ->
                 currentCoroutineContext().ensureActive()
-                marks.then { fill.run(tile.raster, it.erase, it.labels) }
+                marks.then { fill.run(tile.raster, it.erase, it.labels, it.wiped) }
             }
         }
         val lettered = filled.zip(erased).map { (raster, marks) -> raster.then { letter(it, marks.getOrThrow()) } }
@@ -180,7 +180,8 @@ internal class PagePipeline(
     private fun erase(detector: BubbleDetector, tile: StripTiles.Tile): Erased {
         val raster = tile.raster
         val gray = raster.gray()
-        val shapes = BubbleShapes(gray, tile.core, raster.width, raster.height, detector.detect(raster))
+        val found = detector.detect(raster)
+        val shapes = BubbleShapes(gray, tile.core, raster.width, raster.height, found.bubbles, found.onArt)
         return PageErase(gray, tile.core, raster.width, raster.height, raw = raw, shapes = shapes)
             .run(tile.regions.map(::eraseRegion))
     }

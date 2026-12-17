@@ -9,22 +9,29 @@ import reikai.translate.page.image.resample
 /** comic-translate's RT-DETR detector ([reikai.translate.page.model.PageModel.BUBBLE_DETECTOR]): a page's bubbles. */
 internal class BubbleDetector(private val session: OrtSession) {
 
-    /** Each speech bubble on [page], a box in its pixels. */
-    fun detect(page: Raster): List<Box> =
+    /** Each speech bubble on [page], and each box of text on its art, in its pixels. */
+    fun detect(page: Raster): Detected =
         Onnx.floats(input(page), 1, 3, SIDE.toLong(), SIDE.toLong()).use { image ->
             Onnx.longs(longArrayOf(page.width.toLong(), page.height.toLong()), 1, 2).use { size ->
                 session.run(mapOf("images" to image, "orig_target_sizes" to size)).use { result ->
                     val labels = (result[0] as OnnxTensor).longBuffer.let { LongArray(it.remaining()).also(it::get) }
-                    val boxes = (result[1] as OnnxTensor).floatBuffer.let { FloatArray(it.remaining()).also(it::get) }
+                    val corners = (result[1] as OnnxTensor).floatBuffer.let { FloatArray(it.remaining()).also(it::get) }
                     val scores = (result[2] as OnnxTensor).floatBuffer.let { FloatArray(it.remaining()).also(it::get) }
-                    bubbles(labels, boxes, scores, page.width, page.height)
+                    Detected(
+                        ofKind(BUBBLE, labels, corners, scores, page.width, page.height),
+                        ofKind(ON_ART, labels, corners, scores, page.width, page.height),
+                    )
                 }
             }
         }
 
     companion object {
         const val SIDE = 640
-        private const val BUBBLE = 0L
+
+        // The model's kinds: a bubble, text in one (unused), and text on the art, which is a balloon at times (an aged
+        // page's yellowed paper)
+        const val BUBBLE = 0L
+        const val ON_ART = 2L
         private const val MIN_SCORE = 0.5f
 
         /**
@@ -43,12 +50,19 @@ internal class BubbleDetector(private val session: OrtSession) {
         }
 
         /**
-         * The bubbles among the model's answers: [labels], [boxes] (x0, y0, x1, y1 in the page's pixels, as the model
-         * scales them back by the size it is given) and [scores], each a bubble scored [MIN_SCORE] or more, held to a
-         * [width] by [height] page.
+         * The answers of [kind] among the model's: [labels], [boxes] (x0, y0, x1, y1 in the page's pixels, as the model
+         * scales them back by the size it is given) and [scores], each scored [MIN_SCORE] or more, held to a [width] by
+         * [height] page.
          */
-        fun bubbles(labels: LongArray, boxes: FloatArray, scores: FloatArray, width: Int, height: Int): List<Box> =
-            labels.indices.filter { labels[it] == BUBBLE && scores[it] >= MIN_SCORE }
+        fun ofKind(
+            kind: Long,
+            labels: LongArray,
+            boxes: FloatArray,
+            scores: FloatArray,
+            width: Int,
+            height: Int,
+        ): List<Box> =
+            labels.indices.filter { labels[it] == kind && scores[it] >= MIN_SCORE }
                 .map {
                     Box(
                         boxes[4 * it].toInt().coerceIn(0, width - 1),
@@ -60,3 +74,6 @@ internal class BubbleDetector(private val session: OrtSession) {
                 .filter { it.width > 0 && it.height > 0 }
     }
 }
+
+/** A page's detected [bubbles], and its boxes of text on the art ([onArt]). */
+internal class Detected(val bubbles: List<Box>, val onArt: List<Box>)

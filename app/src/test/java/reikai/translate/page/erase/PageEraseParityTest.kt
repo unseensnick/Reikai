@@ -68,7 +68,7 @@ class PageEraseParityTest {
             width,
             height,
             raw = true,
-            shapes = BubbleShapes(gray, core, width, height, bubbles),
+            shapes = BubbleShapes(gray, core, width, height, bubbles, emptyList()),
         )
             .run(regions)
 
@@ -108,7 +108,7 @@ class PageEraseParityTest {
             width,
             height,
             raw = true,
-            shapes = BubbleShapes(gray, core, width, height, bubbles),
+            shapes = BubbleShapes(gray, core, width, height, bubbles, emptyList()),
         )
             .run(regions)
 

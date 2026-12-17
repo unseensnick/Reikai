@@ -9,30 +9,34 @@ import reikai.translate.page.image.Raster
 
 class BubbleDetectorTest {
 
-    // One answer on a 100 x 80 page: its label, its box and its score
+    // One answer on a 100 x 80 page: its label, its box and its score, asked for as a bubble (0) or text on the art (2)
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a bubble scored a half                 | 0 | 10, 20, 50.7, 60.2 | 0.5  | 10 20 51 61
-        text in a bubble, not a bubble         | 1 | 10, 20, 50, 60     | 0.9  | ''
-        text outside a bubble                  | 2 | 10, 20, 50, 60     | 0.9  | ''
-        a bubble scored under a half           | 0 | 10, 20, 50, 60     | 0.49 | ''
-        a bubble past the page's edge, held    | 0 | -5, 70, 140, 95    | 0.9  | 0 70 100 80
-        a bubble of no width                   | 0 | 30, 20, 29, 60     | 0.9  | ''""",
+        a bubble scored a half                 | 0 | 0 | 10, 20, 50.7, 60.2 | 0.5  | 10 20 51 61
+        text in a bubble, not a bubble         | 0 | 1 | 10, 20, 50, 60     | 0.9  | ''
+        text on the art, not a bubble          | 0 | 2 | 10, 20, 50, 60     | 0.9  | ''
+        text on the art, as such               | 2 | 2 | 10, 20, 50, 60     | 0.9  | 10 20 51 61
+        a bubble, not text on the art          | 2 | 0 | 10, 20, 50, 60     | 0.9  | ''
+        text on the art scored under a half    | 2 | 2 | 10, 20, 50, 60     | 0.49 | ''
+        a bubble scored under a half           | 0 | 0 | 10, 20, 50, 60     | 0.49 | ''
+        a bubble past the page's edge, held    | 0 | 0 | -5, 70, 140, 95    | 0.9  | 0 70 100 80
+        a bubble of no width                   | 0 | 0 | 30, 20, 29, 60     | 0.9  | ''""",
     )
-    fun `only a bubble scored a half or more is a bubble, held to the page`(
+    fun `only an answer of the kind asked for scored a half or more is taken, held to the page`(
         case: String,
+        kind: Long,
         label: Long,
         box: String,
         score: Float,
-        bubble: String,
+        found: String,
     ) {
         val boxes = box.split(",").map { it.trim().toFloat() }.toFloatArray()
 
-        val found = BubbleDetector.bubbles(longArrayOf(label), boxes, floatArrayOf(score), 100, 80)
+        val taken = BubbleDetector.ofKind(kind, longArrayOf(label), boxes, floatArrayOf(score), 100, 80)
 
-        found.joinToString { "${it.left} ${it.top} ${it.right} ${it.bottom}" } shouldBe bubble
+        taken.joinToString { "${it.left} ${it.top} ${it.right} ${it.bottom}" } shouldBe found
     }
 
     @Test

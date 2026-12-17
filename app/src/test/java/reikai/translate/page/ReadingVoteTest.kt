@@ -97,4 +97,23 @@ class ReadingVoteTest {
     ) {
         ReadingVote.alone(vision, recogniser.orEmpty(), first) shouldBe doubted
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a shared opening              | アレアレオヒメサマ | アレアレカメヤマ | 4
+        the longest of two runs       | アイウカキクケ     | カキクケアイ     | 4
+        nothing shared                | アイウ             | カキク           | 0
+        long vowel marks left out     | ハーッ             | ハッ             | 2
+        one text empty                | ''                 | アイ             | 0""",
+    )
+    fun `the longest run two texts share is counted on their normalised characters`(
+        case: String,
+        a: String,
+        b: String,
+        run: Int,
+    ) {
+        ReadingVote.longestRun(a, b) shouldBe run
+    }
 }

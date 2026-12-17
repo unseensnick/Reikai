@@ -14,6 +14,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
@@ -40,11 +41,15 @@ fun interface Segmenter {
 
     /** Whether a hole in a cut is a drawing left out on purpose, kept by the erase; SAM's holes were its own noise. */
     val leavesDrawings: Boolean get() = false
+
+    /** Whether [cut] there gives a bubble the page's detector found, rather than paper a box fell back to. */
+    fun found(box: Box, point: Point?): Boolean = false
 }
 
 /**
  * What the erase found: the pixels to fill, each bubble's label, the drawings kept in bubbles, the lines kept, where the
- * lettering goes, and the lettering left as drawn, whose English goes in a note.
+ * lettering goes, the lettering left as drawn, whose English goes in a note, and the paper's grey of each bubble
+ * wiped all but edge to edge, by its label.
  */
 class Erased(
     val erase: BooleanArray,
@@ -53,6 +58,7 @@ class Erased(
     val keptLines: BooleanArray,
     val letters: List<Letter>,
     val drawn: List<Drawn> = emptyList(),
+    val wiped: Map<Int, Int>,
 )
 
 /**
@@ -119,6 +125,7 @@ class PageErase(
 
     // Each bubble's box, so a bubble is read back without a pass over the page
     private val bubbles = HashMap<Int, Box>()
+    private val wipedPaper = HashMap<Int, Int>()
     private var lastBubble = 0
     private val letters = mutableListOf<Letter>()
 
@@ -178,6 +185,7 @@ class PageErase(
             drawn.map {
                 Drawn(it.lettering, px(it.box))
             },
+            wipedPaper,
         )
     }
 
@@ -388,9 +396,11 @@ class PageErase(
         val span = (extent.width - 1) * (extent.height - 1)
         val count = mask.count()
         val spans = span >= 0.85 * t.area && count >= 0.7 * span
+        var cutAt = point
         if (known == 0 && count < t.area && !spans) {
             given = shapes.cut(grown, null).tight()
             mask = given
+            cutAt = null
         }
         val (contours, contourParts) = Contours.outer(mask)
         // OpenCV lists contours last found first, so of two the same size the later one wins, as there
@@ -438,12 +448,15 @@ class PageErase(
         if (!isBubble && inside > 0.6 && innerCount > 0 && innerCount < QUARTER * size && paper.isNotEmpty() &&
             paperFrac > 0.9
         ) {
-            isBubble = outlined > 0.8 && innerCount > 1.5 * maxOf(1, ownCount)
+            // A shape mostly text is the text block itself (SAM's answer to a box over dense lettering, the white edge of
+            // lettering outlined on the art), unless the detector found a bubble there: a balloon lettered edge to edge
+            isBubble = outlined > 0.8 &&
+                (innerCount > 1.5 * maxOf(1, ownCount) || shapes.found(grown, cutAt))
         }
         if (isBubble) {
             val strokes = early ?: ownLines(t, solid, bg).also { solid = it.second }.first
             strokes.into(erase)
-            wiped(r, t, solid, if (early != null) inner else ShapeOps.erode(solid, 7), bg, glyph)
+            wiped(r, t, solid, if (early != null) inner else ShapeOps.erode(solid, 7), bg, glyph, outlined > 0.8)
         } else {
             captioned(r, t, glyph)
         }
@@ -538,7 +551,7 @@ class PageErase(
     }
 
     // Everything that is not paper inside the bubble is lettering
-    private fun wiped(r: Region, t: Box, solid: Mask, inner: Mask, bg: Double, glyph: Double) {
+    private fun wiped(r: Region, t: Box, solid: Mask, inner: Mask, bg: Double, glyph: Double, closed: Boolean) {
         val shrunk = ShapeOps.erode(solid, 3)
         val mark = Mask.of(width, height, shrunk.win) { shrunk[it] && (abs(gray[it] - bg) > 12 || area[it]) }
         // The artist's lines inside the shape (a joined bubble's dividing line) join its outline outside the shape;
@@ -641,6 +654,20 @@ class PageErase(
         if (labelled) {
             lastBubble = maxOf(lastBubble, bubble)
             bubbles[bubble] = bubbles[bubble]?.union(solid.win) ?: solid.win
+        }
+        // Lettered edge to edge, a bubble keeps no untouched paper for the fill to blend from; closed by its outline, its
+        // paper's grey is the fill's to use. A shape leaked onto the art is left to LaMa, which draws the art back
+        // Its paper clear of the text even, too: a shaded or toned bubble is LaMa's
+        var clear = 0
+        var even = 0
+        shrunk.forEachSet {
+            if (!area[it]) {
+                clear++
+                if (abs(gray[it] - bg) <= EVEN) even++
+            }
+        }
+        if (closed && wipe.count() > WIPED_WHOLE * shrunk.count() && even >= EVEN_SHARE * clear) {
+            wipedPaper[bubble] = bg.roundToInt()
         }
         inner.into(innerAll)
         // The outline's ink in a thin band just outside the shape: a caption lettered across the outline erases its
@@ -1112,6 +1139,9 @@ class PageErase(
         private const val STROKE_GROW = 3
         private const val STROKE_SHARE = 0.3
         private const val QUARTER = 0.25
+        private const val WIPED_WHOLE = 0.75
+        private const val EVEN = 12
+        private const val EVEN_SHARE = 0.5
         const val OUTLINE_BAND = 7
 
         // How far out an outline's ink is looked for round a bubble's shape

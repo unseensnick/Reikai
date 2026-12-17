@@ -4,13 +4,14 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Point
+import reikai.translate.page.image.ShapeOps
 
 /**
  * Bubble shapes from the detected [bubbles] on a [width] by [height] page of [gray] levels, its detected [text] lines
  * marked: a bubble's paper, filled from the point asked about (or the box's middle) to the ink round it, its lettering's
  * holes filled but a drawing in it left out, and grown onto the outline's inner edge, so the erase's bubble rules see a
- * bubble's paper and its rim as they were measured on. The rules and the measurements:
- * `docs/dev/subsystems/manga-page-translation.md`.
+ * bubble's paper and its rim as they were measured on. A box of text [onArt] gives a balloon's shape only where ink
+ * closes its paper in. The rules and the measurements: `docs/dev/subsystems/manga-page-translation.md`.
  */
 class BubbleShapes(
     private val gray: IntArray,
@@ -18,23 +19,24 @@ class BubbleShapes(
     private val width: Int,
     private val height: Int,
     private val bubbles: List<Box>,
+    private val onArt: List<Box>,
 ) : Segmenter {
 
     override val leavesDrawings = true
 
     /**
      * The bubble holding [point], or [box]'s middle where there is none, the smallest of several. Where no bubble was
-     * detected, a point gives nothing, and a box only flat white paper (a caption's frame on the art, even one open on a
-     * side): filled as a bubble's shaded paper is, light art (a shirt behind outlined lettering) was taken for a bubble
-     * and painted flat, where without a shape the erase takes the lettering as text on the art and redraws the art.
+     * detected, a balloon closed in ink in a box of text on the art; failing that, a point gives nothing, and a box only
+     * flat white paper (a caption's frame on the art, even one open on a side): filled as a bubble's shaded paper is,
+     * light art (a shirt behind outlined lettering) was taken for a bubble and painted flat, where without a shape the
+     * erase takes the lettering as text on the art and redraws the art.
      */
     override fun cut(box: Box, point: Point?): Mask {
-        val x = (point?.x ?: ((box.left + box.right) / 2)).coerceIn(0, width - 1)
-        val y = (point?.y ?: ((box.top + box.bottom) / 2)).coerceIn(0, height - 1)
-        val bubble = bubbles.filter {
-            x >= it.left && x < it.right && y >= it.top && y < it.bottom
-        }.minByOrNull { it.area }
+        val x = xOf(box, point)
+        val y = yOf(box, point)
+        val bubble = bubbleAt(x, y)
         if (bubble == null) {
+            framed(x, y)?.let { return it }
             if (point != null) return Mask.empty(width, height)
             return paper(box, x, y, BOX_MARGIN, FLAT_SPREAD, WHITE_PAPER, bubble = false)
         }
@@ -51,6 +53,42 @@ class BubbleShapes(
         return MaskOps.dilate(split, RIM)
     }
 
+    override fun found(box: Box, point: Point?): Boolean {
+        val x = xOf(box, point)
+        val y = yOf(box, point)
+        return bubbleAt(x, y) != null || framed(x, y) != null
+    }
+
+    private fun xOf(box: Box, point: Point?) = (point?.x ?: ((box.left + box.right) / 2)).coerceIn(0, width - 1)
+
+    private fun yOf(box: Box, point: Point?) = (point?.y ?: ((box.top + box.bottom) / 2)).coerceIn(0, height - 1)
+
+    private fun bubbleAt(x: Int, y: Int) =
+        bubbles.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
+
+    /**
+     * The balloon round (x, y) in the smallest box of text on the art holding it, where its paper closes before the
+     * window's edge: the detector calls an aged page's yellowed balloons text on the art, never bubbles. A column on the
+     * open page margin, whose paper runs on to the window's edge, gets none, so it stays a caption.
+     */
+    private fun framed(x: Int, y: Int): Mask? {
+        val box = onArt.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
+            ?: return null
+        val margin = maxOf(MIN_MARGIN, (MARGIN * maxOf(box.width, box.height)).toInt())
+        val paper = paper(box, x, y, margin, PAPER_SPREAD, DARKEST_PAPER, bubble = true)
+        // A tail can open the paper onto light art: cut where it narrows to a neck, as the erase cuts a leak
+        val body = MaskOps.components(ShapeOps.erode(paper, NECK), eight = false)
+        val k = body.label(y * width + x)
+        if (k == 0) return null
+        val core = MaskOps.dilate(body.maskOf(k), NECK)
+        val own = Mask.of(width, height, paper.win) { paper[it] && core[it] }
+        val at = own.extent() ?: return null
+        val win = own.win
+        if (at.left <= win.left || at.top <= win.top || at.right >= win.right || at.bottom >= win.bottom) return null
+        // A light edge round lettering on dark art closes too, but holds no paper clear of its text
+        if (ShapeOps.erode(Mask.of(width, height, own.win) { own[it] && !text[it] }, NECK).isEmpty()) return null
+        return MaskOps.dilate(own, RIM)
+    }
     private fun Box.nests(o: Box) = (left <= o.left && top <= o.top && right >= o.right && bottom >= o.bottom) ||
         (o.left <= left && o.top <= top && o.right >= right && o.bottom >= bottom)
 
@@ -204,6 +242,9 @@ class BubbleShapes(
 
         // A kernel's width: closes a dashed outline's gaps, about 5 px on a page read 1447 px wide
         const val GAP = 7
+
+        // A kernel's width: the narrowest neck a text-on-art balloon's paper keeps past its outline
+        const val NECK = 7
 
         // Shares: a leaked piece under a quarter of the largest, a drawing a quarter of its bubble's shorter side
         const val LEAK = 4

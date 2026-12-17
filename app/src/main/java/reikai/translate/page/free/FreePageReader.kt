@@ -35,7 +35,7 @@ internal class FreePageReader(
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        val found = detector.detect(page, bubbles.detect(page))
+        val found = detector.detect(page, bubbles.detect(page).bubbles)
         val regions = TextBlocks.of(gray, found.lines, found.bubbles, w, h).mapNotNull { block ->
             region(block, gray, w, h, context)
         }

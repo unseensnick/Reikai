@@ -347,7 +347,7 @@ class MangaPageTranslator(
         val detecting = { session: (PageModel) -> OrtSession ->
             val text = TextDetector(session(PageModel.TEXT_DETECTOR))
             val bubbles = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
-            val detect: (Raster) -> Detection = { page -> text.detect(page, bubbles.detect(page)) }
+            val detect: (Raster) -> Detection = { page -> text.detect(page, bubbles.detect(page).bubbles) }
             detect
         }
         val reads = when {
@@ -534,7 +534,7 @@ class MangaPageTranslator(
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
          * again from its read record, asking nothing again.
          */
-        const val DRAW_VERSION = 14
+        const val DRAW_VERSION = 15
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the

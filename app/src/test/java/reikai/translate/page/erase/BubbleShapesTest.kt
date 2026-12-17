@@ -27,7 +27,8 @@ class BubbleShapesTest {
         fill(160, 150, 300, 195, 225)
         fill(225, 160, 231, 185, 255)
     }
-    private val shapes = BubbleShapes(gray, BooleanArray(width * 200), width, 200, listOf(Box(52, 42, 148, 138)))
+    private val shapes =
+        BubbleShapes(gray, BooleanArray(width * 200), width, 200, listOf(Box(52, 42, 148, 138)), emptyList())
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -84,7 +85,14 @@ class BubbleShapesTest {
         // The other box beside this one, or round it as a big balloon's is round a small one drawn in it
         val other = if (around) Box(52, 40, 250, 140) else Box(52, 42, 151, 138)
         val boxes = listOf(other, Box(152, 42, 248, 138))
-        val shape = BubbleShapes(joinedGray, BooleanArray(width * 200), width, 200, boxes).cut(boxes[1], Point(200, 90))
+        val shape = BubbleShapes(
+            joinedGray,
+            BooleanArray(width * 200),
+            width,
+            200,
+            boxes,
+            emptyList(),
+        ).cut(boxes[1], Point(200, 90))
 
         shape[x, 90] shouldBe held
     }
@@ -118,7 +126,14 @@ class BubbleShapesTest {
             }
         }
     }
-    private val dashed = BubbleShapes(dashedGray, dashedText, dashedWidth, 300, listOf(Box(122, 50, 360, 250)))
+    private val dashed = BubbleShapes(
+        dashedGray,
+        dashedText,
+        dashedWidth,
+        300,
+        listOf(Box(122, 50, 360, 250)),
+        emptyList(),
+    )
         .cut(Box(122, 50, 360, 250), Point(300, 150))
 
     @ParameterizedTest(name = "{0}")
@@ -140,5 +155,76 @@ class BubbleShapesTest {
         val (x, y) = point.split(",").map { it.trim().toInt() }
 
         dashed[x, y] shouldBe inShape
+    }
+
+    // A 320 x 200 page of light art (180, a yellowed page's wall); two balloons of aged paper (212) in 3 px black
+    // outlines at 20..100 and 120..200 x 20..120, each lettered at 55..65 or 155..165 x 40..100, the second's outline
+    // open 6 px wide at 64..70 onto the art past it; and open page margin (215) from 140 down with a narration column at
+    // 150..160 x 150..190. The detector found text on the art round each, the second's box running on over the art
+    private val agedWidth = 320
+    private val agedText = BooleanArray(agedWidth * 200)
+    private val agedGray = IntArray(agedWidth * 200) { 180 }.also { g ->
+        fun fill(l: Int, t: Int, r: Int, b: Int, v: Int) {
+            for (y in t until b) for (x in l until r) g[y * agedWidth + x] = v
+        }
+        for (l in listOf(20, 120)) {
+            fill(l, 20, l + 80, 120, 0)
+            fill(l + 3, 23, l + 77, 117, 212)
+            fill(l + 35, 40, l + 45, 100, 30)
+            for (y in 40 until 100) for (x in l + 35 until l + 45) agedText[y * agedWidth + x] = true
+        }
+        fill(197, 64, 200, 70, 212)
+        fill(0, 140, 320, 200, 215)
+        fill(150, 150, 160, 190, 30)
+        for (y in 150 until 190) for (x in 150 until 160) agedText[y * agedWidth + x] = true
+        // Dark art at 230..300 x 145..195, lettered at 262..268 x 160..180 with a 3 px light edge round it
+        fill(230, 145, 300, 195, 40)
+        fill(259, 157, 271, 183, 230)
+        fill(262, 160, 268, 180, 20)
+        for (y in 160 until 180) for (x in 262 until 268) agedText[y * agedWidth + x] = true
+    }
+    private val closed = Box(24, 24, 96, 116)
+    private val tailed = Box(124, 24, 260, 116)
+    private val column = Box(140, 145, 170, 195)
+    private val edged = Box(255, 153, 275, 187)
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a closed balloon in a box on the art      | closed | true  | false | 40, 30  | true  | true
+        a closed balloon, no box on the art       | closed | false | false | 40, 30  | false | false
+        a closed balloon the detector found       | closed | false | true  | 40, 30  | true  | true
+        a balloon open on the art by a neck       | tailed | true  | false | 140, 30 | true  | true
+        a column on the open page margin          | column | true  | false | 200, 170 | false | false
+        lettering edged in light on dark art      | edged  | true  | false | 260, 158 | false | false""",
+    )
+    fun `a box of text on the art gives a balloon's shape only where ink closes its paper in`(
+        case: String,
+        which: String,
+        onArt: Boolean,
+        detected: Boolean,
+        point: String,
+        paper: Boolean,
+        found: Boolean,
+    ) {
+        val box = mapOf("closed" to closed, "tailed" to tailed, "column" to column, "edged" to edged).getValue(which)
+        val (x, y) = point.split(",").map { it.trim().toInt() }
+        val shapes = BubbleShapes(
+            agedGray,
+            agedText,
+            agedWidth,
+            200,
+            if (detected) listOf(closed) else emptyList(),
+            if (onArt) listOf(closed, tailed, column, edged) else emptyList(),
+        )
+
+        val shape = shapes.cut(box, null)
+
+        shape[x, y] shouldBe paper
+        // Never the art between the balloons or past the second's opening
+        shape[110, 70] shouldBe false
+        shape[230, 70] shouldBe false
+        shapes.found(box, null) shouldBe found
     }
 }

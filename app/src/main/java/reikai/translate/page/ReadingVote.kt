@@ -38,6 +38,13 @@ internal object ReadingVote {
         return 2.0 * same / (x.size + y.size)
     }
 
+    /** The longest run of characters [a] and [b] share, both as [normalized]. */
+    fun longestRun(a: String, b: String): Int {
+        val x = normalized(a)
+        val y = normalized(b)
+        return longestMatch(x, positionsOf(y), 0, x.size, 0, y.size).third
+    }
+
     /** [text] as the vote compares it: NFKC, with spaces, punctuation and long vowel marks left out. */
     fun normalized(text: String): IntArray =
         Normalizer.normalize(text, Normalizer.Form.NFKC).codePoints().filter { it !in IGNORED }.toArray()
@@ -78,8 +85,7 @@ internal object ReadingVote {
     }
 
     private fun matchingBlocks(a: IntArray, b: IntArray): List<Triple<Int, Int, Int>> {
-        val positions = mutableMapOf<Int, MutableList<Int>>()
-        b.forEachIndexed { index, c -> positions.getOrPut(c, ::mutableListOf) += index }
+        val positions = positionsOf(b)
         val queue = ArrayDeque(listOf(intArrayOf(0, a.size, 0, b.size)))
         val found = mutableListOf<Triple<Int, Int, Int>>()
         while (queue.isNotEmpty()) {
@@ -102,6 +108,13 @@ internal object ReadingVote {
             }
         }
         return joined + Triple(a.size, b.size, 0)
+    }
+
+    // Each character of [b] with the places it stands, in order
+    private fun positionsOf(b: IntArray): Map<Int, List<Int>> {
+        val positions = mutableMapOf<Int, MutableList<Int>>()
+        b.forEachIndexed { index, c -> positions.getOrPut(c, ::mutableListOf) += index }
+        return positions
     }
 
     // The longest run a[i, i+k) == b[j, j+k) in the ranges, the earliest in a and then in b on a tie
