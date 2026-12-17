@@ -98,6 +98,9 @@ class PageErase(
     private val nearText5 by lazy { MaskOps.dilate(Mask.page(width, height, area), 5).toPage() }
     private val nearText7 by lazy { MaskOps.dilate(coreMask, 7).toPage() }
     private val nearText15 by lazy { MaskOps.dilate(Mask.page(width, height, area), 15).toPage() }
+
+    // Each piece of ink, by its label, whether most of it lies within 15 px of detected text
+    private val letteringInk by lazy { lettering() }
     private val ink by lazy {
         MaskOps.components(Mask.page(width, height, BooleanArray(size) { gray[it] < 110 }), eight = true)
     }
@@ -153,9 +156,10 @@ class PageErase(
         // where its ink lies mostly within 15 px of detected text, unless followed on behind lettering as a dividing
         // line: that is a glyph whose foot runs past the detector's line, which a bubble below took for the line it
         // shares with the one above
-        val lettering by lazy { lettering() }
         for (i in 0 until size) {
-            if (keptLines[i] && bubbleWiped[i] && !captionErased[i] && (followedLines[i] || !lettering[ink.label(i)])) {
+            if (keptLines[i] && bubbleWiped[i] && !captionErased[i] &&
+                (followedLines[i] || !letteringInk[ink.label(i)])
+            ) {
                 erase[i] = false
             }
         }
@@ -581,6 +585,27 @@ class PageErase(
             wipe.forEachSet { if (lobes.nearest(it) !in parts) wipe[it] = false }
         }
         kept.into(keptLines)
+        // A piece of lettering lying mostly well inside the shape goes whole once the wipe reaches it, its strokes past
+        // the shape too, within a glyph of its text: the shape's edge can run through it (a brush title on open paper,
+        // its first stroke the paper's wall). A frame close round its text hugs the edge instead
+        val inShape = IntArray(ink.parts.size + 1)
+        ShapeOps.erode(solid, DEEP).forEachSet { inShape[ink.label(it)]++ }
+        fun ownInk(label: Int) = label > 0 && letteringInk[label] && inShape[label] > 0.5 * ink.parts[label - 1].pixels
+        val reach = t.grown(glyph.toInt(), within = page)
+        val wipes = BooleanArray(ink.parts.size + 1)
+        wipe.forEachSet { wipes[ink.label(it)] = true }
+        for (label in 1..ink.parts.size) {
+            val b = ink.parts[label - 1].box
+            if (!wipes[label] || !ownInk(label) || b.left < reach.left || b.top < reach.top || b.right > reach.right ||
+                b.bottom > reach.bottom
+            ) {
+                continue
+            }
+            MaskOps.dilate(ink.maskOf(label), 3).forEachSet {
+                erase[it] = true
+                bubbleWiped[it] = true
+            }
+        }
         // The outline is protected above, so the wipe may reach it
         MaskOps.dilate(wipe, 3).forEachSet {
             if (shrunk[it] && !kept[it]) {
@@ -1070,6 +1095,9 @@ class PageErase(
 
         // A line whose stroke band is under this share of its box's short side is slanted or curved
         private const val SLANTED = 0.6
+
+        // How far inside a bubble's shape lettering lies, past a frame hugging its edge
+        private const val DEEP = 9
         private const val STROKE_LIGHT = 200
         private const val STROKE_DARK = 70
         private const val STROKE_GROW = 3

@@ -88,6 +88,37 @@ class PageEraseParityTest {
         kept shouldBe outline
     }
 
+    // The same page's brush title 딸랑~ on open paper above a bubble, as the phone read it: the shape stops at its
+    // first stroke, which ran on past it as an "i" with a speck above it
+    @Test
+    fun `a brush title's stroke the bubble's edge runs through is erased with it`() {
+        val page = root?.let { File(it, "raw_ko_meomil_p1") }
+        assumeTrue(page?.isDirectory == true, "RK_ERASE_PARITY holds no raw_ko_meomil_p1")
+        val grayImage = ImageIO.read(File(page, "gray.png"))
+        val width = grayImage.width
+        val height = grayImage.height
+        val gray = IntArray(width * height) { grayImage.raster.getSample(it % width, it / width, 0) }
+        val core = mask(File(page!!, "core.png"))
+        val bubbles = listOf(Box(301, 92, 709, 350))
+        val regions = listOf(EraseRegion(Box(242, 25, 488, 84), "딸랑~", "Jingle~"))
+
+        val result = PageErase(
+            gray,
+            core,
+            width,
+            height,
+            raw = true,
+            shapes = BubbleShapes(gray, core, width, height, bubbles),
+        )
+            .run(regions)
+
+        // The title's first stroke and the speck, 230..262 across and 15..100 down
+        val left = (15 until 100).sumOf { y ->
+            (230 until 262).count { x -> gray[y * width + x] < 100 && !result.erase[y * width + x] }
+        }
+        left shouldBe 0
+    }
+
     private fun compare(page: File): String {
         val grayImage = ImageIO.read(File(page, "gray.png"))
         val width = grayImage.width
