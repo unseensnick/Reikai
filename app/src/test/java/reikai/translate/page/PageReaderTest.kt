@@ -232,8 +232,7 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
-    // Block A answered ア; outside it, a near copy of a block's text, or a text that reads alone from its box as nothing or as
-    // none of its own characters
+    // Block A answered ア; outside it, a near copy of a block's text or a text that reads as nothing alone from its box
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -242,8 +241,7 @@ class PageReaderTest {
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
         a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
-        a short text drawn twice         | アイ           | アイ           | アイ | Hola, Nope
-        an invented text, other alone    | ア             | ダメ           | ジ   | Hola""",
+        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope""",
     )
     fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
         case: String,
@@ -413,23 +411,26 @@ class PageReaderTest {
     }
 
     // A speech balloon in a detected bubble, and a block of one 30 px line elsewhere (on the art unless said) answered as
-    // the text given, read alone as given
+    // the text given on a page in the language given, read alone as given
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a squiggle answered as text, junk alone      | 느~       | false | ジ   | Hello         | 1
-        a squiggle answered as text, nothing alone   | 느~       | false | ''   | Hello         | 1
-        strokes answered as text, other text alone   | ハーッ    | false | ドン | Hello         | 1
-        a sound effect read alone as itself          | 재잘      | false | 재잘 | Hello, Chirp  | 1
-        a sound effect read alone in part            | 재잘      | false | 재채 | Hello, Chirp  | 1
-        read alone in the other kana                 | ハーッ    | false | はっ | Hello, Chirp  | 1
-        read alone garbled                           | 재잘      | false | {    | Hello, Chirp  | 1
-        a short line in a bubble                     | 느~       | true  | ''   | Hello, Chirp  | 0
-        a longer text on the art                     | 허구한날  | false | ''   | Hello, Chirp  | 0""",
+        a squiggle, kana alone on a Korean page      | ko | 느~      | false | ジ    | Hello         | 1
+        a squiggle, nothing alone                    | ko | 느~      | false | ''    | Hello         | 1
+        strokes, punctuation alone                   | ja | ハーッ   | false | ！！  | Hello         | 1
+        a sound effect read alone as itself          | ko | 재잘     | false | 재잘  | Hello, Chirp  | 1
+        a sound effect read alone in part            | ko | 재잘     | false | 재채  | Hello, Chirp  | 1
+        read alone in the other kana                 | ja | ハーッ   | false | はっ  | Hello, Chirp  | 1
+        a misread the read alone corrects            | zh | 嗶！     | false | 嗡嗡  | Hello, Alone  | 1
+        kana alone on a Chinese page                 | zh | 嗶！     | false | がっ  | Hello         | 1
+        read alone garbled                           | ko | 재잘     | false | {     | Hello, Chirp  | 1
+        a short line in a bubble                     | ko | 느~      | true  | ''    | Hello, Chirp  | 0
+        a longer text on the art                     | ko | 허구한날 | false | ''    | Hello, Chirp  | 0""",
     )
-    fun `a short block on the art stays only where a read alone shares a character with it`(
+    fun `a short block on the art read alone goes as a mark, or takes that read where it differs throughout`(
         case: String,
+        from: String,
         text: String,
         inBubble: Boolean,
         alone: String,
@@ -443,10 +444,9 @@ class PageReaderTest {
                 """{"n": 2, "kind": "sound", "text": "$text", "translation": "Chirp"}]}""",
             if (alone == "{") "{" else """{"text": "$alone", "translation": "Alone"}""",
         )
-
         val blocks = listOf(speech, TextBlock(mark, listOf(mark), mark.takeIf { inBubble }))
 
-        val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
+        val read = read(engine, PageMode.RAW, from = from, blocks = blocks)
 
         read.joinToString { it.lettering } shouldBe lettering
         engine.readAgain shouldBe asked

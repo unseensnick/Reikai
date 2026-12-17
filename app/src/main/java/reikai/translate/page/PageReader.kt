@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import reikai.translate.EchoedAnswers
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
@@ -228,12 +229,12 @@ class PageReader(
             }
             val whole = region?.let { if (written) wholeText(page, it, r.glyph, r.others) else it }
             // A mark over the art answered as a few characters (느~ on a squiggle, ハーッ on a sound effect's strokes) is
-            // read alone and stays only where that read shares a character with the page read's
+            // read alone, asked to answer a mark as nothing
             // A copy read alone already answered for its own box, short or not
             if (whole != null && written && !copied && r.onArt && MissedText.hasOriginal(whole.original) &&
                 isShort(whole.original)
             ) {
-                confirmed(page, whole, 2 * pageGlyph, target, sharing = true)?.also { numberedAlone += it }
+                markChecked(page, whole, 2 * pageGlyph, from, target)?.also { numberedAlone += it }
             } else {
                 whole
             }
@@ -254,7 +255,7 @@ class PageReader(
             if (written &&
                 MissedText.hasOriginal(o.original)
             ) {
-                confirmed(page, o, 2 * pageGlyph, target, sharing = true)
+                confirmed(page, o, 2 * pageGlyph, target)
             } else {
                 o
             }
@@ -363,9 +364,9 @@ class PageReader(
     }
 
     /**
-     * [region] once read alone from its own box: null where that read finds no original text, or, [sharing], none of the
-     * page read's characters; answered by it where the page read left it unanswered or it [keepsOwn] not (a copy of
-     * another region's text), else as the page read answered it, with the page's context.
+     * [region] once read alone from its own box: null where that read finds no original text, answered by it where the
+     * page read left it unanswered or it [keepsOwn] not (a copy of another region's text), else as the page read answered
+     * it, with the page's context.
      */
     private suspend fun confirmed(
         page: PageImage,
@@ -373,7 +374,6 @@ class PageReader(
         margin: Int,
         target: String,
         keepsOwn: Boolean = true,
-        sharing: Boolean = false,
     ): PageRegion? {
         // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
         // copied text, which Retry would otherwise replay
@@ -388,8 +388,36 @@ class PageReader(
             return region
         }
         if (!MissedText.hasOriginal(answer.text("text"))) return null
-        if (sharing && originals(answer.text("text")).none { it in originals(region.original) }) return null
         return if (!keepsOwn || MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
+    }
+
+    /**
+     * [region], a few characters over the art, read alone by a question that answers a mark as nothing: null where that
+     * read finds no text in [from]'s script (a squiggle, a stroke of a larger drawn word, kana on a Korean page), its
+     * own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page read answered
+     * it, with the page's context.
+     */
+    private suspend fun markChecked(
+        page: PageImage,
+        region: PageRegion,
+        margin: Int,
+        from: String,
+        target: String,
+    ): PageRegion? {
+        // A read that rightly finds nothing is kept, so it is not paid for again
+        val asked = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { true }
+        val text = try {
+            AiEngine.answerObject(asked).text("text")
+        } catch (_: IllegalArgumentException) {
+            return region
+        }
+        val scripts = EchoedAnswers.writtenIn(from)
+        if (text.codePoints().noneMatch { Character.UnicodeScript.of(it) in scripts }) return null
+        if (originals(text).none { it in originals(region.original) }) {
+            return answeredBy(region, asked, target)
+                ?: region
+        }
+        return region
     }
 
     /** A numbered block's read: its region, the glyph of its lines, the other blocks' boxes, and whether it is on the art. */
@@ -698,9 +726,9 @@ class PageReader(
             "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
     }
 
-    private fun missedPrompt(target: String) =
+    private fun missedPrompt(target: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
-            "$target, keeping every name and form of address. If it holds no such text, give empty strings. " +
+            "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
             "$SOUND_EFFECTS Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
             AiEngine.spellings(terms)
 
@@ -720,6 +748,11 @@ class PageReader(
         private const val REPEAT = 0.8
         private const val REPEAT_LEAST = 4
         private val KATAKANA = 0x30A1..0x30F6
+
+        // A read alone of a few characters over the art: measured on squiggles and a sound effect's strokes, which it
+        // answers as punctuation or nothing, against sound effects it reads whole
+        private const val MARKS =
+            "no such text, or only a mark, a squiggle, or strokes that are part of a larger drawn word"
         private const val KANA_SHIFT = 0x60
 
         // A box read round a whole text may sit this many pixels inside the part found and still hold it, or of the

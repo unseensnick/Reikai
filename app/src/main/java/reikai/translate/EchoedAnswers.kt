@@ -38,14 +38,15 @@ class EchoedAnswers(private val language: ChapterLanguage) {
         .filterKeys { it != UnicodeScript.COMMON && it != UnicodeScript.INHERITED }
         .mapValues { it.value.size }
 
-    private fun writtenIn(to: String): Set<UnicodeScript> =
-        NON_LATIN_TARGETS[to.substringBefore('-').lowercase()] ?: setOf(UnicodeScript.LATIN)
+    companion object {
+        /** The scripts [language] is written in: Latin unless it is one of the non-Latin ones listed. */
+        fun writtenIn(language: String): Set<UnicodeScript> =
+            NON_LATIN_TARGETS[language.substringBefore('-').lowercase()] ?: setOf(UnicodeScript.LATIN)
 
-    private companion object {
-        const val MIN_IDENTIFIED_LETTERS = 20
+        private const val MIN_IDENTIFIED_LETTERS = 20
 
         // The targets the engines offer that are not written in Latin letters; every other one is
-        val NON_LATIN_TARGETS = mapOf(
+        private val NON_LATIN_TARGETS = mapOf(
             "ja" to setOf(UnicodeScript.HAN, UnicodeScript.HIRAGANA, UnicodeScript.KATAKANA),
             "zh" to setOf(UnicodeScript.HAN),
             "ko" to setOf(UnicodeScript.HANGUL, UnicodeScript.HAN),
