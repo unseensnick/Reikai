@@ -18,6 +18,7 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
+import kotlin.math.abs
 
 class PageReaderTest {
 
@@ -225,7 +226,8 @@ class PageReaderTest {
         the same text listed again       | アイウエオカキ | アイウエオカク | ダメ | Hola
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
-        a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope""",
+        a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
+        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope""",
     )
     fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
         case: String,
@@ -243,6 +245,64 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
 
         read.joinToString { it.lettering } shouldBe lettering
+    }
+
+    @Test
+    fun `text outside the blocks read alone once is not asked the same again`() = runTest {
+        // Left untranslated by the page read; read alone it finds the text but gives no translation either
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": ""}]}""",
+            """{"text": "ダメ", "translation": ""}""",
+        )
+
+        read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
+
+        engine.readAgain shouldBe 1
+    }
+
+    // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
+    // (out 160 px each way, from 0 to 280 across and down) is asked for a box round all of the text
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a glyph of a long line | 攜手同心共渡難關 | {"box": [0, 0, 1000, 500]} | 0, 0, 280, 140 | 1 | true
+        a glyph of a long line, no answer | 攜手同心共渡難關 | { | 100, 100, 120, 120 | 1 | false
+        a box leaving out the part found | 攜手同心共渡難關 | {"box": [0, 600, 400, 1000]} | 100, 100, 120, 120 | 1 | false
+        a box over another block's text | 攜手同心共渡難關 | {"box": [0, 0, 1000, 1000]} | 100, 100, 120, 120 | 1 | false
+        a block holding its text | 攜手 | {"box": [0, 0, 1000, 500]} | 100, 100, 120, 120 | 0 | false""",
+    )
+    fun `a region whose block holds a glyph of its text is boxed round all of it`(
+        case: String,
+        text: String,
+        answer: String,
+        box: String,
+        asked: Int,
+        whole: Boolean,
+    ) = runTest {
+        // Another block, answered apart, beside the glyph at 200..240 x 200..240
+        val glyph = Box(100, 100, 120, 120)
+        val other = Box(200, 200, 240, 240)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$text", "translation": "Together"}, """ +
+                """{"n": 2, "text": "イ", "translation": "Hi"}]}""",
+            answer,
+        )
+
+        val read =
+            read(
+                engine,
+                PageMode.RAW,
+                blocks = listOf(TextBlock(glyph, listOf(glyph)), TextBlock(other, listOf(other))),
+            )
+
+        read.first().whole shouldBe whole
+        val b = read.first().box
+        val (l, t, r, bottom) = box.split(",").map { it.trim().toFloat() }
+        listOf(b.left * 720, b.top * 1500, b.right * 720, b.bottom * 1500).zip(listOf(l, t, r, bottom))
+            .all { (got, want) -> abs(got - want) < 1 } shouldBe true
+        engine.readAgain shouldBe asked
     }
 
     // A, D and E (beside A) joined, refused as the box round them takes in B; the model gave A the whole sentence

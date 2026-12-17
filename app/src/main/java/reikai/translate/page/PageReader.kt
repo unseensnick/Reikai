@@ -33,7 +33,8 @@ fun Box.onPage(width: Int, height: Int) =
  * One region of lettering on a page: where the original text is ([box]), what it says, what to letter there (its
  * translation, or the English already over it), and where all its lettering is, the original and any English over it
  * ([letterBox], from an overlaid page's close-up read). [drawing] marks lettering drawn into the scene (a sign, a
- * logo), which stays as drawn with its English in a note beside it; false is left out of a read record, so an older
+ * logo), which stays as drawn with its English in a note beside it; [whole] marks a box read round all of its text
+ * where the detector found only part, which the erase keeps whole. False is left out of a read record, so an older
  * record reads as before.
  */
 @Serializable
@@ -43,6 +44,7 @@ data class PageRegion(
     val lettering: String,
     val letterBox: PageBox?,
     val drawing: Boolean = false,
+    val whole: Boolean = false,
 )
 
 /** A JPEG of the page, whole or a part, and the size it was encoded at, which pixel boxes are given in. */
@@ -170,7 +172,7 @@ class PageReader(
             val whole = parts.firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
             val used = whole?.let(::listOf) ?: parts
             val original = used.joinToString("") { it.text("text").trim() }
-            PageRegion(
+            val region = PageRegion(
                 box,
                 original,
                 used.map { it.text("translation").trim() }.filter { it.isNotEmpty() }.joinToString(" "),
@@ -178,6 +180,8 @@ class PageReader(
                 drawing =
                 used.any { it.text("kind") == SIGN } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
             )
+            val others = blocks.filterIndexed { i, _ -> i !in join.blocks }.map { it.box }
+            if (written) wholeText(page, region, TextBlocks.glyphOf(own.flatMap { it.lines }), others) else region
         }
         val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val box = o.boxIn(sent) ?: return@mapNotNull null
@@ -189,25 +193,64 @@ class PageReader(
         }
         // The model can list a bubble's text a second time outside the boxes (懇請 for 籲請), boxed over the art, or
         // invent one over a mark (a squiggle read as 끄응): a near copy goes, and the rest are read again alone from
-        // their own box, where an invented one reads as nothing
+        // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
+        // twice, one copy boxed, is no copy of a block's text
         val confirmed = outside.filter { o ->
-            numbered.none {
-                o.original.isNotBlank() && it.original.isNotBlank() &&
-                    ReadingVote.similarity(o.original, it.original) >= REPEAT
-            }
+            ReadingVote.normalized(o.original).size < REPEAT_LEAST ||
+                numbered.none { it.original.isNotBlank() && ReadingVote.similarity(o.original, it.original) >= REPEAT }
         }.mapNotNull { o ->
             if (written && MissedText.hasOriginal(o.original)) confirmed(page, o, 2 * pageGlyph, target) else o
         }
+        // A region read alone already is not asked the same again, which would pay twice for one answer
+        val readAlone = confirmed.filter { written && MissedText.hasOriginal(it.original) }.toSet()
         return (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
-            val asked = (blank && written) || MissedText.unanswered(region)
+            val asked = ((blank && written) || MissedText.unanswered(region)) && region !in readAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
                 (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
             }
         }
+    }
+
+    /**
+     * [region] with its box round all of its text where its blocks hold far less of it than its original's characters
+     * need at [glyph] (stylised lettering the detector found a glyph of): asked once from a crop that much wider each
+     * way, the part found boxed in red. As it was where that read gives no box, a box that leaves out the part found or
+     * one over [others], another block's text (the model boxed a neighbour).
+     */
+    private suspend fun wholeText(page: PageImage, region: PageRegion, glyph: Int, others: List<Box>): PageRegion {
+        val chars = region.original.count { MissedText.hasOriginal(it.toString()) }
+        val w = page.width
+        val h = page.height
+        val box = region.box.inPixels(w, h)
+        if (chars < 2 || box.area >= SHORT_BOX * chars * glyph * glyph) return region
+        val reach = chars * glyph
+        val cx0 = max(0, box.left - reach)
+        val cy0 = max(0, box.top - reach)
+        val cx1 = min(w, box.right + reach)
+        val cy1 = min(h, box.bottom + reach)
+        val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
+        val text = engine.askAboutImage(crop.jpeg, wholeTextPrompt(crop, region.original))
+        val inCrop = try {
+            AiEngine.answerObject(text).boxIn(crop)
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: return region
+        val cw = cx1 - cx0
+        val ch = cy1 - cy0
+        val found = Box(
+            cx0 + (inCrop.left * cw).toInt(),
+            cy0 + (inCrop.top * ch).toInt(),
+            cx0 + (inCrop.right * cw).toInt(),
+            cy0 + (inCrop.bottom * ch).toInt(),
+        )
+        val holds = found.left <= box.left + HOLD && found.top <= box.top + HOLD && found.right >= box.right - HOLD &&
+            found.bottom >= box.bottom - HOLD
+        if (!holds || others.any { overlaps(it, found) }) return region
+        return region.copy(box = found.onPage(w, h), whole = true)
     }
 
     /**
@@ -487,6 +530,14 @@ class PageReader(
             "$unit."
     }
 
+    // The text is named, so the box is drawn round that text and not round its neighbours
+    private fun wholeTextPrompt(image: EncodedImage, original: String): String {
+        val (shape, unit) = boxShape(image)
+        return "This crop from a manga page shows the text \"$original\"; only part of it is inside the red box. " +
+            "Give one box around all of that text, every character of it, and nothing else. Reply with only JSON: " +
+            "{$shape} with $unit."
+    }
+
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
     private fun closeUpPrompt(image: EncodedImage): String {
         val (shape, unit) = boxShape(image)
@@ -516,6 +567,13 @@ class PageReader(
 
         // A text listed outside the boxes this like a boxed one's (difflib's ratio) is that one listed again
         private const val REPEAT = 0.8
+        private const val REPEAT_LEAST = 4
+
+        // A region's box under this share of its characters' squares at its glyph holds only part of its text
+        private const val SHORT_BOX = 0.5
+
+        // A box read round a whole text may sit this many pixels inside the part found and still hold it
+        private const val HOLD = 4
         private const val SIGN = "sign"
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"

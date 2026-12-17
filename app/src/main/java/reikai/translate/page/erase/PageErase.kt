@@ -17,7 +17,8 @@ import kotlin.math.round
 /**
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
  * [lettered] for original text whose English is already lettered beside it, where only the glyphs go; [drawing] for
- * lettering drawn into the scene, which stays as drawn.
+ * lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
+ * the part of it the detector found.
  */
 data class EraseRegion(
     val box: Box,
@@ -26,6 +27,7 @@ data class EraseRegion(
     val letterBox: Box? = null,
     val lettered: Boolean = false,
     val drawing: Boolean = false,
+    val whole: Boolean = false,
 )
 
 /** Lettering drawn into the scene, left as drawn: its English and its original's box in the page's pixels. */
@@ -120,6 +122,7 @@ class PageErase(
         val lettering = source.lettering
         val lettered = source.lettered
         val drawing = source.drawing
+        val whole = source.whole
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
         var dropped: Set<Int> = emptySet()
@@ -205,7 +208,8 @@ class PageErase(
         val modelArea = t.area
         if (inBox.isNotEmpty()) {
             val text = Box.around(inBox.map(::line))
-            if (text.area < 0.5 * t.area) {
+            // A box read round all of its text is not shrunk to the part of it the detector found
+            if (text.area < 0.5 * t.area && !r.whole) {
                 t = text.grown(12, within = t)
                 // Blank paper is still looked for a little around the text, within the model's box
                 s = t.grown(40, within = s)

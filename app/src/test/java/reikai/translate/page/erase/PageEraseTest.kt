@@ -127,6 +127,21 @@ class PageEraseTest {
         result.letters.map { it.lettering }.toSet() shouldBe setOf("Hi", "Hello", "Bye")
     }
 
+    @ParameterizedTest(name = "box read round all its text: {0}")
+    @CsvSource("true", "false")
+    fun `a box read round all of its text is erased whole, not shrunk to the glyph the detector found`(whole: Boolean) {
+        // A line of eight glyphs on mid-grey art at 100..260 x 100..120, the detector finding only the first
+        val glyphs = { x: Int, y: Int -> x in 100 until 260 && y in 100 until 120 && x % 20 in 4 until 16 }
+        val core = mask { x, y -> x in 100 until 120 && y in 100 until 120 }
+        val gray = IntArray(width * height) { if (glyphs(it % width, it / width)) 20 else 150 }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(listOf(EraseRegion(Box(250, 250, 650, 300), "攜手同心共渡難關", "Together", whole = whole)))
+
+        val lastGlyphsLeft = count { x, y -> glyphs(x, y) && x >= 200 && !result.erase[y * width + x] }
+        (lastGlyphsLeft == 0) shouldBe whole
+    }
+
     @Test
     fun `a raw bubble boxed over only the foot of its column is still a bubble`() {
         // A tall bubble with a column down its left side; the model's box covers the column's lower third and runs on

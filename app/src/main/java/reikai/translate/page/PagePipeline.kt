@@ -261,6 +261,7 @@ internal class PagePipeline(
             lettering = region.lettering,
             letterBox = region.letterBox?.thousandths(),
             drawing = region.drawing,
+            whole = region.whole,
         )
 
         private fun PageBox.thousandths() = Box(t(left), t(top), t(right), t(bottom))
