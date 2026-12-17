@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -35,6 +36,18 @@ class ReadingVoteTest {
     }
 
     // As the spike's suspects() answers on the same strings
+    // Expected values from Python's difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    @ParameterizedTest(name = "{0} against {1}")
+    @CsvSource(
+        "懇請大家持續給予, 籲請大家持續給予, 0.875",
+        "アイウエオ, カキクケコ, 0.0",
+        "ダメ, ダメダメ, 0.6666666666666666",
+        "'', '', 1.0",
+    )
+    fun `the likeness of two readings is difflib's ratio`(a: String, b: String, ratio: Double) {
+        ReadingVote.similarity(a, b) shouldBe (ratio plusOrMinus 1e-12)
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         "all agree, こんにちは世界, こんにちは世界, こんにちは世界, ''",

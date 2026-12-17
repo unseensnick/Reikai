@@ -17,6 +17,15 @@ internal object ReadingVote {
         return (replaced(read, normalized(recogniser)) intersect replaced(read, normalized(mangaOcr))).sorted()
     }
 
+    /** Python's `difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()` over [a] and [b] as [normalized]. */
+    fun similarity(a: String, b: String): Double {
+        val x = normalized(a)
+        val y = normalized(b)
+        if (x.isEmpty() && y.isEmpty()) return 1.0
+        val same = opcodes(x, y).filter { it.tag == Tag.EQUAL }.sumOf { it.aEnd - it.aStart }
+        return 2.0 * same / (x.size + y.size)
+    }
+
     /** [text] as the vote compares it: NFKC, with spaces, punctuation and long vowel marks left out. */
     fun normalized(text: String): IntArray =
         Normalizer.normalize(text, Normalizer.Form.NFKC).codePoints().filter { it !in IGNORED }.toArray()

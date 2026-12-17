@@ -187,7 +187,18 @@ class PageReader(
                 (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> overlaps(b.box, px) }
             }
         }
-        return (numbered + outside).mapNotNull { region ->
+        // The model can list a bubble's text a second time outside the boxes (懇請 for 籲請), boxed over the art, or
+        // invent one over a mark (a squiggle read as 끄응): a near copy goes, and the rest are read again alone from
+        // their own box, where an invented one reads as nothing
+        val confirmed = outside.filter { o ->
+            numbered.none {
+                o.original.isNotBlank() && it.original.isNotBlank() &&
+                    ReadingVote.similarity(o.original, it.original) >= REPEAT
+            }
+        }.mapNotNull { o ->
+            if (written && MissedText.hasOriginal(o.original)) confirmed(page, o, 2 * pageGlyph, target) else o
+        }
+        return (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
@@ -197,6 +208,21 @@ class PageReader(
                 (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
             }
         }
+    }
+
+    /**
+     * [region], listed outside every box, once read alone from its own box: null where that read finds no original text,
+     * answered by it where the page read left it unanswered, else as the page read answered it, with the page's context.
+     */
+    private suspend fun confirmed(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? {
+        val asked = askAlone(page, region, margin, target) { true }
+        val answer = try {
+            AiEngine.answerObject(asked)
+        } catch (_: IllegalArgumentException) {
+            return region
+        }
+        if (!MissedText.hasOriginal(answer.text("text"))) return null
+        return if (MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
     }
 
     private fun numberedAnswer(text: String): JsonObject? = try {
@@ -487,6 +513,9 @@ class PageReader(
         private const val NUMBERED_SIDE = 2100
         private const val NUMBERED_PIXELS = 3_000_000
         private const val NO_TEXT = "none"
+
+        // A text listed outside the boxes this like a boxed one's (difflib's ratio) is that one listed again
+        private const val REPEAT = 0.8
         private const val SIGN = "sign"
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"

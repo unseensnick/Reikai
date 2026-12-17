@@ -217,6 +217,34 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
+    // Block A answered ア; outside it, a near copy of a block's text or a text that reads as nothing alone from its box
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the same text listed again       | アイウエオカキ | アイウエオカク | ダメ | Hola
+        an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
+        a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
+        a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope""",
+    )
+    fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
+        case: String,
+        boxed: String,
+        outside: String,
+        alone: String,
+        lettering: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$boxed", "translation": "Hola"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "$outside", "translation": "Nope"}]}""",
+            if (alone == "{") "{" else """{"text": "$alone", "translation": "No"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
+
+        read.joinToString { it.lettering } shouldBe lettering
+    }
+
     // A, D and E (beside A) joined, refused as the box round them takes in B; the model gave A the whole sentence
     @Test
     fun `a refused join's blocks are each read alone, its partner answered as no text too`() = runTest {
