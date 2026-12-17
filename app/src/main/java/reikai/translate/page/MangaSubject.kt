@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import kotlinx.coroutines.flow.Flow
 import reikai.translate.Answered
+import reikai.translate.ChapterTranslationService
 import reikai.translate.KeptPage
 import reikai.translate.PartRead
 import reikai.translate.PartResult
@@ -78,6 +79,21 @@ internal class MangaSubject(
         run.rewrite == null || read.regions.any(MissedText::unanswered) -> emptyList()
         else -> read.regions.map { it.lettering }
     }.filter { it.isNotBlank() }.distinct()
+
+    // Read on Detect by an engine that only transcribes, a page in Hangul is told to the text engine as Korean. Only
+    // Hangul settles it: a Japanese page can hold no kana (a title, a 轟), so ideographs alone stay the assumed language
+    override fun from(read: PageRead) =
+        if (run.led && run.shownFrom == ChapterTranslationService.AUTO &&
+            read.regions.any { MissedText.isKorean(it.original) }
+        ) {
+            KOREAN
+        } else {
+            plan.text.from
+        }
+
+    private companion object {
+        const val KOREAN = "ko"
+    }
 
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
         pages.draw(run, parts, session, gate, shown, failed)

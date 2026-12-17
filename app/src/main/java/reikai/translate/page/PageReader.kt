@@ -200,11 +200,21 @@ class PageReader(
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
         // twice): a near copy, in a box far too short for it, of a region whose box holds that text goes before anything
         // more is asked about it, so the art under it is not erased
-        val numbered = read.filterNot { r ->
+        val kept = read.filterNot { r ->
             holdsLittle(r.region, r.glyph, w, h) && read.any { o ->
                 o !== r && repeats(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
             }
-        }.map { if (written) wholeText(page, it.region, it.glyph, it.others) else it.region }
+        }
+        // Where both boxes could hold it, each copy is read alone and keeps what it reads there: nothing over texture
+        // the detector took for text, its own text over a sound effect the model gave a neighbour's, the same line
+        // where it is lettered twice
+        val numbered = kept.mapNotNull { r ->
+            if (!written || kept.none { o -> o !== r && repeats(r.region.original, o.region.original) }) {
+                r.region
+            } else {
+                confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)
+            }?.let { if (written) wholeText(page, it, r.glyph, r.others) else it }
+        }
         val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val box = o.boxIn(sent) ?: return@mapNotNull null
             val px = box.inPixels(w, h)
@@ -222,7 +232,7 @@ class PageReader(
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
         val readAlone = confirmed.filter { written && MissedText.hasOriginal(it.original) }.toSet()
-        return (numbered + confirmed).mapNotNull { region ->
+        val regions = (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
@@ -230,8 +240,23 @@ class PageReader(
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
                 (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
-            }
+            }?.let { it to blank }
         }
+        // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
+        // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
+        // with its box mostly inside another region's, or as the text of a region its box meets (the first of two
+        // such blocks stays)
+        return regions.filterIndexed { i, (r, blank) ->
+            val box = r.box.inPixels(w, h)
+            !blank || regions.withIndex().none { (j, other) ->
+                val (o, alsoBlank) = other
+                val at = o.box.inPixels(w, h)
+                j != i && (
+                    (box.shareIn(at) > FRAGMENT_INSIDE && ReadingVote.normalized(r.original).size < REPEAT_LEAST) ||
+                        ((!alsoBlank || j < i) && overlaps(box, at) && repeats(r.original, o.original))
+                    )
+            }
+        }.map { it.first }
     }
 
     /**
@@ -289,18 +314,31 @@ class PageReader(
     }
 
     /**
-     * [region], listed outside every box, once read alone from its own box: null where that read finds no original text,
-     * answered by it where the page read left it unanswered, else as the page read answered it, with the page's context.
+     * [region] once read alone from its own box: null where that read finds no original text, answered by it where the
+     * page read left it unanswered or it [keepsOwn] not (a copy of another region's text), else as the page read answered
+     * it, with the page's context.
      */
-    private suspend fun confirmed(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? {
-        val asked = askAlone(page, region, margin, target) { true }
+    private suspend fun confirmed(
+        page: PageImage,
+        region: PageRegion,
+        margin: Int,
+        target: String,
+        keepsOwn: Boolean = true,
+    ): PageRegion? {
+        // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
+        // copied text, which Retry would otherwise replay
+        val asked = askAlone(page, region, margin, target) { a ->
+            keepsOwn || answeredBy(region, a, target) != null || runCatching {
+                !MissedText.hasOriginal(AiEngine.answerObject(a).text("text"))
+            }.getOrDefault(false)
+        }
         val answer = try {
             AiEngine.answerObject(asked)
         } catch (_: IllegalArgumentException) {
             return region
         }
         if (!MissedText.hasOriginal(answer.text("text"))) return null
-        return if (MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
+        return if (!keepsOwn || MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
     }
 
     /** A numbered block's read: its region, the glyph of its lines, and the other blocks' boxes. */
@@ -619,12 +657,15 @@ class PageReader(
         private const val REPEAT = 0.8
         private const val REPEAT_LEAST = 4
 
-        // A region's box under this share of its characters' squares at its glyph holds only part of its text
-        private const val SHORT_BOX = 0.5
-
         // A box read round a whole text may sit this many pixels inside the part found and still hold it, or of the
         // crop's edge and still run to it
         private const val HOLD = 4
+
+        // A region's box under this share of its characters' squares at its glyph holds only part of its text
+        private const val SHORT_BOX = 0.5
+
+        // A block lying more than this share inside another region's box is a stroke of that region's lettering
+        private const val FRAGMENT_INSIDE = 0.5
 
         // How much wider the crop is asked again where the text runs past the first one
         private const val WIDER = 3

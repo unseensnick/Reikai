@@ -74,7 +74,7 @@ class MangaSubjectTest {
     private val records = mutableMapOf<String, ByteArray>()
     private val storage = TranslationStorage(mockk(), files)
 
-    private fun run(reader: String) = MangaPageTranslator.Plan.Run(
+    private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
         chapter,
         "ja",
         "en",
@@ -83,11 +83,13 @@ class MangaSubjectTest {
         "decision",
         ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en", "1"),
         reader = engine.takeIf { reader != "phone" },
+        led = reader == "local",
         rewrite = TranslationPrompt(TranslationPrompt.FIX, "Fix", "fix", rewrite = true).takeIf { reader == "rewrite" },
+        shownFrom = shownFrom,
     )
 
-    private fun subject(reader: String) = MangaSubject(
-        run(reader),
+    private fun subject(reader: String, shownFrom: String = "ja") = MangaSubject(
+        run(reader, shownFrom),
         emptyFlow(),
         1,
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
@@ -119,6 +121,28 @@ class MangaSubjectTest {
         fun page(at: Int) = MangaPart(at, "k$at", "r$at", 1000, 1400) { ByteArray(0) }
 
         subject(reader).follows(page(before), page(index)) shouldBe follows
+    }
+
+    // A led page on no one language is told the text engine as Korean where it holds Hangul, else as planned:
+    // ideographs alone can be a Japanese page's (a title, a 轟)
+    @ParameterizedTest(name = "{0}, series {1}, originals {2}: {3}")
+    @CsvSource(
+        "local, auto, 안녕|하세요, ko",
+        "local, auto, 大家|안녕, ko",
+        "local, auto, ダメ, ja",
+        "local, auto, 大家, ja",
+        "local, ja, 안녕, ja",
+        "vision, auto, 안녕, ja",
+    )
+    fun `a led page on no one language is told as Korean only where it holds Hangul`(
+        reader: String,
+        shownFrom: String,
+        originals: String,
+        told: String,
+    ) {
+        val read = PageRead(originals.split('|').map { region(it, "") }, BooleanArray(0))
+
+        subject(reader, shownFrom).from(read) shouldBe told
     }
 
     // A line said twice is sent once; a reader that translated as it read sends only a cleaned page's rewrite, and

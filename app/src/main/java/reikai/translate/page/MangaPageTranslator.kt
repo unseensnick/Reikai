@@ -127,7 +127,7 @@ class MangaPageTranslator(
              * a page read before keeps its reading, so turning it on never reads, or pays for, a kept page again.
              */
             val checks: Boolean = false,
-            /** The language the reader line names: [from], or auto when a whole-page reader read whatever was there. */
+            /** The language the reader line names: [from], or auto when an engine reader read whatever was there. */
             val shownFrom: String = from,
             /** The part of [decision] that decides a page's read, which its kept read record is named by. */
             val readDecision: String = decision,
@@ -169,7 +169,9 @@ class MangaPageTranslator(
         // one, since it reads the English already lettered there
         val readsWhole = reader != null && !led
         if (cleans && !readsWhole) return Plan.Skip(TranslationStatus.Off)
-        if (!readsWhole && from != ChapterTranslationService.AUTO && from.substringBefore('-') != JAPANESE) {
+        // The phone's own reader reads Japanese alone; an engine it leads transcribes any original script
+        val readable = if (led) MissedText.isWrittenInOriginal(from) else from.substringBefore('-') == JAPANESE
+        if (!readsWhole && from != ChapterTranslationService.AUTO && !readable) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
@@ -240,7 +242,7 @@ class MangaPageTranslator(
             names,
             rewrite,
             checks,
-            if (readsWhole && from == ChapterTranslationService.AUTO) from else engineFrom,
+            if (reader != null && from == ChapterTranslationService.AUTO) from else engineFrom,
             readDecision,
             // As a novel's translation learns them, unless the series turns it off; a cleaned page's are English already
             reader != null && !led && !cleans && own?.learnNames != false,
@@ -532,7 +534,7 @@ class MangaPageTranslator(
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
          * again from its read record, asking nothing again.
          */
-        const val DRAW_VERSION = 11
+        const val DRAW_VERSION = 12
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the

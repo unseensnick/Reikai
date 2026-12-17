@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -553,5 +554,36 @@ class PageEraseTest {
 
         val erasedAt280 = (0 until height).count { result.erase[it * width + 280] }
         erasedAt280 shouldBe rows
+    }
+
+    // The line above: a slanted one's box is as tall as its slant, so its English is sized at most to the original's
+    // characters' pitch along it (its box's diagonal, 226 px, over them); a straight one by its box's short side (13 px)
+    @ParameterizedTest(name = "slanted {0}, {1}, whole {2}: {3}")
+    @CsvSource(
+        // One character: its pitch (226 px) is past what its box says (1.3 by the box's 106 px short side)
+        "true, 急, false, 137.8",
+        "true, 急いで行け, false, 45.27",
+        // A box read round all of its text: the detector found only part of it, so its lines carry fewer characters
+        "true, 急いで行け, true, 137.8",
+        "false, 急いで行け, false, 16.9",
+    )
+    fun `a slanted caption is lettered at its characters' pitch, never larger than its box says`(
+        slanted: Boolean,
+        original: String,
+        whole: Boolean,
+        glyph: Double,
+    ) {
+        val line = { x: Int, y: Int ->
+            x in 100 until 300 && if (slanted) abs(y - (300 - (x - 100) / 2)) < 4 else y in 200 until 213
+        }
+        val gray = IntArray(width * height) { if (line(it % width, it / width)) 120 else 150 }
+        val box = if (slanted) Box(250, 565, 600, 760) else Box(250, 500, 600, 532)
+        val erase = PageErase(gray, mask { x, y -> line(x, y) }, width, height, raw = false) { _, _ ->
+            shape { _, _ -> false }
+        }
+
+        val result = erase.run(listOf(EraseRegion(box, original, "Hurry", whole = whole)))
+
+        result.letters.single().glyph shouldBe (glyph plusOrMinus 0.01)
     }
 }

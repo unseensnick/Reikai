@@ -159,20 +159,38 @@ class Lettering(private val measure: Measure) {
             )
             else -> null
         }
-        wider?.let { (wideArea, wideY) ->
+        wider?.let { (around, wideY) ->
+            // Widened only for size, a caption letters at most half its original's height and no wider than its box
+            // and a glyph each side, so the art it covers is about what its own lettering covered; unbounded, sound
+            // effects grew to three times their box's size, or ran out in one long line
+            val forSize = shape == null && fit != null
+            val wideArea = if (forSize) across(around, l.textBox.left - l.glyph, l.textBox.right + l.glyph) else around
             val (wideOne, fitThere) = fits(l, wideArea, wideY)
-            // Widened only for size, a caption letters at most half its original's height, so the art it covers is
-            // about what its own lettering covered; unbounded, sound effects grew to three times their box's size
-            val wideFit = if (shape == null &&
-                fit != null
-            ) {
-                fitThere?.let { minOf(it, (ART_SHARE * l.glyph).toInt()) }
-            } else {
-                fitThere
-            }
+            val wideFit = if (forSize) fitThere?.let { minOf(it, (ART_SHARE * l.glyph).toInt()) } else fitThere
             if ((wideFit ?: FIT_MIN) > (fit ?: FIT_MIN)) {
                 area = wideArea
-                centreY = wideY
+                // The free rows' middle can sit well off the original (a split caption's row, the row above it taken):
+                // a caption moves back toward its own middle as far as its lines still fit there
+                centreY = if (shape == null && wideFit != null) {
+                    toward(l.centreY, wideY) {
+                        layout(
+                            l.lettering,
+                            wideFit,
+                            wideArea,
+                            it,
+                            if (wideOne !=
+                                null
+                            ) {
+                                1
+                            } else {
+                                null
+                            },
+                        ) !=
+                            null
+                    }
+                } else {
+                    wideY
+                }
                 one = wideOne
                 fit = wideFit
             }
@@ -295,7 +313,30 @@ class Lettering(private val measure: Measure) {
         return emptyList()
     }
 
-    /** The lines [text] takes at [size] centred on [centreY], or null where it does not fit in [maxLines] or fewer. */
+    // The first height from [from] to [to], a pixel at a time, that [fits], else [to]
+    private fun toward(from: Double, to: Double, fits: (Double) -> Boolean): Double {
+        val step = if (to >= from) 1.0 else -1.0
+        var y = from
+        while ((to - y) * step > 0) {
+            if (fits(y)) return y
+            y += step
+        }
+        return to
+    }
+
+    // [area] held between [left] and [right]
+    private fun across(area: Area, left: Double, right: Double) = object : Area {
+        override val onArt = area.onArt
+        override val widest = minOf(area.widest, right - left)
+        override fun across(y: Double) = area.across(y)?.let { (from, to) ->
+            (maxOf(from, left) to minOf(to, right)).takeIf { it.first < it.second }
+        }
+    }
+
+    /**
+     * The lines [text] takes at [size] centred on [centreY], or null where it does not fit in [maxLines] or fewer. On
+     * art, as many sentences as lines go one to a line where each fits, as a sound effect's rows were lettered.
+     */
     private fun layout(text: String, size: Int, area: Area, centreY: Double, maxLines: Int?): List<LetterLine>? {
         val lineHeight = size * LINE_HEIGHT
         val words = words(text)
@@ -310,6 +351,16 @@ class Lettering(private val measure: Measure) {
             if (spans.size < n) continue
             // Every line on one axis, as a letterer keeps a balloon's lines, not each on its own span's middle
             val axis = axisOf(spans)
+            if (area.onArt && n > 1) {
+                sentences(words).takeIf { it.size == n }?.let { rows ->
+                    val lines = rows.mapIndexed { k, row ->
+                        val (left, right) = reach(spans[k], axis) ?: return@let
+                        if (measure.width(row, size) > right - left) return@let
+                        LetterLine(row, (left + right) / 2, top + k * lineHeight, size, area.onArt)
+                    }
+                    return lines
+                }
+            }
             val lines = mutableListOf<LetterLine>()
             var i = 0
             for (k in 0 until n) {
@@ -638,6 +689,21 @@ class Lettering(private val measure: Measure) {
             if (run.isNotEmpty()) out += run.toString()
             return out
         }
+
+        /** [words] as sentences, each ending at a word that ends in a full stop, a "!", a "?" or an ellipsis. */
+        fun sentences(words: List<String>): List<String> {
+            val out = mutableListOf<String>()
+            var from = 0
+            for (i in words.indices) {
+                if (i == words.lastIndex || (words[i].trimEnd('"', '\'', ')').lastOrNull() ?: ' ') in SENTENCE_ENDS) {
+                    out += join(words.subList(from, i + 1))
+                    from = i + 1
+                }
+            }
+            return out
+        }
+
+        private const val SENTENCE_ENDS = ".!?…"
 
         /** A piece ending in a hyphen joins the next without a space. */
         fun join(words: List<String>) =

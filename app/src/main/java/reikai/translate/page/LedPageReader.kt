@@ -30,10 +30,10 @@ internal class LedPageReader(
         val h = page.height
         val blocks = TextBlocks.of(page.gray(), found.lines, found.bubbles, w, h)
         val image = RasterPageImage(page)
-        // A drawing or English the detector took for text reads as nothing, or as no Japanese
+        // A drawing or English the detector took for text reads as nothing, or as no original script
         val read = blocks.mapNotNull { block ->
-            val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT).trim()
-            if (JAPANESE_TEXT.containsMatchIn(text)) block to text.replace("\n", "") else null
+            val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT)
+            if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
         // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
         val votes = if (!checks || read.isEmpty()) {
@@ -78,9 +78,9 @@ internal class LedPageReader(
     }
 
     companion object {
-        const val PROMPT = "Transcribe the Japanese text inside the red box of this manga crop exactly, and nothing " +
-            "outside it, character by character, small kana and long vowel marks included. Reply with the text " +
-            "only, or with nothing if the box holds no Japanese text (only a drawing or English)."
+        const val PROMPT = "Transcribe the Japanese, Chinese or Korean text inside the red box of this manga crop " +
+            "exactly, and nothing outside it, character by character, small kana and long vowel marks included. " +
+            "Reply with the text only, or with nothing if the box holds no such text (only a drawing or English)."
 
         // As the spike cut them: a quarter of the block's longer side and a little more, read at 768 px
         private const val PAD = 10

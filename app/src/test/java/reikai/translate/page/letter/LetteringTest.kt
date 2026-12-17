@@ -1,6 +1,7 @@
 package reikai.translate.page.letter
 
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
@@ -399,6 +400,47 @@ class LetteringTest {
             0
         lines.maxOf { it.size } shouldBeLessThanOrEqual most
         lines.minOf { it.size } shouldBeGreaterThanOrEqual least
+    }
+
+    // A sound effect lettered small in its box, widened onto the art for size, with other text above it: the free rows'
+    // middle sits 20 px below its own, and it moves back toward its own as far as its line fits under the other text
+    @Test
+    fun `a caption widened for size stays as near its own middle as its lines fit`() {
+        val caption = Letter("Wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 60.0)
+        val above = Letter("Hi", Box(180, 150, 220, 185), 200.0, 167.5, 0, 0, 10.0)
+
+        val line = lettering.lay(
+            listOf(caption, above),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        ).single { it.text == "Wee-woo" }
+
+        (line.top + line.size * Lettering.LINE_HEIGHT / 2) shouldBe (208.0 plusOrMinus 0.01)
+    }
+
+    // A sound effect lettered small in its tall box, widened onto open art for size: no wider than its box and a
+    // glyph each side, so it takes two lines, and those break between its two sentences
+    @Test
+    fun `a sound effect widened for size keeps to its box's width and breaks at its sentences`() {
+        val caption = Letter("Hurry! Run now!", Box(180, 150, 220, 250), 200.0, 200.0, 0, 0, 50.0)
+
+        val lines = lettering.lay(
+            listOf(caption),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        lines.map { it.text } shouldBe listOf("Hurry!", "Run now!")
+        lines.count {
+            it.mid - it.text.length * it.size * 0.25 < 130 || it.mid + it.text.length * it.size * 0.25 > 270
+        } shouldBe
+            0
     }
 
     @ParameterizedTest(

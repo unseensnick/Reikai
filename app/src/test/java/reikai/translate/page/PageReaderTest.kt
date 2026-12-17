@@ -57,7 +57,7 @@ class PageReaderTest {
         }
     }
 
-    /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for. */
+    /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for, its bytes naming the crop. */
     private class Sheet(override val width: Int = 720, override val height: Int = 1500) : PageImage {
 
         var numberedAt: Pair<Int, Int>? = null
@@ -78,7 +78,9 @@ class PageReaderTest {
             outlines: List<Box>,
         ): EncodedImage {
             val scale = longSide.toFloat() / maxOf(right - left, bottom - top)
-            return EncodedImage(ByteArray(0), ((right - left) * scale).toInt(), ((bottom - top) * scale).toInt())
+            // Named by the crop, so the answers kept for two crops are two
+            val bytes = "$left,$top,$right,$bottom".encodeToByteArray()
+            return EncodedImage(bytes, ((right - left) * scale).toInt(), ((bottom - top) * scale).toInt())
         }
     }
 
@@ -273,26 +275,38 @@ class PageReaderTest {
         engine.readAgain shouldBe 1
     }
 
-    // A caption block (200 px square unless said) of 20 px lines, answered 懇請大家持續給予支持 (ten characters, 2,000
-    // px² needed at 20 px), and a block elsewhere answered as the second text, in the box given
+    // A caption block (200 px square unless said) of one 200 by 20 px line, answered 懇請大家持續給予支持 (ten
+    // characters, 2,000 px² needed at 20 px), and a block elsewhere answered as the second text, in the box given, its
+    // one line as wide and that tall. Where both could hold a near copy, each is read alone, the caption first, and
+    // answered as given (blank, or 快點, a sound effect). A region whose box holds little of its text is also asked for
+    // a box round all of it, right after its own read, which comes back as none
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a copy in a box far too short for it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 300, 300 | Please
-        a copy in a box that holds it        | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | Please, Please
-        another text in a short box          | 大家加油大家加油     | 400, 400, 460, 420 | 100, 100, 300, 300 | Please, Go
-        a copy too short to be one           | 懇請                 | 400, 400, 460, 420 | 100, 100, 300, 300 | Please, Go
-        both short, neither holds it         | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 180, 120 | Please, Please""",
+        a copy in a box far too short for it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please | 0
+        a copy read alone as the same line | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 懇請大家持續給予支持 | Please, Please | 2
+        a copy read alone as nothing | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | '' | Please | 2
+        a copy read alone as its own text | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 快點 | Please, Hurry | 2
+        another text | 大家加油大家加油 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | '' | Please, Go | 0
+        another text in a short box | 大家加油大家加油 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please, Go | 1
+        both short, neither holds it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 180, 120 | 20 | 懇請大家持續給予支持 | Please, Please | 4
+        a copy too short to be one | 懇請 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please, Go | 0""",
     )
-    fun `a block answered with a larger region's text, in a box too short for it, is no region`(
+    fun `a block answered with another region's text is no region, or reads its own alone`(
         case: String,
         second: String,
         box: String,
         first: String,
+        line: Int,
+        alone: String,
         lettering: String,
+        asked: Int,
     ) = runTest {
         fun boxOf(text: String) = text.split(",").map { it.trim().toInt() }.let { (l, t, r, b) -> Box(l, t, r, b) }
+        fun reading(
+            text: String,
+        ) = """{"text": "$text", "translation": "${if (text.startsWith("快")) "Hurry" else "Please"}"}"""
         val caption = boxOf(first)
         val other = boxOf(box)
         val engine = Numbered(
@@ -305,12 +319,19 @@ class PageReaderTest {
                 } else {
                     "Go"
                 }}"}]}""",
+            *listOfNotNull(
+                reading("懇請大家持續給予支持"),
+                // A short caption is asked for its whole box before the copy is read alone
+                "{}".takeIf { caption.area < 2_000 },
+                reading(alone),
+            ).toTypedArray(),
         )
-        val blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(other, listOf(other)))
+        val copyLine = Box(other.left, other.top, other.right, other.top + line)
+        val blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(other, listOf(copyLine)))
 
         val read = read(engine, PageMode.RAW, from = "zh", blocks = blocks)
 
-        read.joinToString { it.lettering } shouldBe lettering
+        (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
     }
 
     // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
@@ -365,6 +386,73 @@ class PageReaderTest {
         listOf(b.left * 720, b.top * 1500, b.right * 720, b.bottom * 1500).zip(listOf(l, t, r, bottom))
             .all { (got, want) -> abs(got - want) < 1 } shouldBe true
         engine.readAgain shouldBe asked
+    }
+
+    // A title at 100..500 x 100..150, and a stroke of it the detector boxed apart, answered blank and read alone
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a few characters inside the title     | 300, 105, 330, 145 | 渡               | false
+        the title again inside it             | 300, 105, 330, 145 | 攜手同心共渡難關 | false
+        other text inside it                  | 300, 105, 330, 145 | 國軍投入花蓮地震 | true
+        a few characters mostly outside it    | 480, 105, 560, 145 | 渡               | true
+        the title again, apart from it        | 100, 300, 130, 340 | 攜手同心共渡難關 | true
+        the title again, across its edge      | 480, 105, 560, 145 | 攜手同心共渡難關 | false""",
+    )
+    fun `a block read alone as a stroke of another region's lettering is no region`(
+        case: String,
+        stroke: String,
+        alone: String,
+        kept: Boolean,
+    ) = runTest {
+        val title = Box(100, 100, 500, 150)
+        val (l, t, r, b) = stroke.split(",").map { it.trim().toInt() }
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "caption", "text": "攜手同心共渡難關", "translation": "Together"}, """ +
+                """{"n": 2, "kind": "caption", "text": "", "translation": ""}]}""",
+            """{"text": "$alone", "translation": "Alone"}""",
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = listOf(TextBlock(title, listOf(title)), TextBlock(Box(l, t, r, b), listOf(Box(l, t, r, b)))),
+        )
+
+        read.map { it.lettering } shouldBe listOfNotNull("Together", "Alone".takeIf { kept })
+    }
+
+    // Only a block read alone is taken for a stroke: one the page read answered stays, inside the title or not
+    @Test
+    fun `a block the page read answered is no stroke, whatever box holds it`() = runTest {
+        val title = Box(100, 100, 500, 150)
+        val sign = Box(300, 105, 330, 145)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "caption", "text": "攜手同心共渡難關", "translation": "Together"}, """ +
+                """{"n": 2, "kind": "caption", "text": "渡", "translation": "Ferry"}]}""",
+        )
+
+        val read =
+            read(engine, PageMode.RAW, blocks = listOf(TextBlock(title, listOf(title)), TextBlock(sign, listOf(sign))))
+
+        read.map { it.lettering } shouldBe listOf("Together", "Ferry")
+    }
+
+    // Two strokes boxed apart, overlapping, each read alone as the same text: the first stays
+    @Test
+    fun `of two blocks read alone as the same text across each other, the first stays`() = runTest {
+        val a = Box(100, 100, 160, 140)
+        val b = Box(150, 100, 210, 140)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "", "translation": ""}, {"n": 2, "text": "", "translation": ""}]}""",
+            """{"text": "國軍投入花蓮地震", "translation": "First"}""",
+            """{"text": "國軍投入花蓮地震", "translation": "Second"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(TextBlock(a, listOf(a)), TextBlock(b, listOf(b))))
+
+        read.map { it.lettering } shouldBe listOf("First")
     }
 
     // A, D and E (beside A) joined, refused as the box round them takes in B; the model gave A the whole sentence
@@ -481,6 +569,44 @@ class PageReaderTest {
         val again = run()
 
         (again.single().lettering to asked) shouldBe ("You" to listOf("Read"))
+    }
+
+    // Two blocks read as one caption, each read alone: the copy's garbled answer is not stored, so Retry asks it again
+    @Test
+    fun `Retry asks again a copy whose read alone came back garbled`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "懇請大家持續給予支持", "translation": "Please"}, """ +
+                """{"n": 2, "text": "懇請大家持續給予支持", "translation": "Please"}]}""",
+            """{"text": "懇請大家持續給予支持", "translation": "Please"}""",
+            "{",
+            """{"text": "快點", "translation": "Hurry"}""",
+        )
+        val asked = mutableListOf<String>()
+        val counted = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
+        }
+        val caption = Box(100, 100, 300, 300)
+        val copy = Box(400, 400, 800, 440)
+        suspend fun run() = read(
+            GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")),
+            PageMode.RAW,
+            from = "zh",
+            blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(copy, listOf(copy))),
+        )
+        val _ = run()
+        asked.clear()
+
+        val again = run()
+
+        (again.joinToString { it.lettering } to asked) shouldBe ("Please, Hurry" to listOf("Read"))
     }
 
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the

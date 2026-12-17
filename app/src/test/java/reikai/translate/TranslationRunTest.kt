@@ -59,9 +59,13 @@ class TranslationRunTest {
         // The context each request went with, by its first text
         val contexts = mutableMapOf<String, List<ContextUnit>>()
 
+        // The language each request was told, by its first text
+        val froms = mutableMapOf<String, String>()
+
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             contexts[request.texts.first()] = request.context
+            froms[request.texts.first()] = request.from
             onRequest()
             if (request.texts.any(gated)) gate?.await()
             if (request.texts.any { it in failing }) return TranslationResult.Error("down")
@@ -110,6 +114,8 @@ class TranslationRunTest {
         private val held: (String) -> Boolean = { true },
         // Parts whose apply fails, as a page the folder cannot keep
         private val applyFailures: Map<String, ErrorCode> = emptyMap(),
+        // A part's own language, as a manga page read on no one language shows by its script
+        private val ownFrom: Map<String, String> = emptyMap(),
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -137,6 +143,8 @@ class TranslationRunTest {
             return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
         }
         override fun units(read: String) = listOf("$read-1", "$read-2")
+
+        override fun from(read: String) = ownFrom[read] ?: plan.text.from
 
         override suspend fun apply(parts: List<Answered<String, String>>, gate: SpendGate): List<PartResult> {
             if (parts.any { held(it.part) }) applyGate?.await()
@@ -285,6 +293,15 @@ class TranslationRunTest {
         } else {
             emptyList()
         }
+    }
+
+    @Test
+    fun `a part's units are told the text engine in the part's own language, else the plan's`() = runTest {
+        val subject = Subject(listOf("a", "b"), ownFrom = mapOf("a" to "ja"))
+
+        runs().run(subject, always)
+
+        (engine.froms["a-1"] to engine.froms["b-1"]) shouldBe ("ja" to "ko")
     }
 
     @Test

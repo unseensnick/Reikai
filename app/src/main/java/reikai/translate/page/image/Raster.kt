@@ -42,6 +42,13 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     /** The part of this box inside [bound]. */
     fun heldTo(bound: Box) = grown(0, 0, bound)
 
+    /** The share of this box's area that lies inside [other]. */
+    fun shareIn(other: Box): Double {
+        val ix = maxOf(0, minOf(right, other.right) - maxOf(left, other.left))
+        val iy = maxOf(0, minOf(bottom, other.bottom) - maxOf(top, other.top))
+        return ix * iy.toDouble() / maxOf(1, area)
+    }
+
     /** The box round this one and [other]. */
     infix fun union(other: Box) =
         Box(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))

@@ -70,6 +70,9 @@ interface TranslationSubject<P, R> {
     /** What [read] sends to [RunPlan.text]'s engine. */
     fun units(read: R): List<String>
 
+    /** The language [read]'s units are in: the plan's, unless the part shows its own. */
+    fun from(read: R): String = plan.text.from
+
     /** Makes and keeps each part's output from its answers: each part's result as it now stands. */
     suspend fun apply(parts: List<Answered<P, R>>, gate: SpendGate): List<PartResult>
 }
@@ -429,7 +432,7 @@ class TranslationRun(
             (read as? PartRead.Ok)?.let {
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
-                Answered(part, it.read, text(subject.plan, units, lead, caller))
+                Answered(part, it.read, text(subject.plan, units, lead, subject.from(it.read), caller))
                     .also { answered -> previous.set(part to leadOf(units, answered.result)) }
             }
         }
@@ -454,10 +457,15 @@ class TranslationRun(
         plan: RunPlan,
         units: List<String>,
         lead: List<ContextUnit>,
+        from: String,
         caller: TranslationCaller,
     ): PartResult {
-        val spec =
-            plan.text.copy(units = units, lead = lead, backup = plan.text.backup?.copy(units = units, lead = lead))
+        val spec = plan.text.copy(
+            units = units,
+            lead = lead,
+            from = from,
+            backup = plan.text.backup?.copy(units = units, lead = lead, from = from),
+        )
         val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
         texts.update { it + keys.associateWith { spec.chapter.key } }
         val result = try {

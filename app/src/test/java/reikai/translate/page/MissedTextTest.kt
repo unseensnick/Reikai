@@ -46,4 +46,18 @@ class MissedTextTest {
 
         blocks.any { 280 in it.top until it.bottom && 400 in it.left until it.right } shouldBe true
     }
+
+    // Japanese and Chinese lines run together; a Korean line is a word on, so a space goes before it
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        "おは/よう, おはよう",
+        "大/家, 大家",
+        "안녕/하세요, 안녕 하세요",
+        "안녕!/하세요, 안녕! 하세요",
+        "' 안녕 /  /하세요 ', 안녕 하세요",
+        "ダメ/하, ダメ하",
+    )
+    fun `lines read apart are joined as their script is written`(lines: String, joined: String) {
+        MissedText.oneLine(lines.replace('/', '\n')) shouldBe joined
+    }
 }

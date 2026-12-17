@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import reikai.translate.page.MissedText
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Components
 import reikai.translate.page.image.Contours
@@ -122,6 +123,7 @@ class PageErase(
     private class Region(source: EraseRegion) {
         var box = source.box
         var letterBox = source.letterBox
+        val original = source.original
         val lettering = source.lettering
         val lettered = source.lettered
         val drawing = source.drawing
@@ -138,7 +140,7 @@ class PageErase(
         val all = filtered(input).map(::Region)
         // Lettering drawn into the scene stays, with any region mostly inside it: the same text read again
         val drawn = all.filter { it.drawing }
-        val regions = all.filter { r -> drawn.none { within(r.box, it.box) > 0.5 } }
+        val regions = all.filter { r -> drawn.none { r.box.shareIn(it.box) > 0.5 } }
         for (r in regions) {
             if (r.lettering.isBlank()) continue
             // Drawn lettering is still a neighbour no other region's box may grow onto
@@ -786,7 +788,16 @@ class PageErase(
             erase[it] = true
             captionErased[it] = true
         }
-        letters += Letter(r.lettering, t, (t.left + t.right) / 2.0, (t.top + t.bottom) / 2.0, 0, 0, glyph)
+        // A slanted line's box is as tall as its slant, so its short side sizes the English to the slant: with one held,
+        // the glyph is at most the characters' pitch along the lines, their length over the original's characters. Not
+        // a box read round all of its text: there the detector found only part of it, so the lines carry fewer
+        val chars = r.original.count { MissedText.hasOriginal(it.toString()) }
+        val size = if (chars > 0 && !r.whole && held.any { band(it) < SLANTED * side(it) }) {
+            minOf(glyph, held.sumOf { hypot(line(it).width.toDouble(), line(it).height.toDouble()) } / chars)
+        } else {
+            glyph
+        }
+        letters += Letter(r.lettering, t, (t.left + t.right) / 2.0, (t.top + t.bottom) / 2.0, 0, 0, size)
     }
 
     // A vertical column's last character often runs past both boxes: past its ends, within its own width, what
@@ -973,7 +984,7 @@ class PageErase(
     // Drawn lettering's detected lines, those mostly in the reader's box, out to their strokes as the sweep reaches
     // them; a reader's box can run far past its text into a bubble, so it stands in only where it holds no line
     private fun drawnArea(box: Box): Box {
-        val own = (1..lines.parts.size).filter { within(line(it), box) > 0.5 }
+        val own = (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 }
         val reach = own.maxOfOrNull { (minOf(line(it).width, line(it).height) * 0.35).toInt() } ?: 0
         val text = if (own.isEmpty()) box else Box.around(own.map(::line))
         return text.grown(maxOf(5, reach), within = page)
@@ -990,13 +1001,6 @@ class PageErase(
 
     // Twice a line's deepest pixel: its strokes' thickness, whatever its box
     private fun band(i: Int) = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
-
-    // How much of [a] lies in [b]: a region or line inside drawn lettering, never drawn lettering inside a big region
-    private fun within(a: Box, b: Box): Double {
-        val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))
-        val iy = maxOf(0, minOf(a.bottom, b.bottom) - maxOf(a.top, b.top))
-        return ix * iy.toDouble() / maxOf(1, a.area)
-    }
 
     private fun overlap(a: Box, b: Box): Double {
         val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))

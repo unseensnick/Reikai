@@ -119,6 +119,17 @@ internal object MissedText {
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
 
+    /**
+     * [text]'s lines as one: run together, as Japanese and Chinese are written, but a space before a Korean line, since
+     * Korean is lettered broken at its spaces.
+     */
+    fun oneLine(text: String): String = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        .reduceOrNull { a, b -> if (HANGUL.containsMatchIn(a) && HANGUL.matches(b.take(1))) "$a $b" else a + b }
+        .orEmpty()
+
+    /** Whether [text] holds Hangul, which only Korean is written in. */
+    fun isKorean(text: String) = HANGUL.containsMatchIn(text)
+
     /** Whether [region]'s original went without English: answered blank, or handed back as its own words. */
     fun unanswered(region: PageRegion) = hasOriginal(region.original) &&
         (region.lettering.isBlank() || region.lettering.trim() == region.original.trim())
@@ -126,6 +137,7 @@ internal object MissedText {
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
     private val ORIGINAL_NAMES = setOf("japanese", "chinese", "korean")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
+    private val HANGUL = Regex("[가-힯]")
     private const val STRAY = 4
     private const val NEAR = 3
 }

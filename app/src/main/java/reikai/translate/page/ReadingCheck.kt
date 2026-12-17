@@ -163,7 +163,7 @@ internal class ReadingCheck(
 
         /** The engine's second transcription of [box], or null when it reads no original text there or fails. */
         suspend fun transcribe(engine: ReadsImages, image: PageImage, box: Box): String? = orNull {
-            engine.askAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE).trim().replace("\n", "")
+            MissedText.oneLine(engine.askAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE))
                 .takeIf { MissedText.hasOriginal(it) }
         }
 
@@ -177,7 +177,7 @@ internal class ReadingCheck(
         ): Pair<String, String>? = orNull {
             val prompt = retranslate(target, terms)
             val answer = AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt))
-            val original = (answer["original"] as? JsonPrimitive)?.content?.trim()?.replace("\n", "")
+            val original = (answer["original"] as? JsonPrimitive)?.content?.let(MissedText::oneLine)
             val translation = (answer["translation"] as? JsonPrimitive)?.content?.trim()
             if (original == null || !MissedText.hasOriginal(original) || translation.isNullOrBlank()) {
                 null

@@ -69,7 +69,7 @@ class MangaPageTranslatorTest {
         )
 
     @ParameterizedTest(name = "read by {0}: {1}")
-    @CsvSource("engine, auto", "phone, ja")
+    @CsvSource("engine, auto", "local, auto", "phone, ja")
     fun `a series of no one language is named only when the phone read it`(reader: String, shown: String) = runTest {
         val plan = planned(true, true, null, "auto", reader) as MangaPageTranslator.Plan.Run
 
@@ -92,9 +92,13 @@ class MangaPageTranslatorTest {
             // An engine that finds the bubbles reads any language; one picked but not set up reads none
             "true, true, null, ko, engine, ko",
             "true, true, null, ja, missing, no engine",
-            // A model on the user's own machine is led by the phone's detector, which reads Japanese only
+            // A model on the user's own machine is led by the phone's detector and transcribes any original script;
+            // on no one language its text is planned as Japanese, a page in Hangul told as Korean (MangaSubject)
             "true, true, null, ja, local, ja",
-            "true, true, null, ko, local, unsupported",
+            "true, true, null, ko, local, ko",
+            "true, true, null, zh, local, zh",
+            "true, true, null, fr, local, unsupported",
+            "true, true, null, auto, local, ja",
             // A scanlation in the reading language is cleaned only when switched on by hand, by an engine finding
             // the bubbles, which reads the English already there
             "true, true, true, en, engine, en",
@@ -114,7 +118,7 @@ class MangaPageTranslatorTest {
         val plan = planned(on, mangaDefault, own, language, reader)
 
         val shown = when (plan) {
-            is MangaPageTranslator.Plan.Run -> plan.from
+            is MangaPageTranslator.Plan.Run -> plan.text.from
             is MangaPageTranslator.Plan.Skip -> when (plan.status) {
                 UNSUPPORTED -> "unsupported"
                 NO_ENGINE -> "no engine"
