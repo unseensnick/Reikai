@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.TranslationStorage
+import reikai.translate.engine.AiEngine
 
 class ImageAnswersTest {
 
@@ -46,6 +47,17 @@ class ImageAnswersTest {
 
             again shouldBe "You"
         }
+
+    // A name learned on an earlier page, or one the user set since, changes the names a question lists, not the question
+    @Test
+    fun `a question asked again with other names listed is answered what was already paid for`() = runTest {
+        val _ = ImageAnswers(storage.session(), "reader").ask("whole page" + AiEngine.NAMES)
+
+        val replayed = ImageAnswers(storage.session(), "reader")
+            .ask("whole page" + AiEngine.spellings(listOf("상원" to "Sangwon")) + AiEngine.NAMES)
+
+        (replayed to asked.size) shouldBe ("answer 0" to 1)
+    }
 
     @Test
     fun `a question asked again in one run goes to the engine again`() = runTest {

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
@@ -107,6 +108,10 @@ class PageReader(
     private val engine: ReadsImages,
     private val textLines: PageTextLines,
     private val textBlocks: PageTextBlocks,
+    /** The series' names, each source with its spelling, which a raw page's translations are told to use. */
+    private val terms: List<Pair<String, String>> = emptyList(),
+    /** Where the names a raw page's read meets go, with how many regions it answered; null when none are learned. */
+    private val learn: (suspend (List<LearnedName>, Int) -> Unit)? = null,
 ) {
 
     /** [page]'s regions, the page in [from] (the series' language, Japanese when unknown). */
@@ -155,6 +160,11 @@ class PageReader(
         val answer = numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
             ?: numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
             ?: throw IllegalArgumentException("A page read could not be read twice")
+        learn?.let { learned ->
+            val originals = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
+                .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
+            learned(AiEngine.learnedNames(answer, originals.joinToString("\n")), originals.size)
+        }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
             .filter { (i, _) -> i in blocks.indices }
@@ -518,7 +528,8 @@ class PageReader(
         val (shape, unit) = boxShape(image)
         return "This manga page has numbered red boxes around text found on it. The red numbers are labels added " +
             "for you, not text on the page. For each numbered box, read the text inside that box and translate it " +
-            "into $target, as dialogue in the context of the whole page. A box may hold a speech bubble, a " +
+            "into $target, as dialogue in the context of the whole page, keeping every name and form of address. " +
+            "A box may hold a speech bubble, a " +
             "caption, a sound effect, a sign in the scene, or no text at all (part of the drawing): then give " +
             "empty strings and kind \"$NO_TEXT\". When several boxes hold the parts of one speech bubble or one " +
             "sentence, answer them as one: give the first box the whole text and its whole translation, and list " +
@@ -527,7 +538,7 @@ class PageReader(
             "[{\"n\": 1, \"with\": [], \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\" | " +
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"text\": original text, \"translation\": its translation}]}, each outside " +
-            "$unit."
+            "$unit." + AiEngine.spellings(terms) + (if (learn != null) AiEngine.NAMES else "")
     }
 
     // The text is named, so the box is drawn round that text and not round its neighbours
@@ -550,8 +561,9 @@ class PageReader(
 
     private fun missedPrompt(target: String) =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
-            "$target. If it holds no such text, give empty strings. $SOUND_EFFECTS Reply with only JSON: " +
-            "{\"text\": \"...\", \"translation\": \"...\"}."
+            "$target, keeping every name and form of address. If it holds no such text, give empty strings. " +
+            "$SOUND_EFFECTS Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
+            AiEngine.spellings(terms)
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent

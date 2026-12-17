@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
@@ -23,12 +24,15 @@ internal class VisionPageReader(
     private val target: String,
     /** Check readings, on only for a raw page. */
     private val checks: Boolean,
+    /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
+    private val terms: List<Pair<String, String>>,
+    private val learn: (suspend (List<LearnedName>, Int) -> Unit)?,
 ) : DetectedReading {
 
     override suspend fun read(page: Raster, found: Detection): PageRead {
         val image = RasterPageImage(page)
         val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
-        val regions = PageReader(engine, { found.lines }, blocks).read(image, mode, from, target)
+        val regions = PageReader(engine, { found.lines }, blocks, terms, learn).read(image, mode, from, target)
         if (!checks || regions.none(ReadingCheck::isChecked)) return PageRead(regions, found.core)
         // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
         val votes = phone.run { session ->
@@ -43,7 +47,7 @@ internal class VisionPageReader(
         // A region whose original both recognisers doubt is read again, its English with it, since the first English
         // came from the doubted reading
         val checked = ReadingCheck.checkedRegions(regions, page.width, page.height, vote = votes::getValue) { box ->
-            ReadingCheck.retranslate(engine, image, box, target)
+            ReadingCheck.retranslate(engine, image, box, target, terms)
         }
         return PageRead(checked, found.core)
     }

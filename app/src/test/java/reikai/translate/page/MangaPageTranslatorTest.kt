@@ -174,6 +174,47 @@ class MangaPageTranslatorTest {
         after.decision shouldBe (before as MangaPageTranslator.Plan.Run).decision
     }
 
+    // A reader translating a raw page as it reads learns names as a novel's translation does; a reader the phone leads
+    // leaves the translating, and its learning, to the text job; a cleaned page's text is English already
+    @ParameterizedTest(name = "{0}, {1}, series learns {2}: {3}")
+    @CsvSource(
+        "engine, ja, , true",
+        "engine, ja, true, true",
+        "engine, ja, false, false",
+        "local, ja, , false",
+        "phone, ja, , false",
+        "engine, en, , false",
+    )
+    fun `a raw page read by a reader that translates learns the names it meets unless the series says not`(
+        reader: String,
+        language: String,
+        learns: Boolean?,
+        learned: Boolean,
+    ) = runTest {
+        val run = planned(
+            on = true,
+            mangaDefault = true,
+            own = true,
+            language = language,
+            reader = reader,
+            settingsOfSeries = learns?.let { EntryTranslationSettings(learnNames = it) },
+        )
+
+        (run as MangaPageTranslator.Plan.Run).learnNames shouldBe learned
+    }
+
+    @Test
+    fun `a raw page is told the user's names first, then learned ones, up to a hundred, none too short to swap`() {
+        val learned = (1..120).map { GlossaryTerm("学$it", "L$it", learned = true) }
+        val users = listOf(GlossaryTerm("相原", "Aihara"), GlossaryTerm("A", "Short"))
+
+        val told = MangaPageTranslator.pageTerms(learned + users)
+
+        told.size shouldBe 100
+        told.first() shouldBe ("相原" to "Aihara")
+        told[1] shouldBe ("学1" to "L1")
+    }
+
     @Test
     fun `an improved cleaned chapter is rewritten by the text engine, which decides its pages again`() = runTest {
         every { engine.takesPrompt } returns true

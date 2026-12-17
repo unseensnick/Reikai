@@ -90,9 +90,17 @@ class ReadingCheckTest {
         answer: String?,
         read: String?,
     ) = runTest {
-        val again = ReadingCheck.retranslate(Engine(answer), Page, Box(40, 40, 120, 80), "English")
+        val again = ReadingCheck.retranslate(Engine(answer), Page, Box(40, 40, 120, 80), "English", emptyList())
 
         again?.let { (original, english) -> "$original=$english" }.orEmpty() shouldBe read.orEmpty()
+    }
+
+    @Test
+    fun `a doubted region's re-read is told the series' names and to keep them`() {
+        val prompt = ReadingCheck.retranslate("English", listOf("相原" to "Aihara"))
+
+        prompt.contains("相原 = Aihara") shouldBe true
+        prompt.contains("keeping every name and form of address") shouldBe true
     }
 
     @ParameterizedTest(name = "{0}")

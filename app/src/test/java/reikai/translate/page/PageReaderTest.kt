@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -43,6 +44,17 @@ class PageReaderTest {
                 readAgain++
                 left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
             }
+    }
+
+    /** Answers every question with [answer], keeping each prompt it was asked. */
+    private class Asked(private val answer: String) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        val prompts = mutableListOf<String>()
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            prompts += prompt
+            return answer
+        }
     }
 
     /** A page, 720 x 1500 unless said; a part is encoded at the long side asked for. */
@@ -419,6 +431,36 @@ class PageReaderTest {
         val again = run()
 
         (again.single().lettering to asked) shouldBe ("You" to listOf("Read"))
+    }
+
+    // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the
+    // names it met, and keeps those whose spelling is in the text it read
+    @ParameterizedTest(name = "learns {0}")
+    @CsvSource("true", "false")
+    fun `a raw page's read is told the series' names and learns those it meets`(learns: Boolean) = runTest {
+        val engine = Asked(
+            """{"boxes": [{"n": 1, "text": "상원 형", "translation": ""}], "names": [""" +
+                """{"source": "상원", "target": "Sangwon", "kind": "character"}, """ +
+                """{"source": "철수", "target": "Cheolsu", "kind": "character"}], "text": "", "translation": ""}""",
+        )
+        var met: Pair<List<String>, Int>? = null
+        val learn: (suspend (List<LearnedName>, Int) -> Unit)? =
+            if (learns) {
+                { names, sent -> met = names.map { it.source } to sent }
+            } else {
+                null
+            }
+
+        PageReader(engine, { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn)
+            .read(Sheet(), PageMode.RAW, "ko", "English")
+
+        val (numbered, alone) = engine.prompts
+        numbered.contains("민철 = Mincheol") shouldBe true
+        alone.contains("민철 = Mincheol") shouldBe true
+        numbered.contains("keeping every name and form of address") shouldBe true
+        alone.contains("keeping every name and form of address") shouldBe true
+        numbered.contains("\"names\"") shouldBe learns
+        met shouldBe if (learns) listOf("상원") to 1 else null
     }
 
     @Test

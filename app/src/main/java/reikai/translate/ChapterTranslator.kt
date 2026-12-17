@@ -612,7 +612,7 @@ class ChapterTranslator(
                 is TranslationResult.Error -> Triple(texts.map { null }, emptyList(), result)
             }
             if (result is TranslationResult.Partial && failure == null) ended = ChapterTranslationResult.Reason.STOPPED
-            learn(names, texts.size)
+            if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, names, texts.size)
             if (failure != null) {
                 ended = ChapterTranslationResult.Reason.ENGINE_FAILED
                 error = failure.code
@@ -621,27 +621,11 @@ class ChapterTranslator(
             }
             return answers.zip(swaps) { answer, swap -> answer?.let { swap.restore(it, spacedTarget) } }
         }
-
-        private suspend fun learn(found: List<LearnedName>, sent: Int) {
-            // A spelling the glossary swapped in comes back as a name of its own, which would shadow the entry
-            val names = found.filter { name -> spec.terms.none { it.target == name.source } }
-            // More names than a request could hold is a model listing everything it saw, so none of them is a name
-            if (spec.learnNames && names.isNotEmpty() && names.size <= maxOf(MAX_NAMES, sent)) {
-                // Insert-if-absent, so a user's own entry and an earlier learned one are never changed
-                glossary.learn(
-                    spec.chapter.series.storedType,
-                    spec.chapter.series.rawId,
-                    names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) },
-                )
-            }
-        }
     }
 
     companion object {
         /** Stored under a tagged unit answered through the kernel's fallback, whose pieces have keys of their own. */
         const val FALLBACK = ""
-
-        private const val MAX_NAMES = 20
 
         // A job's ends that leave nothing to read back: stopped, or under settings since changed
         private val ENDED = setOf(
@@ -679,3 +663,22 @@ class ChapterTranslator(
         )
     }
 }
+
+/**
+ * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
+ * an earlier learned one are never changed. None that is a spelling [terms] swapped in, which would come back as a
+ * name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
+ * listing everything it saw.
+ */
+internal suspend fun GlossaryRepository.learnFound(
+    series: EntryId,
+    terms: List<GlossaryTerm>,
+    found: List<LearnedName>,
+    sent: Int,
+) {
+    val names = found.filter { name -> terms.none { it.target == name.source } }
+    if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
+    learn(series.storedType, series.rawId, names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) })
+}
+
+private const val MAX_NAMES = 20

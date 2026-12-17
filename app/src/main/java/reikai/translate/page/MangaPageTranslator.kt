@@ -46,10 +46,12 @@ import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.learnFound
 import reikai.translate.page.free.BubbleDetector
 import reikai.translate.page.free.Detection
 import reikai.translate.page.free.FreePageReader
@@ -129,6 +131,8 @@ class MangaPageTranslator(
             val shownFrom: String = from,
             /** The part of [decision] that decides a page's read, which its kept read record is named by. */
             val readDecision: String = decision,
+            /** Whether a raw page [reader] translates as it reads learns the names it meets into the series' glossary. */
+            val learnNames: Boolean = false,
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -238,6 +242,8 @@ class MangaPageTranslator(
             checks,
             if (readsWhole && from == ChapterTranslationService.AUTO) from else engineFrom,
             readDecision,
+            // As a novel's translation learns them, unless the series turns it off; a cleaned page's are English already
+            reader != null && !led && !cleans && own?.learnNames != false,
         )
     }
 
@@ -351,8 +357,16 @@ class MangaPageTranslator(
             }
             else -> {
                 val target = AiEngine.languageName(run.to)
-                val checks = run.checks && run.mode == PageMode.RAW
-                val vision = VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, checks)
+                val raw = run.mode == PageMode.RAW
+                val checks = run.checks && raw
+                val terms = if (raw) pageTerms(run.text.terms) else emptyList()
+                val learn: (suspend (List<LearnedName>, Int) -> Unit)? = if (run.learnNames) {
+                    { found, sent -> glossary.learnFound(run.text.chapter.series, run.text.terms, found, sent) }
+                } else {
+                    null
+                }
+                val vision =
+                    VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, checks, terms, learn)
                 pipeline.read(vision, detecting, count, pixels, page, due, ends)
             }
         }
@@ -500,7 +514,19 @@ class MangaPageTranslator(
 
     companion object {
         /** Raised when a change to reading a page must reach the pages already kept: every one is read and drawn again. */
-        const val READ_VERSION = 7
+        const val READ_VERSION = 8
+
+        // About 1,500 tokens of names beside a page image, which a 16,384-token local model still fits
+        private const val MAX_PAGE_TERMS = 100
+
+        /**
+         * The names a raw page's translations are told, of those its text job would swap or list: the user's own
+         * first, then the learned ones, capped, since a page cannot say which it holds before it is read.
+         */
+        internal fun pageTerms(terms: List<GlossaryTerm>) = terms.filter { it.source.length >= GlossaryTerm.MIN_SOURCE }
+            .sortedByDescending { it.isUsers }
+            .take(MAX_PAGE_TERMS)
+            .map { it.source to it.target }
 
         /**
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn

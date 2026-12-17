@@ -50,9 +50,12 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
         const val TRANSCRIBE = "Transcribe the Japanese text in the middle of this manga crop exactly, character by " +
             "character, small kana and long vowel marks included. Reply with the text only."
 
-        fun retranslate(target: String) = "Transcribe the Japanese text in the middle of this manga crop exactly, " +
-            "character by character, small kana and long vowel marks included, then translate it into $target. " +
-            "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: {\"original\": \"...\", \"translation\": \"...\"}."
+        fun retranslate(target: String, terms: List<Pair<String, String>>) = "Transcribe the Japanese text in " +
+            "the middle of this manga crop exactly, character by character, small kana and long vowel marks " +
+            "included, then translate it into $target, keeping every name and form of address. " +
+            "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: " +
+            "{\"original\": \"...\", \"translation\": \"...\"}." +
+            AiEngine.spellings(terms)
 
         /**
          * The check when [checks], or null when it is off or its files will not open, which never stops a page. An
@@ -144,8 +147,10 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
             image: PageImage,
             box: Box,
             target: String,
+            terms: List<Pair<String, String>>,
         ): Pair<String, String>? = orNull {
-            val answer = AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, retranslate(target)))
+            val prompt = retranslate(target, terms)
+            val answer = AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt))
             val original = (answer["original"] as? JsonPrimitive)?.content?.trim()?.replace("\n", "")
             val translation = (answer["translation"] as? JsonPrimitive)?.content?.trim()
             if (original == null || !JAPANESE_TEXT.containsMatchIn(original) || translation.isNullOrBlank()) {

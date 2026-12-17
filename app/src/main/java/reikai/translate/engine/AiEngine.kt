@@ -266,6 +266,9 @@ A string already in the target language is returned unchanged."""
 The input is a JSON array of strings. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one rewritten string per input string, in the same order.
 $TAGS"""
 
+        /** How [spellings] starts, so a question can be told apart from the names it lists. */
+        const val SPELLINGS = "\nSpell these names as given:\n"
+
         const val NAMES = """
 Also add "names" to the object: the proper names the strings contain (characters, places, families or households, organisations, events), each as {"source": the spelling in the input, "target": your spelling, "kind": "character", "place", "family", "organisation" or "event"}."""
 
@@ -355,12 +358,32 @@ Also add "names" to the object: the proper names the strings contain (characters
                     .replace("{TEXT}", ""),
             )
             append(if (sameLanguage(request.from, request.to)) REWRITE_CONTRACT else CONTRACT)
-            if (request.terms.isNotEmpty()) {
-                append("\nSpell these names as given:\n")
-                request.terms.forEach { (source, target) -> append(source).append(" = ").append(target).append('\n') }
-            }
+            append(spellings(request.terms))
             if (request.learnNames) append(NAMES)
         }
+
+        /** [terms] as a prompt lists them, each source with the spelling to give it; empty for none. */
+        fun spellings(terms: List<Pair<String, String>>): String = buildString {
+            if (terms.isEmpty()) return@buildString
+            append(SPELLINGS)
+            terms.forEach { (source, target) -> append(source).append(" = ").append(target).append('\n') }
+        }
+
+        /**
+         * The names [answer] lists as [NAMES] asks, each kept only if its source is in [sent]; a malformed list costs
+         * the names and nothing else.
+         */
+        fun learnedNames(answer: JsonObject, sent: String): List<LearnedName> = runCatching {
+            answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
+                val fields = name as? JsonObject ?: return@mapNotNull null
+                LearnedName(
+                    fields["source"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                    fields["target"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                    fields["kind"]?.stringOrNull().orEmpty(),
+                )
+            }
+        }.getOrDefault(emptyList())
+            .filter { it.source.length >= GlossaryTerm.MIN_SOURCE && it.target.isNotEmpty() && it.source in sent }
 
         fun languageName(code: String): String =
             if (code ==
@@ -500,27 +523,14 @@ Also add "names" to the object: the proper names the strings contain (characters
 
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
-         * dropped, and the object between the first `{` and the last `}`, or a bare list of the translations. A
-         * malformed `names` costs the names, never
-         * the translations; a name is kept only if its source is in [sent].
+         * dropped, and the object between the first `{` and the last `}`, or a bare list of the translations, with
+         * the names [learnedNames] keeps against [sent].
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
             val answer = answerObject(answerText, translationList)
             val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
                 .jsonArray.map { it.answerText() }
-            val joined = sent.joinToString("\n")
-            val names = runCatching {
-                answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
-                    val fields = name as? JsonObject ?: return@mapNotNull null
-                    LearnedName(
-                        fields["source"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
-                        fields["target"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
-                        fields["kind"]?.stringOrNull().orEmpty(),
-                    )
-                }
-            }.getOrDefault(emptyList())
-                .filter { it.source.length >= GlossaryTerm.MIN_SOURCE && it.target.isNotEmpty() && it.source in joined }
-            return Answer(translations, names = names)
+            return Answer(translations, names = learnedNames(answer, sent.joinToString("\n")))
         }
     }
 }
