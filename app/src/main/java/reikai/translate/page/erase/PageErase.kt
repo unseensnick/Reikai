@@ -102,6 +102,9 @@ class PageErase(
     }
 
     private val keptLines = BooleanArray(size)
+
+    // Of the kept lines, the dividing line followed on behind lettering, which lies near text by design
+    private val followedLines = BooleanArray(size)
     private val bubbleWiped = BooleanArray(size)
     private val captionErased = BooleanArray(size)
     private val erase = BooleanArray(size)
@@ -144,8 +147,16 @@ class PageErase(
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
         for (d in drawn) forEachIn(drawnArea(px(d.box))) { erase[it] = false }
-        // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules
-        for (i in 0 until size) if (keptLines[i] && bubbleWiped[i] && !captionErased[i]) erase[i] = false
+        // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules. Not
+        // where its ink lies mostly within 15 px of detected text, unless followed on behind lettering as a dividing
+        // line: that is a glyph whose foot runs past the detector's line, which a bubble below took for the line it
+        // shares with the one above
+        val lettering by lazy { lettering() }
+        for (i in 0 until size) {
+            if (keptLines[i] && bubbleWiped[i] && !captionErased[i] && (followedLines[i] || !lettering[ink.label(i)])) {
+                erase[i] = false
+            }
+        }
         // LaMa darkens the page edge it is given
         for (i in 0 until size) {
             val x = i % width
@@ -162,6 +173,13 @@ class PageErase(
                 Drawn(it.lettering, px(it.box))
             },
         )
+    }
+
+    // Each piece of ink, by its label, whether most of it lies within 15 px of detected text
+    private fun lettering(): BooleanArray {
+        val inText = IntArray(ink.parts.size + 1)
+        for (i in 0 until size) if (nearText15[i]) inText[ink.label(i)]++
+        return BooleanArray(ink.parts.size + 1) { it > 0 && inText[it] > 0.5 * ink.parts[it - 1].pixels }
     }
 
     // Original text whose English is already lettered beside it: only the glyphs go, as the shape cut from the box
@@ -692,7 +710,12 @@ class PageErase(
         points.zipWithNext().forEach { (p, q) ->
             Lines.draw(path, width, height, reikai.translate.page.image.Segment(p.x, p.y, q.x, q.y), thickness = 5)
         }
-        solid.forEachSet { if (path[it] && gray[it] < 110 && seam[it]) kept[it] = true }
+        solid.forEachSet {
+            if (path[it] && gray[it] < 110 && seam[it]) {
+                kept[it] = true
+                followedLines[it] = true
+            }
+        }
     }
 
     // The original's box, grown a little for the lettering's outline, all of it goes, with the box around all the

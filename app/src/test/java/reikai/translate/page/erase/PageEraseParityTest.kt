@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
 import java.io.File
 import javax.imageio.ImageIO
@@ -35,6 +36,56 @@ class PageEraseParityTest {
         report.shouldNotBeEmpty()
 
         report.filter { !it.endsWith(" same") } shouldBe emptyList()
+    }
+
+    // The public Korean page whose two joined bubbles the bubble detector shapes apart, as the phone read it: the upper
+    // line's glyph feet run past its detected line into the lower bubble, which took them for the line they share
+    @Test
+    fun `a glyph's foot in the joined bubble below is erased with its text`() {
+        val page = root?.let { File(it, "raw_ko_meomil_p1") }
+        assumeTrue(page?.isDirectory == true, "RK_ERASE_PARITY holds no raw_ko_meomil_p1")
+        val grayImage = ImageIO.read(File(page, "gray.png"))
+        val width = grayImage.width
+        val height = grayImage.height
+        val gray = IntArray(width * height) { grayImage.raster.getSample(it % width, it / width, 0) }
+        val core = mask(File(page!!, "core.png"))
+        val bubbles = listOf(
+            Box(525, 358, 894, 514),
+            Box(301, 92, 709, 350),
+            Box(847, 535, 1072, 773),
+            Box(487, 1038, 896, 1243),
+            Box(465, 1236, 951, 1447),
+            Box(469, 1037, 952, 1444),
+        )
+        val regions = listOf(
+            EraseRegion(Box(508, 777, 769, 842), "형 오토바이 좀 바꿈 안돼요??", "Hyung, can you fix your motorcycle a bit??"),
+            EraseRegion(Box(492, 891, 827, 950), "보는 제가 다 힘들어요 ㅋㅋ", "Watching you tires me out, haha."),
+        )
+
+        val result = PageErase(
+            gray,
+            core,
+            width,
+            height,
+            raw = true,
+            shapes = BubbleShapes(gray, core, width, height, bubbles),
+        )
+            .run(regions)
+
+        // The upper line's ink, 1195..1240 down and 540..850 across, all erased
+        val left = (1195 until 1240).sumOf { y ->
+            (540 until 850).count { x ->
+                gray[y * width + x] < 100 &&
+                    !result.erase[y * width + x]
+            }
+        }
+        // The outline where the two bubbles meet, at the left notch 500..530 x 1236..1260, stays whole
+        val outline = (1236 until 1260).sumOf { y -> (500 until 530).count { x -> gray[y * width + x] < 100 } }
+        val kept = (1236 until 1260).sumOf { y ->
+            (500 until 530).count { x -> gray[y * width + x] < 100 && !result.erase[y * width + x] }
+        }
+        left shouldBe 0
+        kept shouldBe outline
     }
 
     private fun compare(page: File): String {
