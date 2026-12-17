@@ -170,6 +170,38 @@ class TranslationFolderSafTest {
         (kept.distinct() to listings) shouldBe (listOf(KeptPage.None) to 0)
     }
 
+    @Test
+    fun `a page whose chapter was deleted reads as not kept`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        val _ = folder.writePage(chapter, "en", 0, "k", byteArrayOf(1)) { true }
+
+        folder.delete(listOf(chapter))
+
+        folder.readPage(chapter, "en", 0, "k") shouldBe KeptPage.None
+    }
+
+    @Test
+    fun `a page drawn again under a new key reads its old key as not kept`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        val _ = folder.writePage(chapter, "en", 0, "k", byteArrayOf(1)) { true }
+        val _ = folder.writePage(chapter, "en", 0, "k2", byteArrayOf(2)) { true }
+
+        folder.readPage(chapter, "en", 0, "k") shouldBe KeptPage.None
+    }
+
+    @Test
+    fun `a chapter whose units were deleted reads none rather than unreadable`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        folder.write(chapter, "en", mapOf("a" to "A"))
+
+        folder.deleteUnits(listOf(chapter))
+
+        folder.read(chapter, "en") shouldBe emptyMap()
+    }
+
     private companion object {
         val WRITES = setOf("createDocument", "renameDocument")
     }

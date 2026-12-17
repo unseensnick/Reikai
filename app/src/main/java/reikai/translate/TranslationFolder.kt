@@ -188,7 +188,7 @@ class TranslationFolder(
         // The page's files under other keys; one left only costs space, so the page counts as kept either way
         pages.listOrNull(context).orEmpty()
             .filter { it.name?.let { other -> other != name && other.startsWith(same) } == true }
-            .forEach { if (it.delete()) namesIn(pages)?.remove(it.name) }
+            .forEach { it.deleteListed(pages, UniFile::delete) }
         PageWrite.KEPT
     }
 
@@ -267,7 +267,7 @@ class TranslationFolder(
                 .map { file ->
                     // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
                     synchronized(names) { names.remove(file.uri.toString()) }
-                    file.delete().also { if (it) namesIn(dir)?.remove(file.name) }
+                    file.deleteListed(dir, UniFile::delete)
                 }
                 .all { it }
             unfinish(dir, bases)
@@ -295,8 +295,8 @@ class TranslationFolder(
         // left behind would come back as the next listing recovers it
         units.groupBy { it.name.orEmpty().substringBefore(JSON) }.values.forEach { files ->
             val (whole, beside) = files.partition { it.name.orEmpty().endsWith(JSON) }
-            val besideGone = beside.map { file -> file.deleteFile().also { if (it) namesIn(dir)?.remove(file.name) } }
-            if (besideGone.all { it }) whole.forEach { file -> if (file.deleteFile()) namesIn(dir)?.remove(file.name) }
+            val besideGone = beside.map { it.deleteListed(dir) { file -> file.deleteFile() } }
+            if (besideGone.all { it }) whole.forEach { it.deleteListed(dir) { file -> file.deleteFile() } }
         }
     }
 
@@ -451,6 +451,13 @@ class TranslationFolder(
         synchronized(dirs) { dirs[key] = dir }
         synchronized(absent) { absent -= key }
         return Lookup.Found(dir)
+    }
+
+    // Off [dir]'s kept listing once [delete] removes it, by the name read first: a deleted document has none, and a
+    // listing still naming it answers the next lookup as unreadable
+    private fun UniFile.deleteListed(dir: UniFile, delete: (UniFile) -> Boolean): Boolean {
+        val name = name
+        return delete(this).also { if (it && name != null) namesIn(dir)?.remove(name) }
     }
 
     // [name] in [dir] by its kept listing; listed but not found now is unknown, and listed afresh next time
