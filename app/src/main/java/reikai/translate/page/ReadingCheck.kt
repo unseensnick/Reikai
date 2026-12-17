@@ -19,17 +19,27 @@ import kotlin.math.min
 
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
- * ([ReadingVote]), and a region they both doubt read again by the engine from a close crop, told nothing of what
- * they read. Open for one page's votes, about 140 MB held until its step ends.
+ * ([ReadingVote]), or Korean against its own one, and a region they doubt read again by the engine from a close crop,
+ * told nothing of what they read. Open for one page's votes, about 155 MB held until its step ends.
  */
-internal class ReadingCheck(private val recogniser: TextRecogniser, private val mangaOcr: MangaOcr) {
+internal class ReadingCheck(
+    private val recogniser: TextRecogniser,
+    private val mangaOcr: MangaOcr,
+    /** Null where its files are not on the phone yet, as for a download that predates it: Korean goes unchecked. */
+    private val korean: TextRecogniser?,
+) {
 
     /**
      * The vote on the lettering in [box] of [page], read along the detector's [lines]: how many characters of a
-     * reading of it both recognisers read another way.
+     * reading of it the recognisers read another way, by [ReadingVote.alone] where [first], the reading checked, is
+     * Korean, else both.
      */
-    fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box): (String) -> Int {
+    fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box, first: String): (String) -> Int {
         val mine = linesIn(lines, box)
+        if (HANGUL.containsMatchIn(first)) {
+            val heard = korean?.read(page, mine) ?: return { 0 }
+            return { reading -> ReadingVote.alone(reading, heard, first) }
+        }
         val recognised = recogniser.read(page, mine)
         val read = if (mine.isEmpty()) {
             mangaOcr.read(gray, page.width, box.grown(MARGIN, page.width, page.height))
@@ -43,16 +53,19 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
         // The detector's lines a box holds: those whose middle lies within it, give or take this many pixels
         private const val MARGIN = 8
 
+        private val HANGUL = Regex("[가-힯]")
+
         // As the spike read a doubted region again: a quarter of each side around it, at 800 px, with no box drawn
         private const val CLOSE_PAD = 10
         private const val CLOSE_SIDE = 800
 
-        const val TRANSCRIBE = "Transcribe the Japanese text in the middle of this manga crop exactly, character by " +
-            "character, small kana and long vowel marks included. Reply with the text only."
+        // The page's own script, as a Chinese or Korean page's text is checked too
+        const val TRANSCRIBE = "Transcribe the Japanese, Chinese or Korean text in the middle of this manga crop " +
+            "exactly, character by character, small kana and long vowel marks included. Reply with the text only."
 
-        fun retranslate(target: String, terms: List<Pair<String, String>>) = "Transcribe the Japanese text in " +
-            "the middle of this manga crop exactly, character by character, small kana and long vowel marks " +
-            "included, then translate it into $target, keeping every name and form of address. " +
+        fun retranslate(target: String, terms: List<Pair<String, String>>) = "Transcribe the Japanese, Chinese " +
+            "or Korean text in the middle of this manga crop exactly, character by character, small kana and " +
+            "long vowel marks included, then translate it into $target, keeping every name and form of address. " +
             "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: " +
             "{\"original\": \"...\", \"translation\": \"...\"}." +
             AiEngine.spellings(terms)
@@ -82,6 +95,15 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
                 fileOf(PageModel.TEXT_RECOGNISER_CHARACTERS).readLines(),
             ),
             MangaOcr.open(session, fileOf),
+            try {
+                TextRecogniser(
+                    session(PageModel.KOREAN_RECOGNISER),
+                    fileOf(PageModel.KOREAN_RECOGNISER_CHARACTERS).readLines(),
+                )
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN) { "Check readings has no Korean recogniser: ${e.javaClass.simpleName}" }
+                null
+            },
         )
 
         /** The lines of [lines] whose middle lies in [box], give or take [MARGIN]. */
@@ -128,17 +150,21 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
             }.also { logged(checked.size, doubted) }
         }
 
-        /** Whether [region] is one [checkedRegions] has the vote on: translated, its original in Japanese. */
-        fun isChecked(region: PageRegion) =
-            region.lettering.isNotBlank() && JAPANESE_TEXT.containsMatchIn(region.original)
+        /** Whether [region] is one [checkedRegions] has the vote on: translated, its original in an original script. */
+        fun isChecked(region: PageRegion) = region.lettering.isNotBlank() && MissedText.hasOriginal(region.original)
 
-        /** Whether the vote, as [suspects], doubts the re-read [again] less than [first]: a re-read can misread too. */
-        fun better(again: String, first: String, suspects: (String) -> Int) = suspects(again) < suspects(first)
+        /**
+         * Whether the vote, as [suspects], doubts the re-read [again] less than [first]: a re-read can misread too. One
+         * shorter than [first] by more than the vote's own gap is not, since the vote never counts what a reading lacks.
+         */
+        fun better(again: String, first: String, suspects: (String) -> Int) =
+            ReadingVote.normalized(again).size >= ReadingVote.normalized(first).size - ReadingVote.MAX_INNER_GAP &&
+                suspects(again) < suspects(first)
 
-        /** The engine's second transcription of [box], or null when it reads no Japanese there or fails. */
+        /** The engine's second transcription of [box], or null when it reads no original text there or fails. */
         suspend fun transcribe(engine: ReadsImages, image: PageImage, box: Box): String? = orNull {
             engine.askAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE).trim().replace("\n", "")
-                .takeIf { JAPANESE_TEXT.containsMatchIn(it) }
+                .takeIf { MissedText.hasOriginal(it) }
         }
 
         /** The engine's second transcription of [box] with its translation into [target], or null as [transcribe]. */
@@ -153,7 +179,7 @@ internal class ReadingCheck(private val recogniser: TextRecogniser, private val 
             val answer = AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt))
             val original = (answer["original"] as? JsonPrimitive)?.content?.trim()?.replace("\n", "")
             val translation = (answer["translation"] as? JsonPrimitive)?.content?.trim()
-            if (original == null || !JAPANESE_TEXT.containsMatchIn(original) || translation.isNullOrBlank()) {
+            if (original == null || !MissedText.hasOriginal(original) || translation.isNullOrBlank()) {
                 null
             } else {
                 original to translation

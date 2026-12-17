@@ -46,11 +46,17 @@ class PageModels(
     /** The bytes still to fetch before every page model [reader] needs is on the device. */
     fun missingBytes(reader: String): Long = downloader.missingBytes(needed(reader))
 
-    /** The bytes still to fetch before Check readings can run, which no page waits on. */
+    /** The bytes still to fetch before Check readings can run, which no page waits on, Korean's recogniser included. */
     fun checkMissingBytes(): Long = downloader.missingBytes(CHECK_READINGS.toList())
 
-    /** Whether Check readings' models are all on the device. */
-    fun checksReady(): Boolean = checkMissingBytes() == 0L
+    /**
+     * Whether Check readings can run: its models are on the device, Korean's recogniser aside, which came in a later
+     * release than the rest, so a check set up before it keeps checking Japanese and Chinese pages without it.
+     */
+    fun checksReady(): Boolean = downloader.missingBytes((CHECK_READINGS - KOREAN_CHECK).toList()) == 0L
+
+    /** Whether Korean pages go unchecked for want of Korean's own recogniser. */
+    fun koreanCheckMissing(): Boolean = downloader.missingBytes(KOREAN_CHECK.toList()) > 0L
 
     /** Fetches the missing models in the background, on Wi-Fi alone while the setting says so. */
     fun download() = PageModelWorker.start(context, wifiOnly = preferences.modelsWifiOnly().get())
@@ -100,7 +106,8 @@ class PageModels(
         const val DIR = "page-models"
         val PHONE_READER_ONLY =
             setOf(PageModel.MANGA_OCR_ENCODER, PageModel.MANGA_OCR_DECODER, PageModel.MANGA_OCR_VOCAB)
-        val CHECK_READINGS_ONLY = setOf(PageModel.TEXT_RECOGNISER, PageModel.TEXT_RECOGNISER_CHARACTERS)
+        val KOREAN_CHECK = setOf(PageModel.KOREAN_RECOGNISER, PageModel.KOREAN_RECOGNISER_CHARACTERS)
+        val CHECK_READINGS_ONLY = setOf(PageModel.TEXT_RECOGNISER, PageModel.TEXT_RECOGNISER_CHARACTERS) + KOREAN_CHECK
         val CHECK_READINGS = PHONE_READER_ONLY + CHECK_READINGS_ONLY
     }
 }

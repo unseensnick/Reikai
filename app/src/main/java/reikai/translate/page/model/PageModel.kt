@@ -5,6 +5,7 @@ private const val MODELS_2 = "models-2"
 private const val MODELS_3 = "models-3"
 private const val MODELS_4 = "models-4"
 private const val MODELS_5 = "models-5"
+private const val MODELS_6 = "models-6"
 
 /** A file fetched and checked by [ModelDownloader]. */
 interface ModelFile {
@@ -97,6 +98,24 @@ enum class PageModel(
         "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
         ModelCredit.PP_OCR,
         MODELS_4,
+    ),
+
+    /** PaddleOCR's PP-OCRv5 Korean text recogniser (Apache-2.0): Check readings' one vote on a Korean line. */
+    KOREAN_RECOGNISER(
+        "ppocrv5_korean_rec.onnx",
+        13_418_787,
+        "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+        ModelCredit.PP_OCR,
+        MODELS_6,
+    ),
+
+    /** The Korean recogniser's characters, as [TEXT_RECOGNISER_CHARACTERS] are the other's. */
+    KOREAN_RECOGNISER_CHARACTERS(
+        "ppocrv5_korean_rec_dict.txt",
+        47_451,
+        "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
+        ModelCredit.PP_OCR,
+        MODELS_6,
     ),
     ;
 

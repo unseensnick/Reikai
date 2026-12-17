@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
@@ -722,9 +723,20 @@ data object SettingsTranslationScreen : SearchableSettings {
             pageModels.downloadChecks()
         }
         val on by prefs.pageCheckReadings().collectAsState()
-        // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently
-        val unfetched = produceState(0L, on) {
-            value = if (on) withIOContext { pageModels.checkMissingBytes() } else 0L
+        // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently; one
+        // from before Korean's recogniser leaves Korean pages so
+        val unfetched = produceState<StringResource?>(null, on) {
+            value = if (on) {
+                withIOContext {
+                    when {
+                        !pageModels.checksReady() -> MR.strings.pref_page_check_readings_unfetched
+                        pageModels.koreanCheckMissing() -> MR.strings.pref_page_check_readings_korean_unfetched
+                        else -> null
+                    }
+                }
+            } else {
+                null
+            }
         }.value
         // As the ask dialogs judge it: only an engine that reads images reads a bubble again
         val paid = (reading as? ReadsImages) != null && reading.chargesPerUse
@@ -733,7 +745,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_page_check_readings),
             subtitle = stringResource(
                 when {
-                    unfetched > 0 -> MR.strings.pref_page_check_readings_unfetched
+                    unfetched != null -> unfetched
                     paid -> MR.strings.pref_page_check_readings_paid
                     else -> MR.strings.pref_page_check_readings_summary
                 },

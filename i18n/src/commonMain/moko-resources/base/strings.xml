@@ -2381,6 +2381,7 @@
     <string name="pref_page_check_readings_summary">Checks the reader's text on this phone</string>
     <string name="pref_page_check_readings_paid">Checks the reader's text on this phone. Each bubble read again is one more paid request</string>
     <string name="pref_page_check_readings_unfetched">Its models aren't on this phone, so pages go unchecked. Turn it off and on to download them</string>
+    <string name="pref_page_check_readings_korean_unfetched">Its Korean model isn't on this phone, so Korean pages go unchecked. Turn it off and on to download it</string>
     <string name="pref_translate_manga_pages">Translate manga pages</string>
     <string name="pref_translate_manga_pages_summary">Japanese pages, read on this phone</string>
     <string name="pref_lettering_font">Lettering font</string>

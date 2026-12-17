@@ -75,4 +75,26 @@ class ReadingVoteTest {
         ReadingVote.suspects(vision, recogniser.orEmpty(), mangaOcr.orEmpty())
             .joinToString("") { String(Character.toChars(read[it])) } shouldBe suspect.orEmpty()
     }
+
+    // Korean has one recogniser: the readings are KO page 0 and 1's, as the model and PP-OCRv5's Korean recogniser read
+    // them. The vote is on the first reading; a re-read is scored against the same recogniser's reading
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a slip in one character, 모는 제가 다 힘들어요, 모는 제가 다 힘들어요, 보는제가다힘들어요, 1",
+        "the re-read that fixes it, 보는 제가 다 힘들어요, 모는 제가 다 힘들어요, 보는제가다힘들어요, 0",
+        "a brush sound effect it misreads whole, 투덜, 투덜, 튜델, 0",
+        "half of a short one, 투덜, 투덜, 투털, 0",
+        "all agree, 재잘, 재잘, 재잘, 0",
+        "a first reading it cannot read leaves a re-read undoubted, 모는제가다힘들어요, 가나다라마바사아자, 보는제가다힘들어요, 0",
+        "nothing read, 아니거든요, 아니거든요, '', 0",
+    )
+    fun `a lone recogniser doubts a reading only where it differs on less than half of it`(
+        case: String,
+        vision: String,
+        first: String,
+        recogniser: String?,
+        doubted: Int,
+    ) {
+        ReadingVote.alone(vision, recogniser.orEmpty(), first) shouldBe doubted
+    }
 }

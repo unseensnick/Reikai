@@ -40,7 +40,7 @@ internal class VisionPageReader(
                 val gray = page.gray()
                 regions.filter(ReadingCheck::isChecked).associate {
                     val box = it.box.inPixels(page.width, page.height)
-                    box to check.vote(page, gray, found.lines, box)
+                    box to check.vote(page, gray, found.lines, box, it.original)
                 }
             }
         } ?: return PageRead(regions, found.core)

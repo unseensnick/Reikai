@@ -42,7 +42,7 @@ internal class LedPageReader(
             phone.run { session ->
                 ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
                     val gray = page.gray()
-                    read.map { (block, _) -> check.vote(page, gray, block.lines, block.box) }
+                    read.map { (block, text) -> check.vote(page, gray, block.lines, block.box, text) }
                 }
             }
         }

@@ -25,10 +25,11 @@ class PageModelsTest {
 
     @ParameterizedTest(name = "{0} leaves out {1} bytes")
     @CsvSource(
-        // The recogniser and its characters (16608794), and manga-ocr's encoder, decoder and vocabulary (116619829)
-        "phone, 16608794",
-        "same, 133228623",
-        "ai, 133228623",
+        // The two recognisers and their characters (30075032), and manga-ocr's encoder, decoder and vocabulary
+        // (116619829)
+        "phone, 30075032",
+        "same, 146694861",
+        "ai, 146694861",
     )
     fun `the bytes to fetch are the models the reader needs`(reader: String, leftOut: Long) {
         PageModel.entries.sumOf { it.bytes } - models().missingBytes(reader) shouldBe leftOut
@@ -54,8 +55,32 @@ class PageModelsTest {
     }
 
     @Test
-    fun `Check readings needs the recogniser and manga-ocr`() {
-        models().checkMissingBytes() shouldBe 133_228_623L
+    fun `Check readings needs the recognisers and manga-ocr`() {
+        models().checkMissingBytes() shouldBe 146_694_861L
+    }
+
+    // A check set up before Korean's recogniser came keeps checking the other pages; only Korean ones wait on it
+    @ParameterizedTest(name = "{0} missing: ready {1}, Korean unchecked {2}")
+    @CsvSource(
+        "nothing, true, false",
+        "KOREAN_RECOGNISER, true, true",
+        "KOREAN_RECOGNISER_CHARACTERS, true, true",
+        "TEXT_RECOGNISER, false, false",
+        "MANGA_OCR_DECODER, false, false",
+    )
+    fun `Check readings runs without Korean's recogniser, which only Korean pages wait on`(
+        missing: String,
+        ready: Boolean,
+        koreanUnchecked: Boolean,
+    ) {
+        val models = models()
+        PageModel.entries.filter { it.name != missing }.forEach { model ->
+            models.fileOf(model).apply { parentFile.mkdirs() }.let {
+                java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(model.bytes) }
+            }
+        }
+
+        (models.checksReady() to models.koreanCheckMissing()) shouldBe (ready to koreanUnchecked)
     }
 
     private fun models(): PageModels {

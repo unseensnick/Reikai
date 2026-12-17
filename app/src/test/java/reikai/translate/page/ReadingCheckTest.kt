@@ -95,6 +95,44 @@ class ReadingCheckTest {
         again?.let { (original, english) -> "$original=$english" }.orEmpty() shouldBe read.orEmpty()
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "Japanese, こんにちは, Hello, true",
+        "Chinese, 你好, Hello, true",
+        "Korean, 안녕, Hello, true",
+        "untranslated, 안녕, '', false",
+        "English already, Hello, Hello, false",
+    )
+    fun `a translated region in an original script is checked`(
+        case: String,
+        original: String,
+        lettering: String?,
+        checked: Boolean,
+    ) {
+        val region = PageRegion(PageBox(0f, 0f, 1f, 1f), original, lettering.orEmpty(), letterBox = null)
+
+        ReadingCheck.isChecked(region) shouldBe checked
+    }
+
+    // The vote on 모는 제가 다 힘들어요 by a recogniser that read 보는제가다힘들어요; a re-read cut short holds no
+    // character it doubts, but lacks what it read
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "the whole line fixed, 보는 제가 다 힘들어요, true",
+        "fixed but two characters short, 보는 제가 다 힘들, true",
+        "fixed but three characters short, 보는 제가 다 힘, false",
+        "the same slip again, 모는 제가 다 힘들어요, false",
+    )
+    fun `a re-read takes a reading's place only where it is whole and doubted less`(
+        case: String,
+        again: String,
+        taken: Boolean,
+    ) {
+        val first = "모는 제가 다 힘들어요"
+
+        ReadingCheck.better(again, first) { ReadingVote.alone(it, "보는제가다힘들어요", first) } shouldBe taken
+    }
+
     @Test
     fun `a doubted region's re-read is told the series' names and to keep them`() {
         val prompt = ReadingCheck.retranslate("English", listOf("相原" to "Aihara"))
@@ -107,8 +145,13 @@ class ReadingCheckTest {
     @CsvSource(
         "a reading of Japanese across lines, 'サー\nファー', サーファー",
         "a reading with no Japanese, Surfer, ''",
+        "a reading of Korean, 보는 제가, 보는 제가",
     )
-    fun `a transcription re-read counts only when it reads Japanese`(case: String, answer: String, read: String?) =
+    fun `a transcription re-read counts only when it reads an original script`(
+        case: String,
+        answer: String,
+        read: String?,
+    ) =
         runTest {
             ReadingCheck.transcribe(Engine(answer), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe read.orEmpty()
         }

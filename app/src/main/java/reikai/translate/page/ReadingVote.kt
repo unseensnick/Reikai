@@ -17,6 +17,18 @@ internal object ReadingVote {
         return (replaced(read, normalized(recogniser)) intersect replaced(read, normalized(mangaOcr))).sorted()
     }
 
+    /**
+     * The characters of [vision] a lone [recogniser] reads another way, as Korean has only one recogniser; none where
+     * it disputes half or more of [first], the reading the vote is on, since a recogniser that differs on most of a
+     * reading cannot read that lettering (a brush-drawn sound effect) rather than catching a slip in it.
+     */
+    fun alone(vision: String, recogniser: String, first: String): Int {
+        val heard = normalized(recogniser)
+        val read = normalized(first)
+        if (read.isEmpty() || 2 * replaced(read, heard).size >= read.size) return 0
+        return replaced(normalized(vision), heard).size
+    }
+
     /** Python's `difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()` over [a] and [b] as [normalized]. */
     fun similarity(a: String, b: String): Double {
         val x = normalized(a)
@@ -123,7 +135,7 @@ internal object ReadingVote {
         return Triple(bestI, bestJ, bestSize)
     }
 
-    private const val MAX_INNER_GAP = 2
+    const val MAX_INNER_GAP = 2
 
     private val IGNORED = "\t\n\u000B\u000C\r  　、。,.!?！？…・()（）「」:：ー〜~".codePoints().toArray().toSet()
 }
