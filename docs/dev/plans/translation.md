@@ -44,7 +44,7 @@ Speed first, by the owner's ruling, since every later item is tested on the devi
 
 **Done:** 1 local volumes, 2 tests that cannot fail, 3 storage through the session, 4 model availability, 5 one setup, 6 one signal and chapter state, A spend consent and the series switch, B queue end rules, C the text seam, D answers judged before kept, E storage that does not trust a failed lookup, F compliance, 7 pixel-identical speedups, 8 tall strips tiled, and most of 9. What each settled is in the two subsystem docs; the journey is in the history of the plan this one replaced (`git log -p -- docs/dev/plans/translation-stability.md`).
 
-**Next:** step 9's fixes from the KO, ZH and one-shot comparison (9a to 9j, owner-approved, in that order), then step 25 (owner's request), then step 11's rest, then step 9's rest, then 10, then 12 on.
+**Next:** step 25 (owner's request), then step 11's rest, then step 9's rest (the two ZH faults the device run left among them), then 10, then 12 on.
 
 9. **Page quality, the rest.**
    - **Read leftovers.** Done: repeats compared in order, a region holding a line read on its own beside it read again around its own lines, a region another overlapping one holds dropped, the height rule kept to horizontal lines (`READ_VERSION` 6; manga-page-translation.md Decisions). Left: the Black Jack page itself is not yet re-measured on the A22 (the tight crop read 救急車到着です!! 3 of 3 on the PC).
