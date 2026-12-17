@@ -61,6 +61,34 @@ class BubbleShapesTest {
             (listOf(paper, lettering, outline, caption) to listOf(false, false, false))
     }
 
+    // Two balloons joined with no outline between them, one white paper at 50..250 x 40..140, each detected apart: a
+    // balloon's shape stops where its paper runs into the other's box (past its own, no other: the first test)
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the right balloon's own paper            | 200 | false | true
+        past its box, in the left balloon's box  | 146 | false | false
+        past its box, in a box holding its own   | 146 | true  | true""",
+    )
+    fun `a joined balloon's shape stops at the other balloon's box`(
+        case: String,
+        x: Int,
+        around: Boolean,
+        held: Boolean,
+    ) {
+        val joinedGray = IntArray(width * 200) { 150 }.also { g ->
+            for (y in 37 until 143) for (px in 47 until 253) g[y * width + px] = 0
+            for (y in 40 until 140) for (px in 50 until 250) g[y * width + px] = 255
+        }
+        // The other box beside this one, or round it as a big balloon's is round a small one drawn in it
+        val other = if (around) Box(52, 40, 250, 140) else Box(52, 42, 151, 138)
+        val boxes = listOf(other, Box(152, 42, 248, 138))
+        val shape = BubbleShapes(joinedGray, BooleanArray(width * 200), width, 200, boxes).cut(boxes[1], Point(200, 90))
+
+        shape[x, 90] shouldBe held
+    }
+
     // A 400 x 300 page: a panel's white paper between borders at 46..50 and 250..254, mid-grey art above and below; a
     // bubble at 120 onwards closed on its left by a dashed line (8 px dashes, 4 px gaps), the panel's paper past it;
     // in the bubble a figure outlined in black at 140..200 x 170..230, a small mark at 160..172 x 80..92, a figure at

@@ -412,6 +412,8 @@ class PageReaderTest {
             """{"boxes": [{"n": 1, "kind": "caption", "text": "攜手同心共渡難關", "translation": "Together"}, """ +
                 """{"n": 2, "kind": "caption", "text": "", "translation": ""}]}""",
             """{"text": "$alone", "translation": "Alone"}""",
+            // Where the stroke reads as the title again, the title is read alone too, and reads as itself
+            """{"text": "攜手同心共渡難關", "translation": "Together"}""",
         )
 
         val read = read(
@@ -571,6 +573,82 @@ class PageReaderTest {
         (again.single().lettering to asked) shouldBe ("You" to listOf("Read"))
     }
 
+    // The page read answers a caption's own block blank and gives a far block (texture under it) the caption; read alone,
+    // the caption's block reads it, so the far block is read alone too and keeps what it reads there
+    @ParameterizedTest(name = "far block alone: {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        ''                   | Please        | 2
+        快點                 | Please, Hurry | 2
+        懇請大家持續給予支持 | Please, Please | 2""",
+    )
+    fun `a far block given a caption another block reads alone keeps what it reads alone`(
+        alone: String,
+        lettering: String,
+        asked: Int,
+    ) = runTest {
+        fun reading(
+            text: String,
+        ) = """{"text": "$text", "translation": "${if (text.startsWith("快")) "Hurry" else "Please"}"}"""
+        val caption = Box(100, 100, 300, 300)
+        val far = Box(400, 600, 800, 640)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "懇請大家持續給予支持", "translation": "Please"}]}""",
+            reading("懇請大家持續給予支持"),
+            reading(alone),
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "zh",
+            blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(far, listOf(far))),
+        )
+
+        (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
+    }
+
+    // A sign on the art set far smaller than the page's text is small print drawn into the scene: left as drawn, a note
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        small print on the art  | 24 | 8  | sign   | false | ''                            | ROC, note | 0
+        small print in a bubble | 24 | 8  | sign   | true  | ''                            | ROC       | 0
+        read as speech          | 24 | 8  | speech | false | ''                            | ROC       | 0
+        a sign its box holds    | 60 | 20 | sign   | false | ''                            | ROC       | 0
+        a title's stroke        | 8  | 8  | sign   | false | {"box": [100, 100, 900, 900]} | ROC       | 1""",
+    )
+    fun `small print on the art is left as drawn`(
+        case: String,
+        long: Int,
+        thick: Int,
+        kind: String,
+        inBubble: Boolean,
+        whole: String,
+        lettered: String,
+        asked: Int,
+    ) = runTest {
+        // A speech block at the page's glyph, and a line of four characters on the art; one holding little of its text
+        // is asked to be boxed whole first
+        val speech = TextBlock(Box(100, 100, 140, 300), listOf(Box(100, 100, 120, 300), Box(120, 100, 140, 300)))
+        val line = Box(400, 600, 400 + long, 600 + thick)
+        val small = TextBlock(line, listOf(line), bubble = Box(380, 580, 480, 660).takeIf { inBubble })
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
+                """{"n": 2, "kind": "$kind", "text": "中華民國", "translation": "ROC"}]}""",
+            *listOfNotNull(whole.takeIf { it.isNotEmpty() }).toTypedArray(),
+        )
+
+        val read = read(engine, PageMode.RAW, from = "zh", blocks = listOf(speech, small))
+
+        val other = read.filter { it.lettering != "Well" }
+            .joinToString { it.lettering + if (it.drawing) ", note" else "" }
+        (other to engine.readAgain) shouldBe (lettered to asked)
+    }
+
     // Two blocks read as one caption, each read alone: the copy's garbled answer is not stored, so Retry asks it again
     @Test
     fun `Retry asks again a copy whose read alone came back garbled`() = runTest {
@@ -704,20 +782,27 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        big sign of three characters    | sign   | 天魔殿 | 40 | true
-        answered as speech              | speech | 天魔殿 | 40 | false
-        two characters, a sound more often | sign | 魔殿 | 40 | false
-        glyphs near the page's own      | sign   | 天魔殿 | 12 | false""",
+        big sign of three characters    | sign    | 天魔殿 | 40 | false | true
+        big caption on the art, a logo  | caption | 天魔殿 | 40 | false | true
+        big caption in a bubble         | caption | 天魔殿 | 40 | true  | false
+        answered as speech              | speech  | 天魔殿 | 40 | false | false
+        two characters, a sound more often | sign | 魔殿   | 40 | false | false
+        glyphs near the page's own      | sign    | 天魔殿 | 12 | false | false""",
     )
-    fun `big lettering answered as a sign is left as drawn into the scene`(
+    fun `big lettering answered as a sign or a caption on the art is left as drawn into the scene`(
         case: String,
         kind: String,
         sign: String,
         glyph: Int,
+        inBubble: Boolean,
         drawing: Boolean,
     ) = runTest {
         val blocks = listOf(
-            TextBlock(Box(80, 160, 80 + glyph, 290), listOf(Box(80, 160, 80 + glyph, 290))),
+            TextBlock(
+                Box(80, 160, 80 + glyph, 290),
+                listOf(Box(80, 160, 80 + glyph, 290)),
+                bubble = Box(60, 140, 140, 310).takeIf { inBubble },
+            ),
             TextBlock(Box(440, 910, 602, 1150), (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }),
         )
         val engine = Numbered(

@@ -192,8 +192,10 @@ class PageReader(
                 original,
                 used.map { it.text("translation").trim() }.filter { it.isNotEmpty() }.joinToString(" "),
                 letterBox = null,
-                drawing =
-                used.any { it.text("kind") == SIGN } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
+                // A logo or a title drawn large on the art reads as a caption as often as a sign
+                drawing = used.any {
+                    it.text("kind") == SIGN || (it.text("kind") == CAPTION && own.none { b -> b.bubble != null })
+                } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
             )
             Read(region, glyph, others)
         }
@@ -246,7 +248,7 @@ class PageReader(
         // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
         // with its box mostly inside another region's, or as the text of a region its box meets (the first of two
         // such blocks stays)
-        return regions.filterIndexed { i, (r, blank) ->
+        val strokesGone = regions.filterIndexed { i, (r, blank) ->
             val box = r.box.inPixels(w, h)
             !blank || regions.withIndex().none { (j, other) ->
                 val (o, alsoBlank) = other
@@ -256,7 +258,27 @@ class PageReader(
                         ((!alsoBlank || j < i) && overlaps(box, at) && repeats(r.original, o.original))
                     )
             }
-        }.map { it.first }
+        }
+        // A caption the page read gave a far block (texture under it) that a block answered blank then reads alone as
+        // its own: the far block is read alone too, and keeps what it reads there, most often nothing
+        val copiesRead = strokesGone.mapNotNull { (r, blank) ->
+            val copied =
+                !blank && strokesGone.any { (o, oBlank) -> oBlank && o !== r && repeats(r.original, o.original) }
+            if (written && copied) confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false) else r
+        }
+        // A sign on the art whose box holds its characters at far less than the page's glyph: small print drawn into the
+        // scene (a poster's slogan, a label on a vehicle), left as drawn and its English a note, as a sign drawn large is.
+        // Its box, not its lines: a stylised title the detector found a thin stroke of is boxed round all of it by now
+        if (!written) return copiesRead
+        return copiesRead.map { r ->
+            val px = r.box.inPixels(w, h)
+            val own = blocks.indices.filter { blocks[it].box.shareIn(px) > SMALL_INSIDE }
+            val small = own.isNotEmpty() &&
+                own.all { answers[it]?.text("kind") == SIGN && blocks[it].bubble == null } &&
+                characters(r.original) >= DRAWN_CHARACTERS &&
+                px.area < SMALL_AREA * characters(r.original) * pageGlyph * pageGlyph
+            if (small) r.copy(drawing = true) else r
+        }
     }
 
     /**
@@ -670,6 +692,7 @@ class PageReader(
         // How much wider the crop is asked again where the text runs past the first one
         private const val WIDER = 3
         private const val SIGN = "sign"
+        private const val CAPTION = "caption"
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
@@ -682,6 +705,13 @@ class PageReader(
         // Measured on 64 crops from four sources: every sign was 3 characters or more, every false answer 2 or fewer
         private const val DRAWN_CHARACTERS = 3
         private const val DRAWN_GLYPH = 1.4
+
+        // Measured on the test pages' phone run: small print's box holds 0.26 to 0.40 of its characters' square at the
+        // page's glyph, a sign or caption that fits its box 1.0 and up
+        private const val SMALL_AREA = 0.6
+
+        // A block mostly inside a region's box is its own
+        private const val SMALL_INSIDE = 0.5
 
         private const val SIDE_NOTE_PROMPT = "This crop from a manga page has English lettering drawn over the " +
             "original text, which was never erased. It has a red box and a blue box. For each box give the English " +

@@ -40,8 +40,22 @@ class BubbleShapes(
         }
         // A detected box can sit just inside its bubble's outline, so the paper is looked for a little past it
         val margin = maxOf(MIN_MARGIN, (MARGIN * maxOf(bubble.width, bubble.height)).toInt())
-        return MaskOps.dilate(paper(bubble, x, y, margin, PAPER_SPREAD, DARKEST_PAPER, bubble = true), RIM)
+        val own = paper(bubble, x, y, margin, PAPER_SPREAD, DARKEST_PAPER, bubble = true)
+        // Two balloons joined with no outline between them are one paper, which runs on into the other balloon until the
+        // window cuts it off: past its own box, the paper in another detected bubble's box is that one's
+        // A balloon drawn inside this one, or this one inside it, is no neighbour: its ring lies in the other's box
+        val others = bubbles.filter { !it.nests(bubble) }
+        val split = Mask.of(width, height, own.win) { p ->
+            own[p] && (bubble.holds(p) || others.none { it.holds(p) })
+        }
+        return MaskOps.dilate(split, RIM)
     }
+
+    private fun Box.nests(o: Box) = (left <= o.left && top <= o.top && right >= o.right && bottom >= o.bottom) ||
+        (o.left <= left && o.top <= top && o.right >= right && o.bottom >= bottom)
+
+    private fun Box.holds(p: Int) =
+        p % this@BubbleShapes.width in left until right && p / this@BubbleShapes.width in top until bottom
 
     /**
      * The paper within [spread] grey levels of the brightest pixel near (x, y), joined to it within [around] grown by

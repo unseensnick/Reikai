@@ -90,6 +90,45 @@ class PageEraseTest {
         textLeft shouldBe 0
     }
 
+    @ParameterizedTest(name = "columns {0} wide, the shapes stop at the outline: {1}")
+    @CsvSource("70, true, true", "70, false, false", "20, true, true", "20, false, true")
+    fun `text run to a bubble's outline is part of its shape, however wide the columns`(
+        wide: Int,
+        leaves: Boolean,
+        whole: Boolean,
+    ) {
+        // Columns of text from a large bubble's top outline down to its middle: the paper round them is a U, its gap
+        // wider than the closing reaches unless the columns are narrow
+        val big = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) < 100.0 }
+        val outline = { x: Int, y: Int -> hypot(x - 200.0, y - 200.0) in 100.0..104.0 }
+        val xs = 200 - wide / 2 until 200 + wide / 2
+        val columns = { x: Int, y: Int -> x in xs && y in 104 until 200 }
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                outline(x, y) || (columns(x, y) && (x / 4 + y / 4) % 2 == 0) -> 20
+                // A toned panel round the bubble, as the columns' surroundings are on a real page
+                !big(x, y) -> 120
+                else -> 245
+            }
+        }
+        val shapes = object : Segmenter {
+            override fun cut(box: Box, point: Point?) = shape(big)
+            override val leavesDrawings = leaves
+        }
+        // The model boxes a little paper below the columns, where the shape is asked from
+        val box = Box(1000 * xs.first / width, 260, 1000 * (xs.last + 1) / width, 600)
+
+        val result = PageErase(gray, mask(columns), width, height, raw = false, shapes = shapes)
+            .run(listOf(EraseRegion(box, "これは他の先進諸国に", "This is not inferior")))
+
+        val label = result.letters.single().bubble
+        val held = count { x, y -> big(x, y) && result.labels[y * width + x] == label }
+        // Lettered as the whole bubble, not a U of paper round the text nor no bubble at all
+        (label != 0 && held >= 0.9 * count(big)) shouldBe whole
+    }
+
     @Test
     fun `a bubble inside a bubble is never taken for the outer one's drawing`() {
         // A small bubble with its own lettering in the middle of a larger one lettered above and below it; the shapes

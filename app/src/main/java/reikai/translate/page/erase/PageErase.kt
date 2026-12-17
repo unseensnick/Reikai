@@ -519,7 +519,16 @@ class PageErase(
             val held = if (ownCount == 0) 0.0 else heldCount / ownCount.toDouble()
             if (cut.count() < 0.7 * part.count() && held > 0.6) part = cut
         }
-        return filledWithin(part, m)
+        // Text pressed against the outline leaves a notch wider than the closing reaches (a column of text running to
+        // the bubble's top): the text joined to the paper is part of the bubble. Only a bubble detector's shape, which
+        // already stops at the outline; SAM's runs past it, and the paper a wall of text cuts off is how it is trimmed
+        if (!shapes.leavesDrawings) return filledWithin(part, m)
+        val joined = MaskOps.components(
+            Mask.of(width, height, m.win) { part[it] || (area[it] && m[it]) },
+            eight = false,
+        )
+        val own = joined.label(point.y * width + point.x)
+        return filledWithin(if (own == 0) part else joined.maskOf(own), m)
     }
 
     // Text pressed against the outline leaves a notch, not a hole: closed, but only within the shape itself
