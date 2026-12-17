@@ -1,12 +1,16 @@
 package reikai.translate.page.letter
 
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.erase.Letter
 import reikai.translate.page.image.Box
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -42,7 +46,7 @@ class LetteringTest {
 
     @Test
     fun `a caption's lines stay within a tenth of its box above and below`() {
-        val caption = Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 40.0)
+        val caption = Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 20.0)
 
         val lines = lettering.lay(
             listOf(caption),
@@ -186,6 +190,99 @@ class LetteringTest {
         (over == 0) shouldBe drawing
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a bubble narrow at its middle, wide above | true
+        a square bubble                           | false""",
+    )
+    fun `a bubble's lines go where they letter largest when its middle letters small, else stay centred`(
+        case: String,
+        narrowMiddle: Boolean,
+    ) {
+        // A wide band at 100..190 over a stem 40 wide at 180..220, or a plain square at 100..300
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            val inside = if (narrowMiddle) {
+                (x in 100 until 300 && y in 100 until 190) || (x in 180 until 220 && y in 190 until 300)
+            } else {
+                x in 100 until 300 && y in 100 until 300
+            }
+            if (inside) 1 else 0
+        }
+        val bubble = Letter("A few words here and there for you", Box(110, 110, 290, 290), 200.0, 200.0, 1, 0, 20.0)
+
+        val lines = lettering.lay(
+            listOf(bubble),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
+
+        val middle = (lines.first().top + lines.last().top + lines.last().size * 1.12) / 2
+        lines.shouldNotBeEmpty()
+        (lines.last().top + lines.last().size < 190) shouldBe narrowMiddle
+        (abs(middle - 200) < 3) shouldBe !narrowMiddle
+    }
+
+    @Test
+    fun `a bubble's lines never open on a lone word over a far wider line`() {
+        // A cap a line high and 70 wide over a wide body: centred on the middle, the first line would sit in the cap
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            if ((x in 165 until 235 && y in 178 until 200) || (x in 80 until 320 && y in 200 until 364)) 1 else 0
+        }
+        val bubble = Letter(
+            "So the long and winding road that leads to your door will never disappear, I have seen that road before",
+            Box(90, 180, 310, 350),
+            200.0,
+            240.0,
+            1,
+            0,
+            8.0,
+        )
+
+        val lines = lettering.lay(
+            listOf(bubble),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
+
+        lines.size shouldBeGreaterThan 2
+        (lines[0].text.split(" ").size == 1 && lines[1].text.split(" ").size >= 3) shouldBe false
+    }
+
+    @Test
+    fun `beside a drawing a bubble's rows keep to the original text's side, not the wider one`() {
+        // A figure right of the middle leaves the wider run on the left; the original text was on the right
+        val figure = { x: Int, y: Int -> x in 200 until 250 && y in 160 until 240 }
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            if (x in 100 until 300 && y in 100 until 300 && !figure(x, y)) 1 else 0
+        }
+        val drawings = BooleanArray(size * size) { figure(it % size, it / size) }
+        val bubble = Letter("Words beside it", Box(255, 170, 295, 230), 275.0, 200.0, 1, 0, 6.0)
+
+        val lines = lettering.lay(listOf(bubble), labels, drawings, IntArray(size * size) { 255 }, size, size)
+
+        val acrossFigure = lines.filter { it.top < 240 && it.top + it.size > 160 }
+        acrossFigure.shouldNotBeEmpty()
+        acrossFigure.all { it.mid > 250 } shouldBe true
+    }
+
     @Test
     fun `a notched box's lines all centre on one axis, beside the notch`() {
         // A corner cut out at the top right, as a panel's corner notches a box
@@ -240,9 +337,48 @@ class LetteringTest {
     }
 
     @Test
-    fun `a caption that fits its box small beside its original stays in its box`() {
-        // Under 0.6 of its original's glyph size, where a bubble would look for more paper
-        val caption = Letter("Wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, 60.0)
+    fun `a name plate's line keeps to its plate, never the open paper round it`() {
+        // A plate at 100..220 on white paper, its middle row split out as a line of its own
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            if (x in 100 until 220 && y in 100 until 200) 1 else 0
+        }
+        val row = Letter("son of the chicken shop,", Box(110, 140, 210, 160), 160.0, 150.0, 1, 0, 60.0, ownSize = true)
+
+        val lines = lettering.lay(
+            listOf(row),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
+
+        lines.shouldNotBeEmpty()
+        lines.count {
+            it.mid - it.text.length * it.size * 0.25 < 100 || it.mid + it.text.length * it.size * 0.25 > 220
+        } shouldBe
+            0
+    }
+
+    @ParameterizedTest(name = "original glyph {0}: within x {1}..{2}, size {3}..{4}")
+    @CsvSource(
+        // Under 0.6 of its original's glyph in its box: takes the art round it, up to half the original's height
+        "60, 140, 260, 20, 30",
+        // Near its original's size in its box: stays in it
+        "16, 179, 221, 1, 16",
+    )
+    fun `a caption lettered small in its box takes the art round it, up to half its original's size`(
+        glyph: Double,
+        left: Int,
+        right: Int,
+        least: Int,
+        most: Int,
+    ) {
+        val caption = Letter("Wee-woo", Box(180, 190, 220, 210), 200.0, 200.0, 0, 0, glyph)
 
         val lines = lettering.lay(
             listOf(caption),
@@ -256,7 +392,13 @@ class LetteringTest {
         )
 
         lines.shouldNotBeEmpty()
-        lines.count { it.mid + it.text.length * it.size * 0.25 > 221 || it.top < 188 } shouldBe 0
+        lines.count {
+            it.mid - it.text.length * it.size * 0.25 < left ||
+                it.mid + it.text.length * it.size * 0.25 > right
+        } shouldBe
+            0
+        lines.maxOf { it.size } shouldBeLessThanOrEqual most
+        lines.minOf { it.size } shouldBeGreaterThanOrEqual least
     }
 
     @ParameterizedTest(

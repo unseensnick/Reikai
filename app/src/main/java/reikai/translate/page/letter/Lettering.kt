@@ -126,25 +126,50 @@ class Lettering(private val measure: Measure) {
         val l = letters[i]
         val shape = if (l.bubble != 0) splitShape(i, letters, page) ?: return null else null
         var (area, centreY) = if (shape != null) {
-            shapeArea(shape, margin(shape) ?: return null, page) ?: return null
+            shapeArea(shape, margin(shape) ?: return null, page, l.centreX) ?: return null
         } else {
             captionArea(l.textBox)
         }
         var (one, fit) = fits(l, area, centreY)
+        // A drawing kept in the bubble, or a joined neighbour's strip, can narrow its middle: lettering there under most
+        // of the original's size, or opening on a lone word over a far wider line, goes where it letters best
+        val starved = (fit ?: FIT_MIN) < OWN_SHARE * l.glyph
+        if (shape != null && one == null &&
+            (starved || fit?.let { strands(layout(l.lettering, it, area, centreY, null)) } == true)
+        ) {
+            placed(l, area, centreY, fit, starved)?.let { (y, f) ->
+                centreY = y
+                fit = f
+            }
+        }
+        val small = (fit ?: FIT_MIN) < WIDEN_BELOW * l.glyph
         val wider = when {
-            // A caption that fits at no size from FIT_MIN up in its own box takes the art around it
-            shape == null -> if (fit == null) widerCaptionArea(l, letters, page) else null
+            // A caption that fits at no size from FIT_MIN up in its own box, or letters under most of its original's
+            // size there (a big sound effect in a small box), takes the art around it, as a bubble takes open paper
+            shape == null -> if (fit == null || small) widerCaptionArea(l, letters, page) else null
+            // A name plate's line keeps to its own row of the plate, which is why it was split from the others
+            l.ownSize -> null
             // The bubble's shape is only the text's own column (text on open paper): take the plain paper around it too
             // Keeping the bubble's own margin: open paper has no outline to keep clear of
-            (fit ?: FIT_MIN) < WIDEN_BELOW * l.glyph -> shapeArea(
+            small -> shapeArea(
                 withOpenPaper(shape, l.textBox, page),
                 margin(shape)!!,
                 page,
+                l.centreX,
             )
             else -> null
         }
         wider?.let { (wideArea, wideY) ->
-            val (wideOne, wideFit) = fits(l, wideArea, wideY)
+            val (wideOne, fitThere) = fits(l, wideArea, wideY)
+            // Widened only for size, a caption letters at most half its original's height, so the art it covers is
+            // about what its own lettering covered; unbounded, sound effects grew to three times their box's size
+            val wideFit = if (shape == null &&
+                fit != null
+            ) {
+                fitThere?.let { minOf(it, (ART_SHARE * l.glyph).toInt()) }
+            } else {
+                fitThere
+            }
             if ((wideFit ?: FIT_MIN) > (fit ?: FIT_MIN)) {
                 area = wideArea
                 centreY = wideY
@@ -172,12 +197,68 @@ class Lettering(private val measure: Measure) {
         return one to fit
     }
 
+    /**
+     * Where above or below [middle] [l]'s lines letter at least a fifth larger than [fit] there when [starved], else as
+     * large and with no lone opening word, the largest found and of those the nearest the original text; null where
+     * nowhere does.
+     */
+    private fun placed(l: Letter, area: Area, middle: Double, fit: Int?, starved: Boolean): Pair<Double, Int>? {
+        val top = maxOf(MAX_START, l.glyph.toInt())
+        val need = if (starved) ceil(MOVE_FOR * (fit ?: FIT_MIN)).toInt() else fit ?: return null
+        if (need > top) return null
+        val step = maxOf(PLACE_STEP, l.glyph / 3)
+        // Only where a block could still reach the original's box (over): its tallest is a line a word at the top size.
+        // Empty rows within that are passed over, so paper past a drawing's or a strip's gap is tried too
+        val half = words(l.lettering).size * top * LINE_HEIGHT / 2 + maxOf(l.glyph, PLACE_STEP)
+        val from = l.textBox.top - half
+        val to = l.textBox.bottom + half
+        var best: Pair<Double, Int>? = null
+        for (dir in intArrayOf(-1, 1)) {
+            var y = middle + dir * step
+            while (y in from..to) {
+                if (area.across(y) == null) {
+                    y += dir * step
+                    continue
+                }
+                val f = (top downTo need).firstOrNull { size ->
+                    layout(l.lettering, size, area, y, null)?.let { (starved || !strands(it)) && over(it, l) } == true
+                }
+                if (f != null && (
+                        best == null || f > best.second ||
+                            (f == best.second && abs(y - l.centreY) < abs(best.first - l.centreY))
+                        )
+                ) {
+                    best = y to f
+                }
+                y += dir * step
+            }
+        }
+        return best
+    }
+
+    // Lines moved off the middle stay over their original, within a glyph of its box, or a shape that runs on past the
+    // bubble (paper beside an open outline) would carry them off to text that is not theirs
+    private fun over(lines: List<LetterLine>, l: Letter): Boolean {
+        val b = l.textBox
+        val reach = maxOf(l.glyph, PLACE_STEP)
+        val bottom = lines.last().top + lines.last().size * LINE_HEIGHT
+        return lines.all {
+            val half = measure.width(it.text, it.size) / 2
+            it.mid - half >= b.left - reach && it.mid + half <= b.right + reach
+        } &&
+            bottom > b.top - reach && lines.first().top < b.bottom + reach
+    }
+
+    // A lone word over a line of three or more: the first row sits in a narrow strip of the shape
+    private fun strands(lines: List<LetterLine>?): Boolean =
+        lines != null && lines.size > 1 && words(lines[0].text).size == 1 && words(lines[1].text).size >= 3
+
     private fun place(plan: Plan, fit: Int, typical: Double, letters: List<Letter>, page: Page): List<LetterLine> {
         val l = plan.letter
         val cap = if (plan.oneLine) 1 else null
         // Near the page's typical bubble, never under most of the original's own glyph size
-        var limit = maxOf(if (l.bubble != 0) 1.15 * typical else 0.75 * typical, 0.8 * l.glyph)
-        if (l.ownSize) limit = 0.8 * l.glyph
+        var limit = maxOf(if (l.bubble != 0) 1.15 * typical else 0.75 * typical, OWN_SHARE * l.glyph)
+        if (l.ownSize) limit = OWN_SHARE * l.glyph
         var size = (minOf(fit.toDouble(), limit).toInt() downTo SIZE_MIN)
             .firstOrNull { layout(l.lettering, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
         var lines = layout(l.lettering, size, plan.area, plan.centreY, cap)!!
@@ -354,13 +435,13 @@ class Lettering(private val measure: Measure) {
     }
 
     /** [shape] shrunk from its edge by [steps] px: each row's span, and its middle height. */
-    private fun shapeArea(shape: Shape, steps: Int, page: Page): Pair<Area, Double>? {
+    private fun shapeArea(shape: Shape, steps: Int, page: Page, centreX: Double): Pair<Area, Double>? {
         val win = shape.win
         val mask = shape.mask
         // On the window's own grid: its one pixel of margin keeps the window's edge from counting as the page's
         val eroded = ShapeOps.erode(Mask.page(win.width, win.height, mask), 2 * steps + 1).toPage()
-        // In a bubble with a drawing the erase kept, kept as far from it as from the outline, a row takes only its
-        // widest run, so no line crosses the drawing
+        // In a bubble with a drawing the erase kept, kept as far from it as from the outline, a row takes only its run
+        // on the original text's side, so no line crosses the drawing and the rows keep to one side of it
         val drawn = Mask.page(
             win.width,
             win.height,
@@ -369,6 +450,14 @@ class Lettering(private val measure: Measure) {
             },
         )
         val blocked = if (drawn.isEmpty()) null else MaskOps.dilate(drawn, 2 * steps + 1).toPage()
+        val cx = centreX - win.left
+        fun off(from: Int, to: Int) = if (cx < from) {
+            from - cx
+        } else if (cx > to) {
+            cx - to
+        } else {
+            0.0
+        }
         val rows = Array(win.height) { y ->
             val row = y * win.width
             var first = -1
@@ -379,9 +468,11 @@ class Lettering(private val measure: Measure) {
                 if (open && from < 0) from = x
                 if (open || from < 0) continue
                 if (first < 0) first = from
+                val nearer = off(from, x - 1) < off(first, last) ||
+                    (off(from, x - 1) == off(first, last) && x - 1 - from > last - first)
                 if (blocked == null) {
                     last = x - 1
-                } else if (x - 1 - from > last - first) {
+                } else if (last < 0 || nearer) {
                     first = from
                     last = x - 1
                 }
@@ -486,6 +577,16 @@ class Lettering(private val measure: Measure) {
 
         /** A bubble's lettering below this share of the original's glyph size looks for more paper. */
         const val WIDEN_BELOW = 0.6
+
+        // Lettering is never sized under this share of the original's glyph for want of a typical size
+        const val OWN_SHARE = 0.8
+
+        // A caption widened onto the art for size letters up to this share of its original's glyph
+        const val ART_SHARE = 0.5
+
+        // A placement off a bubble's middle is taken for lettering a fifth larger, tried every third of a glyph
+        const val MOVE_FOR = 1.2
+        const val PLACE_STEP = 4.0
 
         /** Grey levels from the shape's median that still count as its paper. */
         const val SHADE = 25.0
