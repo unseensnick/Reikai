@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import reikai.translate.EchoedAnswers
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
@@ -214,6 +213,9 @@ class PageReader(
         // where it is lettered twice. A block over the art can be answered with a bubble's text misread past the
         // ratio's reach (アレアレ, then names the balloon never had, on a girl's leg beside it): sharing a run of it, it
         // is read alone too
+        // The page's own scripts as its read wrote them, not the series' language: a Korean series on Detect is planned
+        // as Japanese
+        val pageScripts = read.flatMap { scriptsOf(it.region.original) }.toSet()
         val numberedAlone = mutableSetOf<PageRegion>()
         val numbered = kept.mapNotNull { r ->
             val copied = written && kept.any { o ->
@@ -234,7 +236,7 @@ class PageReader(
             if (whole != null && written && !copied && r.onArt && MissedText.hasOriginal(whole.original) &&
                 isShort(whole.original)
             ) {
-                markChecked(page, whole, 2 * pageGlyph, from, target)?.also { numberedAlone += it }
+                markChecked(page, whole, 2 * pageGlyph, pageScripts, target)?.also { numberedAlone += it }
             } else {
                 whole
             }
@@ -393,15 +395,15 @@ class PageReader(
 
     /**
      * [region], a few characters over the art, read alone by a question that answers a mark as nothing: null where that
-     * read finds no text in [from]'s script (a squiggle, a stroke of a larger drawn word, kana on a Korean page), its
-     * own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page read answered
-     * it, with the page's context.
+     * read finds no text in the page's own [scripts] (a squiggle, a stroke of a larger drawn word, kana on a Korean
+     * page), its own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page
+     * read answered it, with the page's context.
      */
     private suspend fun markChecked(
         page: PageImage,
         region: PageRegion,
         margin: Int,
-        from: String,
+        scripts: Set<Character.UnicodeScript>,
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
@@ -411,8 +413,7 @@ class PageReader(
         } catch (_: IllegalArgumentException) {
             return region
         }
-        val scripts = EchoedAnswers.writtenIn(from)
-        if (text.codePoints().noneMatch { Character.UnicodeScript.of(it) in scripts }) return null
+        if (scriptsOf(text).none { it in scripts }) return null
         if (originals(text).none { it in originals(region.original) }) {
             return answeredBy(region, asked, target)
                 ?: region
@@ -435,6 +436,15 @@ class PageReader(
 
     // [text] and [of] share a run as long as a repeat must be
     private fun sharesRun(text: String, of: String) = ReadingVote.longestRun(text, of) >= REPEAT_LEAST
+
+    // The original scripts [text] is written in, hiragana as katakana: both are kana
+    private fun scriptsOf(text: String) = text.codePoints().toArray()
+        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
+        .map {
+            Character.UnicodeScript.of(it).takeUnless { s -> s == Character.UnicodeScript.HIRAGANA }
+                ?: Character.UnicodeScript.KATAKANA
+        }
+        .toSet()
 
     // Too short to be told from a sound effect drawn twice
     private fun isShort(text: String) = ReadingVote.normalized(text).size < REPEAT_LEAST

@@ -411,7 +411,7 @@ class PageReaderTest {
     }
 
     // A speech balloon in a detected bubble, and a block of one 30 px line elsewhere (on the art unless said) answered as
-    // the text given on a page in the language given, read alone as given
+    // the text given on a page of a series in the language given, read alone as given
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -420,6 +420,7 @@ class PageReaderTest {
         a squiggle, nothing alone                    | ko | 느~      | false | ''    | Hello         | 1
         strokes, punctuation alone                   | ja | ハーッ   | false | ！！  | Hello         | 1
         a sound effect read alone as itself          | ko | 재잘     | false | 재잘  | Hello, Chirp  | 1
+        a Korean page, the series read as Japanese   | ja | 재잘     | false | 재잘  | Hello, Chirp  | 1
         a sound effect read alone in part            | ko | 재잘     | false | 재채  | Hello, Chirp  | 1
         read alone in the other kana                 | ja | ハーッ   | false | はっ  | Hello, Chirp  | 1
         a misread the read alone corrects            | zh | 嗶！     | false | 嗡嗡  | Hello, Alone  | 1
