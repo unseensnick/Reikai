@@ -58,6 +58,9 @@ interface TranslationSubject<P, R> {
 
     fun partId(part: P): String
 
+    /** Holds what [parts] are read again from for a part job that may outlive this run; returns its release. */
+    fun hold(): () -> Unit
+
     /**
      * [part]'s result when it needs no call: whole when its output is stored, failed when the storage cannot tell; null
      * when it is to be made. Also asked of a part another run made.
@@ -392,6 +395,8 @@ class TranslationRun(
             }
             callers.any { it.wanted() }
         }
+        // Released when the job ends, even one cancelled before it starts, since other runs may join it after this one
+        val release = subject.hold()
         appScope.launch {
             try {
                 val caller = TranslationCaller(canTranslate = true, gate.isOpen)
@@ -408,7 +413,7 @@ class TranslationRun(
                 own.values.forEach { it.read.complete(false) }
                 synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
             }
-        }
+        }.invokeOnCompletion { release() }
     }
 
     private suspend fun <P, R> work(

@@ -9,15 +9,14 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CoroutineScope
 import mihon.data.cache.ChapterCache
-import reikai.data.local.pageLoader
 import reikai.presentation.reader.ReaderResume
+import reikai.translate.page.onDevicePageLoader
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
-import tachiyomi.source.local.LocalSource
 
 /**
  * Loader used to retrieve the [PageLoader] for a given chapter.
@@ -86,25 +85,12 @@ class ChapterLoader(
      * Returns the page loader to use for this [chapter].
      */
     private suspend fun getPageLoader(chapter: ReaderChapter, fromSource: Boolean): PageLoader { // RK
-        val dbChapter = chapter.chapter
-        val isDownloaded = !fromSource && downloadManager.isChapterDownloadedOnDisk( // RK
-            dbChapter.name,
-            dbChapter.scanlator,
-            dbChapter.url,
-            manga.title,
-            source,
-        )
+        // RK -->
+        // A download (on disk) or a local series, the rule translation opens its own loader by
+        onDevicePageLoader(context, chapter, manga, source, downloadManager, downloadProvider, fromSource)
+            ?.let { return it }
+        // RK <--
         return when {
-            isDownloaded -> DownloadPageLoader(
-                context,
-                chapter,
-                manga,
-                source,
-                downloadManager,
-                downloadProvider,
-            )
-            // RK: shared with the background translation queue (LocalPageLoader)
-            source is LocalSource -> source.pageLoader(context, chapter.chapter)
             // RK: readerPreferences for the user-set count of pages that load ahead off Wi-Fi
             source is HttpSource -> HttpPageLoader(
                 chapter,

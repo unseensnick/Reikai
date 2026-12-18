@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import io.kotest.matchers.shouldBe
@@ -49,6 +50,7 @@ import reikai.translate.PartResult
 import reikai.translate.Replan
 import reikai.translate.RunPlan
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
@@ -63,6 +65,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import tachiyomi.domain.chapter.model.Chapter
@@ -133,6 +136,17 @@ class MangaReaderPagesTest {
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
     private var reads: CompletableDeferred<Unit>? = null
+
+    // What each part's image read again came back as
+    private val readAgain = mutableListOf<List<Byte>>()
+
+    // A chapter's pages on the device, as translation opens them for itself; null for one only online
+    private var onDevice: OwnLoader? = null
+    private val devicePages = mockk<DevicePages> { coEvery { open(any(), any()) } answers { onDevice } }
+
+    private class OwnLoader(private val image: Byte, override var isLocal: Boolean = true) : PageLoader() {
+        override suspend fun getPages() = listOf(ReaderPage(0, stream = { byteArrayOf(image).inputStream() }))
+    }
     private var failing: ErrorCode? = null
 
     // Pages a whole-page reader leaves a region of without English
@@ -152,11 +166,14 @@ class MangaReaderPagesTest {
         val planned: MangaPageTranslator.Plan.Run,
         override val parts: Flow<MangaPart>,
         override val partCount: Int,
+        val source: SourceHold,
         val shown: (Int, ByteArray) -> Unit,
         val failed: (ErrorCode?) -> Unit,
     ) : TranslationSubject<MangaPart, Int> {
         override val plan = RunPlan(planned.text, inReadingLanguage = false, namesApart = true, key = planned.decision)
         override fun partId(part: MangaPart) = "${part.index}"
+
+        override fun hold() = source.take()
 
         override suspend fun kept(part: MangaPart): PartResult? {
             val bytes = kept[part.index] ?: return null
@@ -167,6 +184,7 @@ class MangaReaderPagesTest {
         override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<Int>> {
             gate.check()
             reads?.await()
+            parts.forEach { readAgain += it.read().toList() }
             failing?.let { code ->
                 failed(code)
                 return parts.map { PartRead.Failed(code) }
@@ -199,8 +217,8 @@ class MangaReaderPagesTest {
                 partsMade += secondArg<Int>()
                 MangaPart(secondArg(), "k", "r", 1000, 1400, arg(3))
             }
-            every { subject(any(), any(), any(), any(), any()) } answers {
-                Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4))
+            every { subject(any(), any(), any(), any(), any(), any()) } answers {
+                Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4), arg(5))
             }
         }
 
@@ -224,7 +242,16 @@ class MangaReaderPagesTest {
         val asked = AskedChapters(StoredType.MANGA, queuedAsks) { chargingEngine }
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
-        return MangaReaderPages(scope, this, translator, runs, replans, asked, StandardTestDispatcher(testScheduler))
+        return MangaReaderPages(
+            scope,
+            this,
+            translator,
+            runs,
+            replans,
+            asked,
+            devicePages,
+            StandardTestDispatcher(testScheduler),
+        )
     }
 
     private fun chapter(pages: Int, id: Long = 7): ReaderChapter =
@@ -236,6 +263,7 @@ class MangaReaderPagesTest {
                 }
             }
             chapter.state = ReaderChapter.State.Loaded(list)
+            chapter.pageLoader = OwnLoader(image = 0, isLocal = false)
         }
 
     private fun drawn(translation: MangaReaderPages, chapter: ReaderChapter) =
@@ -482,6 +510,49 @@ class MangaReaderPagesTest {
 
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE)
         scope.cancel()
+    }
+
+    @Test
+    fun `a chapter the reader already let go is not translated`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1).apply { pageLoader = null }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        partsMade shouldBe emptyList()
+        scope.cancel()
+    }
+
+    // The reader's own page reads as 0, the device's as 42
+    @ParameterizedTest(name = "reader's pages on the device {0}: read again as {1}, its own loader recycled {2}")
+    @CsvSource(
+        "true, 42, true",
+        "false, 0, false",
+    )
+    fun `a closed reader's run reads a page again from where the reader read it, never the reader's loader`(
+        readerOnDevice: Boolean,
+        readAs: Byte,
+        recycled: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        reads = CompletableDeferred()
+        val own = OwnLoader(image = 42).also { onDevice = it }
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1).apply { pageLoader = OwnLoader(image = 0, isLocal = readerOnDevice) }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        scope.cancel()
+        advanceUntilIdle()
+        val recycledWhileReading = own.isRecycled
+        reads!!.complete(Unit)
+        advanceUntilIdle()
+
+        recycledWhileReading shouldBe false
+        readAgain shouldBe listOf(listOf(readAs))
+        own.isRecycled shouldBe recycled
     }
 
     @Test

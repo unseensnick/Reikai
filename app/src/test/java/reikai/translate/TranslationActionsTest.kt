@@ -100,19 +100,17 @@ class TranslationActionsTest {
     )
 
     private val manga = MangaQueueSubject(
-        context = mockk(),
         mangas = mockk {
             coEvery { getMangaByIds(any()) } answers
                 { listOf(mangaOff, mangaOn, sibling).filter { it.id in firstArg<List<Long>>() } }
             coEvery { getMangaById(3) } returns sibling
         },
         chapters = mockk { coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10) },
-        sources = mockk(),
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
-        downloadProvider = mockk(),
+        devicePages = mockk(),
         translator = mockk {
             coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
         },

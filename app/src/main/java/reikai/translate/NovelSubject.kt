@@ -10,6 +10,9 @@ class NovelSubject(override val plan: RunPlan) : TranslationSubject<Unit, List<S
 
     override fun partId(part: Unit) = TEXT
 
+    // A novel's part is its text, already in memory, so nothing is read again
+    override fun hold() = {}
+
     override suspend fun kept(part: Unit): PartResult? = null
 
     override suspend fun read(parts: List<Unit>, gate: SpendGate) = parts.map { PartRead.Ok(plan.text.units) }

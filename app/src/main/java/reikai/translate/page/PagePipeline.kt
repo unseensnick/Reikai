@@ -144,6 +144,8 @@ internal class PagePipeline(
         pages: List<Drawing>,
         held: PhoneLock.Held,
     ): List<Result<Bitmap>> {
+        // Asked before the pages are decoded, as a draw nobody wants after waiting for the phone decodes nothing
+        if (!wanted()) throw Stopped()
         // A strip's tiles each go through as a page, and are stitched back into it at the end
         val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()

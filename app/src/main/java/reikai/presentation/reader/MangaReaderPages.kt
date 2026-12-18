@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
@@ -29,6 +30,7 @@ import reikai.translate.ChapterKey
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ModelsState
 import reikai.translate.Replan
+import reikai.translate.SourceHold
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationProgress
@@ -38,10 +40,14 @@ import reikai.translate.chapterResultOf
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.logTranslationFailure
+import reikai.translate.page.DeviceChapter
+import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.PageMode
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
+import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 
@@ -64,6 +70,8 @@ class MangaReaderPages(
     replans: Flow<Replan>,
     /** Which chapters may be paid for: this reader's own taps, and those a tap queued ([AskedChapters]). */
     private val asked: AskedChapters,
+    /** A chapter's pages on the device, read again from a loader of the run's own. */
+    private val devicePages: DevicePages,
     /** Where a page's image is read; a test's own scheduler. */
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
@@ -232,6 +240,11 @@ class MangaReaderPages(
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
         if (pages.isEmpty()) return
+        // The reader recycles its own loader as it likes, which unmaps an archive, so a chapter it read from the device
+        // is read only through a loader of the run's own, and one it read online only from its page files in the
+        // chapter cache, which a recycle leaves alone; one it already let go is left
+        val readerLoader = chapter.pageLoader ?: return
+        val onDevice = DeviceChapter { devicePages.open(chapter.chapter, manga) }.takeIf { readerLoader.isLocal }
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
         val mayPay = asked.mayTranslate(id, plan.billing)
@@ -240,24 +253,41 @@ class MangaReaderPages(
         val charges = { translator.chargesNow(plan) }
         val caller = TranslationCaller.lapsing(mayPay, freeAtStart = plan.billing == null, charges, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
+        val source = SourceHold { onDevice?.recycle() }
+        val release = source.take()
         val subject = translator.subject(
             plan,
             parts.consumeAsFlow(),
             pages.size,
+            source,
             // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
             shown = { index, bytes -> if (current()) show(id, index, bytes) },
             failed = { code -> if (current()) failures.update { it + (id to failure(code)) } },
         )
         val run = appScope.async { runs.run(subject, caller) }
+        run.invokeOnCompletion { release() }
         try {
             coroutineScope {
                 for (page in pages) {
                     launch {
                         page.statusFlow.first { it == Page.State.Ready }
-                        val read = page.stream ?: return@launch
-                        val image = withContext(io) { read().use { it.readBytes() } }
-                        val again = suspend { withContext(io) { read().use { it.readBytes() } } }
-                        parts.send(translator.part(plan, page.index, image, again))
+                        val stream = page.stream ?: return@launch
+                        val read = suspend {
+                            withContext(io) {
+                                if (onDevice == null) return@withContext stream().use { it.readBytes() }
+                                onDevice.bytes(page.index, pages.size)
+                                    ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
+                            }
+                        }
+                        // A page that cannot be read is left out, so the chapter is not counted whole
+                        val image = try {
+                            read()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
+                            return@launch
+                        }
+                        parts.send(translator.part(plan, page.index, image, read))
                     }
                 }
             }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.Stopped
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
 import reikai.translate.page.model.PageModel
@@ -245,5 +246,18 @@ class PagePipelineTest {
         }
 
         detector.closed shouldBe true
+    }
+
+    @Test
+    fun `a draw nobody wants by the time it takes the phone decodes no page`() = runTest {
+        var decoded = false
+        val page = PagePipeline.Drawing({
+            decoded = true
+            error("decoded")
+        }, emptyList(), BooleanArray(0))
+
+        val _ = shouldThrow<Stopped> { pipeline().draw({ false }, listOf(page), 0) }
+
+        decoded shouldBe false
     }
 }

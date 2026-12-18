@@ -1,17 +1,12 @@
 package reikai.translate.page
 
-import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
-import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.map
-import reikai.data.local.pageLoader
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MergedChapterProvider
@@ -25,6 +20,7 @@ import reikai.translate.PickedChapter
 import reikai.translate.QueueEntry
 import reikai.translate.QueuePlan
 import reikai.translate.QueueSubject
+import reikai.translate.SourceHold
 import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
@@ -34,19 +30,15 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
-import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.source.local.LocalSource
 
 /** Manga chapters in the queue and the translation actions: a chapter's pages on the device, read by [MangaPageTranslator]. */
 @Inject
 @SingleIn(AppScope::class)
 class MangaQueueSubject(
-    private val context: Context,
     private val mangas: MangaRepository,
     private val chapters: ChapterRepository,
-    private val sources: SourceManager,
     private val downloadManager: DownloadManager,
-    private val downloadProvider: DownloadProvider,
+    private val devicePages: DevicePages,
     private val translator: MangaPageTranslator,
     private val runs: TranslationRun,
     private val preferences: TranslationPreferences,
@@ -126,39 +118,25 @@ class MangaQueueSubject(
         manga: Manga,
         caller: TranslationCaller,
     ): ChapterOutcome {
-        val source = sources.getOrStub(manga.source)
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
         // the reader
-        val downloaded = downloadManager.isChapterDownloaded(
-            chapter.name,
-            chapter.scanlator,
-            chapter.url,
-            manga.title,
-            manga.source,
-        )
-        val loader = when {
-            downloaded ->
-                DownloadPageLoader(context, ReaderChapter(chapter), manga, source, downloadManager, downloadProvider)
-            source is LocalSource -> source.pageLoader(context, chapter)
-            else -> return ChapterOutcome.Done
-        }
+        val loader = devicePages.open(chapter, manga) ?: return ChapterOutcome.Done
+        // A part job the reader joined goes on reading after this run, so the last of them recycles the loader
+        val pagesFrom = SourceHold(loader::recycle)
+        val release = pagesFrom.take()
         try {
             val pages = loader.getPages()
             // An empty chapter has nothing to record as translated
             if (pages.isEmpty()) return ChapterOutcome.Done
             val parts = pages.asFlow().map { page ->
-                val read = suspend {
-                    loader.loadPage(page)
-                    val stream = page.stream ?: error("A downloaded page has no image")
-                    stream().use { it.readBytes() }
-                }
+                val read = suspend { loader.bytesOf(page) }
                 translator.part(plan, page.index, read(), read)
             }
-            val subject = translator.subject(plan, parts, pages.size, shown = { _, _ -> }, failed = {})
+            val subject = translator.subject(plan, parts, pages.size, pagesFrom, shown = { _, _ -> }, failed = {})
             // A page the engine left unanswered is not kept, so the chapter is not whole
             return chapterOutcome(runs.run(subject, caller).parts.values, pages.size, caller.wanted())
         } finally {
-            loader.recycle()
+            release()
         }
     }
 }

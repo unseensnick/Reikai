@@ -153,6 +153,7 @@ import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationRun
+import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
@@ -224,6 +225,7 @@ class ReaderViewModel(
     private val copyMarks: ChapterCopyMarkRepository,
     private val localVolumes: LocalVolumeRepository,
     mangaPageTranslator: MangaPageTranslator,
+    devicePages: DevicePages,
     translationRun: TranslationRun,
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
@@ -253,6 +255,7 @@ class ReaderViewModel(
         translationRun,
         chapterTranslation.replans,
         AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::billing),
+        devicePages,
     )
 
     init {

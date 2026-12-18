@@ -32,6 +32,7 @@ import reikai.translate.PageWrite
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TitleTranslator
@@ -285,16 +286,18 @@ class MangaPageTranslator(
     private val shares = HeapShares(Runtime.getRuntime().maxMemory() - RESERVE)
 
     /**
-     * [run]'s chapter as the parts of one [reikai.translate.TranslationRun]: [parts] of [count] pages, each kept and
-     * handed to [shown] as it is done, [failed] told why a page failed.
+     * [run]'s chapter as the parts of one [reikai.translate.TranslationRun]: [parts] of [count] pages, read again from
+     * [source], each kept and handed to [shown] as it is done, [failed] told why a page failed.
      */
     fun subject(
         run: Plan.Run,
         parts: Flow<MangaPart>,
         count: Int,
+        source: SourceHold,
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
-    ): TranslationSubject<MangaPart, *> = MangaSubject(run, parts, count, this, storage.session(), shown, failed)
+    ): TranslationSubject<MangaPart, *> =
+        MangaSubject(run, parts, count, this, storage.session(), source, shown, failed)
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =

@@ -123,6 +123,12 @@ class TranslationRunTest {
 
         // What a kept part's output was handed to, as the reader draws a kept page
         val shown = mutableListOf<String>()
+
+        // Whether what its parts are read again from was let go, as a page loader is recycled
+        var released = false
+        private val source = SourceHold { released = true }
+
+        override fun hold() = source.take()
         override val plan = RunPlan(
             ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize),
             inReadingLanguage,
@@ -425,6 +431,28 @@ class TranslationRunTest {
 
         (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
     }
+
+    @Test
+    fun `a part job another run joined holds its source after the run that started it lets go, until it ends`() =
+        runTest {
+            val runs = runs()
+            engine.gate = CompletableDeferred()
+            val starter = Subject(listOf("a"))
+            val first = async { runs.run(starter, always) }
+            runCurrent()
+            val second = async { runs.run(Subject(listOf("a")), always) }
+            runCurrent()
+
+            first.cancel()
+            runCurrent()
+            val whileJoined = starter.released
+            engine.gate!!.complete(Unit)
+            second.await()
+            advanceUntilIdle()
+
+            whileJoined shouldBe false
+            starter.released shouldBe true
+        }
 
     @Test
     fun `a part whose work dies of an error fails its run rather than leaving it waiting`() = runTest {

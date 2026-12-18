@@ -7,6 +7,7 @@ import reikai.translate.KeptPage
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.RunPlan
+import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
@@ -36,6 +37,7 @@ internal class MangaSubject(
     override val partCount: Int,
     private val pages: MangaPageTranslator,
     private val session: TranslationStorage.Session,
+    private val source: SourceHold,
     private val shown: (Int, ByteArray) -> Unit,
     private val failed: (ErrorCode?) -> Unit,
 ) : TranslationSubject<MangaPart, PageRead> {
@@ -57,6 +59,8 @@ internal class MangaSubject(
     override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
 
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
+
+    override fun hold() = source.take()
 
     override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session)) {
         is KeptPage.Bytes -> {

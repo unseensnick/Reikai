@@ -23,6 +23,7 @@ import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PartRead
 import reikai.translate.PartResult
+import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
@@ -88,12 +89,13 @@ class MangaSubjectTest {
         shownFrom = shownFrom,
     )
 
-    private fun subject(reader: String, shownFrom: String = "ja") = MangaSubject(
+    private fun subject(reader: String, shownFrom: String = "ja", source: SourceHold = SourceHold {}) = MangaSubject(
         run(reader, shownFrom),
         emptyFlow(),
         1,
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
         storage.session(),
+        source,
         shown = { _, _ -> },
         failed = {},
     )
@@ -307,4 +309,19 @@ class MangaSubjectTest {
             records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
                 listOf("No").takeIf { kept }
         }
+
+    @Test
+    fun `a page job holds the pages it reads again, so they outlive the run that made them`() {
+        var closed = false
+        val source = SourceHold { closed = true }
+        val owner = source.take()
+        val job = subject("phone", source = source).hold()
+
+        owner()
+        val closedWhileHeld = closed
+        job()
+
+        closedWhileHeld shouldBe false
+        closed shouldBe true
+    }
 }
