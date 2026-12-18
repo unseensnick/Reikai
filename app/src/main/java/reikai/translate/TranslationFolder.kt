@@ -67,7 +67,6 @@ class TranslationFolder(
         val shown = name?.takeIf { it.isNotBlank() } ?: held[base].orEmpty()
         if (held[base] == shown) return@locked false
         writeFinished(dir, to, held + (base to shown))
-        true
     }
 
     override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =
@@ -79,7 +78,7 @@ class TranslationFolder(
     override suspend fun dropFinished(series: TranslatedSeries) = locked(series) {
         val dir = seriesDir(series, make = false).dir ?: return@locked
         namesIn(dir)?.filter(::isFinishedFile)?.forEach { name ->
-            if (dir.findFile(name)?.delete() != false) namesIn(dir)?.remove(name)
+            (listedChild(dir, name) as? Lookup.Found)?.dir?.deleteListed(dir, UniFile::delete)
             synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(name))) }
         }
         finishedChanges.tryEmit(Unit)
@@ -102,15 +101,9 @@ class TranslationFolder(
         val earlier = readFile(dir, name) ?: return@locked
         val merged = earlier + entries
         if (merged == earlier) return@locked
-        try {
-            dir.replace(context, name) {
-                it.write(json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray())
-            }
-            namesIn(dir)?.add(name)
-        } catch (e: Exception) {
-            // The cache still holds the units; only the durable copy is missing
-            logcat(LogPriority.ERROR, e) { "Writing a chapter's translation to the storage folder failed" }
-        }
+        // A failure leaves the cache holding the units; only the durable copy is missing
+        val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray()
+        val _ = replaceListed(dir, name, bytes, "A chapter's translation")
     }
 
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
@@ -149,19 +142,15 @@ class TranslationFolder(
             Lookup.Unknown -> return@locked KeptPage.Unknown
         }
         // By the kept listings, so a chapter's pages not drawn yet cost no listing each
-        val page = when (val pages = listedChild(dir, pagesName(chapter, to))) {
-            is Lookup.Found -> listedChild(pages.dir, name)
-            else -> pages
+        val pages = when (val found = listedChild(dir, pagesName(chapter, to))) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return@locked KeptPage.None
+            Lookup.Unknown -> return@locked KeptPage.Unknown
         }
-        when (page) {
-            is Lookup.Found -> try {
-                KeptPage.Bytes(page.dir.openInputStream().use { it.readBytes() })
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "A processed page could not be read" }
-                KeptPage.Unknown
-            }
-            Lookup.Missing -> KeptPage.None
-            Lookup.Unknown -> KeptPage.Unknown
+        when (val read = readListed(pages, name, "A processed page")) {
+            is Listed.Read -> KeptPage.Bytes(read.bytes)
+            Listed.Absent -> KeptPage.None
+            Listed.Unknown -> KeptPage.Unknown
         }
     }
 
@@ -178,17 +167,21 @@ class TranslationFolder(
         val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked PageWrite.NOT_STORED
         val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked PageWrite.NOT_STORED
         namesIn(dir)?.add(pagesName(chapter, to))
-        try {
-            pages.replace(context, name, bytes.size.toLong()) { it.write(bytes) }
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Writing a processed page to the storage folder failed" }
+        if (!replaceListed(
+                pages,
+                name,
+                bytes,
+                "A processed page",
+                checksLength = true,
+            )
+        ) {
             return@locked PageWrite.NOT_STORED
         }
-        namesIn(pages)?.add(name)
-        // The page's files under other keys; one left only costs space, so the page counts as kept either way
-        pages.listOrNull(context).orEmpty()
-            .filter { it.name?.let { other -> other != name && other.startsWith(same) } == true }
-            .forEach { it.deleteListed(pages, UniFile::delete) }
+        // The page's files under other keys, by the kept listing; one left only costs space, so the page counts as
+        // kept either way
+        namesIn(pages)?.filter { it != name && it.startsWith(same) }?.forEach { other ->
+            pages.findFile(other)?.deleteListed(pages, UniFile::delete)
+        }
         PageWrite.KEPT
     }
 
@@ -221,35 +214,21 @@ class TranslationFolder(
         if (kept == null || next == null) return@locked
         if (next != kept) {
             val dir = found.dir ?: seriesDir(series, make = true).dir ?: return@locked
-            try {
-                dir.replace(context, EPOCHS) {
-                    it.write(json.encodeToString(SeriesEpochs.serializer(), next).toByteArray())
-                }
-                namesIn(dir)?.add(EPOCHS)
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Writing a series' epochs to the storage folder failed" }
-                return@locked
-            }
+            val bytes = json.encodeToString(SeriesEpochs.serializer(), next).toByteArray()
+            if (!replaceListed(dir, EPOCHS, bytes, "A series' epochs")) return@locked
         }
         written()
     }
 
     /** [dir]'s epochs, none when it keeps none or the file is corrupt, null when they could not be read. */
     private fun epochsIn(dir: UniFile): SeriesEpochs? {
-        if (EPOCHS !in (namesIn(dir) ?: return null)) return SeriesEpochs()
-        val text = try {
-            // Listed but not found now: unreadable, and listed afresh next time, as readFile does
-            val file = dir.findFile(EPOCHS) ?: run {
-                synchronized(names) { names.remove(dir.uri.toString()) }
-                return null
-            }
-            file.openInputStream().use { it.readBytes().decodeToString() }
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "A series' epochs could not be read" }
-            return null
+        val read = when (val found = readListed(dir, EPOCHS, "A series' epochs")) {
+            is Listed.Read -> found
+            Listed.Absent -> return SeriesEpochs()
+            Listed.Unknown -> return null
         }
         return try {
-            json.decodeFromString(SeriesEpochs.serializer(), text)
+            json.decodeFromString(SeriesEpochs.serializer(), read.bytes.decodeToString())
         } catch (_: SerializationException) {
             SeriesEpochs()
         }
@@ -358,41 +337,27 @@ class TranslationFolder(
     /** [dir]'s record of chapters finished in [to], empty when there is none, null when it could not be read. */
     private fun finishedIn(dir: UniFile, to: String): Map<String, String>? {
         synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] }?.let { return it }
-        val name = finishedName(to)
-        val listed = namesIn(dir) ?: return null
-        val file = dir.takeIf { name in listed }?.findFile(name)
-        val held = if (file == null) {
-            emptyMap()
-        } else {
-            val text = try {
-                file.openInputStream().use { it.readBytes().decodeToString() }
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "A record of finished translations could not be read" }
-                return null
-            }
+        val held = when (val read = readListed(dir, finishedName(to), "A record of finished translations")) {
             // Only a record: one read whole but corrupt is written afresh as chapters finish again
-            try {
-                json.decodeFromString(FinishedFile.serializer(), text).chapters
+            is Listed.Read -> try {
+                json.decodeFromString(FinishedFile.serializer(), read.bytes.decodeToString()).chapters
             } catch (_: SerializationException) {
                 emptyMap()
             }
+            Listed.Absent -> emptyMap()
+            Listed.Unknown -> return null
         }
         synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] = held }
         return held
     }
 
-    private fun writeFinished(dir: UniFile, to: String, held: Map<String, String>) {
-        val name = finishedName(to)
-        try {
-            dir.replace(context, name) {
-                it.write(json.encodeToString(FinishedFile.serializer(), FinishedFile(held)).toByteArray())
-            }
-            namesIn(dir)?.add(name)
-            synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] = held }
-            finishedChanges.tryEmit(Unit)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Writing a record of finished translations failed" }
-        }
+    // True once the folder holds [held]
+    private fun writeFinished(dir: UniFile, to: String, held: Map<String, String>): Boolean {
+        val bytes = json.encodeToString(FinishedFile.serializer(), FinishedFile(held)).toByteArray()
+        if (!replaceListed(dir, finishedName(to), bytes, "A record of finished translations")) return false
+        synchronized(finishedRecords) { finishedRecords[recordKey(dir, to)] = held }
+        finishedChanges.tryEmit(Unit)
+        return true
     }
 
     private fun fileName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to.json"
@@ -482,6 +447,47 @@ class TranslationFolder(
         }
     }
 
+    private sealed interface Listed {
+        class Read(val file: UniFile, val bytes: ByteArray) : Listed
+
+        data object Absent : Listed
+
+        data object Unknown : Listed
+    }
+
+    // [name] in [dir] read whole by its kept listing; listed but gone or failing to read is unknown, never absent, so a
+    // write never replaces a file it could not see
+    private fun readListed(dir: UniFile, name: String, what: String): Listed {
+        val file = when (val found = listedChild(dir, name)) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return Listed.Absent
+            Lookup.Unknown -> return Listed.Unknown
+        }
+        return try {
+            Listed.Read(file, file.openInputStream().use { it.readBytes() })
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "$what could not be read" }
+            Listed.Unknown
+        }
+    }
+
+    // [name] in [dir] replaced by [bytes] and kept listed; false, logged, when the write failed. A page checks its
+    // written length, the rest do not, since a provider still uploading may answer a length of 0
+    private fun replaceListed(
+        dir: UniFile,
+        name: String,
+        bytes: ByteArray,
+        what: String,
+        checksLength: Boolean = false,
+    ): Boolean = try {
+        dir.replace(context, name, bytes.size.toLong().takeIf { checksLength }) { it.write(bytes) }
+        namesIn(dir)?.add(name)
+        true
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "$what could not be written to the storage folder" }
+        false
+    }
+
     // A lookup that finds is believed; a miss is checked against a listing proven whole, since a picked folder answers a
     // failed query as absent
     private fun childOf(parent: UniFile, name: String): Lookup {
@@ -503,20 +509,14 @@ class TranslationFolder(
 
     /** The file's units, empty when there is none, null when there is one that could not be read. */
     private fun readFile(dir: UniFile, name: String): Map<String, String>? {
-        if (name !in (namesIn(dir) ?: return null)) return emptyMap()
-        // Listed but not found now, which a failing provider also answers: unreadable, and listed afresh next time
-        val file = dir.findFile(name) ?: run {
-            synchronized(names) { names.remove(dir.uri.toString()) }
-            return null
+        val read = when (val found = readListed(dir, name, "A chapter's translation file")) {
+            is Listed.Read -> found
+            Listed.Absent -> return emptyMap()
+            Listed.Unknown -> return null
         }
-        val text = try {
-            file.openInputStream().use { it.readBytes().decodeToString() }
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "A chapter's translation file could not be read" }
-            return null
-        }
+        val file = read.file
         return try {
-            json.decodeFromString(ChapterFile.serializer(), text).units
+            json.decodeFromString(ChapterFile.serializer(), read.bytes.decodeToString()).units
         } catch (e: SerializationException) {
             // Read whole but not a translation file: kept aside for a look, so the chapter is stored again
             logcat(LogPriority.WARN, e) { "A chapter's translation file is corrupt and was set aside" }

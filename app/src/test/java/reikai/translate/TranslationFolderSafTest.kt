@@ -84,6 +84,18 @@ class TranslationFolderSafTest {
         written shouldBe false
     }
 
+    @Test
+    fun `a chapter whose finished record the folder refused is not reported finished`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        FakeSafProvider.onCall = { call, target ->
+            if (call in WRITES && target.name.startsWith("finished.")) error("write refused")
+        }
+
+        val recorded = folder().finish(chapter, "en", "Name")
+
+        recorded shouldBe false
+    }
+
     // The series' own folder, found by its parent's listing, since its address is a hash of the series'
     private fun seriesFolder() = tmp.root.resolve("translations/manga/2").listFiles()!!.single()
 
