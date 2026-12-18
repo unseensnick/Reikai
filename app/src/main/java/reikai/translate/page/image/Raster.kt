@@ -8,6 +8,8 @@ class Raster(val width: Int, val height: Int, val argb: IntArray) {
         require(argb.size == width * height) { "${argb.size} pixels for $width x $height" }
     }
 
+    val bounds get() = Box(0, 0, width, height)
+
     /** Each pixel's grey level, 0 to 255, in OpenCV's fixed-point weights, as the spike's conversion gave it. */
     fun gray(): IntArray = IntArray(argb.size) {
         val c = argb[it]

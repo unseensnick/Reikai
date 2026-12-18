@@ -7,8 +7,6 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
 import reikai.translate.page.model.PageModel
 import java.io.File
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Reads pages led by the phone's text detector: its lines grouped into blocks as the free reader groups them, and each
@@ -61,20 +59,9 @@ internal class LedPageReader(
 
     private fun crop(image: PageImage, box: Box): EncodedImage {
         val pad = box.width.coerceAtLeast(box.height) / 4 + PAD
-        val outline = Box(
-            max(0, box.left - OUTLINE_GAP),
-            max(0, box.top - OUTLINE_GAP),
-            min(image.width, box.right + OUTLINE_GAP),
-            min(image.height, box.bottom + OUTLINE_GAP),
-        )
-        return image.part(
-            max(0, box.left - pad),
-            max(0, box.top - pad),
-            min(image.width, box.right + pad),
-            min(image.height, box.bottom + pad),
-            CROP_SIDE,
-            outlines = listOf(outline),
-        )
+        val outline = box.grown(OUTLINE_GAP, within = image.bounds)
+        val (left, top, right, bottom) = box.grown(pad, within = image.bounds)
+        return image.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(outline))
     }
 
     companion object {

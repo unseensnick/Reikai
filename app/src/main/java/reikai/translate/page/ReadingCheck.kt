@@ -14,8 +14,6 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.model.PageModel
 import java.io.File
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
@@ -42,7 +40,7 @@ internal class ReadingCheck(
         }
         val recognised = recogniser.read(page, mine)
         val read = if (mine.isEmpty()) {
-            mangaOcr.read(gray, page.width, box.grown(MARGIN, page.width, page.height))
+            mangaOcr.read(gray, page.width, box.grown(MARGIN, within = page.bounds))
         } else {
             TextBlock(box, mine).crops(page.width, page.height).joinToString("") { mangaOcr.read(gray, page.width, it) }
         }
@@ -116,13 +114,8 @@ internal class ReadingCheck(
         fun closeCrop(image: PageImage, box: Box): EncodedImage {
             val padX = box.width / 4 + CLOSE_PAD
             val padY = box.height / 4 + CLOSE_PAD
-            return image.part(
-                max(0, box.left - padX),
-                max(0, box.top - padY),
-                min(image.width, box.right + padX),
-                min(image.height, box.bottom + padY),
-                CLOSE_SIDE,
-            )
+            val (left, top, right, bottom) = box.grown(padX, padY, image.bounds)
+            return image.part(left, top, right, bottom, CLOSE_SIDE)
         }
 
         /**
@@ -196,8 +189,5 @@ internal class ReadingCheck(
             logcat(LogPriority.WARN) { "Check readings' re-read failed: ${e.javaClass.simpleName}" }
             null
         }
-
-        private fun Box.grown(by: Int, width: Int, height: Int) =
-            Box(max(0, left - by), max(0, top - by), min(width, right + by), min(height, bottom + by))
     }
 }

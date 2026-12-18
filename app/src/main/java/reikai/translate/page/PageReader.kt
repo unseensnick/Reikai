@@ -55,6 +55,7 @@ class EncodedImage(val jpeg: ByteArray, val width: Int, val height: Int)
 interface PageImage {
     val width: Int
     val height: Int
+    val bounds: Box get() = Box(0, 0, width, height)
 
     /** The whole page, scaled so its long side is at most [maxSide] and its area at most [maxPixels]. */
     fun whole(maxSide: Int, maxPixels: Int): EncodedImage
@@ -356,10 +357,7 @@ class PageReader(
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
-        val cx0 = max(0, box.left - reach)
-        val cy0 = max(0, box.top - reach)
-        val cx1 = min(w, box.right + reach)
-        val cy1 = min(h, box.bottom + reach)
+        val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
         val text = engine.askAboutImage(crop.jpeg, wholeTextPrompt(crop, region.original), RegionAnswer::readable)
         val inCrop = try {
@@ -598,14 +596,8 @@ class PageReader(
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
-        val crop = page.part(
-            max(0, box.left - margin),
-            max(0, box.top - margin),
-            min(w, box.right + margin),
-            min(h, box.bottom + margin),
-            CROP_SIDE,
-            outlines = listOf(box),
-        )
+        val (left, top, right, bottom) = box.grown(margin, within = page.bounds)
+        val crop = page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
         return engine.askAboutImage(crop.jpeg, prompt, usable)
     }
 

@@ -107,12 +107,7 @@ class BubbleShapes(
         minBrightness: Int,
         bubble: Boolean,
     ): Mask {
-        val win = Box(
-            maxOf(0, around.left - margin),
-            maxOf(0, around.top - margin),
-            minOf(width, around.right + margin),
-            minOf(height, around.bottom + margin),
-        )
+        val win = around.grown(margin, within = Box(0, 0, width, height))
         if (win.width <= 0 || win.height <= 0) return Mask.empty(width, height)
         val w = win.width
         val h = win.height

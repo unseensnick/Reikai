@@ -41,10 +41,7 @@ internal class TextRecogniser(private val session: OrtSession, private val chara
          */
         fun input(page: Raster, line: Box): Pair<FloatArray, Int> {
             val pad = (0.35f * minOf(line.width, line.height)).toInt() + 2
-            val left = (line.left - pad).coerceAtLeast(0)
-            val top = (line.top - pad).coerceAtLeast(0)
-            val right = (line.right + pad).coerceAtMost(page.width)
-            val bottom = (line.bottom + pad).coerceAtMost(page.height)
+            val (left, top, right, bottom) = line.grown(pad, within = page.bounds)
             var w = right - left
             var h = bottom - top
             var pixels = IntArray(w * h) { page.argb[(top + it / w) * page.width + left + it % w] }
