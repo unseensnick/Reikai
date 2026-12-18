@@ -729,7 +729,7 @@ class PageReader(
             "empty strings and kind \"$NO_TEXT\". When several boxes hold the parts of one speech bubble or one " +
             "sentence, answer them as one: give the first box the whole text and its whole translation, and list " +
             "the other boxes' numbers in its \"with\". Then list any text on the page that is outside every box, " +
-            "such as a sound effect drawn into the art. $SOUND_EFFECTS Reply with only JSON: {\"boxes\": " +
+            "such as a sound effect drawn into the art. ${soundEffects(target)} Reply with only JSON: {\"boxes\": " +
             "[{\"n\": 1, \"with\": [], \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\" | " +
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"text\": original text, \"translation\": its translation}]}, each outside " +
@@ -757,7 +757,7 @@ class PageReader(
     private fun missedPrompt(target: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
-            "$SOUND_EFFECTS Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
+            "${soundEffects(target)} Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
             AiEngine.spellings(terms)
 
     companion object {
@@ -802,9 +802,15 @@ class PageReader(
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
         private val regionList = AiEngine.BareList("regions") { it is JsonObject }
 
-        internal const val SOUND_EFFECTS =
-            "Translate a sound effect or an exclamation into an English one, never Japanese spelled in Latin " +
-                "letters, and give one translation, with no alternatives and no explanation in brackets."
+        /**
+         * How a sound effect or an exclamation is translated into [target], by its English name. English keeps the
+         * wording it always had, so its questions' keys and kept answers stay as they are.
+         */
+        internal fun soundEffects(target: String): String =
+            "Translate a sound effect or an exclamation into " +
+                (if (target.startsWith("English")) "an English one" else "one in $target") +
+                ", never Japanese spelled in Latin letters, and give one translation, with no alternatives and no " +
+                "explanation in brackets."
 
         // Measured on 64 crops from four sources: every sign was 3 characters or more, every false answer 2 or fewer
         private const val DRAWN_CHARACTERS = 3

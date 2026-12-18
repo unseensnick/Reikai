@@ -1013,6 +1013,22 @@ class PageReaderTest {
 
     private fun named(box: PageBox) = NAMES.entries.firstOrNull { it.value.onPage(720, 1500) == box }?.key ?: "$box"
 
+    // English keeps the wording its questions were always keyed by; any other target is named
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        English                 | into an English one, never
+        English (United States) | into an English one, never
+        Spanish                 | into one in Spanish, never
+        Japanese                | into one in Japanese, never""",
+    )
+    fun `sound effects are asked for in the target language, English worded as always`(target: String, asked: String) {
+        PageReader.soundEffects(target) shouldBe
+            "Translate a sound effect or an exclamation $asked Japanese spelled in " +
+            "Latin letters, and give one translation, with no alternatives and no explanation in brackets."
+    }
+
     companion object {
         private val A = Box(100, 100, 200, 300)
         private val B = Box(100, 320, 200, 500)

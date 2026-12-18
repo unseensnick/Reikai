@@ -66,7 +66,7 @@ internal class ReadingCheck(
         fun retranslate(target: String, terms: List<Pair<String, String>>) = "Transcribe the Japanese, Chinese " +
             "or Korean text in the middle of this manga crop exactly, character by character, small kana and " +
             "long vowel marks included, then translate it into $target, keeping every name and form of address. " +
-            "${PageReader.SOUND_EFFECTS} Reply with only a JSON object, with no other text: " +
+            "${PageReader.soundEffects(target)} Reply with only a JSON object, with no other text: " +
             "{\"original\": \"...\", \"translation\": \"...\"}." +
             AiEngine.spellings(terms)
 
