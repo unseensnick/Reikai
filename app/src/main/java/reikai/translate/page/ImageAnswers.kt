@@ -14,6 +14,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 internal class ImageAnswers(
     private val session: TranslationStorage.Session,
     private val readKey: String,
+    /** Whether the reader's settings are still those [readKey] was read under, without which nothing is kept. */
+    private val answeredUnder: () -> Boolean,
     /** Whether a question asked again in one run may go out again ([reikai.translate.engine.Spending.mayAskAgain]). */
     private val mayAskAgain: () -> Boolean,
 ) {
@@ -37,7 +39,8 @@ internal class ImageAnswers(
         asked[key] = null
         return ask().also {
             asked[key] = it
-            if (usable(it)) session.put(mapOf(key to it))
+            // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep
+            if (usable(it) && answeredUnder()) session.put(mapOf(key to it))
         }
     }
 }

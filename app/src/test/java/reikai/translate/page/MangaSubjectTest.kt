@@ -99,7 +99,7 @@ class MangaSubjectTest {
         emptyFlow(),
         1,
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
-        storage.session(),
+        storage::session,
         source,
         shown = { _, _ -> },
         failed = {},

@@ -738,7 +738,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader") { true },
+                ImageAnswers(storage.session(), "reader", { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -857,7 +857,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader") { true },
+                ImageAnswers(storage.session(), "reader", { true }) { true },
             ),
             PageMode.RAW,
             from = "zh",
@@ -934,7 +934,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader") { true },
+                ImageAnswers(storage.session(), "reader", { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),

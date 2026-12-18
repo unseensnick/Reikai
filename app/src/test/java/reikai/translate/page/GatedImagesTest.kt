@@ -34,6 +34,7 @@ class GatedImagesTest {
             ImageAnswers(
                 TranslationStorage(nothingStored, mockk(relaxed = true)).session(),
                 "reader",
+                { true },
             ) { true }
         val gated = GatedImages(engine, SpendGate({ wanted }) { true }, answers)
         val _ = gated.askAboutImage(ByteArray(0), "whole page")
@@ -58,6 +59,7 @@ class GatedImagesTest {
             ImageAnswers(
                 TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(),
                 "r",
+                { true },
             ) { true }
 
         val _ = GatedImages(seeing, gate, answers).askAboutImage(ByteArray(0), "whole page")

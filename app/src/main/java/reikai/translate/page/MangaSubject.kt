@@ -36,7 +36,8 @@ internal class MangaSubject(
     override val parts: Flow<MangaPart>,
     override val partCount: Int,
     private val pages: MangaPageTranslator,
-    private val session: TranslationStorage.Session,
+    /** The storage's current session, taken per batch, so what a run is paid for after a Clear is kept. */
+    private val session: () -> TranslationStorage.Session,
     private val source: SourceHold,
     private val shown: (Int, ByteArray) -> Unit,
     private val failed: (ErrorCode?) -> Unit,
@@ -62,7 +63,7 @@ internal class MangaSubject(
 
     override fun hold() = source.take()
 
-    override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session)) {
+    override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session())) {
         is KeptPage.Bytes -> {
             shown(part.index, kept.bytes)
             PartResult.Whole(emptyMap(), plan.engine)
@@ -73,7 +74,7 @@ internal class MangaSubject(
     }
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
-        pages.read(run, parts, session, gate, failed)
+        pages.read(run, parts, session(), gate, failed)
 
     // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
     // it left no region of unanswered, which no rewrite makes whole; a page's read record holds its answers already
@@ -100,5 +101,5 @@ internal class MangaSubject(
     }
 
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
-        pages.draw(run, parts, session, gate, shown, failed)
+        pages.draw(run, parts, session(), gate, shown, failed)
 }

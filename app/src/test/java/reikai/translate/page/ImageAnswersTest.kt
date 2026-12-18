@@ -33,21 +33,33 @@ class ImageAnswersTest {
 
     @Test
     fun `a run after a failure is answered what the engine already answered, without asking it`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader") { true }.ask("whole page")
+        val _ = ImageAnswers(storage.session(), "reader", { true }) { true }.ask("whole page")
 
-        val replayed = ImageAnswers(storage.session(), "reader") { true }.ask("whole page")
+        val replayed = ImageAnswers(storage.session(), "reader", { true }) { true }.ask("whole page")
 
         (replayed to asked) shouldBe ("answer 0" to listOf("whole page"))
     }
 
+    // The reader's model switched while a question was out: its answer is the other model's, so a later run asks again
+    @ParameterizedTest(name = "settings unchanged {0}: asked {1}")
+    @CsvSource("true, 1", "false, 2")
+    fun `an answer given as the reader's settings changed is not kept for a later run`(unchanged: Boolean, times: Int) =
+        runTest {
+            val _ = ImageAnswers(storage.session(), "reader", { unchanged }) { true }.ask("whole page")
+
+            val _ = ImageAnswers(storage.session(), "reader", { true }) { true }.ask("whole page")
+
+            asked.size shouldBe times
+        }
+
     @Test
     fun `an answer a question cannot use, kept before it judged its answers, is asked again rather than replayed`() =
         runTest {
-            val _ = ImageAnswers(storage.session(), "reader") { true }.of(ByteArray(1), "re-read", {
+            val _ = ImageAnswers(storage.session(), "reader", { true }) { true }.of(ByteArray(1), "re-read", {
                 true
             }) { "" }
 
-            val again = ImageAnswers(storage.session(), "reader") { true }.of(ByteArray(1), "re-read", {
+            val again = ImageAnswers(storage.session(), "reader", { true }) { true }.of(ByteArray(1), "re-read", {
                 it.isNotBlank()
             }) {
                 "You"
@@ -59,9 +71,9 @@ class ImageAnswersTest {
     // A name learned on an earlier page, or one the user set since, changes the names a question lists, not the question
     @Test
     fun `a question asked again with other names listed is answered what was already paid for`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader") { true }.ask("whole page" + AiEngine.NAMES)
+        val _ = ImageAnswers(storage.session(), "reader", { true }) { true }.ask("whole page" + AiEngine.NAMES)
 
-        val replayed = ImageAnswers(storage.session(), "reader") { true }
+        val replayed = ImageAnswers(storage.session(), "reader", { true }) { true }
             .ask("whole page" + AiEngine.spellings(listOf("상원" to "Sangwon")) + AiEngine.NAMES)
 
         (replayed to asked.size) shouldBe ("answer 0" to 1)
@@ -81,7 +93,7 @@ class ImageAnswersTest {
         second: String,
         askedTimes: Int,
     ) = runTest {
-        val answers = ImageAnswers(storage.session(), "reader") { mayAskAgain }
+        val answers = ImageAnswers(storage.session(), "reader", { true }) { mayAskAgain }
         val usable = { answer: String -> firstUsable || answer != "answer 0" }
         val ask =
             suspend { answers.of(ByteArray(1), "whole page", usable) { "answer ${asked.size}".also { asked += "q" } } }
@@ -95,7 +107,7 @@ class ImageAnswersTest {
 
     @Test
     fun `a question an engine that charges never answered is not asked again in the run`() = runTest {
-        val answers = ImageAnswers(storage.session(), "reader") { false }
+        val answers = ImageAnswers(storage.session(), "reader", { true }) { false }
         val _ = runCatching { answers.of(ByteArray(1), "whole page", { true }) { error("server down") } }
 
         val again = runCatching { answers.of(ByteArray(1), "whole page", { true }) { "answer".also { asked += "q" } } }

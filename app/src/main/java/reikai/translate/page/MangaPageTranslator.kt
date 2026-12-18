@@ -54,6 +54,7 @@ import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.answeredUnder
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.learnFound
 import reikai.translate.page.free.BubbleDetector
@@ -137,6 +138,8 @@ class MangaPageTranslator(
             val readDecision: String = decision,
             /** Whether a raw page [reader] translates as it reads learns the names it meets into the series' glossary. */
             val learnNames: Boolean = false,
+            /** [reader]'s settings as planned, which an answer must still be under to be kept ([answeredUnder]). */
+            val readerKey: String? = reader?.cacheKey,
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -215,10 +218,13 @@ class MangaPageTranslator(
             .orEmpty()
         // An engine finding the bubbles translates too, so the text engine, its prompt and the glossary decide nothing
         // there; the epoch stays, since Translate again renews it
+        // Read once, so the decision, the read key and the check on each answer name the same settings
+        val readerKey = reader?.cacheKey
         val translatedBy = when {
             reader == null -> byText
-            led -> byText + listOf(LED, reader.cacheKey)
-            else -> listOf(reader.cacheKey, to, spec.epoch) + listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
+            led -> byText + listOf(LED, readerKey.orEmpty())
+            else -> listOf(readerKey.orEmpty(), to, spec.epoch) +
+                listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
                 rewrittenBy
         }
         val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, translatedBy)
@@ -238,7 +244,7 @@ class MangaPageTranslator(
             rewriteSpec ?: spec,
             reader,
             // Not the font or the versions: a page read or drawn again asks only a question it never asked
-            listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
+            listOfNotNull(readerKey, spec.epoch).joinToString(" "),
             led,
             roles,
             global.payees(roles),
@@ -250,6 +256,7 @@ class MangaPageTranslator(
             readDecision,
             // As a novel's translation learns them, unless the series turns it off; a cleaned page's are English already
             reader != null && !led && !cleans && own?.learnNames != false,
+            readerKey,
         )
     }
 
@@ -296,7 +303,7 @@ class MangaPageTranslator(
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
     ): TranslationSubject<MangaPart, *> =
-        MangaSubject(run, parts, count, this, storage.session(), source, shown, failed)
+        MangaSubject(run, parts, count, this, storage::session, source, shown, failed)
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
@@ -339,7 +346,13 @@ class MangaPageTranslator(
     ): List<PartRead<PageRead>> {
         val reader = run.reader?.let { engine ->
             (engine as? ReadsImages)?.let {
-                GatedImages(it, gate, ImageAnswers(session, run.readKey) { Spending.mayAskAgain(engine) })
+                GatedImages(
+                    it,
+                    gate,
+                    ImageAnswers(session, run.readKey, { answeredUnder(engine, run.readerKey.orEmpty()) }) {
+                        Spending.mayAskAgain(engine)
+                    },
+                )
             }
         }
         val fileOf = models::fileOf
