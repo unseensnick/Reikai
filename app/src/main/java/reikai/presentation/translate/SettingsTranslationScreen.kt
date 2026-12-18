@@ -31,7 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.screen.LocalSettingsIndexing
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
@@ -126,18 +128,18 @@ data object SettingsTranslationScreen : SearchableSettings {
             subtitle = stringResource(MR.strings.about_translation_summary),
             onClick = { navigator.push(AboutTranslationRoute) },
         )
+        // Settings search composes every screen to index it: there the rows come from defaults, so it lists no engines
+        // and restores no queue, which would start translating
+        val model = if (LocalSettingsIndexing.current) null else metroViewModel<SettingsTranslationModel>()
         // Off: the switch alone, and no engine is built. About stays, so it can be read before turning it on
-        return if (isOn) listOf(master) + translationGroups(prefs) + about else listOf(master, about)
+        return if (isOn) listOf(master) + translationGroups(prefs, model) + about else listOf(master, about)
     }
 
     @Composable
-    private fun translationGroups(prefs: TranslationPreferences): List<Preference> {
+    private fun translationGroups(prefs: TranslationPreferences, model: SettingsTranslationModel?): List<Preference> {
         val context = LocalContext.current
-        val engines = remember { context.appGraph.translationEngines }
         val pageModels = remember { context.appGraph.pageModels }
-        val planning = remember { context.appGraph.translationPlanning }
-        // Built off the main thread, since the first build loads the network stack
-        val all = produceState(emptyList<TranslationEngine>()) { value = withIOContext { engines.offered() } }.value
+        val all = model?.offered?.collectAsState()?.value.orEmpty()
         val engineId by prefs.engineId().collectAsState()
         val engine = all.firstOrNull { it.id == engineId }
         val navigator = LocalNavigator.current
@@ -149,24 +151,12 @@ data object SettingsTranslationScreen : SearchableSettings {
         // Settings for one content type, gone while Show leaves that type out
         val novels = showsContent(ContentType.NOVELS)
         val manga = showsContent(ContentType.MANGA)
-        val mangaPagesOn by prefs.translateMangaPages().collectAsState()
-        // The setup as any translation setting changes, read off the main thread by the flow itself
-        val facts by produceState(EngineFacts(), planning) {
-            planning.setup.collect { setup ->
-                value = EngineFacts(
-                    titlesCharge = setup.billing(setOf(EngineRole.TEXT)) != null,
-                    chaptersCharge = setup.billing(EngineRole.TEXT_WITH_BACKUP) != null,
-                    pagesCharge = setup.billing(EngineRole.entries.toSet()) != null,
-                    paced = setup.paced,
-                    pageReader = setup.manga.reader,
-                )
-            }
-        }
-        // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter. Titles are
-        // asked of the picked engine alone, never the backup
+        val facts = model?.facts?.collectAsState()?.value ?: TranslationSetupFacts()
+        val shown = translationRowsShown(novels, manga, facts)
+        // Nothing automatic spends: with an engine that charges, these wait for a tap on each chapter
         val freeOnly = stringResource(MR.strings.translation_free_engines_only)
-        val titlesNote = freeOnly.takeIf { facts.titlesCharge }
-        val downloadsNote = freeOnly.takeIf { facts.chaptersCharge || (manga && mangaPagesOn && facts.pagesCharge) }
+        val titlesNote = freeOnly.takeIf { shown.titlesNote }
+        val downloadsNote = freeOnly.takeIf { shown.downloadsNote }
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
@@ -220,7 +210,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_manga_pages),
-                visible = manga && mangaPagesOn,
+                visible = shown.pageGroup,
                 preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel) +
                     letteringFontItem(prefs, visible = true),
             ),
@@ -271,7 +261,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                             TranslationPreferences.BUBBLES_PHONE to stringResource(MR.strings.page_reader_phone_short),
                         ),
                         title = stringResource(MR.strings.pref_page_bubbles),
-                        visible = manga && mangaPagesOn && facts.pageReader is PageReaderSetup.Engine,
+                        visible = shown.pageBubbles,
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.modelsWifiOnly(),
@@ -285,7 +275,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         preference = prefs.chunkSize(),
                         title = stringResource(MR.strings.pref_translation_chunk_size),
                         valueRange = 5..100 step 5,
-                        visible = novels,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestDelayMs(),
@@ -293,7 +282,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         valueText = { "$it ms" },
                         valueRange = 0..5_000 step 250,
                         // Only a network engine is paced, in whichever role it reads or translates
-                        visible = facts.paced,
+                        visible = shown.paced,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.parallelChapters(),
@@ -305,7 +294,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_request_timeout),
                         valueText = { "$it s" },
                         valueRange = 30..300 step 30,
-                        visible = facts.paced,
+                        visible = shown.paced,
                     ),
                 ),
             ),
@@ -366,9 +355,8 @@ data object SettingsTranslationScreen : SearchableSettings {
     @Composable
     private fun queueSummary(): String {
         val context = LocalContext.current
+        // The model restores the saved queue; this reads only what is in memory
         val queue = remember { context.appGraph.translationQueue }
-        // The queue reads its file only when first touched, so a queue saved before a restart counts here too
-        LaunchedEffect(queue) { queue.restore() }
         val waiting by queue.queued.collectAsState()
         val paused by queue.paused.collectAsState()
         val count = waiting.size
@@ -990,15 +978,6 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
 private const val ENGLISH = "en"
 
 private typealias Item = Preference.PreferenceItem<out Any, out Any>
-
-/** What the engines in their roles do now: which automatic translations would charge, and whether one is paced. */
-private data class EngineFacts(
-    val titlesCharge: Boolean = false,
-    val chaptersCharge: Boolean = false,
-    val pagesCharge: Boolean = false,
-    val paced: Boolean = false,
-    val pageReader: PageReaderSetup = PageReaderSetup.Phone,
-)
 
 // A test the user tapped, or one run by itself on an engine that charges nothing, is agreed to for its one request
 private val TESTED = SpendGate({ true }) { true }

@@ -9,9 +9,11 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.screen.LocalSettingsIndexing
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
@@ -26,13 +28,16 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
 import reikai.domain.task.TaskBannerPreferences
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.QueueSubject
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationQueue
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
@@ -63,6 +68,27 @@ class SettingsTranslationKernelRowsTest(private val shown: ContentType) {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "Show {0}")
         fun cases() = listOf(ContentType.MANGA, ContentType.NOVELS).map { arrayOf<Any>(it) }
+    }
+}
+
+/** Settings search composes the screen to index it, which must build no engine and touch no queue. */
+@RunWith(RobolectricTestRunner::class)
+class SettingsTranslationIndexingTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `indexing the screen for search restores no queue, which would start translating`() {
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { paused } returns MutableStateFlow(false)
+        }
+
+        val rows = translationRows(compose, ContentType.NOVELS, emptyMap(), indexing = true, queue = queue)
+
+        rows.keys shouldContainAll listOf("Translation queue")
+        coVerify(exactly = 0) { queue.restore() }
     }
 }
 
@@ -109,11 +135,16 @@ private fun translationRows(
     compose: ComposeContentTestRule,
     shown: ContentType,
     others: Map<EngineRole, TranslationEngine>,
+    indexing: Boolean = false,
+    queue: TranslationQueue = mockk(relaxed = true) {
+        every { queued } returns MutableStateFlow(emptyList())
+        every { paused } returns MutableStateFlow(false)
+    },
 ): Map<String, String?> {
     // The setup the rows read arrives on IO, which waitForIdle does not wait for, so it runs in place here
     mockIoDispatcher(UnconfinedTestDispatcher())
     try {
-        return composedRows(compose, shown, others)
+        return composedRows(compose, shown, others, indexing, queue)
     } finally {
         unmockkStatic(Dispatchers::class)
     }
@@ -123,6 +154,11 @@ private fun composedRows(
     compose: ComposeContentTestRule,
     shown: ContentType,
     others: Map<EngineRole, TranslationEngine>,
+    indexing: Boolean = false,
+    queue: TranslationQueue = mockk(relaxed = true) {
+        every { queued } returns MutableStateFlow(emptyList())
+        every { paused } returns MutableStateFlow(false)
+    },
 ): Map<String, String?> {
     val store = EmittingPreferenceStore()
     val preferences = TranslationPreferences(store).apply {
@@ -139,15 +175,23 @@ private fun composedRows(
         every { backup() } returns roles[EngineRole.BACKUP]
         every { engine(any()) } answers { roles[firstArg()] }
     }
+    val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+    // Each type's queue reads with the roles its own subject names
+    val subjects = listOf(
+        mockk<QueueSubject> {
+            every { type } returns StoredType.NOVELS
+            every { this@mockk.roles } returns EngineRole.TEXT_WITH_BACKUP
+        },
+        mockk<QueueSubject> {
+            every { type } returns StoredType.MANGA
+            every { this@mockk.roles } returns EngineRole.entries.toSet()
+        },
+    )
     val graph = mockk<AppGraph>(relaxed = true) {
         every { translationPreferences } returns preferences
         every { translationEngines } returns engines
-        every { translationPlanning } returns
-            TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
-        every { translationQueue } returns mockk(relaxed = true) {
-            every { queued } returns MutableStateFlow(emptyList())
-            every { paused } returns MutableStateFlow(false)
-        }
+        every { translationPlanning } returns planning
+        every { translationQueue } returns queue
         every { taskBannerPreferences } returns TaskBannerPreferences(store)
         every { novelFontManager } returns mockk(relaxed = true) { coEvery { installed() } returns emptyList() }
     }
@@ -156,8 +200,17 @@ private fun composedRows(
         CompositionLocalProvider(
             LocalContext provides RowsGraphed(ApplicationProvider.getApplicationContext(), graph),
             LocalShownContent provides shown,
+            LocalSettingsIndexing provides indexing,
         ) {
-            ComposeTestHost { TranslationRows { rows = it } }
+            ComposeTestHost(
+                viewModels = mapOf(
+                    SettingsTranslationModel::class to {
+                        SettingsTranslationModel(planning, engines, subjects, queue)
+                    },
+                ),
+            ) {
+                TranslationRows { rows = it }
+            }
         }
     }
     compose.waitForIdle()
