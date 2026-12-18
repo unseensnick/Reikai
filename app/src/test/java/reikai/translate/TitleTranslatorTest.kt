@@ -52,12 +52,17 @@ class TitleTranslatorTest {
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override var cacheKey = "engine"
+
+        /** The model the engine is switched to while a request is out. */
+        var switchedTo: String? = null
 
         override suspend fun readiness(from: String, to: String) = readiness
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             gate?.await()
+            switchedTo?.let { cacheKey = it }
             if (fail) return TranslationResult.Error("down")
             val answers = request.texts.map {
                 when (it) {
@@ -155,7 +160,7 @@ class TitleTranslatorTest {
         }
         if (answered == "blank") engine.blanks = setOf("나") else engine.echoes = setOf("나")
 
-        val shown = translator.translate(listOf("가", "나"), "ko", engine)
+        val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
 
         (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
     }
@@ -176,7 +181,7 @@ class TitleTranslatorTest {
 
         val _ = translator.translate(listOf("가", "나"), "ko", engine)
 
-        (first to engine.requests.last()) shouldBe (mapOf("가" to "EN 가") to listOf("나"))
+        (first.translations to engine.requests.last()) shouldBe (mapOf("가" to "EN 가") to listOf("나"))
     }
 
     @ParameterizedTest(name = "{0} from {1}")
@@ -187,8 +192,24 @@ class TitleTranslatorTest {
     ) = runTest {
         engine = Engine(isOffline = kind == "device")
 
-        (translator.translate(listOf("가"), from, engine) to engine.requests) shouldBe
+        (translator.translate(listOf("가"), from, engine).translations to engine.requests) shouldBe
             (emptyMap<String, String>() to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `titles answered after the engine's model changed mid-request are neither stored nor shown`() = runTest {
+        engine.switchedTo = "another model"
+
+        val shown = translator.translate(listOf("가"), "ko", engine)
+
+        (shown.translations to cache.rows) shouldBe (emptyMap<String, String>() to emptyMap<String, String>())
+    }
+
+    @Test
+    fun `titles the engine failed on come back with its reason`() = runTest {
+        engine.fail = true
+
+        translator.translate(listOf("가"), "ko", engine).error shouldBe TranslationResult.Error("down").code
     }
 
     @Test

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -41,6 +42,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.translate.TitleTranslator
 import reikai.translate.creditedAs
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -54,6 +56,8 @@ data class DetailsTranslation(
     val engine: String? = null,
     /** Not asked, since the engine charges and nothing here asks first. */
     val paid: Boolean = false,
+    /** Why the engine answered nothing, where it said. */
+    val error: ErrorCode? = null,
 )
 
 @Inject
@@ -79,12 +83,18 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
                 translation.value = DetailsTranslation(null, null, engine = engine.name, paid = true)
                 return@launch
             }
-            val answers = withIOContext {
+            val result = withIOContext {
                 val texts = listOfNotNull(title, description) + tags
-                engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }.orEmpty()
+                engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }
             }
-            translation.value =
-                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers), engine?.name)
+            val answers = result?.translations.orEmpty()
+            translation.value = DetailsTranslation(
+                answers[title],
+                description?.let(answers::get),
+                tagsOf(tags, answers),
+                engine?.name,
+                error = result?.error,
+            )
         }
     }
 }
@@ -139,7 +149,13 @@ fun DetailsTranslationDialog(
             } else if (shown.paid) {
                 Text(stringResource(MR.strings.translation_details_paid, shown.engine.orEmpty()))
             } else if (shown.title == null && shown.description == null && shown.tags == null) {
-                Text(stringResource(MR.strings.translation_failed_details))
+                Text(
+                    failedText(
+                        shown.error,
+                        MR.strings.translation_failed_details,
+                        MR.strings.translation_failed_details_because,
+                    ),
+                )
             } else {
                 SelectionContainer {
                     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -190,7 +206,11 @@ fun PassageTranslationDialog(source: SourceKey, novelId: Long, text: String, onD
                             modifier = Modifier.padding(top = 12.dp),
                         )
                         shown.title == null -> Text(
-                            stringResource(MR.strings.translation_failed_passage),
+                            failedText(
+                                shown.error,
+                                MR.strings.translation_failed_passage,
+                                MR.strings.translation_failed_passage_because,
+                            ),
                             modifier = Modifier.padding(top = 12.dp),
                         )
                         else -> {
@@ -216,3 +236,8 @@ private fun EngineCredit(engine: String?) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
+
+// The engine's reason where it gave one, else what was not translated
+@Composable
+private fun failedText(error: ErrorCode?, otherwise: StringResource, because: StringResource): String =
+    error?.let { stringResource(because, engineErrorText(it)) } ?: stringResource(otherwise)

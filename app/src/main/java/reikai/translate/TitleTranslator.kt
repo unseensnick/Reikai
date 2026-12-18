@@ -22,6 +22,8 @@ import reikai.translate.engine.Readiness
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.answeredUnder
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.source.service.SourceManager
 
@@ -81,15 +83,19 @@ class TitleTranslator(
     /** The engine a details page or a passage is translated by now, null while none is in use. Off Main. */
     fun inUse(): TranslationEngine? = engines.inUse()
 
+    /** What a batch of titles came back as, with the engine's reason where it failed. */
+    data class Answers(val translations: Map<String, String>, val error: ErrorCode? = null)
+
     /** [texts] by [engine], the one a caller already checked, so a batch never asks again per language. */
-    suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Map<String, String> {
+    suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Answers {
         val to = preferences.targetOrDevice()
         // An engine on the device needs a language, and cannot find one from a title
-        if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return emptyMap()
-        if (engine.readiness(from, to) != Readiness.READY) return emptyMap()
+        if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return Answers(emptyMap())
+        if (engine.readiness(from, to) != Readiness.READY) return Answers(emptyMap())
         val wanted = texts.filter { it.isNotBlank() }.distinct()
+        val engineKey = engine.cacheKey
         val keys = wanted.associateWith {
-            listOf("title", engine.cacheKey, from, to, Hash.sha256(it)).joinToString("|")
+            listOf("title", engineKey, from, to, Hash.sha256(it)).joinToString("|")
         }
         val session = storage.session()
         val stored = session.get(keys.values)
@@ -97,24 +103,26 @@ class TitleTranslator(
         val cached = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
         val found = answered(cached, from, to)
         val missing = wanted.filter { it !in found }
-        if (missing.isEmpty()) return found
+        if (missing.isEmpty()) return Answers(found)
         // A batch that landed before a later one failed was paid for, so it is kept too
         // Asked under no consent, so an engine that charges is refused at the HTTP layer rather than paid
         val result = try {
             engine.translate(TranslationRequest(missing, from, to))
         } catch (e: Stopped) {
             if (!e.notAgreed) throw e
-            return found
+            return Answers(found)
         }
-        val texts = when (result) {
-            is TranslationResult.Success -> result.texts
-            is TranslationResult.Partial -> result.texts
-            is TranslationResult.Error -> return found
+        val (texts, error) = when (result) {
+            is TranslationResult.Success -> result.texts to null
+            is TranslationResult.Partial -> result.texts to result.error?.code
+            is TranslationResult.Error -> return Answers(found, result.code)
         }
+        // Answered under settings changed meanwhile: not this batch's to store or show
+        if (!answeredUnder(engine, engineKey)) return Answers(found, error)
         val landed = missing.zip(texts).mapNotNull { (text, answer) -> answer?.let { text to it } }.toMap()
         val answered = answered(landed, from, to)
         session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
-        return found + answered
+        return Answers(found + answered, error)
     }
 
     /** [answers] that answer their text: none blank where it has words, none its text handed back untranslated. */

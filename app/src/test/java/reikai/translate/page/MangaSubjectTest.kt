@@ -89,8 +89,13 @@ class MangaSubjectTest {
         shownFrom = shownFrom,
     )
 
-    private fun subject(reader: String, shownFrom: String = "ja", source: SourceHold = SourceHold {}) = MangaSubject(
-        run(reader, shownFrom),
+    private fun subject(
+        reader: String,
+        shownFrom: String = "ja",
+        source: SourceHold = SourceHold {},
+        run: MangaPageTranslator.Plan.Run = run(reader, shownFrom),
+    ) = MangaSubject(
+        run,
         emptyFlow(),
         1,
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
@@ -311,6 +316,14 @@ class MangaSubjectTest {
             records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
                 listOf("No").takeIf { kept }
         }
+
+    @Test
+    fun `a page run planned with a backup engine runs apart from one planned without`() {
+        val text = run("phone").text
+        val withBackup = run("phone").copy(text = text.copy(backup = text.copy(engineKey = "backup")))
+
+        (subject("phone", run = withBackup).plan.key == subject("phone").plan.key) shouldBe false
+    }
 
     @Test
     fun `a page job holds the pages it reads again, so they outlive the run that made them`() {

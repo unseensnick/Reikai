@@ -491,6 +491,28 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `a chapter planned with a backup engine runs apart from one planned without`() = runTest {
+        val without = (service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job)
+        backup = Engine("Backup", cacheKey = "backup")
+
+        val with = (service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job)
+
+        (with.subject.plan.key == without.subject.plan.key) shouldBe false
+    }
+
+    // The name rides as a unit of its own, unless the chapter's text has a heading that reads as it
+    @ParameterizedTest(name = "heading {0}: name is its own unit {1}")
+    @CsvSource("false, true", "true, false")
+    fun `a chapter's name counts apart only where it is no text of the chapter`(heading: Boolean, apart: Boolean) =
+        runTest {
+            val markup = mapOf(true to "<p>${chapter.name}</p><p>가</p>", false to "<p>가</p>").getValue(heading)
+
+            val planned = service().plan(chapter, html(markup)) as ChapterTranslationService.Planned.Job
+
+            (planned.spec.nameUnit == chapter.name) shouldBe apart
+        }
+
+    @Test
     fun `a chapter planned before Translate again files nothing after it`() = runTest {
         val planned = service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job
         service().renew(listOf(translatedChapter(novel, chapter)))

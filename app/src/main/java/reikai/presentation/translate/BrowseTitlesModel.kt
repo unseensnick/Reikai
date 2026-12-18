@@ -86,7 +86,8 @@ class BrowseTitlesModel(
                 val asked = settingsChanges
                 val byLanguage = withIOContext { rows.entries.groupBy { translator.languageOf(it.value.source) } }
                 for ((from, group) in byLanguage) {
-                    val answers = withIOContext { translator.translate(group.map { it.value.title }, from, engine) }
+                    val answers =
+                        withIOContext { translator.translate(group.map { it.value.title }, from, engine).translations }
                     // Asked under the settings before, so its answers would stay in that language or engine's
                     if (asked != settingsChanges) break
                     // Only to a row still showing the title asked about; one renamed meanwhile is asked again

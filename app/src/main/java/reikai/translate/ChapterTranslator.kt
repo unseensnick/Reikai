@@ -30,6 +30,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.answeredUnder
 import tachiyomi.core.common.util.system.logcat
 
 /** A chapter of either content type: chapter ids repeat across the two, so an id alone names no chapter. */
@@ -226,6 +227,12 @@ data class ChapterJobSpec(
         .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
         GlossarySwap.keyPart(units.joinToString("\n"), terms)
 
+    /** The backup engine as a run's key names it, so a plan with a backup never joins a run planned without one. */
+    val backupKey: String get() = backup?.let { "|" + it.engineKey }.orEmpty()
+
+    /** The run this spec plans, its backup engine named ([backupKey]). */
+    val runKey: String get() = jobKey + backupKey
+
     companion object {
         const val DEFAULT_CHUNK = 20
         const val DEFAULT_CONTEXT = 3
@@ -401,7 +408,7 @@ class ChapterTranslator(
                 val answered = echoes.dropFrom(request.send(), spec.from, spec.to, spec::sentAs)
                 // The engine reads its settings as it sends, so one changed since the job began answered under another
                 // key; those answers are not this job's to store
-                if (spec.engine.cacheKey != spec.engineKey) {
+                if (!answeredUnder(spec.engine, spec.engineKey)) {
                     return ChapterTranslationResult.Original(
                         ChapterTranslationResult.Reason.SETTINGS_CHANGED,
                         stored.byText(),

@@ -143,6 +143,13 @@ sealed interface TranslationResult {
     }
 }
 
+/**
+ * Whether answers [engine] just gave are its answers under [key], read before the request: an engine reads its settings
+ * as it sends, so one changed meanwhile answered under another key, and storing them under [key] would serve them as
+ * answers to settings they were never asked under.
+ */
+fun answeredUnder(engine: TranslationEngine, key: String): Boolean = engine.cacheKey == key
+
 /** A request that failed in a way [TranslationResult.Error] reports. */
 class TranslationFailure(message: String, val code: TranslationResult.ErrorCode) : Exception(message)
 
