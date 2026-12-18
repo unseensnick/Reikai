@@ -113,9 +113,6 @@ internal object MissedText {
     /** Whether [language] is written in the scripts [hasOriginal] reads, so a real region's original holds them. */
     fun isWrittenInOriginal(language: String) = language.substringBefore('-').lowercase() in ORIGINAL_LANGUAGES
 
-    /** Whether the language [name] (its English name, as a prompt gives it) is written in such a script. */
-    fun namesOriginalScript(name: String) = ORIGINAL_NAMES.any { name.trim().lowercase().startsWith(it) }
-
     /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
     fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
 
@@ -130,12 +127,10 @@ internal object MissedText {
     /** Whether [text] holds Hangul, which only Korean is written in. */
     fun isKorean(text: String) = HANGUL.containsMatchIn(text)
 
-    /** Whether [region]'s original went without English: answered blank, or handed back as its own words. */
-    fun unanswered(region: PageRegion) = hasOriginal(region.original) &&
-        (region.lettering.isBlank() || region.lettering.trim() == region.original.trim())
+    /** Whether [region]'s original got no answer at all ([RegionAnswer.missing]). */
+    fun unanswered(region: PageRegion) = RegionAnswer.missing(region.original, region.lettering)
 
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
-    private val ORIGINAL_NAMES = setOf("japanese", "chinese", "korean")
     private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
     private val HANGUL = Regex("[가-힯]")
     private const val STRAY = 4

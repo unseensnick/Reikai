@@ -372,7 +372,7 @@ class MangaPageTranslator(
                     null
                 }
                 val vision =
-                    VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, checks, terms, learn)
+                    VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, run.to, checks, terms, learn)
                 pipeline.read(vision, detecting, count, pixels, page, due, ends)
             }
         }

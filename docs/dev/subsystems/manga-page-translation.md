@@ -81,6 +81,8 @@ The background queue takes manga chapters through `MangaQueueSubject`, downloade
 - **A cleaned chapter is never recorded as finished**, since it was already in the reading language (`RunPlan.inReadingLanguage`, which `TranslationRun` checks).
 - **R8 drops the pipeline unless something calls it**, so its cost is measured on a release-type build only through the reader.
 
+- **One judge for a region's answer** (`RegionAnswer.judge`): no text where the region holds no original, garbled where the reply could not be read, unanswered where it is blank, handed back, or still holds letters the target is not written in (`TargetScripts`, the rule the novel echo check shares), else answered. An unanswered region is read again alone once; only one given nothing at all (`RegionAnswer.missing`) keeps the page from being drawn, so a leftover sound effect is drawn after its second read.
+
 ## Decisions
 
 - **The default reader is the free path**, which needs no key and no PC; a vision model (a cloud one on the user's key, or a local one through LM Studio) is the upgrade, since a paid key cannot be the default.

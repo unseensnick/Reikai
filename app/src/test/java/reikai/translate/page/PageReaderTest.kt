@@ -92,7 +92,7 @@ class PageReaderTest {
         page: PageImage = Sheet(),
         from: String = "ja",
         blocks: List<TextBlock> = emptyList(),
-    ) = PageReader(engine, { lines }, { blocks }).read(page, mode, from, "Spanish")
+    ) = PageReader(engine, { lines }, { blocks }, to = "es").read(page, mode, from, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -212,6 +212,7 @@ class PageReaderTest {
         over a block                    | [150, 100, 250, 200] | ア   | Hi   | Hola
         left untranslated, read again   | [500, 600, 700, 700] | ダメ | ''   | Hola, No
         copied back, read again         | [500, 600, 700, 700] | ダメ | ダメ | Hola, No
+        its original left in, read again | [500, 600, 700, 700] | ダメ | Noダメ | Hola, No
         a stretch of art with no text   | [0, 600, 1000, 900]  | ''   | ''   | Hola
         no original on an original page | [500, 600, 700, 700] | !!   | !!   | Hola""",
     )
@@ -839,7 +840,7 @@ class PageReaderTest {
                 null
             }
 
-        PageReader(engine, { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn)
+        PageReader(engine, { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         val (numbered, alone) = engine.prompts

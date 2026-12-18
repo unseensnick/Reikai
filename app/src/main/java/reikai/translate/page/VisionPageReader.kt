@@ -22,6 +22,8 @@ internal class VisionPageReader(
     private val from: String,
     /** The language the engine is asked to translate into, by its English name. */
     private val target: String,
+    /** The same language by its code, which each region's answer is judged against. */
+    private val to: String,
     /** Check readings, on only for a raw page. */
     private val checks: Boolean,
     /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
@@ -32,7 +34,7 @@ internal class VisionPageReader(
     override suspend fun read(page: Raster, found: Detection): PageRead {
         val image = RasterPageImage(page)
         val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
-        val regions = PageReader(engine, { found.lines }, blocks, terms, learn).read(image, mode, from, target)
+        val regions = PageReader(engine, { found.lines }, blocks, terms, learn, to).read(image, mode, from, target)
         if (!checks || regions.none(ReadingCheck::isChecked)) return PageRead(regions, found.core)
         // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
         val votes = phone.run { session ->

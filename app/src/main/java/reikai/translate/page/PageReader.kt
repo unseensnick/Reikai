@@ -112,7 +112,13 @@ class PageReader(
     private val terms: List<Pair<String, String>> = emptyList(),
     /** Where the names a raw page's read meets go, with how many regions it answered; null when none are learned. */
     private val learn: (suspend (List<LearnedName>, Int) -> Unit)? = null,
+    /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
+    private val to: String,
 ) {
+
+    // Left without an answer, or with original letters the target is not written in, so worth a read alone
+    private fun unanswered(region: PageRegion) =
+        RegionAnswer.judge(region.original, region.lettering, to) == RegionAnswer.UNANSWERED
 
     /** [page]'s regions, the page in [from] (the series' language, Japanese when unknown). */
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
@@ -270,7 +276,7 @@ class PageReader(
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
-            val asked = ((blank && written) || MissedText.unanswered(region)) && region !in readAlone
+            val asked = ((blank && written) || unanswered(region)) && region !in readAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
                 (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
@@ -382,7 +388,7 @@ class PageReader(
         // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
         // copied text, which Retry would otherwise replay
         val asked = askAlone(page, region, margin, target) { a ->
-            keepsOwn || answeredBy(region, a, target) != null || runCatching {
+            keepsOwn || answeredBy(region, a) != null || runCatching {
                 !MissedText.hasOriginal(AiEngine.answerObject(a).text("text"))
             }.getOrDefault(false)
         }
@@ -392,7 +398,13 @@ class PageReader(
             return region
         }
         if (!MissedText.hasOriginal(answer.text("text"))) return null
-        return if (!keepsOwn || MissedText.unanswered(region)) answeredBy(region, asked, target) ?: region else region
+        return if (!keepsOwn ||
+            unanswered(region)
+        ) {
+            answeredBy(region, asked) ?: region
+        } else {
+            region
+        }
     }
 
     /**
@@ -417,7 +429,7 @@ class PageReader(
         }
         if (scriptsOf(text).none { it in scripts }) return null
         if (originals(text).none { it in originals(region.original) }) {
-            return answeredBy(region, asked, target)
+            return answeredBy(region, asked)
                 ?: region
         }
         return region
@@ -569,8 +581,8 @@ class PageReader(
         // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
         // may rightly read as nothing, and is not paid for again
         val needsAnswer = MissedText.hasOriginal(region.original)
-        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it, target) != null }
-        return answeredBy(region, asked, target) ?: region
+        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it) != null }
+        return answeredBy(region, asked) ?: region
     }
 
     /** The answer to [region] asked about alone, boxed in a crop [margin] wider; [usable] decides what is kept. */
@@ -598,19 +610,16 @@ class PageReader(
 
     /**
      * [region] as a re-read [asked] reads it, or null when the answer cannot be read, leaves it unanswered, or slips
-     * original characters into a [target] written in another script (陆续 in an English sentence).
+     * original characters into a target written in another script (陆续 in an English sentence).
      */
-    private fun answeredBy(region: PageRegion, asked: String, target: String): PageRegion? {
+    private fun answeredBy(region: PageRegion, asked: String): PageRegion? {
         val answer = try {
             AiEngine.answerObject(asked)
         } catch (_: IllegalArgumentException) {
             return null
         }
         return region.copy(original = answer.text("text"), lettering = answer.text("translation"))
-            .takeUnless {
-                MissedText.unanswered(it) || !MissedText.hasOriginal(it.original) ||
-                    (MissedText.hasOriginal(it.lettering) && !MissedText.namesOriginalScript(target))
-            }
+            .takeIf { RegionAnswer.judge(it.original, it.lettering, to) == RegionAnswer.ANSWERED }
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
