@@ -141,6 +141,7 @@ import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
+import reikai.translate.engine.logTranslationFailure
 import reikai.translate.isReplaceable
 import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
@@ -1374,7 +1375,7 @@ class NovelReaderViewModel(
                 // failure for a chapter nobody is waiting for any more.
                 if (e is CancellationException) throw e
                 if (request.ticket != openTickets.get()) return@launchIO
-                logcat(LogPriority.ERROR, e) { "Failed to load novel chapter ${request.target}" }
+                logTranslationFailure(e) { "Failed to load novel chapter ${request.target}" }
                 // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
                 failedRequest = request
                 reloadOwed = null
@@ -1853,7 +1854,7 @@ class NovelReaderViewModel(
                 // Swallowing the cancellation would record a failure against a session that is gone,
                 // and leaving on the last chapter of a novel would then look like a broken one.
                 if (e is CancellationException) throw e
-                logcat(LogPriority.WARN, e) { "Failed to prefetch novel chapter $id" }
+                logTranslationFailure(e) { "Failed to prefetch novel chapter $id" }
                 warmFailures.record(id, SystemClock.elapsedRealtime(), with(context) { e.loadFailureMessage })
                 // The window is republished so the renderer can offer a retry at the edge the reader
                 // is about to reach, rather than the text simply stopping there.

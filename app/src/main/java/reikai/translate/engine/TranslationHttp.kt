@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.logging.HttpLoggingInterceptor
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -27,12 +28,14 @@ import kotlin.time.toJavaDuration
  * (the reader, the queue, export, browse) is spaced by [spacing] together. Nothing above it retries.
  */
 class TranslationHttp(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val spacing: () -> Duration,
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     /** How long one request may take, reading the answer included; the shared client's own when null. */
     private val timeout: () -> Duration? = { null },
 ) {
+    private val client = client.withoutLogging()
+
     private val gates = mutableMapOf<Long, Gate>()
 
     // Built again only when the setting changes; a built client shares the shared one's connections
@@ -148,3 +151,12 @@ class TranslationHttp(
         }
     }
 }
+
+/**
+ * This client without the shared one's verbose logger, whose redaction knows only fixed header names: an engine's key
+ * may sit in any header the user names, or in the address. NetworkHelper adds it as a network interceptor.
+ */
+internal fun OkHttpClient.withoutLogging(): OkHttpClient = newBuilder().apply {
+    interceptors().removeAll { it is HttpLoggingInterceptor }
+    networkInterceptors().removeAll { it is HttpLoggingInterceptor }
+}.build()

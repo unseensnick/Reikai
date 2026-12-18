@@ -28,6 +28,7 @@ import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.source.carryShowNsfwSource
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelSnippets
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.library.DynamicGroupKeys
@@ -51,7 +52,9 @@ class AppPreferenceCarry(
     private val novelSourceManager: NovelSourceManager,
     private val context: Context,
     private val libraryPreferences: ReikaiLibraryPreferences,
+    translationPreferences: TranslationPreferences,
 ) {
+    private val addressCredentials = translationPreferences.addressCredentials()
 
     // Restored only when the backup holds the safer value. Verbose logging without header redaction puts
     // cookies and sign-in headers in the crash log users share; the app lock asks to authenticate before
@@ -68,7 +71,10 @@ class AppPreferenceCarry(
 
     /** Carries the keys it owns, hands the rest to [write], then applies what must follow the write. */
     suspend fun restore(toRestore: List<BackupPreference>, write: suspend (List<BackupPreference>) -> Unit) {
-        write(toRestore.filterNot { (key, value) -> carry(key, value) })
+        // A credential counts as carried only as text, the type its preference takes: one the restore skips for its
+        // type would leave this device's in place while its address moved
+        val restored = toRestore.filter { it.value is StringPreferenceValue }.mapTo(HashSet()) { it.key }
+        write(toRestore.filterNot { (key, value) -> carry(key, value, restored) })
         // The retired read-aloud switch still owes the bar its button, and the bar may restore after it.
         val readAloudWasOn = toRestore.any { (key, value) ->
             key == DEAD_READER_TTS_ENABLED_KEY && (value as? BooleanPreferenceValue)?.value == true
@@ -86,8 +92,12 @@ class AppPreferenceCarry(
     }
 
     /** True when [key] is handled here and must not be written as it stands. */
-    private suspend fun carry(key: String, value: PreferenceValue): Boolean {
+    private suspend fun carry(key: String, value: PreferenceValue, restored: Set<String>): Boolean {
         when (key) {
+            // An engine's address moves only where each credential sent there comes too or is unset here, or this
+            // device's would go to it
+            in addressCredentials ->
+                return !addressCredentials.getValue(key).all { it.key() in restored || !it.isSet() }
             in saferValues -> return (value as? BooleanPreferenceValue)?.value != saferValues[key]
             securityPreferences.lockAppAfter.key() -> (value as? IntPreferenceValue)?.let {
                 val lockAfter = securityPreferences.lockAppAfter
@@ -168,6 +178,8 @@ class AppPreferenceCarry(
             // upgraded installs, since no migration deletes them, so never reuse one for a new preference. A
             // pre-unification novel sort carries a flag layout nothing can safely decode.
             DEAD_LAST_USED_NOVEL_CATEGORY_KEY,
+            // Custom HTTP's request body before it was private; never in a released backup
+            TranslationPreferences.CUSTOM_HTTP_TEMPLATE_KEY,
             ReikaiLibraryPreferences.DEAD_NOVEL_SORT_KEY,
             ReikaiLibraryPreferences.DEAD_NOVEL_RANDOM_SEED_KEY,
             ReikaiLibraryPreferences.DEAD_NOVEL_MERGE_ICONS_KEY,

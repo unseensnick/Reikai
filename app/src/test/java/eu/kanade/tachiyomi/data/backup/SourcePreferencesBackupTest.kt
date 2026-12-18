@@ -46,6 +46,7 @@ import reikai.domain.novel.DEAD_READER_TAP_TO_SCROLL_KEY
 import reikai.domain.novel.DEAD_READER_TTS_ENABLED_KEY
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelCodeSnippet
 import reikai.novel.content.NovelSnippets
 import reikai.novel.host.LnPluginHost
@@ -196,6 +197,7 @@ class SourcePreferencesBackupTest {
             mockk(relaxed = true),
             mockk(relaxed = true),
             ReikaiLibraryPreferences(store),
+            TranslationPreferences(store),
         ),
     )
 

@@ -54,6 +54,7 @@ import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.logTranslationFailure
 import reikai.translate.learnFound
 import reikai.translate.page.free.BubbleDetector
 import reikai.translate.page.free.Detection
@@ -469,7 +470,7 @@ class MangaPageTranslator(
     private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
 
     private fun failure(e: Throwable, failed: (ErrorCode?) -> Unit): ErrorCode? {
-        logcat(LogPriority.ERROR, e) { "Page translation failed" }
+        logTranslationFailure(e) { "Page translation failed" }
         return codeOf(e).also(failed)
     }
 

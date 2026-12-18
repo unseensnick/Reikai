@@ -36,6 +36,7 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.backup.AppPreferenceCarry
 import reikai.data.novel.update.NovelUpdateWorker
@@ -51,6 +52,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelTapLayout
 import reikai.domain.novel.model.NovelMigrationFlag
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelCodeSnippet
 import reikai.novel.content.NovelSnippets
 import reikai.novel.host.LnPluginHost
@@ -80,6 +82,7 @@ class PreferenceRestorerTest {
         prefs = novelPreferences,
     )
     private val context = mockk<Context>()
+    private val translationPreferences = TranslationPreferences(store)
 
     private val pluginHost = mockk<LnPluginHost>(relaxed = true)
 
@@ -101,6 +104,7 @@ class PreferenceRestorerTest {
             novelSources,
             mockk(relaxed = true),
             ReikaiLibraryPreferences(store),
+            translationPreferences,
         ),
     )
 
@@ -374,6 +378,58 @@ class PreferenceRestorerTest {
         val _ = restoreString(address.key(), "https://elsewhere.example/api")
 
         address.isSet() shouldBe false
+    }
+
+    /**
+     * A backup may be someone else's: an engine's address restored without the credentials sent there would send this
+     * device's to it, so it moves only with all of them. Custom HTTP sends its key and its headers.
+     */
+    @ParameterizedTest(name = "{0}, backup carries {1}, ours set {2}: address moved {3}")
+    @CsvSource(
+        "libre, key, true, true",
+        "libre, nothing else, true, false",
+        "libre, nothing else, false, true",
+        "custom, all three, true, true",
+        "custom, key and headers, true, false",
+        "custom, key, true, false",
+        "custom, nothing else, false, true",
+        "ai, key, true, true",
+        "ai, nothing else, true, false",
+        "ai, key as a number, true, false",
+    )
+    fun `an engine's address comes back only where none of this device's credentials would follow it`(
+        engine: String,
+        carried: String,
+        oursSet: Boolean,
+        moved: Boolean,
+    ) = runTest {
+        val p = translationPreferences
+        val (address, credentials) = mapOf(
+            "libre" to (p.libreTranslateUrl() to listOf(p.libreTranslateApiKey())),
+            "custom" to
+                (p.customHttpUrl() to listOf(p.customHttpApiKey(), p.customHttpHeaders(), p.customHttpTemplate())),
+            "ai" to (p.aiBaseUrl("CUSTOM") to listOf(p.aiApiKey("CUSTOM"))),
+        ).getValue(engine)
+        val sent = mapOf(
+            "all three" to 3,
+            "key and headers" to 2,
+            "key" to 1,
+            "key as a number" to 1,
+            "nothing else" to 0,
+        )
+            .getValue(carried)
+        // A crafted backup may give a credential a type its preference does not take, which the restore skips
+        val value: PreferenceValue =
+            mapOf("key as a number" to IntPreferenceValue(1)).getOrDefault(carried, StringPreferenceValue("theirs"))
+        credentials.filter { oursSet }.forEach { it.set("mine") }
+
+        val _ = restorer.restoreApp(
+            listOf(BackupPreference(address.key(), StringPreferenceValue("https://theirs.example"))) +
+                credentials.take(sent).map { BackupPreference(it.key(), value) },
+            backupCategories = null,
+        )
+
+        (address.get() == "https://theirs.example") shouldBe moved
     }
 
     /** A backup may be someone else's, so it never decides how code reaches the app or whether it runs. */

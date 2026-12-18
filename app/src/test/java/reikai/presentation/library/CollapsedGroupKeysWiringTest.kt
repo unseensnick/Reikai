@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.data.backup.AppPreferenceCarry
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.novel.NovelPreferences
+import reikai.domain.translate.TranslationPreferences
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 
 /** The upgrade and a restore of an older backup both give a collapse key saved under a label its neutral key. */
@@ -53,6 +54,7 @@ class CollapsedGroupKeysWiringTest {
             mockk(relaxed = true),
             ApplicationProvider.getApplicationContext(),
             libraryPreferences,
+            TranslationPreferences(store),
         )
 
         carry.restore(listOf(BackupPreference(collapsed.key(), StringSetPreferenceValue(setOf("unknown"))))) {}

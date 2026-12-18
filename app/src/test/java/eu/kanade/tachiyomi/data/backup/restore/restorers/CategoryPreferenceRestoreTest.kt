@@ -39,6 +39,7 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
@@ -90,6 +91,7 @@ class CategoryPreferenceRestoreTest {
             mockk(relaxed = true),
             mockk(relaxed = true),
             ReikaiLibraryPreferences(store),
+            TranslationPreferences(store),
         ),
     )
 

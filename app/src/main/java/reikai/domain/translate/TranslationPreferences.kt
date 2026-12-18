@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import reikai.translate.engine.AiPreset
 import reikai.translate.mlkit.MlKitBuild
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -146,8 +147,18 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** `Name: value`, one a line; private, since one may carry a token. */
     fun customHttpHeaders() = secret("translation_custom_http_headers", "")
 
-    fun customHttpTemplate() = preferenceStore.getString(
-        "translation_custom_http_template",
+    /**
+     * Each engine address's key, with every credential the engine sends there, so a restore moves an address only
+     * where none of this device's would follow: a backup carrying an address but not its key would send ours to it.
+     */
+    fun addressCredentials(): Map<String, List<Preference<String>>> = mapOf(
+        libreTranslateUrl().key() to listOf(libreTranslateApiKey()),
+        customHttpUrl().key() to listOf(customHttpApiKey(), customHttpHeaders(), customHttpTemplate()),
+    ) + AiPreset.entries.associate { aiBaseUrl(it.name).key() to listOf(aiApiKey(it.name)) }
+
+    /** The request body; private, since a key may be typed into it. */
+    fun customHttpTemplate() = secret(
+        CUSTOM_HTTP_TEMPLATE_KEY,
         "{\"q\": {texts}, \"source\": \"{source}\", \"target\": \"{target}\"}",
     )
 
@@ -214,6 +225,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     }
 
     companion object {
+        /** The request body's key; before it was private, a plain one (`CustomHttpTemplatePrivateMigration`). */
+        const val CUSTOM_HTTP_TEMPLATE_KEY = "translation_custom_http_template"
+
         const val NO_ENGINE = -1L
         const val MLKIT_ENGINE = 100L
 

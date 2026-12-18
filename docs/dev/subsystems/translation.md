@@ -113,6 +113,9 @@ The details list marks a chapter translated whole into the target language, with
 - **Small local models answer outside the contract sometimes.** On an engine that costs nothing, an unreadable answer takes the unit-at-a-time retry rather than failing the chapter, and the engine's reason goes to the log (`ChapterTranslator`).
 - **On the WebView page a long press is Chrome's too.** The page prevents the context menu over a translated stretch, as it does over a picture, or the long press never reaches the page's own handler.
 
+- **No translation request is logged, and a failure is logged by its code.** `TranslationHttp` takes the shared client without its verbose logger (`withoutLogging`), whose redaction knows only fixed header names, since Custom HTTP sends whatever headers and address the user types; a `TranslationFailure`'s message is the server's own text, which can quote the key, so every translation failure log goes through `logTranslationFailure`.
+- **A restored engine address never takes this device's key with it.** `AppPreferenceCarry` restores an engine's address only where each credential sent there (`TranslationPreferences.addressCredentials`: the key, and for Custom HTTP its headers and request body too) comes in the backup as text or is unset here. Custom HTTP's request body is private (`CustomHttpTemplatePrivateMigration`), since a key may be typed into it.
+
 ## Decisions
 
 - **Inline formatting is kept**, unlike Tsundoku, which flattens every paragraph to text.

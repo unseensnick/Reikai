@@ -18,6 +18,7 @@ import reikai.domain.novel.tts.ReadAloudStop
 import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ReadAloudProgress
+import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
@@ -394,7 +395,7 @@ class ReadAloudController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "Read aloud could not load chapter $next" }
+            logTranslationFailure(e) { "Read aloud could not load chapter $next" }
             return stop(ReadAloudStop.LoadFailed)
         }
         if (pendingChapter != next) return

@@ -53,7 +53,7 @@ android {
         // no-op until the shipped versionCode reaches its gate (see CLAUDE.md). Each migration's own
         // `version` names its gate. 0.5.1 shipped as 205 and this cycle has climbed to 214, so the next
         // migration takes 215+. versionName tracks the last shipped release until the next cycle is cut.
-        versionCode = 214
+        versionCode = 215
         versionName = "0.5.1"
         // RK <--
 

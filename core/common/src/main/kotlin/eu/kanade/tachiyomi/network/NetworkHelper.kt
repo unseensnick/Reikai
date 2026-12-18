@@ -60,8 +60,6 @@ class NetworkHelper(
                     // RK --> source cookies too; Hikka's OAuth token rides the Auth header above
                     redactHeader("Cookie")
                     redactHeader("Set-Cookie")
-                    redactHeader("X-Goog-Api-Key") // the translation engines' keys: Google Cloud
-                    redactHeader("X-Api-Key") // and Claude
                     // RK <--
                 }
             }

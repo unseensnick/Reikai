@@ -67,6 +67,7 @@ import reikai.presentation.reader.text.chapterParagraphs
 import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationQueue
+import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -401,7 +402,7 @@ class ReadAloudSession(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    logcat(LogPriority.WARN, e) { "Read aloud wrote nothing for chapter $chapterId" }
+                    logTranslationFailure(e) { "Read aloud wrote nothing for chapter $chapterId" }
                 } finally {
                     waiting--
                 }

@@ -300,7 +300,7 @@ class TranslationQueue(
                             throw e
                         } catch (e: Exception) {
                             // Caught here, so one chapter's failure never cancels the others running beside it
-                            logcat(LogPriority.ERROR, e) { "The background queue failed on chapter ${entry.chapterId}" }
+                            logTranslationFailure(e) { "The background queue failed on chapter ${entry.chapterId}" }
                             settle(entry, QueueState.Failed.of(ErrorCode.UNKNOWN))
                         } finally {
                             // A run cancelled mid-chapter leaves it queued at its place, for the next job

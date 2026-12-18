@@ -3,15 +3,18 @@ package reikai.translate.engine
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.logging.HttpLoggingInterceptor
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
@@ -43,6 +46,39 @@ class TranslationHttpTest {
         val _ = http.list(Engine(chargesPerUse = true), Request.Builder().url("https://mt.example/models").build())
 
         requests shouldBe 1
+    }
+
+    @Test
+    fun `a translation request is never logged, though the shared client logs every request`() = runTest {
+        val logged = mutableListOf<String>()
+        val logger = HttpLoggingInterceptor { logged += it }.apply { level = HttpLoggingInterceptor.Level.HEADERS }
+        val client = OkHttpClient.Builder().addInterceptor(
+            logger,
+        ).addNetworkInterceptor(logger).addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body("ok".toResponseBody()).build()
+        }.build()
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource)
+        val request = Request.Builder().url("https://mt.example/translate?key=secret").header("X-Auth-Token", "secret")
+
+        val _ = http.list(Engine(chargesPerUse = false), request.build())
+
+        logged shouldBe emptyList()
+    }
+
+    enum class Added(val add: OkHttpClient.Builder.(Interceptor) -> OkHttpClient.Builder) {
+        APPLICATION({ addInterceptor(it) }),
+        NETWORK({ addNetworkInterceptor(it) }),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Added::class)
+    fun `the shared client's logger is taken off however it was added`(added: Added) {
+        val client = OkHttpClient.Builder().(added.add)(HttpLoggingInterceptor()).build()
+
+        val stripped = client.withoutLogging()
+
+        (stripped.interceptors + stripped.networkInterceptors) shouldBe emptyList()
     }
 
     // The server answers 429 first where [busyFirst], then 200; [agreement] is what the gate's callers agreed to,

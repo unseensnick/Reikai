@@ -38,7 +38,7 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val body = engineJson.encodeToString(Body(texts, request.to, request.from.takeIf { it != "auto" }))
-        // In a header, which verbose network logs redact, rather than the URL they print whole
+        // In a header rather than the URL, which a server's own logs keep
         val call = Request.Builder().url(URL).header(KEY_HEADER, preferences.googleApiKey().get())
             .post(body.toRequestBody("application/json".toMediaType())).build()
         val translations = engineJson.decodeFromString<Response>(http.call(this, call)).data.translations
@@ -53,7 +53,6 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
         const val CREDIT = "Google Translate"
         const val URL = "https://translation.googleapis.com/language/translate/v2"
 
-        // Redacted by name in NetworkHelper's verbose logging
         const val KEY_HEADER = "X-Goog-Api-Key"
     }
 }
