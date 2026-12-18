@@ -125,7 +125,9 @@ class TranslationRepositoriesTest {
     ) = runTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
         val announced = mutableListOf<Pair<StoredType, Long>>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { settings.restored.collect { announced += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            settings.restored.collect { announced += it }
+        }
 
         database.transaction {
             settings.restore(StoredType.MANGA, 1, EntryTranslationSettings("p"))
@@ -143,7 +145,9 @@ class TranslationRepositoriesTest {
         val listening = launch { settings.restored.collect { announced += it } }
         runCurrent()
 
-        database.transaction { (1L..100L).forEach { settings.restore(StoredType.NOVELS, it, EntryTranslationSettings("p")) } }
+        database.transaction {
+            (1L..100L).forEach { settings.restore(StoredType.NOVELS, it, EntryTranslationSettings("p")) }
+        }
         advanceUntilIdle()
         listening.cancel()
 
