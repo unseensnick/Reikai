@@ -48,19 +48,56 @@ Rules:
         /** The rewrite Improve English uses where nothing else is picked. */
         val FIX_PROMPT = BUILT_IN.first { it.id == FIX }
 
+        /**
+         * Always in the list and always of their built-in kind, since translating falls back to Translate and Improve
+         * English to Fix broken lines.
+         */
+        val REQUIRED = BUILT_IN.filter { it.id == TRANSLATE || it.id == FIX }
+
+        fun isRequired(prompt: TranslationPrompt): Boolean = REQUIRED.any { it.id == prompt.id }
+
         private val json = Json { ignoreUnknownKeys = true }
         private val listSerializer = ListSerializer(serializer())
 
         fun encode(prompts: List<TranslationPrompt>): String = json.encodeToString(listSerializer, prompts)
 
-        /**
-         * The saved list, with Translate and Fix broken lines always in it, since translating and Improve English fall
-         * back to them.
-         */
+        /** The saved list, with the [REQUIRED] prompts put back, each of its built-in kind. */
         fun decode(text: String): List<TranslationPrompt> {
             val saved = runCatching { json.decodeFromString(listSerializer, text) }.getOrElse { BUILT_IN }
             val withTranslate = if (saved.any { it.id == TRANSLATE }) saved else BUILT_IN.take(1) + saved
-            return if (withTranslate.any { it.id == FIX }) withTranslate else withTranslate + FIX_PROMPT
+            val withBoth = if (withTranslate.any { it.id == FIX }) withTranslate else withTranslate + FIX_PROMPT
+            return withBoth.map(::withRequiredKind)
         }
+
+        internal fun withRequiredKind(prompt: TranslationPrompt): TranslationPrompt =
+            REQUIRED.firstOrNull { it.id == prompt.id }?.let { prompt.copy(rewrite = it.rewrite) } ?: prompt
     }
+}
+
+/**
+ * The prompt list with the two choices made from it: [translateId] (never a rewrite) and [improveId] (a rewrite, blank
+ * for off). An edit keeps both pointing at a prompt of their kind, else back at Translate or Fix broken lines.
+ */
+data class PromptChoices(val prompts: List<TranslationPrompt>, val translateId: String, val improveId: String) {
+
+    /** Saves [prompt] in its place, or as a new one at the end; a required prompt keeps its kind. */
+    fun save(prompt: TranslationPrompt): PromptChoices {
+        val saved = TranslationPrompt.withRequiredKind(prompt)
+        val at = prompts.indexOfFirst { it.id == saved.id }
+        return copy(prompts = if (at >= 0) prompts.toMutableList().also { it[at] = saved } else prompts + saved)
+            .settled()
+    }
+
+    fun delete(prompt: TranslationPrompt): PromptChoices = if (TranslationPrompt.isRequired(prompt)) {
+        this
+    } else {
+        copy(prompts = prompts.filter { it.id != prompt.id }).settled()
+    }
+
+    private fun settled() = copy(
+        translateId = translateId.takeIf { id -> prompts.any { it.id == id && !it.rewrite } }
+            ?: TranslationPrompt.TRANSLATE,
+        improveId = improveId.takeIf { id -> id.isBlank() || prompts.any { it.id == id && it.rewrite } }
+            ?: TranslationPrompt.FIX,
+    )
 }

@@ -48,6 +48,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Delete
+import reikai.domain.translate.PromptChoices
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import tachiyomi.i18n.MR
@@ -66,21 +67,20 @@ class PromptListModel(private val preferences: TranslationPreferences) : ViewMod
     val prompts: StateFlow<List<TranslationPrompt>> = preferences.prompts().changes()
         .stateIn(viewModelScope, SharingStarted.Eagerly, preferences.prompts().get())
 
-    /** Saves [prompt] in its place, or as a new one at the end. */
-    fun save(prompt: TranslationPrompt) {
-        val list = preferences.prompts().get()
-        val at = list.indexOfFirst { it.id == prompt.id }
-        preferences.prompts().set(if (at >= 0) list.toMutableList().also { it[at] = prompt } else list + prompt)
-        // The global prompt is never a rewrite, so one turned into a rewrite stops being the global one
-        if (prompt.rewrite && preferences.promptId().get() == prompt.id) {
-            preferences.promptId().set(TranslationPrompt.TRANSLATE)
-        }
-    }
+    fun save(prompt: TranslationPrompt) = store(choices().save(prompt))
 
-    fun delete(prompt: TranslationPrompt) {
-        if (prompt.id == TranslationPrompt.TRANSLATE) return
-        preferences.prompts().set(preferences.prompts().get().filter { it.id != prompt.id })
-        if (preferences.promptId().get() == prompt.id) preferences.promptId().set(TranslationPrompt.TRANSLATE)
+    fun delete(prompt: TranslationPrompt) = store(choices().delete(prompt))
+
+    private fun choices() = PromptChoices(
+        preferences.prompts().get(),
+        preferences.promptId().get(),
+        preferences.improveEnglish().get(),
+    )
+
+    private fun store(choices: PromptChoices) {
+        preferences.prompts().set(choices.prompts)
+        preferences.promptId().set(choices.translateId)
+        preferences.improveEnglish().set(choices.improveId)
     }
 }
 
@@ -131,7 +131,7 @@ fun PromptListContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (prompt.id != TranslationPrompt.TRANSLATE) {
+                    if (!TranslationPrompt.isRequired(prompt)) {
                         IconButton(onClick = { onDelete(prompt) }) {
                             Icon(
                                 MaterialSymbols.Rounded.Delete,
@@ -178,8 +178,8 @@ private fun PromptDialog(initial: TranslationPrompt, onDismiss: () -> Unit, onSa
                     supportingText = { Text(stringResource(MR.strings.prompt_placeholders)) },
                     modifier = Modifier.heightIn(min = 160.dp, max = 320.dp),
                 )
-                // The built-in Translate is what every other choice falls back to, so it stays a translation
-                if (initial.id != TranslationPrompt.TRANSLATE) {
+                // The choices fall back to the required prompts, so each keeps its kind
+                if (!TranslationPrompt.isRequired(initial)) {
                     Row(
                         Modifier.fillMaxWidth().clickable { rewrite = !rewrite },
                         verticalAlignment = Alignment.CenterVertically,

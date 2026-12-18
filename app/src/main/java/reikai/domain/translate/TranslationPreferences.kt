@@ -189,7 +189,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Whether [preset]'s model thinks before it answers: [THINKING_AUTO], [THINKING_OFF] or [THINKING_ON]. */
     fun aiThinking(preset: String) = preferenceStore.getString("translation_ai_thinking_$preset", THINKING_AUTO)
 
-    /** The saved prompts for an AI engine, the two built in until the user changes the list. */
+    /** The saved prompts for an AI engine, the built-in ones until the user changes the list. */
     fun prompts() = preferenceStore.getObjectFromString(
         "translation_prompts",
         TranslationPrompt.BUILT_IN,
