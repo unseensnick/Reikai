@@ -237,7 +237,7 @@ class TranslationActionsTest {
         "MANGA, 3, true, true",
         "MANGA, 3, false, false",
     )
-    fun `a series translates by its own switch, else its type's default, and Translate turns on only one that would not`(
+    fun `a series translates by its own switch, else its default, and Translate turns on one that would not`(
         type: StoredType,
         seriesId: Long,
         defaultOn: Boolean,

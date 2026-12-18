@@ -246,7 +246,7 @@ class BackupRestorer(
                 restoreSourcePreferences(summary.backupSourcePreferences) // RK: from the pass-1 summary
             }
             // RK: the fonts the restored reader settings name, after them, since a font restored under a cleaned
-            // name rewrites the setting. Launched, so the library streams below start without waiting on them.
+            // name rewrites the setting. Launched, so the library streams below start without waiting on the fonts.
             if (appPreferences != null) {
                 launch {
                     restoreIsolated(RestoreSection.READER_FONTS, "reader fonts") {
@@ -256,8 +256,14 @@ class BackupRestorer(
                     restoreReport.done(RestoreSection.READER_FONTS)
                 }
             }
-            // RK: both types' libraries run the one sequence, see restoreLibraryStream
-            if (options.libraryEntries) launch { restoreLibraryStream(uri, mangaLibrary(summary, options)) }
+            // RK: both types' libraries run the one sequence, see restoreLibraryStream; after the app settings, since an
+            // older backup's series name a translation prompt only those settings may hold (TranslationBackup.restore)
+            if (options.libraryEntries) {
+                launch {
+                    appPreferences?.join()
+                    restoreLibraryStream(uri, mangaLibrary(summary, options))
+                }
+            }
             // RK -->
             if (options.savedSearches) {
                 // Launched for the same reason: the novel stream below need not wait on it.
@@ -268,7 +274,12 @@ class BackupRestorer(
                     restoreReport.done(RestoreSection.SAVED_SEARCHES)
                 }
             }
-            if (options.libraryEntries) launch { restoreLibraryStream(uri, novelLibrary(summary, options)) }
+            if (options.libraryEntries) {
+                launch {
+                    appPreferences?.join()
+                    restoreLibraryStream(uri, novelLibrary(summary, options))
+                }
+            }
             // RK <--
             // RK: restoreExtensionStores moved to restoreExtensions below, which adds only the stores the user trusted
 

@@ -2,9 +2,11 @@ package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelFont
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -14,6 +16,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.library.StoredType
 import reikai.novel.font.NovelFontManager
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
@@ -23,7 +28,9 @@ class NovelFontRestoreTest {
 
     private val restored = mutableListOf<Pair<String, List<Byte>>>()
     private val fonts = mockk<NovelFontManager> {
+        // Slow, so a library that waited on the fonts would land after them
         coEvery { restore(any(), any()) } coAnswers {
+            delay(500)
             order += "font"
             restored += firstArg<String>() to secondArg<ByteArray>().toList()
             true
@@ -63,23 +70,30 @@ class NovelFontRestoreTest {
         order shouldBe listOf("settings", "font")
     }
 
-    @Test
-    fun `the library starts restoring without waiting on the fonts`() = runTest {
+    // After the settings, since an older backup's series name a translation prompt only they may hold
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `each library restores after the app settings, without waiting on the fonts`(type: StoredType) = runTest {
         restoreEncoded(
             Backup(
-                listOf(BackupManga(source = 1L, url = "/m", title = "T")),
+                listOf(BackupManga(source = 1L, url = "/m", title = "T")).takeIf { type == StoredType.MANGA }.orEmpty(),
+                backupNovels = listOf(BackupNovel(source = "s", url = "/n", title = "T"))
+                    .takeIf { type == StoredType.NOVELS }.orEmpty(),
                 backupNovelFonts = listOf(BackupNovelFont("Literata.ttf", byteArrayOf(0, 1, 0, 0))),
             ),
             RestoreOptions(categories = false, appSettings = true, sourceSettings = false),
             mangaRestorer = mockk<MangaRestorer>(relaxed = true) {
                 coEvery { restore(any(), any(), any()) } answers { order += "entry" }
             },
+            novelRestorer = mockk<NovelRestorer>(relaxed = true) {
+                coEvery { restore(any(), any(), any(), any()) } answers { order += "entry" }
+            },
             novelFonts = fonts,
             preferenceRestorer = preferences,
         )
 
         // The whole order, so a restore that skipped the fonts beside a library could not pass.
-        order shouldBe listOf("entry", "settings", "font")
+        order shouldBe listOf("settings", "entry", "font")
     }
 
     @Test
