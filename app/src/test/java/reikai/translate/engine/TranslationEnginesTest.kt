@@ -207,6 +207,32 @@ class TranslationEnginesTest {
         CustomHttpEngine(http(), preferences).chargesPerUse shouldBe charges
     }
 
+    // The address and the request carry credentials too, so both reach the charging rule
+    @ParameterizedTest(name = "address \"{0}\", request \"{1}\": charges {2}")
+    @CsvSource(
+        "https://mt.example/t, '{\"q\": {texts}}', false",
+        "https://mt.example/t?key=abc, '{\"q\": {texts}}', true",
+        "https://mt.example/t, '{\"q\": {texts}, \"api_key\": \"abc\"}', true",
+    )
+    fun `a custom service charges when its address or request carries a credential`(
+        address: String,
+        template: String,
+        charges: Boolean,
+    ) = runTest {
+        preferences.customHttpUrl().set(address)
+        preferences.customHttpTemplate().set(template)
+
+        CustomHttpEngine(http(), preferences).chargesPerUse shouldBe charges
+    }
+
+    @ParameterizedTest(name = "key \"{0}\": charges {1}")
+    @CsvSource("'', false", "abc, true")
+    fun `a LibreTranslate server charges once a key is set for it`(key: String, charges: Boolean) = runTest {
+        preferences.libreTranslateApiKey().set(key)
+
+        LibreTranslateEngine(http(), preferences).chargesPerUse shouldBe charges
+    }
+
     @Test
     fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest {
         preferences.customHttpUrl().set("https://mt.example/t?q={text}&sl={source}")

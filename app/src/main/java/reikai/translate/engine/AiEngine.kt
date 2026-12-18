@@ -85,8 +85,8 @@ class AiEngine(
     override val name get() = if (preset == AiPreset.CUSTOM) model else preset.label
     override val requiresApiKey get() = preset.needsKey
 
-    // Other is any server: a key set there means a hosted one, which bills like Custom HTTP with a key
-    override val chargesPerUse get() = preset.needsKey || endpoint().apiKey.isNotBlank()
+    // Other is any server: a key set there, or in its address, means a hosted one, which bills like Custom HTTP's
+    override val credentials get() = endpoint().let { Credentials(key = it.apiKey, address = it.baseUrl) }
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
     override val maxBatchCount = 40

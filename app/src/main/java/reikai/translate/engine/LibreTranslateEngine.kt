@@ -24,6 +24,12 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
 
     override fun isConfigured() = preferences.libreTranslateUrl().get().isNotBlank()
 
+    // Its key is optional: a server of the user's own needs none, libretranslate.com bills one
+    override val credentials get() = Credentials(
+        key = preferences.libreTranslateApiKey().get(),
+        address = preferences.libreTranslateUrl().get(),
+    )
+
     override fun settings() = listOf(
         EngineSetting.Address(preferences.libreTranslateUrl()),
         EngineSetting.Key(preferences.libreTranslateApiKey()),

@@ -24,9 +24,12 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override val requiresApiKey = false
     override val tags = TagHandling.NONE
 
-    // Its key is optional, so a credential is what says the service behind it bills: the key, or a header carrying one
-    override val chargesPerUse get() = preferences.customHttpApiKey().get().isNotBlank() ||
-        headersOf(preferences.customHttpHeaders().get()).any { (name, _) -> carriesCredential(name) }
+    override val credentials get() = Credentials(
+        key = preferences.customHttpApiKey().get(),
+        headers = headersOf(preferences.customHttpHeaders().get()).map { (name, _) -> name },
+        address = preferences.customHttpUrl().get(),
+        body = template,
+    )
 
     private val template get() = preferences.customHttpTemplate().get()
 
@@ -88,12 +91,6 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
                 .replace("{source}", value(request.from, request.from))
                 .replace("{target}", value(request.to, request.to))
         }
-
-        /** Whether a header named [name] carries a credential (Authorization, x-api-key, a token), not a format. */
-        internal fun carriesCredential(name: String): Boolean =
-            name.lowercase().let { lower -> CREDENTIAL_PARTS.any { it in lower } }
-
-        private val CREDENTIAL_PARTS = listOf("auth", "key", "token")
 
         /** `Name: value` lines; one with no colon or no name is skipped. */
         internal fun headersOf(lines: String): List<Pair<String, String>> = lines.lines().mapNotNull { line ->
