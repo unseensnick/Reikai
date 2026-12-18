@@ -18,8 +18,7 @@ import kotlin.math.roundToInt
 
 /**
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
- * [lettered] for original text whose English is already lettered beside it, where only the glyphs go; [drawing] for
- * lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
+ * [drawing] for lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
  * the part of it the detector found.
  */
 data class EraseRegion(
@@ -27,7 +26,6 @@ data class EraseRegion(
     val original: String,
     val lettering: String,
     val letterBox: Box? = null,
-    val lettered: Boolean = false,
     val drawing: Boolean = false,
     val whole: Boolean = false,
 )
@@ -135,7 +133,6 @@ class PageErase(
         var letterBox = source.letterBox
         val original = source.original
         val lettering = source.lettering
-        val lettered = source.lettered
         val drawing = source.drawing
         val whole = source.whole
 
@@ -154,7 +151,7 @@ class PageErase(
         for (r in regions) {
             if (r.lettering.isBlank()) continue
             // Drawn lettering is still a neighbour no other region's box may grow onto
-            if (r.lettered) glyphsOnly(r) else cleaned(r, all)
+            cleaned(r, all)
         }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
@@ -194,14 +191,6 @@ class PageErase(
         val inText = IntArray(ink.parts.size + 1)
         for (i in 0 until size) if (nearText15[i]) inText[ink.label(i)]++
         return BooleanArray(ink.parts.size + 1) { it > 0 && inText[it] > 0.5 * ink.parts[it - 1].pixels }
-    }
-
-    // Original text whose English is already lettered beside it: only the glyphs go, as the shape cut from the box
-    // holds them, so the art between them stays and the scanlator's English is kept rather than lettered again
-    private fun glyphsOnly(r: Region) {
-        val box = px(r.box).heldTo(clip)
-        val glyphs = shapes.cut(box, null)
-        MaskOps.dilate(Mask.of(width, height, inPage(box)) { glyphs[it] }, 7).into(erase)
     }
 
     private fun cleaned(r: Region, regions: List<Region>) {
@@ -958,7 +947,7 @@ class PageErase(
     // out to its strokes only: a frame, a border or a kept outline is never the text's
     private fun sweep(regions: List<Region>) {
         for (r in regions) {
-            if (r.lettering.isBlank() || r.lettered) continue
+            if (r.lettering.isBlank()) continue
             val near = px(r.box).grown(25, within = page)
             val columns = columnsOf(r, linesIn(px(r.box)) - 0)
             val found = sortedSetOf<Int>()
