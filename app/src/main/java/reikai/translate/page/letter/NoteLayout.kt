@@ -52,7 +52,7 @@ class NoteLayout(private val measure: Measure) {
             )
             val box = tried.firstOrNull { b ->
                 b.left >= 0 && b.top >= 0 && b.right <= width && b.bottom <= height &&
-                    taken.none { overlaps(it, b) } && clear(b, borders, labels, width)
+                    taken.none { it.overlaps(b) } && clear(b, borders, labels, width)
             } ?: continue
             taken += box
             notes += Note(
@@ -75,8 +75,6 @@ class NoteLayout(private val measure: Measure) {
         }
         return true
     }
-
-    private fun overlaps(a: Box, b: Box) = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
     private fun wrap(text: String, size: Int, maxWidth: Double): List<String> {
         val rows = mutableListOf<String>()

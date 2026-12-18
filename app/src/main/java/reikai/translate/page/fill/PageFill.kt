@@ -255,7 +255,7 @@ class PageFill(private val inpainter: Inpainter) {
         }
 
         /** The page index of a box's [k]th pixel. */
-        private fun at(box: Box, k: Int) = (box.top + k / box.width) * width + box.left + k % box.width
+        private fun at(box: Box, k: Int) = box.pageIndex(k, width)
     }
 
     private class Group(var left: Int, var top: Int, var right: Int, var bottom: Int, val labels: MutableSet<Int>)

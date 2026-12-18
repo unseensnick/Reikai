@@ -42,6 +42,35 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     /** The part of this box inside [bound]. */
     fun heldTo(bound: Box) = grown(0, 0, bound)
 
+    /** Whether the two share a pixel: boxes that only touch do not. */
+    fun overlaps(o: Box) = left < o.right && o.left < right && top < o.bottom && o.top < bottom
+
+    fun holds(x: Int, y: Int) = x >= left && x < right && y >= top && y < bottom
+
+    /** Whether this box holds the pixel at page index [p] of a page [pageWidth] wide. */
+    fun holdsIndex(p: Int, pageWidth: Int): Boolean {
+        val y = p / pageWidth
+        return holds(p - y * pageWidth, y)
+    }
+
+    fun intersectionArea(o: Box): Int =
+        maxOf(0, minOf(right, o.right) - maxOf(left, o.left)) * maxOf(0, minOf(bottom, o.bottom) - maxOf(top, o.top))
+
+    /** The columns between the two, negative by the columns they share. */
+    fun gapX(o: Box) = maxOf(left, o.left) - minOf(right, o.right)
+
+    /** The rows between the two, negative by the rows they share. */
+    fun gapY(o: Box) = maxOf(top, o.top) - minOf(bottom, o.bottom)
+
+    /** The columns plus the rows between the two, 0 on an axis they share. */
+    fun edgeGap(o: Box) = maxOf(0, gapX(o)) + maxOf(0, gapY(o))
+
+    /** The page index, on a page [pageWidth] wide, of this box's [k]th pixel row by row. */
+    fun pageIndex(k: Int, pageWidth: Int) = (top + k / width) * pageWidth + left + k % width
+
+    /** The index of the pixel at [x], [y] in this box's own pixels, row by row. */
+    fun localIndex(x: Int, y: Int) = (y - top) * width + x - left
+
     /** The share of this box's area that lies inside [other]. */
     fun shareIn(other: Box): Double {
         val ix = maxOf(0, minOf(right, other.right) - maxOf(left, other.left))
@@ -56,6 +85,10 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     companion object {
         /** The box round [boxes], none of which may be missing. */
         fun around(boxes: List<Box>) = boxes.reduce(Box::union)
+
+        /** The smallest of [boxes] holding [x], [y], the first on a tie, or null when none does. */
+        fun smallestHolding(boxes: List<Box>, x: Int, y: Int) =
+            boxes.filter { it.holds(x, y) }.minByOrNull { it.area }
     }
 }
 
@@ -80,7 +113,7 @@ class Components(
             if (label !=
                 0
             ) {
-                lists[label - 1][filled[label - 1]++] = (win.top + k / win.width) * width + win.left + k % win.width
+                lists[label - 1][filled[label - 1]++] = win.pageIndex(k, width)
             }
         }
         lists
@@ -90,8 +123,8 @@ class Components(
     fun label(p: Int): Int {
         val y = p / width
         val x = p - y * width
-        if (x < win.left || x >= win.right || y < win.top || y >= win.bottom) return 0
-        return labels[(y - win.top) * win.width + x - win.left]
+        if (!win.holds(x, y)) return 0
+        return labels[win.localIndex(x, y)]
     }
 
     /** The page indices of [label]'s pixels in page order; none for 0 or a label past the parts. */

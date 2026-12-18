@@ -80,8 +80,7 @@ internal object MissedText {
         var best = NEAR * maxOf(block.width, block.height)
         regions.forEachIndexed { i, region ->
             val r = region.box.inPixels(width, height)
-            val gap = maxOf(0, maxOf(r.left, block.left) - minOf(r.right, block.right)) +
-                maxOf(0, maxOf(r.top, block.top) - minOf(r.bottom, block.bottom))
+            val gap = r.edgeGap(block)
             if (gap < best) {
                 near = i
                 best = gap
@@ -108,7 +107,7 @@ internal object MissedText {
     }
 
     private fun touches(b: Box, lines: List<Box>) =
-        lines.any { it.left < b.right && b.left < it.right && it.top < b.bottom && b.top < it.bottom }
+        lines.any { it.overlaps(b) }
 
     /** Whether [language] is written in the scripts [hasOriginal] reads, so a real region's original holds them. */
     fun isWrittenInOriginal(language: String) = language.substringBefore('-').lowercase() in ORIGINAL_LANGUAGES

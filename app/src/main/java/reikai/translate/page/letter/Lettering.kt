@@ -402,9 +402,7 @@ class Lettering(private val measure: Measure) {
      * page's.
      */
     private class Shape(val win: Box, val mask: BooleanArray) {
-        fun has(x: Int, y: Int) =
-            x >= win.left && x < win.right && y >= win.top && y < win.bottom &&
-                mask[(y - win.top) * win.width + x - win.left]
+        fun has(x: Int, y: Int) = win.holds(x, y) && mask[win.localIndex(x, y)]
     }
 
     /**
@@ -437,15 +435,12 @@ class Lettering(private val measure: Measure) {
             IntArray(shape.mask.count { it }).also { values ->
                 var n = 0
                 for (k in shape.mask.indices) {
-                    if (shape.mask[k]) {
-                        val x = shape.win.left + k % shape.win.width
-                        values[n++] = page.gray[(shape.win.top + k / shape.win.width) * page.width + x]
-                    }
+                    if (shape.mask[k]) values[n++] = page.gray[shape.win.pageIndex(k, page.width)]
                 }
             },
             50.0,
         )
-        fun inNear(k: Int) = page.gray[(near.top + k / near.width) * page.width + near.left + k % near.width]
+        fun inNear(k: Int) = page.gray[near.pageIndex(k, page.width)]
         // On [near]'s own grid
         val paper = MaskOps.components(
             Mask.page(near.width, near.height, BooleanArray(near.area) { abs(inNear(it) - shade) < SHADE }),
@@ -460,8 +455,7 @@ class Lettering(private val measure: Measure) {
             BooleanArray(win.area) { k ->
                 val x = win.left + k % win.width
                 val y = win.top + k / win.width
-                val inPaper = x >= near.left && x < near.right && y >= near.top && y < near.bottom &&
-                    paper.label((y - near.top) * near.width + x - near.left) in joined
+                val inPaper = near.holds(x, y) && paper.label(near.localIndex(x, y)) in joined
                 shape.has(x, y) || inPaper
             },
         )
@@ -497,7 +491,7 @@ class Lettering(private val measure: Measure) {
             win.width,
             win.height,
             BooleanArray(win.area) { k ->
-                page.drawings[(win.top + k / win.width) * page.width + win.left + k % win.width]
+                page.drawings[win.pageIndex(k, page.width)]
             },
         )
         val blocked = if (drawn.isEmpty()) null else MaskOps.dilate(drawn, 2 * steps + 1).toPage()
@@ -549,7 +543,7 @@ class Lettering(private val measure: Measure) {
     private fun keeps(l: Letter, o: Letter, x: Int, y: Int): Boolean {
         val a = l.textBox
         val b = o.textBox
-        if (minOf(a.right, b.right) - maxOf(a.left, b.left) > 0.5 * minOf(a.width, b.width)) {
+        if (-a.gapX(b) > 0.5 * minOf(a.width, b.width)) {
             // Stacked lines (a name over an age): cut straight across between them, each keeps the full width
             val cut = (minOf(a.bottom, b.bottom) + maxOf(a.top, b.top)) / 2.0
             return if (a.top < b.top) y < cut else y >= cut
@@ -582,10 +576,10 @@ class Lettering(private val measure: Measure) {
         val box = l.textBox
         val near = box.grown(maxOf(box.width, box.height), within = page.bounds)
         val others = letters.filter { it !== l }.map { it.textBox.grown(HIT_MARGIN, within = page.bounds) }
-            .filter { it.left < near.right && it.right > near.left && it.top < near.bottom && it.bottom > near.top }
+            .filter { it.overlaps(near) }
         val mid = (box.left + box.right) / 2
         fun free(x: Int, y: Int) = page.labels[y * page.width + x] == 0 &&
-            others.none { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+            others.none { it.holds(x, y) }
         fun span(y: Int): Pair<Double, Double>? {
             if (!free(mid, y)) return null
             var first = mid
@@ -653,7 +647,7 @@ class Lettering(private val measure: Measure) {
             val hb = y.height
             val sideBySide = abs((x.top + x.bottom) - (y.top + y.bottom)) / 2.0 < 0.5 * maxOf(ha, hb)
             // And beside each other: two balloons at one height across the page are not one role
-            val near = maxOf(0, maxOf(x.left, y.left) - minOf(x.right, y.right)) <= maxOf(x.width, y.width)
+            val near = maxOf(0, x.gapX(y)) <= maxOf(x.width, y.width)
             return sideBySide && near && (a.bubble != 0) == (b.bubble != 0) &&
                 abs(ha - hb) <= 0.2 * maxOf(ha, hb) && abs(x.width - y.width) <= 0.3 * maxOf(x.width, y.width)
         }

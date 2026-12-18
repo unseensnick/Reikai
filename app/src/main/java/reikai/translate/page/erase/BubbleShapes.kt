@@ -64,7 +64,7 @@ class BubbleShapes(
     private fun yOf(box: Box, point: Point?) = (point?.y ?: ((box.top + box.bottom) / 2)).coerceIn(0, height - 1)
 
     private fun bubbleAt(x: Int, y: Int) =
-        bubbles.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
+        Box.smallestHolding(bubbles, x, y)
 
     /**
      * The balloon round (x, y) in the smallest box of text on the art holding it, where its paper closes before the
@@ -72,8 +72,7 @@ class BubbleShapes(
      * open page margin, whose paper runs on to the window's edge, gets none, so it stays a caption.
      */
     private fun framed(x: Int, y: Int): Mask? {
-        val box = onArt.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
-            ?: return null
+        val box = Box.smallestHolding(onArt, x, y) ?: return null
         val margin = maxOf(MIN_MARGIN, (MARGIN * maxOf(box.width, box.height)).toInt())
         val paper = paper(box, x, y, margin, PAPER_SPREAD, DARKEST_PAPER, bubble = true)
         // A tail can open the paper onto light art: cut where it narrows to a neck, as the erase cuts a leak
@@ -92,8 +91,7 @@ class BubbleShapes(
     private fun Box.nests(o: Box) = (left <= o.left && top <= o.top && right >= o.right && bottom >= o.bottom) ||
         (o.left <= left && o.top <= top && o.right >= right && o.bottom >= bottom)
 
-    private fun Box.holds(p: Int) =
-        p % this@BubbleShapes.width in left until right && p / this@BubbleShapes.width in top until bottom
+    private fun Box.holds(p: Int) = holdsIndex(p, this@BubbleShapes.width)
 
     /**
      * The paper within [spread] grey levels of the brightest pixel near (x, y), joined to it within [around] grown by

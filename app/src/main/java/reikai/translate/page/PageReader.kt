@@ -257,7 +257,7 @@ class PageReader(
             val px = box.inPixels(w, h)
             // The model lists boxed text here again at times, and a stretch of art with no text in it
             PageRegion(box, o.text("text").trim(), o.text("translation").trim(), letterBox = null).takeIf {
-                (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> overlaps(b.box, px) }
+                (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> b.box.overlaps(px) }
             }
         }
         // The model can list a bubble's text a second time outside the boxes (懇請 for 籲請), boxed over the art, or
@@ -296,7 +296,7 @@ class PageReader(
                 val at = o.box.inPixels(w, h)
                 j != i && (
                     (box.shareIn(at) > FRAGMENT_INSIDE && ReadingVote.normalized(r.original).size < REPEAT_LEAST) ||
-                        ((!alsoBlank || j < i) && overlaps(box, at) && repeats(r.original, o.original))
+                        ((!alsoBlank || j < i) && box.overlaps(at) && repeats(r.original, o.original))
                     )
             }
         }
@@ -341,7 +341,7 @@ class PageReader(
         // The wider box first, then the first one, so a wider one over a neighbour leaves a good first one standing
         val found = boxedWhole(page, region, chars * glyph).firstOrNull { found ->
             found.left <= box.left + HOLD && found.top <= box.top + HOLD && found.right >= box.right - HOLD &&
-                found.bottom >= box.bottom - HOLD && others.none { overlaps(it, found) }
+                found.bottom >= box.bottom - HOLD && others.none { it.overlaps(found) }
         } ?: return region
         return region.copy(box = found.onPage(w, h), whole = true)
     }
@@ -509,7 +509,7 @@ class PageReader(
             val around = Box.around(group.map { blocks[it].box })
             val bubbles = group.mapNotNull { blocks[it].bubble }.distinct()
             if (group.size > 1 &&
-                ((splitsBubbles && bubbles.size > 1) || texted.any { it !in group && overlaps(blocks[it].box, around) })
+                ((splitsBubbles && bubbles.size > 1) || texted.any { it !in group && blocks[it].box.overlaps(around) })
             ) {
                 // Every block, as the model answers a joined bubble's other columns as no text
                 group.map { Join(listOf(it), refused = true) }
@@ -523,13 +523,7 @@ class PageReader(
 
     private fun bare(text: String) = text.filterNot(Char::isWhitespace)
 
-    private fun gap(a: Box, b: Box) = maxOf(
-        maxOf(a.left, b.left) - minOf(a.right, b.right),
-        maxOf(a.top, b.top) - minOf(a.bottom, b.bottom),
-        0,
-    )
-
-    private fun overlaps(a: Box, b: Box) = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+    private fun gap(a: Box, b: Box) = maxOf(a.gapX(b), a.gapY(b), 0)
 
     /**
      * Whether text answered as a sign is drawn into the scene: [DRAWN_CHARACTERS] or more of them, in [lines] at least

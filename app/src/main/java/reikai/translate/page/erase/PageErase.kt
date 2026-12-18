@@ -249,8 +249,7 @@ class PageErase(
         // A close-up's lettering box that barely meets its region boxed something else (a sign beside a bubble)
         r.letterBox?.let { lb ->
             val l = px(lb)
-            val inter = maxOf(0, minOf(l.right, t.right) - maxOf(l.left, t.left)) *
-                maxOf(0, minOf(l.bottom, t.bottom) - maxOf(l.top, t.top))
+            val inter = l.intersectionArea(t)
             if (inter < 0.3 * maxOf(1, l.area)) r.letterBox = null
         }
         shapeOf(r, t, s, glyph)
@@ -290,10 +289,7 @@ class PageErase(
         val text = Box(extent.left - 6, extent.top - 6, extent.right - 1 + 7, extent.bottom - 1 + 7)
         if (seeded) t = text
         val union = t union text
-        val onto = others.any { o ->
-            maxOf(0, minOf(union.right, o.right) - maxOf(union.left, o.left)) *
-                maxOf(0, minOf(union.bottom, o.bottom) - maxOf(union.top, o.top)) > 0.3 * maxOf(1, o.area)
-        }
+        val onto = others.any { o -> union.intersectionArea(o) > 0.3 * maxOf(1, o.area) }
         // The lines the box already holds part of are its own text, so reaching the rest of them is never too far: a
         // box over only a column's foot, kept short of it, has its bubble judged without its text, as art
         val held = Box.around(listOf(t) + start.map(::line))
@@ -306,16 +302,16 @@ class PageErase(
     private fun joins(i: Int, j: Int, reach: Int, nearText: BooleanArray): Boolean {
         val a = line(i)
         val b = line(j)
-        val dx = maxOf(0, maxOf(a.left, b.left) - minOf(a.right, b.right))
-        val dy = maxOf(0, maxOf(a.top, b.top) - minOf(a.bottom, b.bottom))
+        val dx = maxOf(0, a.gapX(b))
+        val dy = maxOf(0, a.gapY(b))
         return dx <= reach && dy <= reach && !crosses(a, b, nearText)
     }
 
     private fun carries(i: Int, j: Int): Boolean {
         val a = line(i)
         val b = line(j)
-        val across = minOf(a.right, b.right) - maxOf(a.left, b.left)
-        val down = maxOf(a.top, b.top) - minOf(a.bottom, b.bottom)
+        val across = -a.gapX(b)
+        val down = a.gapY(b)
         val thick = maxOf(minOf(a.width, a.height), minOf(b.width, b.height))
         return across >= 0.5 * minOf(a.width, b.width) && down <= 1.5 * thick && !crosses(a, b, nearText7)
     }
@@ -685,8 +681,8 @@ class PageErase(
         fun nearest(p: Int): Int {
             val y = p / width
             val x = p - y * width
-            require(x >= win.left && x < win.right && y >= win.top && y < win.bottom) { "($x, $y) outside $win" }
-            return near[(y - win.top) * win.width + x - win.left]
+            require(win.holds(x, y)) { "($x, $y) outside $win" }
+            return near[win.localIndex(x, y)]
         }
     }
 
@@ -1090,11 +1086,7 @@ class PageErase(
         return counts.entries.sortedBy { it.key }.maxBy { it.value }.key
     }
 
-    private fun edgeGap(a: Box, b: Box) =
-        (
-            maxOf(0, maxOf(b.left, a.left) - minOf(b.right, a.right)) +
-                maxOf(0, maxOf(b.top, a.top) - minOf(b.bottom, a.bottom))
-            ).toDouble()
+    private fun edgeGap(a: Box, b: Box) = b.edgeGap(a).toDouble()
 
     /** Each pixel of [b], its rows and columns sliced as NumPy slices them (a negative index counts back). */
     private inline fun forEachIn(b: Box, action: (Int) -> Unit) {
@@ -1109,11 +1101,7 @@ class PageErase(
     }
 
     /** Whether the pixel at page index [p] lies in [b]. */
-    private fun has(b: Box, p: Int): Boolean {
-        val x = p % width
-        val y = p / width
-        return x >= b.left && x < b.right && y >= b.top && y < b.bottom
-    }
+    private fun has(b: Box, p: Int) = b.holdsIndex(p, width)
 
     internal companion object {
         private const val EDGE = 4
@@ -1210,18 +1198,8 @@ internal fun sameText(a: Box, b: Box): Boolean {
     val bGlyph = maxOf(b.width, b.height) <= 1.5 * minOf(b.width, b.height)
     val tall = if (aGlyph) b.height > b.width else a.height > a.width
     if (!aGlyph && !bGlyph && tall != (b.height > b.width)) return false
-    val along = if (tall) {
-        minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
-    } else {
-        minOf(a.right, b.right) -
-            maxOf(a.left, b.left)
-    }
-    val across = if (tall) {
-        maxOf(a.left, b.left) - minOf(a.right, b.right)
-    } else {
-        maxOf(a.top, b.top) -
-            minOf(a.bottom, b.bottom)
-    }
+    val along = if (tall) -a.gapY(b) else -a.gapX(b)
+    val across = if (tall) a.gapX(b) else a.gapY(b)
     val short = if (tall) minOf(a.height, b.height) else minOf(a.width, b.width)
     // A glyph is held to the column's width, two lines to the thinner one's
     val thick = when {

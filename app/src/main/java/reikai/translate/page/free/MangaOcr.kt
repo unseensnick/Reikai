@@ -57,7 +57,7 @@ internal class MangaOcr(
 
         /** The crop as the model's processor makes it: grey in all three channels, [SIZE] square, scaled to -1..1. */
         fun input(gray: IntArray, width: Int, crop: Box): FloatArray {
-            val plane = IntArray(crop.area) { gray[(crop.top + it / crop.width) * width + crop.left + it % crop.width] }
+            val plane = IntArray(crop.area) { gray[crop.pageIndex(it, width)] }
             val scaled = resample(plane, crop.width, crop.height, SIZE, SIZE, antialias = true)
             val one = FloatArray(scaled.size) { (scaled[it] / 255f - 0.5f) / 0.5f }
             return one + one + one

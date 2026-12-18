@@ -64,7 +64,7 @@ object TextBlocks {
         val owned = lines.groupBy { line ->
             val x = (line.left + line.right) / 2
             val y = (line.top + line.bottom) / 2
-            bubbles.filter { x >= it.left && x < it.right && y >= it.top && y < it.bottom }.minByOrNull { it.area }
+            Box.smallestHolding(bubbles, x, y)
         }
         val detected = owned.mapNotNull { (bubble, own) ->
             // A short shout is a glyph or two; anything smaller is a stray mark

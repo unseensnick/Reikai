@@ -19,11 +19,10 @@ class Mask(val width: Int, val height: Int, val win: Box, val bits: BooleanArray
     }
 
     operator fun get(x: Int, y: Int) =
-        x >= win.left && x < win.right && y >= win.top && y < win.bottom &&
-            bits[(y - win.top) * win.width + x - win.left]
+        win.holds(x, y) && bits[win.localIndex(x, y)]
 
     /** The page index of [win]'s [k]th pixel. */
-    fun at(k: Int) = (win.top + k / win.width) * width + win.left + k % win.width
+    fun at(k: Int) = win.pageIndex(k, width)
 
     /** Each set pixel's page index, in page order. */
     inline fun forEachSet(action: (Int) -> Unit) {
@@ -72,8 +71,8 @@ class Mask(val width: Int, val height: Int, val win: Box, val bits: BooleanArray
     operator fun set(p: Int, value: Boolean) {
         val y = p / width
         val x = p - y * width
-        require(x >= win.left && x < win.right && y >= win.top && y < win.bottom) { "($x, $y) outside $win" }
-        bits[(y - win.top) * win.width + x - win.left] = value
+        require(win.holds(x, y)) { "($x, $y) outside $win" }
+        bits[win.localIndex(x, y)] = value
     }
 
     /** Sets [target], a page-sized array, wherever this mask is set. */
@@ -111,12 +110,12 @@ class Field(val width: Int, val height: Int, val win: Box, val values: FloatArra
     operator fun get(p: Int): Float {
         val y = p / width
         val x = p - y * width
-        if (x < win.left || x >= win.right || y < win.top || y >= win.bottom) return 0f
-        return values[(y - win.top) * win.width + x - win.left]
+        if (!win.holds(x, y)) return 0f
+        return values[win.localIndex(x, y)]
     }
 
     /** The page index of [win]'s [k]th pixel. */
-    fun at(k: Int) = (win.top + k / win.width) * width + win.left + k % win.width
+    fun at(k: Int) = win.pageIndex(k, width)
 
     fun max() = values.maxOrNull() ?: 0f
 
