@@ -130,9 +130,9 @@ class TranslationQueueTest {
                 }
             }
 
-            override suspend fun translates(seriesId: Long) = error("Not the queue's")
-            override suspend fun switchOn(seriesIds: Collection<Long>) = error("Not the queue's")
-            override suspend fun series(seriesIds: Collection<Long>) = error("Not the queue's")
+            override val translatesByDefault get() = error("Not the queue's")
+            override suspend fun rows(seriesIds: Collection<Long>) = error("Not the queue's")
+            override suspend fun setTranslationOn(seriesId: Long) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun allChapters(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun translatedAs(picked: List<PickedChapter>) = error("Not the queue's")

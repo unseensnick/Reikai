@@ -99,6 +99,7 @@ class TranslationActionsTest {
                 { secondArg<List<NovelChapter>>().map { it.id }.filter { it == 10L || it == 41L }.toSet() }
         },
         groupChapters = groupChapters,
+        preferences = preferences,
     )
 
     private val manga = MangaQueueSubject(
@@ -153,9 +154,9 @@ class TranslationActionsTest {
             every { cacheKey } returns name
         }
 
-    private suspend fun switchedOn(type: StoredType, id: Long) = when (type) {
-        StoredType.NOVELS -> coVerify(exactly = 1) { setFlags.awaitSetTranslation(id, true) }
-        else -> coVerify(exactly = 1) { setMangaFlags.awaitSetTranslation(id, true) }
+    private suspend fun switchedOn(type: StoredType, id: Long, times: Int = 1) = when (type) {
+        StoredType.NOVELS -> coVerify(exactly = times) { setFlags.awaitSetTranslation(id, true) }
+        else -> coVerify(exactly = times) { setMangaFlags.awaitSetTranslation(id, true) }
     }
 
     // A failure falls through to the backup with no tap, so a backup that charges is named too, beside a main engine
@@ -224,6 +225,34 @@ class TranslationActionsTest {
             coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), tap = true, agreed = null) }
         }
 
+    // Series 1's own switch is off, 2's on, and 3 follows its type's default; the master switch is the callers'
+    @ParameterizedTest(name = "{0}, series {1}, default on {2}: translates {3}")
+    @CsvSource(
+        "NOVELS, 1, true, false",
+        "NOVELS, 2, false, true",
+        "NOVELS, 3, true, true",
+        "NOVELS, 3, false, false",
+        "MANGA, 1, true, false",
+        "MANGA, 2, false, true",
+        "MANGA, 3, true, true",
+        "MANGA, 3, false, false",
+    )
+    fun `a series translates by its own switch, else its type's default, and Translate turns on only one that would not`(
+        type: StoredType,
+        seriesId: Long,
+        defaultOn: Boolean,
+        translates: Boolean,
+    ) = runTest {
+        // The other type's default is the opposite, so a subject reading the wrong one fails
+        preferences.translateNovels().set(defaultOn == (type == StoredType.NOVELS))
+        preferences.translateMangaPages().set(defaultOn == (type == StoredType.MANGA))
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        subject.translates(seriesId) shouldBe translates
+        subject.switchOn(listOf(seriesId))
+        switchedOn(type, seriesId, times = if (translates) 0 else 1)
+    }
+
     // Series 1 is shown as its original, series 2 translated, each read as the chapter is saved rather than from what
     // the download held when it was queued
     @ParameterizedTest(name = "{0}, series {1}, on {2}, setting {3}, charges {4}: queued {5}")
@@ -260,6 +289,8 @@ class TranslationActionsTest {
 
     @Test
     fun `a novel chapter with no engine set up ends its plan before its text is read`() = runTest {
+        // Series 3 follows its type's default, so it would be held before its engine is looked at
+        preferences.translateNovels().set(true)
         val plan = novels.plan(QueueEntry(1, 3, 10, 10, StoredType.NOVELS))
 
         plan shouldBe QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
@@ -276,9 +307,6 @@ class TranslationActionsTest {
     ) = runTest {
         preferences.translateNovels().set(defaultOn)
         preferences.translateMangaPages().set(defaultOn)
-        every { service.offByDefault(any()) } answers {
-            TranslationSwitch.offByDefault(firstArg(), preferences.translateNovels().get())
-        }
         coEvery { service.plan(any(), any(), any()) } returns
             ChapterTranslationService.Planned.Skip(TranslationStatus.Off)
         engine = engine("Free", charges = false)

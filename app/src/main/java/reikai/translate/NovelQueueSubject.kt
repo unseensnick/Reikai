@@ -13,6 +13,7 @@ import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
+import reikai.domain.translate.TranslationPreferences
 import reikai.novel.download.NovelDownloadCache
 import reikai.translate.engine.EngineRole
 
@@ -27,6 +28,7 @@ class NovelQueueSubject(
     private val setFlags: SetNovelViewerFlags,
     private val downloads: NovelDownloadCache,
     private val groupChapters: GetNextNovelChapter,
+    private val preferences: TranslationPreferences,
 ) : QueueSubject {
 
     override val type = StoredType.NOVELS
@@ -37,7 +39,7 @@ class NovelQueueSubject(
         val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         // Before its text is prepared, which may fetch it from its source
         val novel = novels.getById(chapter.novelId) ?: return QueuePlan.Gone
-        if (service.offByDefault(novel.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
+        if (offByDefault(novel.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
         // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again
         if (!service.hasEngine) return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
@@ -49,17 +51,12 @@ class NovelQueueSubject(
         }
     }
 
-    override suspend fun translates(seriesId: Long) =
-        novels.getByIds(listOf(seriesId)).any { service.translates(it.viewerFlags) }
+    override val translatesByDefault get() = preferences.translateNovels().get()
 
-    override suspend fun switchOn(seriesIds: Collection<Long>) {
-        novels.getByIds(seriesIds.distinct())
-            .filter { !service.translates(it.viewerFlags) }
-            .forEach { setFlags.awaitSetTranslation(it.id, true) }
-    }
+    override suspend fun rows(seriesIds: Collection<Long>) = novels.getByIds(seriesIds.distinct())
+        .map { SeriesRow(TranslatedSeries.novel(it.id, it.source, it.url), it.viewerFlags) }
 
-    override suspend fun series(seriesIds: Collection<Long>) = novels.getByIds(seriesIds.distinct())
-        .associate { it.id to TranslatedSeries.novel(it.id, it.source, it.url) }
+    override suspend fun setTranslationOn(seriesId: Long) = setFlags.awaitSetTranslation(seriesId, true)
 
     // A merged series gives its one unified list, as its details page and its Download do, so a chapter two sources
     // carry is counted and translated once; a row reads as downloaded when any copy of it is

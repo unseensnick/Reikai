@@ -1,6 +1,7 @@
 package reikai.translate
 
 import reikai.domain.library.StoredType
+import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -19,14 +20,35 @@ interface QueueSubject {
     /** What the runner does with [entry] under the settings now; translation's switch is checked before. */
     suspend fun plan(entry: QueueEntry): QueuePlan
 
-    /** Whether [seriesId], read now, translates: its own switch, else its type's default. */
-    suspend fun translates(seriesId: Long): Boolean
+    /** Whether a series of this type that follows its type translates: the type's default, read now. */
+    val translatesByDefault: Boolean
+
+    /** Each of [seriesIds] as stored, once each; a series gone is absent. */
+    suspend fun rows(seriesIds: Collection<Long>): List<SeriesRow>
+
+    /** Sets [seriesId]'s own translate switch on. */
+    suspend fun setTranslationOn(seriesId: Long)
+
+    /**
+     * Whether [seriesId], read now, translates: its own switch, else its type's default. One rule for both types; the
+     * master switch is its callers', which check it first.
+     */
+    suspend fun translates(seriesId: Long): Boolean =
+        rows(listOf(seriesId)).any { TranslationSwitch.translates(it.viewerFlags, translatesByDefault) }
+
+    /** Whether a series with [viewerFlags] is shown as its original only because its type's default is off. */
+    fun offByDefault(viewerFlags: Long): Boolean = TranslationSwitch.offByDefault(viewerFlags, translatesByDefault)
 
     /** Turns translation on for each of [seriesIds] that would not translate. */
-    suspend fun switchOn(seriesIds: Collection<Long>)
+    suspend fun switchOn(seriesIds: Collection<Long>) {
+        val default = translatesByDefault
+        rows(seriesIds).filter { !TranslationSwitch.translates(it.viewerFlags, default) }
+            .forEach { setTranslationOn(it.series.series.rawId) }
+    }
 
     /** Where each of [seriesIds]' translations are kept, by id. */
-    suspend fun series(seriesIds: Collection<Long>): Map<Long, TranslatedSeries>
+    suspend fun series(seriesIds: Collection<Long>): Map<Long, TranslatedSeries> =
+        rows(seriesIds).associate { it.series.series.rawId to it.series }
 
     /** [seriesIds]' chapters a Translate offers, split by whether they are on the device. */
     suspend fun chapters(seriesIds: Collection<Long>): Split
@@ -114,3 +136,6 @@ enum class HoldReason {
     /** No engine is set up for what the chapter needs, such as one picked before its key is typed. */
     SETUP,
 }
+
+/** A series as the queue and its actions read it: where its translations are kept, and its own translate switch. */
+data class SeriesRow(val series: TranslatedSeries, val viewerFlags: Long)

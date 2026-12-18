@@ -13,13 +13,13 @@ import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.downloadedChapterIds
 import reikai.domain.manga.groupFlags
 import reikai.domain.translate.TranslationPreferences
-import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterOutcome
 import reikai.translate.HoldReason
 import reikai.translate.PickedChapter
 import reikai.translate.QueueEntry
 import reikai.translate.QueuePlan
 import reikai.translate.QueueSubject
+import reikai.translate.SeriesRow
 import reikai.translate.SourceHold
 import reikai.translate.Split
 import reikai.translate.TranslatedSeries
@@ -53,7 +53,7 @@ class MangaQueueSubject(
     override suspend fun plan(entry: QueueEntry): QueuePlan {
         val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
         val manga = mangas.getMangaById(chapter.mangaId)
-        if (TranslationSwitch.offByDefault(manga.viewerFlags, preferences.translateMangaPages().get())) {
+        if (offByDefault(manga.viewerFlags)) {
             return QueuePlan.Held(HoldReason.OFF)
         }
         return when (val plan = translator.plan(manga, chapter)) {
@@ -85,18 +85,12 @@ class MangaQueueSubject(
             downloadManager.downloadedChapterIds(pooled) { chapter -> mangaById[chapter.mangaId] ?: anchor }
         }
 
-    override suspend fun translates(seriesId: Long) = mangas.getMangaByIds(listOf(seriesId))
-        .any { TranslationSwitch.translates(it.viewerFlags, preferences.translateMangaPages().get()) }
+    override val translatesByDefault get() = preferences.translateMangaPages().get()
 
-    override suspend fun switchOn(seriesIds: Collection<Long>) {
-        val default = preferences.translateMangaPages().get()
-        mangas.getMangaByIds(seriesIds.distinct())
-            .filter { !TranslationSwitch.translates(it.viewerFlags, default) }
-            .forEach { setFlags.awaitSetTranslation(it.id, true) }
-    }
+    override suspend fun rows(seriesIds: Collection<Long>) = mangas.getMangaByIds(seriesIds.distinct())
+        .map { SeriesRow(TranslatedSeries.manga(it.id, it.source, it.url), it.viewerFlags) }
 
-    override suspend fun series(seriesIds: Collection<Long>) = mangas.getMangaByIds(seriesIds.distinct())
-        .associate { it.id to TranslatedSeries.manga(it.id, it.source, it.url) }
+    override suspend fun setTranslationOn(seriesId: Long) = setFlags.awaitSetTranslation(seriesId, true)
 
     // Only chapters on the device, downloaded or local, since the queue reads a manga chapter's pages from there. A
     // merged series gives its one unified list, as its Download does

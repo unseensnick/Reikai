@@ -397,10 +397,6 @@ class ChapterTranslationService(
 
     private fun translates(viewerFlags: Long, globalOn: Boolean) = TranslationSwitch.translates(viewerFlags, globalOn)
 
-    /** Whether a novel with [viewerFlags] is shown as its original only because Translate novels is off. */
-    fun offByDefault(viewerFlags: Long): Boolean =
-        TranslationSwitch.offByDefault(viewerFlags, preferences.translateNovels().get())
-
     fun targetLanguage(): String = planning.target()
 
     override val readAheadIsFree get() = planning.global().engine?.engine?.isOffline == true
