@@ -34,6 +34,7 @@ import eu.kanade.presentation.components.AppBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -51,13 +52,17 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
+import reikai.translate.Billing
 import reikai.translate.ChapterKey
 import reikai.translate.HoldReason
 import reikai.translate.ModelsState
+import reikai.translate.Payees
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.page.model.PageModels
+import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
@@ -68,13 +73,31 @@ import tachiyomi.presentation.core.screens.EmptyScreen
 @Serializable
 data object TranslationQueueRoute : NavKey
 
+/** Where a listed chapter stands, which its row says and, where the user can act, offers. */
 @Immutable
-data class WaitingChapter(
-    val key: ChapterKey,
-    val name: String,
-    val translatingNow: Boolean,
-    val failure: QueueState.Failed? = null,
-)
+sealed interface QueueRowStatus {
+    data object Waiting : QueueRowStatus
+
+    data object Translating : QueueRowStatus
+
+    data class Held(val reason: HoldReason) : QueueRowStatus
+
+    data class Failed(val failure: QueueState.Failed) : QueueRowStatus
+}
+
+/** [entry]'s status, translating while it is in [now], the running set. */
+internal fun queueRowStatus(entry: QueueEntry, now: Set<ChapterKey>): QueueRowStatus {
+    val state = entry.state
+    return when {
+        entry.key in now -> QueueRowStatus.Translating
+        state is QueueState.Held -> QueueRowStatus.Held(state.reason)
+        state is QueueState.Failed -> QueueRowStatus.Failed(state)
+        else -> QueueRowStatus.Waiting
+    }
+}
+
+@Immutable
+data class WaitingChapter(val key: ChapterKey, val name: String, val status: QueueRowStatus = QueueRowStatus.Waiting)
 
 @Immutable
 data class WaitingSeries(val series: EntryId, val title: String, val chapters: List<WaitingChapter>)
@@ -97,9 +120,14 @@ class TranslationQueueScreenModel(
     private val chapters: NovelChapterRepository,
     private val mangas: MangaRepository,
     private val mangaChapters: ChapterRepository,
+    private val actions: TranslationActions,
     pageModels: PageModels,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+
+    /** A chapter held for a charge nobody agreed to, with what would charge, while the user is asked. */
+    val asking: StateFlow<Pair<ChapterKey, Billing>?>
+        field = MutableStateFlow(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TranslationQueueState> =
@@ -111,7 +139,10 @@ class TranslationQueueScreenModel(
                 models,
             ->
             val rows = rows(queued + failed, running)
-            val waiting = queued.any { it.type == StoredType.MANGA && it.state == QueueState.Held(HoldReason.MODELS) }
+            val waiting = rows.any { series ->
+                series.series is EntryId.Manga &&
+                    series.chapters.any { it.status == QueueRowStatus.Held(HoldReason.MODELS) }
+            }
             // Held on page models no download is fetching, it would wait for good, so the screen offers the fetch
             val stuck = models == ModelsState.MISSING || models == ModelsState.FAILED
             TranslationQueueState(rows, paused, failed.isNotEmpty(), models.takeIf { waiting && stuck })
@@ -142,6 +173,32 @@ class TranslationQueueScreenModel(
 
     fun clear() {
         appScope.launch { queue.clear() }
+    }
+
+    /** Asks to pay for [chapter], held for a charge nobody agreed to, as a Translate tap does; queued at once if free. */
+    fun agree(chapter: ChapterKey) {
+        // What charges is read off Main, since the planning it reads may check files
+        viewModelScope.launchIO {
+            val billing = actions.billing(chapter.type)
+            if (billing == null) translate(chapter, null) else asking.value = chapter to billing
+        }
+    }
+
+    fun confirmAgree() {
+        val (chapter, billing) = asking.value ?: return
+        asking.value = null
+        translate(chapter, billing.payees)
+    }
+
+    fun dismissAgree() {
+        asking.value = null
+    }
+
+    private fun translate(chapter: ChapterKey, agreed: Payees?) {
+        appScope.launch {
+            val entry = queue.queued.value.firstOrNull { it.key == chapter } ?: return@launch
+            queue.enqueue(entry.series, listOf(entry.chapterId to entry.sourceOrder), tap = true, agreed)
+        }
     }
 
     private suspend fun rows(tasks: List<QueueEntry>, now: Set<ChapterKey>): List<WaitingSeries> {
@@ -183,9 +240,9 @@ internal fun waitingSeries(
     WaitingSeries(
         series,
         titles[series].orEmpty(),
-        own.sortedBy { it.sourceOrder }.map {
-            WaitingChapter(it.key, names[it.key].orEmpty(), it.key in now, it.state as? QueueState.Failed)
-        },
+        own.sortedBy {
+            it.sourceOrder
+        }.map { WaitingChapter(it.key, names[it.key].orEmpty(), queueRowStatus(it, now)) },
     )
 }
 
@@ -203,7 +260,13 @@ fun TranslationQueueScreen() {
             onResume = model::resume,
             onClear = model::clear,
             onClose = navigator::pop,
+            onAgree = model::agree,
+            onOpenSettings = { navigator.push(SettingsTranslationScreen) },
         )
+        val asking by model.asking.collectAsStateWithLifecycle()
+        asking?.let { (_, billing) ->
+            TranslateAskDialog(1, billing, onConfirm = model::confirmAgree, onDismissRequest = model::dismissAgree)
+        }
     }
 }
 
@@ -216,6 +279,8 @@ fun TranslationQueueContent(
     onResume: () -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit,
+    onAgree: (ChapterKey) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         AppBar(
@@ -253,7 +318,7 @@ fun TranslationQueueContent(
                 items(series.chapters, key = {
                     "${it.key.type}-${it.key.chapterId}"
                 }, contentType = { "chapter" }) { chapter ->
-                    WaitingChapterRow(chapter, onRemove, onRetry)
+                    WaitingChapterRow(chapter, onRemove, onRetry, onAgree, onOpenSettings)
                 }
             }
         }
@@ -261,29 +326,49 @@ fun TranslationQueueContent(
 }
 
 @Composable
-private fun WaitingChapterRow(chapter: WaitingChapter, onRemove: (ChapterKey) -> Unit, onRetry: (ChapterKey?) -> Unit) {
+private fun WaitingChapterRow(
+    chapter: WaitingChapter,
+    onRemove: (ChapterKey) -> Unit,
+    onRetry: (ChapterKey?) -> Unit,
+    onAgree: (ChapterKey) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val status = chapter.status
+    // The line under the name, and the action it offers where the user can do something about it
+    val (line, action) = when (status) {
+        QueueRowStatus.Waiting -> null to null
+        QueueRowStatus.Translating -> stringResource(MR.strings.translation_queue_now) to null
+        is QueueRowStatus.Failed -> failureText(status.failure) to null
+        is QueueRowStatus.Held -> when (status.reason) {
+            HoldReason.OFF -> stringResource(MR.strings.translation_queue_held_off) to
+                (MR.strings.action_settings to onOpenSettings)
+            HoldReason.SETUP -> stringResource(MR.strings.translation_no_engine) to
+                (MR.strings.action_settings to onOpenSettings)
+            HoldReason.CHARGES -> stringResource(MR.strings.translation_queue_held_charges) to
+                (MR.strings.translation_translate to { onAgree(chapter.key) })
+            HoldReason.MODELS -> stringResource(MR.strings.translation_queue_held_models) to null
+        }
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (chapter.translatingNow) {
+            line?.let {
                 Text(
-                    stringResource(MR.strings.translation_queue_now),
+                    it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            chapter.failure?.let { failure ->
-                Text(
-                    failureText(failure),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = if (status is QueueRowStatus.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }
-        if (chapter.failure != null) {
+        action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(stringResource(label)) } }
+        if (status is QueueRowStatus.Failed) {
             IconButton(onClick = { onRetry(chapter.key) }) {
                 Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(MR.strings.action_retry))
             }

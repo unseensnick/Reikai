@@ -2271,6 +2271,9 @@
     <string name="translation_queue_now">Translating now</string>
     <string name="translation_queue_pages_missing">Some pages were not translated</string>
     <string name="translation_queue_failed_because">Couldn't translate: %1$s</string>
+    <string name="translation_queue_held_off">Waiting until translation is on</string>
+    <string name="translation_queue_held_charges">Waiting for you to agree to the charge</string>
+    <string name="translation_queue_held_models">Waiting for its models to download</string>
     <string name="translation_line_translated">Translated from %1$s by %2$s</string>
     <string name="translation_line_translated_by">Translated by %1$s</string>
     <string name="translation_line_polished">Improved by %1$s</string>

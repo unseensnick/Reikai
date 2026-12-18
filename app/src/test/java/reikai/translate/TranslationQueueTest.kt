@@ -92,7 +92,13 @@ class TranslationQueueTest {
     private class Saved : TranslationQueueStore {
         var tasks = emptyList<QueueEntry>()
         var saves = 0
-        override suspend fun load() = tasks
+
+        /** Awaited by a load, which holds the queue's lock meanwhile. */
+        var loading: CompletableDeferred<Unit>? = null
+        override suspend fun load(): List<QueueEntry> {
+            loading?.await()
+            return tasks
+        }
         override suspend fun save(entries: List<QueueEntry>) {
             saves++
             this.tasks = entries
@@ -109,11 +115,13 @@ class TranslationQueueTest {
         var skippedAs: TranslationStatus? = null
         var pages: suspend (TranslationCaller) -> ChapterOutcome = { ChapterOutcome.Done }
         var unitWord = ""
+        var gone = false
 
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
             override suspend fun plan(entry: QueueEntry) = when {
+                gone -> QueuePlan.Gone
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
                 type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
@@ -554,6 +562,34 @@ class TranslationQueueTest {
         engine.requests.size shouldBe 1
     }
 
+    enum class Outcome(val done: Int, val arrange: TranslationQueueTest.(TestScope, TranslationQueue) -> Unit) {
+        TRANSLATED(1, { _, _ -> }),
+        REMOVED(0, { scope, queue ->
+            engine.onRequest = { scope.launch { queue.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10L))) } }
+        }),
+        CLEARED(0, { scope, queue -> engine.onRequest = { scope.launch { queue.clear() } } }),
+
+        // Taken off during its last request, so its run ends translated but it no longer counts
+        REMOVED_AT_ITS_LAST_REQUEST(0, { scope, queue ->
+            val removedAt = mapOf(2 to listOf(ChapterKey(StoredType.NOVELS, 10L)))
+            engine.onRequest = { scope.launch { queue.dequeue(removedAt[it].orEmpty()) } }
+        }),
+        GONE(0, { _, _ -> specs.gone = true }),
+        FAILED(0, { _, _ -> engine.fail = true }),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Outcome::class)
+    fun `a run counts as done only the chapters it translated`(outcome: Outcome) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        outcome.arrange(this@TranslationQueueTest, this, queue)
+
+        queue.run()
+
+        queue.doneInRun.value shouldBe outcome.done
+    }
+
     enum class TryAgain(val ask: suspend (TranslationQueue) -> Unit) {
         RETRY({ it.retry() }),
         QUEUED_AGAIN({ it.enqueue(EntryId.Novel(1), listOf(10L to 1L)) }),
@@ -704,6 +740,23 @@ class TranslationQueueTest {
         jobStarts shouldBe 2
     }
 
+    @Test
+    fun `a run cancelled while it waits for the queue lets a later run translate`() = runTest {
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1))
+        saved.loading = CompletableDeferred()
+        val queue = queue()
+        val loading = launch { queue.restore() }
+        val waiting = launch { queue.run() }
+        runCurrent()
+        waiting.cancel()
+        saved.loading?.complete(Unit)
+        loading.join()
+
+        queue.run()
+
+        queue.queued.value shouldBe emptyList()
+    }
+
     @ParameterizedTest(name = "run reached {0}: jobs started {1}")
     @CsvSource("false, 2", "true, 1")
     fun `a job that never reached its run lets the next enqueue start one`(ran: Boolean, starts: Int) = runTest {
@@ -741,14 +794,25 @@ class TranslationQueueTest {
         (engine.requests.size to queue.queued.value) shouldBe (2 to emptyList())
     }
 
-    @Test
-    fun `a saved queue is shown once restored, before anything else touches it`() = runTest {
-        saved.tasks = listOf(QueueEntry(1, 1, 10, 1))
+    @ParameterizedTest(name = "saved {0}, paused {1}, on {2}: jobs started {3}")
+    @CsvSource("queued, false, true, 1", "queued, true, true, 0", "failed, false, true, 0", "queued, false, false, 0")
+    fun `a saved queue is shown once restored, and starts a job for what it still holds to translate`(
+        state: String,
+        isPaused: Boolean,
+        isOn: Boolean,
+        starts: Int,
+    ) = runTest {
+        specs.on = isOn
+        val entry = QueueEntry(1, 1, 10, 1)
+        val failed = entry.copy(state = QueueState.Failed.of(TranslationResult.ErrorCode.UNKNOWN))
+        saved.tasks = listOf(mapOf("queued" to entry, "failed" to failed).getValue(state))
+        paused.value = isPaused
         val queue = queue()
 
         queue.restore()
 
-        queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
+        (queue.queued.value.map { it.chapterId } + queue.failed.value.map { it.chapterId }) shouldBe listOf(10L)
+        jobStarts shouldBe starts
     }
 
     @Test

@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.HoldReason
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
@@ -48,5 +49,34 @@ class TranslationQueueSectionTest {
         compose.onNodeWithText("Retry").performClick()
 
         coVerify { queue.retry(null) }
+    }
+
+    @Test
+    fun `a queue with chapters on hold says how many, so it does not read as only translating`() {
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(
+                listOf(
+                    QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0),
+                    QueueEntry(
+                        2,
+                        seriesId = 1,
+                        chapterId = 12,
+                        sourceOrder = 1,
+                        state = QueueState.Held(HoldReason.CHARGES),
+                    ),
+                ),
+            )
+            every { failed } returns MutableStateFlow(emptyList())
+            every { paused } returns MutableStateFlow(false)
+        }
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
+
+        compose.setContent {
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+        }
+
+        compose.onNodeWithText("2 chapters left").assertExists()
+        compose.onNodeWithText("1 chapter on hold").assertExists()
     }
 }

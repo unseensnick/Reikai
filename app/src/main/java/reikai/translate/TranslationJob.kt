@@ -53,19 +53,10 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
             setForegroundSafely()
             ran = true
             tasks.during(AppTask.TRANSLATION) {
-                // Chapters done since the run began, of those and the ones still queued, for the app-state banner
+                // Chapters translated since the run began, of those and the ones still queued, for the app-state banner
                 val counted = launch {
-                    var done = 0
-                    var before = emptySet<ChapterKey>()
-                    combine(queue.queued, queue.failed) { now, failed ->
-                        now to failed.mapTo(HashSet()) { it.key }
-                    }.collect { (now, failed) ->
-                        val keys = now.mapTo(HashSet()) { it.key }
-                        // A chapter that failed left the queue without being done
-                        done += (before - keys - failed).size
-                        before = keys
-                        tasks.report(AppTask.TRANSLATION, done, done + keys.size)
-                    }
+                    combine(queue.doneInRun, queue.queued) { done, queued -> done to queued.size }
+                        .collect { (done, left) -> tasks.report(AppTask.TRANSLATION, done, done + left) }
                 }
                 try {
                     queue.run()

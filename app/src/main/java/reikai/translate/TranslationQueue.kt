@@ -166,11 +166,18 @@ class TranslationQueue(
 
     val paused: StateFlow<Boolean> get() = pausedFlag
 
+    /** How many chapters the current or last [run] translated whole; one removed, cleared or failed is not counted. */
+    val doneInRun: StateFlow<Int>
+        field = MutableStateFlow(0)
+
     /** How many chapters failed during the last [run], however many were already failed when it began. */
     suspend fun failedInLastRun(): Int = lock.withLock { newFailures }
 
-    /** The saved queue, read and shown, for a screen that opens before anything has touched the queue. */
-    suspend fun restore() = edit { }
+    /**
+     * The saved queue, read and shown, for a screen that opens before anything has touched the queue; a job starts for
+     * what it still holds to translate unless paused, and its run holds again whatever waits on something.
+     */
+    suspend fun restore() = change { }
 
     /**
      * A setting, a language model, the page models or what charges changed: the held chapters [replan] reaches are
@@ -261,8 +268,12 @@ class TranslationQueue(
      */
     suspend fun run() {
         if (!runner.tryLock()) return
-        lock.withLock { newFailures = 0 }
+        // Inside the try, so a run cancelled while it waits for the lock still lets the runner go
         try {
+            lock.withLock {
+                newFailures = 0
+                doneInRun.value = 0
+            }
             coroutineScope {
                 while (true) {
                     // Decided under the lock a change takes, so an entry queued after the last is taken starts a job
@@ -314,7 +325,8 @@ class TranslationQueue(
             var roles = emptySet<EngineRole>()
             val outcome = try {
                 when (val plan = planOf(entry)) {
-                    QueuePlan.Gone -> ChapterOutcome.Done
+                    // Its chapter or series is gone, so it leaves uncounted
+                    QueuePlan.Gone -> return settle(entry, null)
                     is QueuePlan.Held -> return settle(entry, QueueState.Held(plan.reason))
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
@@ -335,7 +347,7 @@ class TranslationQueue(
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }
             when (outcome) {
-                ChapterOutcome.Done -> return settle(entry, null)
+                ChapterOutcome.Done -> return settle(entry, null, translated = true)
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
@@ -370,12 +382,13 @@ class TranslationQueue(
 
     private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
 
-    // Ends a running chapter's turn in [state], or takes it off when null; one taken off meanwhile goes whatever its
-    // end, and one its run already settled is left as it is
-    private suspend fun settle(entry: QueueEntry, state: QueueState?) = edit { all ->
+    // Ends a running chapter's turn in [state], or takes it off when null, counted done when it was [translated]; one
+    // taken off meanwhile goes whatever its end, uncounted, and one its run already settled is left as it is
+    private suspend fun settle(entry: QueueEntry, state: QueueState?, translated: Boolean = false) = edit { all ->
         val key = entry.key
         val now = all[key]?.state as? QueueState.Running ?: return@edit
         if (now.run != (entry.state as QueueState.Running).run) return@edit
+        if (translated && !now.stopping) doneInRun.value++
         when {
             state == null || now.stopping -> all -= key
             else -> {
@@ -413,7 +426,8 @@ class TranslationQueue(
         var start = false
         val result = edit { all ->
             block(all).also {
-                start = !jobDue && !pausedFlag.value && all.values.any { it.state == QueueState.Queued }
+                // Not while translation is off, when a run would only hold every chapter again; switching it on wakes
+                start = !jobDue && !pausedFlag.value && isOn() && all.values.any { it.state == QueueState.Queued }
                 if (start) jobDue = true
             }
         }

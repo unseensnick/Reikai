@@ -14,7 +14,10 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
 import org.junit.Rule
@@ -38,6 +41,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.util.mockIoDispatcher
 
 /** The queue, its pace and its parallel chapters are the whole queue's, so they show whatever Show leaves out. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -102,6 +106,20 @@ private fun engine(offline: Boolean, charges: Boolean = false, id: Long = TEXT_I
  * [others] in the roles they fill.
  */
 private fun translationRows(
+    compose: ComposeContentTestRule,
+    shown: ContentType,
+    others: Map<EngineRole, TranslationEngine>,
+): Map<String, String?> {
+    // The setup the rows read arrives on IO, which waitForIdle does not wait for, so it runs in place here
+    mockIoDispatcher(UnconfinedTestDispatcher())
+    try {
+        return composedRows(compose, shown, others)
+    } finally {
+        unmockkStatic(Dispatchers::class)
+    }
+}
+
+private fun composedRows(
     compose: ComposeContentTestRule,
     shown: ContentType,
     others: Map<EngineRole, TranslationEngine>,

@@ -35,6 +35,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.components.LocalShownContent
+import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -44,7 +45,14 @@ import tachiyomi.presentation.core.i18n.stringResource
  * The background translation queue as the downloads screen shows it: how many chapters wait and how many failed,
  * whether it runs, and whether translation is switched on, the queue hidden while it is off.
  */
-data class TranslationQueueView(val left: Int, val paused: Boolean, val isOn: Boolean, val failed: Int = 0)
+data class TranslationQueueView(
+    val left: Int,
+    val paused: Boolean,
+    val isOn: Boolean,
+    val failed: Int = 0,
+    /** Of [left], those held until something changes, which the queue screen says what. */
+    val held: Int = 0,
+)
 
 @Inject
 @ViewModelKey
@@ -62,7 +70,7 @@ class TranslationQueueModel(
                 paused,
                 isOn,
             ->
-            TranslationQueueView(queued.size, paused, isOn, failed.size)
+            TranslationQueueView(queued.size, paused, isOn, failed.size, queued.count { it.state is QueueState.Held })
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_MILLIS),
@@ -121,6 +129,13 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (view.held > 0) {
+                Text(
+                    pluralStringResource(MR.plurals.translation_queue_on_hold, view.held, view.held),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (view.left == 0) {
             TextButton(onClick = model::retry) { Text(stringResource(MR.strings.action_retry)) }

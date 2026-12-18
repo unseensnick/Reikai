@@ -57,9 +57,9 @@ class TranslationQueueScreenTest {
             WaitingSeries(
                 EntryId.Novel(1),
                 "A",
-                listOf(WaitingChapter(novel(11), "One", false), WaitingChapter(novel(12), "Two", true)),
+                listOf(WaitingChapter(novel(11), "One"), WaitingChapter(novel(12), "Two", QueueRowStatus.Translating)),
             ),
-            WaitingSeries(EntryId.Manga(1), "B", listOf(WaitingChapter(ChapterKey(manga, 12), "Page", false))),
+            WaitingSeries(EntryId.Manga(1), "B", listOf(WaitingChapter(ChapterKey(manga, 12), "Page"))),
         )
     }
 
@@ -82,8 +82,8 @@ class TranslationQueueScreenTest {
                         EntryId.Manga(1),
                         "A",
                         listOf(
-                            WaitingChapter(one, "One", true),
-                            WaitingChapter(ChapterKey(StoredType.MANGA, 12), "Two", false),
+                            WaitingChapter(one, "One", QueueRowStatus.Translating),
+                            WaitingChapter(ChapterKey(StoredType.MANGA, 12), "Two"),
                         ),
                     ),
                 ),
@@ -108,8 +108,8 @@ class TranslationQueueScreenTest {
                         EntryId.Novel(1),
                         "A",
                         listOf(
-                            WaitingChapter(failed, "One", false, QueueState.Failed.of(null)),
-                            WaitingChapter(ChapterKey(StoredType.NOVELS, 12), "Two", false),
+                            WaitingChapter(failed, "One", QueueRowStatus.Failed(QueueState.Failed.of(null))),
+                            WaitingChapter(ChapterKey(StoredType.NOVELS, 12), "Two"),
                         ),
                     ),
                 ),
