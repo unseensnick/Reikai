@@ -83,7 +83,7 @@ raised to match, it is "Dynamic workflow size" in the app's config.
 | `parity` | user-visible changes, batched | Write-once gaps between manga and novels, and `twin of` markers that name no pin |
 | `sibling` | fix commits, batched | The same defect still sitting at another site: the other type, mode or viewer |
 | `upstream` | each taken-over surface, and Reikai code the range deleted (with `--against`, each ported feature) | Behaviour the replaced or deleted code had that ours lost, walked from theirs |
-| `twoends` | the riskiest write/read pairs, at most eight | Two blind tracers (write side, read side) and a reconciler that reports every mismatch |
+| `twoends` | the riskiest write/read pairs, at most ten | Two blind tracers (write side, read side) and a reconciler that reports every mismatch |
 
 Quick mode folds these into fewer agents; the `--quick` argument above lists them.
 
@@ -124,7 +124,7 @@ Workflow({ scriptPath: "<repo root>/.claude/skills/deep-audit/deep-audit.workflo
 ```
 
 Four agents build the map (quick: one agent doing all four parts): slices (code, docs, tests) tagged by
-what they touch, up to eight write/read pairs ranked by risk (quick: five), the fix commits plus the
+what they touch, up to ten write/read pairs ranked by risk (quick: five), the fix commits plus the
 user-visible changes (from `CHANGELOG.md` `[Unreleased]` when the range ends at the release branch),
 and the taken-over surfaces plus Reikai code the range deleted. Translation files outside `base/` and
 files only `chore: sync Mihon` commits changed are excluded. The result includes an estimate of finder
