@@ -3,9 +3,8 @@ package eu.kanade.tachiyomi.data.backup
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupCharacterFields
-import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
-import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationFields
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -41,30 +40,22 @@ class EntryExtrasBackupConformanceTest {
         FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()))
     private val glossary = FakeGlossaryRepository()
     private val settings = FakeEntryTranslationSettings().apply {
-        StoredType.entries.forEach { stored(it)[1] = EntryTranslationSettings(epoch = "e") }
+        // Each type its own epoch, so a creator writing the other type's settings fails
+        StoredType.entries.forEach { stored(it)[1] = EntryTranslationSettings(epoch = "e-$it") }
     }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `an entry's backup carries its sheet and its glossary`(type: StoredType) = runTest {
-        glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
+    fun `an entry's backup carries its sheet, its glossary and its own translation settings`(type: StoredType) =
+        runTest {
+            StoredType.entries.forEach { glossary.put(it, 1, GlossaryTerm("레온", "Leon $it")) }
 
-        val backup = backUp(type)
+            val backup = backUp(type)
 
-        (
-            (backup as BackupCharacterFields).characters.map { it.name } to
-                (backup as BackupGlossaryFields).glossary.map { it.target }
-            ) shouldBe
-            (listOf("Leon") to listOf("Leon"))
-    }
-
-    @ParameterizedTest
-    @EnumSource(StoredType::class)
-    fun `an entry's backup carries its own translation settings`(type: StoredType) = runTest {
-        val backup = backUp(type)
-
-        (backup as BackupTranslationSettingsFields).translationSettings?.epoch shouldBe "e"
-    }
+            (backup as BackupCharacterFields).characters.map { it.name } shouldBe listOf("Leon")
+            (backup as BackupTranslationFields).glossary.map { it.target } shouldBe listOf("Leon $type")
+            backup.translationSettings?.epoch shouldBe "e-$type"
+        }
 
     private suspend fun backUp(type: StoredType): Any = when (type) {
         StoredType.MANGA -> mangaCreator().base(listOf(Manga.create().copy(id = 1, source = 1, url = "/m"))).single()

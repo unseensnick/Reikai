@@ -88,8 +88,7 @@ class BackupManga(
     BackupManualOrderFields, // RK
     BackupLocalVolumeFields, // RK
     BackupCharacterFields, // RK
-    BackupGlossaryFields, // RK
-    BackupTranslationSettingsFields /* RK */ {
+    BackupTranslationFields /* RK */ {
     fun getMangaImpl(): Manga {
         return Manga.create().copy(
             url = this@BackupManga.url,

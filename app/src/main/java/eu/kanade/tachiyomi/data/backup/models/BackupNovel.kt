@@ -76,8 +76,7 @@ class BackupNovel(
     BackupManualOrderFields,
     BackupLocalVolumeFields,
     BackupCharacterFields,
-    BackupGlossaryFields,
-    BackupTranslationSettingsFields {
+    BackupTranslationFields {
     fun toNovelImpl(): Novel {
         return Novel.create().copy(
             source = this@BackupNovel.source,

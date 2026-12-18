@@ -125,8 +125,7 @@ class NovelBackupCreator(
         val batch = entries.zip(backups)
         batch.writeLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, isLocal, Novel::id, Novel::url)
         batch.writeCharacters(StoredType.NOVELS, characters, Novel::id)
-        translationBackup.writeGlossary(batch, StoredType.NOVELS, Novel::id)
-        translationBackup.writeSettings(batch, StoredType.NOVELS, Novel::id)
+        translationBackup.write(batch, StoredType.NOVELS, Novel::id)
         return backups
     }
 

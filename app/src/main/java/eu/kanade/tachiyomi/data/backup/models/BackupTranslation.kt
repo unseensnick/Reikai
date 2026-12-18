@@ -21,13 +21,9 @@ class BackupGlossaryTerm(
 
 fun GlossaryTerm.toBackup() = BackupGlossaryTerm(source, target, kind, learned, locked, uses)
 
-/** The glossary a series carries, on BackupManga and BackupNovel alike at 710. */
-interface BackupGlossaryFields {
+/** A series' translation glossary (710) and own settings (711), on BackupManga and BackupNovel alike. */
+interface BackupTranslationFields {
     var glossary: List<BackupGlossaryTerm>
-}
-
-/** A series' own translation settings, on BackupManga and BackupNovel alike at 711. */
-interface BackupTranslationSettingsFields {
     var translationSettings: BackupTranslationSettings?
 }
 

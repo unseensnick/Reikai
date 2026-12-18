@@ -1,9 +1,9 @@
 package reikai.data.backup
 
 import dev.zacsweers.metro.Inject
-import eu.kanade.tachiyomi.data.backup.models.BackupGlossaryFields
-import eu.kanade.tachiyomi.data.backup.models.BackupTranslationSettingsFields
+import eu.kanade.tachiyomi.data.backup.models.BackupTranslationFields
 import eu.kanade.tachiyomi.data.backup.models.toBackup
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
@@ -20,46 +20,31 @@ class TranslationBackup(
     private val series: SeriesTranslationSettings,
     private val preferences: TranslationPreferences,
 ) {
-    /** Writes each entry's glossary, read in one query for the chunk. */
-    suspend fun <E, B : BackupGlossaryFields> writeGlossary(
-        batch: List<Pair<E, B>>,
-        type: StoredType,
-        idOf: (E) -> Long,
-    ) {
-        val terms = glossary.termsOf(type, batch.map { idOf(it.first) })
-        batch.forEach { (entry, backup) ->
-            terms[idOf(entry)]?.let {
-                backup.glossary =
-                    it.map { term -> term.toBackup() }
-            }
-        }
-    }
-
-    /** Writes each entry's own translation settings, read in one query for the chunk. */
-    suspend fun <E, B : BackupTranslationSettingsFields> writeSettings(
-        batch: List<Pair<E, B>>,
-        type: StoredType,
-        idOf: (E) -> Long,
-    ) {
+    /** Writes each entry's glossary and own translation settings, each read in one query for the chunk. */
+    suspend fun <E, B : BackupTranslationFields> write(batch: List<Pair<E, B>>, type: StoredType, idOf: (E) -> Long) {
         val ids = batch.map { idOf(it.first) }
+        val terms = glossary.termsOf(type, ids)
         val stored = settings.settingsOf(type, ids)
         val behind = settings.foldersBehind(type, ids)
         batch.forEach { (entry, backup) ->
             val id = idOf(entry)
+            terms[id]?.let { backup.glossary = it.map { term -> term.toBackup() } }
             backup.translationSettings = stored[id]?.toBackup(folderBehind = id in behind)
         }
     }
 
-    /** Adds the backup's glossary to the restored entry's, keeping what the device has (`carryGlossary`). */
-    suspend fun restoreGlossary(backup: BackupGlossaryFields, type: StoredType, entryId: Long) {
-        if (backup.glossary.isNotEmpty()) glossary.carry(type, entryId, backup.glossary.map { it.toTerm() })
-    }
+    /** Whether [backup] carries anything for [restore] to bring back. */
+    fun carries(backup: BackupTranslationFields) = backup.glossary.isNotEmpty() || backup.translationSettings != null
 
     /**
-     * Fills what the device has not set for the restored [owner] from the backup's settings; its storage folder's
-     * epochs are matched with them at the series' next read.
+     * Brings [backup]'s glossary and settings back onto the restored [owner], keeping what the device has: the
+     * glossary is added to (`carryGlossary`), and only the settings the device has not set are filled; its storage
+     * folder's epochs are matched with them at the series' next read.
      */
-    suspend fun restoreSettings(backup: BackupTranslationSettingsFields, owner: TranslatedSeries) {
+    suspend fun restore(backup: BackupTranslationFields, owner: TranslatedSeries) {
+        val type = owner.series.storedType
+        val id = owner.series.rawId
+        if (backup.glossary.isNotEmpty()) glossary.carry(type, id, backup.glossary.map { it.toTerm() })
         backup.translationSettings?.let {
             series.restore(owner, withImprovePromptApart(it.toSettings()), folderBehind = it.folderBehind)
         }
