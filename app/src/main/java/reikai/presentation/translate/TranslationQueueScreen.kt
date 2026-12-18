@@ -49,9 +49,6 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.Refresh
 import reikai.domain.entry.EntryId
-import reikai.domain.library.StoredType
-import reikai.domain.novel.NovelChapterRepository
-import reikai.domain.novel.NovelRepository
 import reikai.translate.Billing
 import reikai.translate.ChapterKey
 import reikai.translate.HoldReason
@@ -59,12 +56,11 @@ import reikai.translate.ModelsState
 import reikai.translate.Payees
 import reikai.translate.QueueEntry
 import reikai.translate.QueueState
+import reikai.translate.QueueSubject
 import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.page.model.PageModels
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.domain.chapter.repository.ChapterRepository
-import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -116,14 +112,13 @@ data class TranslationQueueState(
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class TranslationQueueScreenModel(
     private val queue: TranslationQueue,
-    private val novels: NovelRepository,
-    private val chapters: NovelChapterRepository,
-    private val mangas: MangaRepository,
-    private val mangaChapters: ChapterRepository,
+    subjects: List<QueueSubject>,
     private val actions: TranslationActions,
     pageModels: PageModels,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+
+    private val subjects = subjects.associateBy { it.type }
 
     /** A chapter held for a charge nobody agreed to, with what would charge, while the user is asked. */
     val asking: StateFlow<Pair<ChapterKey, Billing>?>
@@ -205,19 +200,11 @@ class TranslationQueueScreenModel(
         if (tasks.isEmpty()) return emptyList()
         val titles = mutableMapOf<EntryId, String>()
         val names = mutableMapOf<ChapterKey, String>()
-        val novelIds = tasks.filter { it.type == StoredType.NOVELS }.map { it.seriesId }.distinct()
-        if (novelIds.isNotEmpty()) {
-            novels.getByIds(novelIds).forEach { titles[EntryId.Novel(it.id)] = it.title }
-            chapters.getByNovelIds(novelIds).values.flatten().forEach {
-                names[ChapterKey(StoredType.NOVELS, it.id)] =
-                    it.name
-            }
-        }
-        val mangaIds = tasks.filter { it.type == StoredType.MANGA }.map { it.seriesId }.distinct()
-        if (mangaIds.isNotEmpty()) {
-            mangas.getMangaByIds(mangaIds).forEach { titles[EntryId.Manga(it.id)] = it.title }
-            mangaChapters.getChaptersByMangaIds(mangaIds).values.flatten()
-                .forEach { names[ChapterKey(StoredType.MANGA, it.id)] = it.name }
+        // One read per type, of the series queued
+        tasks.groupBy({ it.type }, { it.seriesId }).forEach { (type, ids) ->
+            val subject = subjects[type] ?: return@forEach
+            subject.rows(ids).forEach { titles[it.series.series] = it.title }
+            subject.chapterNames(ids).forEach { (id, name) -> names[ChapterKey(type, id)] = name }
         }
         return waitingSeries(tasks, now, titles, names)
     }

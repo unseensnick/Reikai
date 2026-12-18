@@ -87,10 +87,7 @@ class TranslationQueueAgreeTest {
         restubDefaultDispatcher()
         return TranslationQueueScreenModel(
             queue,
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
+            emptyList(),
             actions,
             mockk(relaxed = true) { every { state } returns MutableStateFlow(reikai.translate.ModelsState.READY) },
             scope,

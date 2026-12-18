@@ -88,7 +88,10 @@ class MangaQueueSubject(
     override val translatesByDefault get() = preferences.translateMangaPages().get()
 
     override suspend fun rows(seriesIds: Collection<Long>) = mangas.getMangaByIds(seriesIds.distinct())
-        .map { SeriesRow(TranslatedSeries.manga(it.id, it.source, it.url), it.viewerFlags) }
+        .map { SeriesRow(TranslatedSeries.manga(it.id, it.source, it.url), it.viewerFlags, it.title) }
+
+    override suspend fun chapterNames(seriesIds: Collection<Long>) =
+        chapters.getChaptersByMangaIds(seriesIds.distinct()).values.flatten().associate { it.id to it.name }
 
     override suspend fun setTranslationOn(seriesId: Long) = setFlags.awaitSetTranslation(seriesId, true)
 

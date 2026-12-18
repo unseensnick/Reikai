@@ -54,7 +54,10 @@ class NovelQueueSubject(
     override val translatesByDefault get() = preferences.translateNovels().get()
 
     override suspend fun rows(seriesIds: Collection<Long>) = novels.getByIds(seriesIds.distinct())
-        .map { SeriesRow(TranslatedSeries.novel(it.id, it.source, it.url), it.viewerFlags) }
+        .map { SeriesRow(TranslatedSeries.novel(it.id, it.source, it.url), it.viewerFlags, it.title) }
+
+    override suspend fun chapterNames(seriesIds: Collection<Long>) =
+        chapters.getByNovelIds(seriesIds.distinct()).values.flatten().associate { it.id to it.name }
 
     override suspend fun setTranslationOn(seriesId: Long) = setFlags.awaitSetTranslation(seriesId, true)
 

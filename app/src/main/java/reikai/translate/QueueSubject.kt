@@ -26,6 +26,9 @@ interface QueueSubject {
     /** Each of [seriesIds] as stored, once each; a series gone is absent. */
     suspend fun rows(seriesIds: Collection<Long>): List<SeriesRow>
 
+    /** The name of each chapter of [seriesIds], by chapter id. */
+    suspend fun chapterNames(seriesIds: Collection<Long>): Map<Long, String>
+
     /** Sets [seriesId]'s own translate switch on. */
     suspend fun setTranslationOn(seriesId: Long)
 
@@ -137,5 +140,5 @@ enum class HoldReason {
     SETUP,
 }
 
-/** A series as the queue and its actions read it: where its translations are kept, and its own translate switch. */
-data class SeriesRow(val series: TranslatedSeries, val viewerFlags: Long)
+/** A series as the queue and its actions read it: where its translations are kept, its switch and its title. */
+data class SeriesRow(val series: TranslatedSeries, val viewerFlags: Long, val title: String)
