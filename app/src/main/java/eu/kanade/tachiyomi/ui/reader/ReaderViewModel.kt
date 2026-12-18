@@ -256,6 +256,7 @@ class ReaderViewModel(
         chapterTranslation.replans,
         AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees),
         devicePages,
+        { basePreferences.highQualityRenderer.get() },
     )
 
     init {

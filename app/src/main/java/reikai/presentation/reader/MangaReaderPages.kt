@@ -76,6 +76,8 @@ class MangaReaderPages(
     private val asked: AskedChapters,
     /** A chapter's pages on the device, read again from a loader of the run's own. */
     private val devicePages: DevicePages,
+    /** Whether the high quality renderer draws the pages, the only one that shows a translated page. */
+    private val highQuality: () -> Boolean,
     /** Where a page's image is read; a test's own scheduler. */
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
@@ -228,6 +230,10 @@ class MangaReaderPages(
     // Shown as waiting on the page models, by where their download stands, until they are on the device
     private suspend fun planOf(manga: Manga, chapter: ReaderChapter): MangaPageTranslator.Plan {
         val planned = translator.plan(manga, chapter.chapter)
+        // The classic renderer would never show what a run paid for; a chapter the queue was given still translates
+        if (planned is MangaPageTranslator.Plan.Run && !highQuality()) {
+            return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER))
+        }
         if (planned !is MangaPageTranslator.Plan.Run || translator.modelsReady()) return planned
         val reason = when (translator.modelsState.first()) {
             ModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING

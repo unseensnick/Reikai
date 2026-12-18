@@ -57,6 +57,9 @@ sealed interface TranslationStatus {
 
         /** The engine left some paragraphs unanswered; the rest are shown translated. */
         INCOMPLETE,
+
+        /** A manga page is drawn by the classic renderer, which shows no translated page; nothing is read for it. */
+        CLASSIC_RENDERER,
     }
 }
 

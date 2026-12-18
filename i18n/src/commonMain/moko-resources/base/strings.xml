@@ -2332,6 +2332,7 @@
     <string name="translation_error_declined">the model declined to answer this</string>
     <string name="translation_error_storage">the storage folder could not be read (Settings &gt; Data and storage)</string>
     <string name="translation_no_engine">Pick a translation engine in settings</string>
+    <string name="translation_needs_high_quality_renderer">Translated pages show only with the high quality renderer, in Settings &gt; Advanced</string>
     <string name="translation_downloading">Downloading the language model</string>
     <string name="translation_model_failed">The language model could not be downloaded</string>
     <string name="translation_unsupported">This engine can't translate this language</string>

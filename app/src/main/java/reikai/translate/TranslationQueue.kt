@@ -502,7 +502,9 @@ internal fun skippedState(status: TranslationStatus): QueueState? = when (status
         TranslationStatus.Reason.UNSUPPORTED_LANGUAGE -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
         TranslationStatus.Reason.ENGINE_FAILED -> QueueState.Failed.of(status.error ?: ErrorCode.UNKNOWN)
         TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(status.error ?: ErrorCode.BAD_ANSWER)
-        // A run's own ends, never a plan's; taken off, since queued again it would plan the same and loop
-        TranslationStatus.Reason.STOPPED, TranslationStatus.Reason.NOT_ASKED -> null
+        // A run's own ends, and the reader's own renderer rule, never a queue plan's; taken off, since queued again it
+        // would plan the same and loop
+        TranslationStatus.Reason.STOPPED, TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.CLASSIC_RENDERER,
+        -> null
     }
 }

@@ -104,6 +104,7 @@ fun ReaderTranslationLine(
             Reason.DOWNLOADING -> stringResource(MR.strings.translation_downloading) to null
             Reason.MODELS_MISSING -> pageModelsFetch(failed = false)
             Reason.MODELS_FAILED -> pageModelsFetch(failed = true)
+            Reason.CLASSIC_RENDERER -> stringResource(MR.strings.translation_needs_high_quality_renderer) to null
             Reason.LANGUAGE_MODEL_FAILED -> languageModelRetry(onRetry)
             Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to
                 (MR.strings.translation_change_language to { picking = true })
