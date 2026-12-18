@@ -27,6 +27,12 @@ object Spending {
     fun charges(engine: TranslationEngine): Boolean =
         !engine.isOffline && (engine.requiresApiKey || sendsCredential(engine.credentials))
 
+    /**
+     * Whether [engine] may be sent the same work again after an answer that could not be used: an engine that charges
+     * never is without a tap, since the second answer is paid for as the first was.
+     */
+    fun mayAskAgain(engine: TranslationEngine): Boolean = !engine.chargesPerUse
+
     private fun sendsCredential(credentials: Credentials) = credentials.key.isNotBlank() ||
         credentials.headers.any(::isCredential) ||
         addressCarries(credentials.address) ||

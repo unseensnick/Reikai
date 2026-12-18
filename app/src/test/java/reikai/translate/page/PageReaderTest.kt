@@ -683,7 +683,13 @@ class PageReaderTest {
                 engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
         }
         suspend fun run() = read(
-            GatedImages(counted, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(
+                counted,
+                SpendGate({
+                    true
+                }) { true },
+                ImageAnswers(storage.session(), "reader") { true },
+            ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
         )
@@ -796,7 +802,13 @@ class PageReaderTest {
         val caption = Box(100, 100, 300, 300)
         val copy = Box(400, 400, 800, 440)
         suspend fun run() = read(
-            GatedImages(counted, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(
+                counted,
+                SpendGate({
+                    true
+                }) { true },
+                ImageAnswers(storage.session(), "reader") { true },
+            ),
             PageMode.RAW,
             from = "zh",
             blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(copy, listOf(copy))),
@@ -867,7 +879,13 @@ class PageReaderTest {
             """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}]}""",
         )
         suspend fun run() = read(
-            GatedImages(engine, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(
+                engine,
+                SpendGate({
+                    true
+                }) { true },
+                ImageAnswers(storage.session(), "reader") { true },
+            ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
         )

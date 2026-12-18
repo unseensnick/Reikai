@@ -25,6 +25,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -540,7 +541,7 @@ class ChapterTranslator(
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
 
         // Read as each unit is asked, as the engines read it: a key typed mid-chunk makes the engine charge
-        private val reasks get() = !spec.engine.chargesPerUse
+        private val reasks get() = Spending.mayAskAgain(spec.engine)
 
         /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null

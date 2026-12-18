@@ -83,7 +83,8 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
      * engine that charges, which is never asked again without a tap.
      */
     private suspend fun one(sent: List<String>, request: TranslationRequest): Answer {
-        if (chargesPerUse) throw TranslationFailure("$name's answer could not be read", ErrorCode.BAD_ANSWER)
+        val again = Spending.mayAskAgain(this)
+        if (!again) throw TranslationFailure("$name's answer could not be read", ErrorCode.BAD_ANSWER)
         val answers = sent.map { text ->
             send(listOf(text), request).takeIf { it.texts.size == 1 }
                 ?: throw TranslationFailure("$name answered with the wrong number of texts", ErrorCode.BAD_ANSWER)

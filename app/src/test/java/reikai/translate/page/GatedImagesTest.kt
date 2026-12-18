@@ -30,7 +30,11 @@ class GatedImagesTest {
             override suspend fun put(entries: Map<String, String>) = Unit
             override suspend fun clear() = Unit
         }
-        val answers = ImageAnswers(TranslationStorage(nothingStored, mockk(relaxed = true)).session(), "reader")
+        val answers =
+            ImageAnswers(
+                TranslationStorage(nothingStored, mockk(relaxed = true)).session(),
+                "reader",
+            ) { true }
         val gated = GatedImages(engine, SpendGate({ wanted }) { true }, answers)
         val _ = gated.askAboutImage(ByteArray(0), "whole page")
         wanted = false
@@ -50,7 +54,11 @@ class GatedImagesTest {
                 return "answer"
             }
         }
-        val answers = ImageAnswers(TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(), "r")
+        val answers =
+            ImageAnswers(
+                TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(),
+                "r",
+            ) { true }
 
         val _ = GatedImages(seeing, gate, answers).askAboutImage(ByteArray(0), "whole page")
 

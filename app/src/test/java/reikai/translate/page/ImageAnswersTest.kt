@@ -4,9 +4,13 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.AiEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult
 
 class ImageAnswersTest {
 
@@ -29,9 +33,9 @@ class ImageAnswersTest {
 
     @Test
     fun `a run after a failure is answered what the engine already answered, without asking it`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader").ask("whole page")
+        val _ = ImageAnswers(storage.session(), "reader") { true }.ask("whole page")
 
-        val replayed = ImageAnswers(storage.session(), "reader").ask("whole page")
+        val replayed = ImageAnswers(storage.session(), "reader") { true }.ask("whole page")
 
         (replayed to asked) shouldBe ("answer 0" to listOf("whole page"))
     }
@@ -39,9 +43,13 @@ class ImageAnswersTest {
     @Test
     fun `an answer a question cannot use, kept before it judged its answers, is asked again rather than replayed`() =
         runTest {
-            val _ = ImageAnswers(storage.session(), "reader").of(ByteArray(1), "re-read", { true }) { "" }
+            val _ = ImageAnswers(storage.session(), "reader") { true }.of(ByteArray(1), "re-read", {
+                true
+            }) { "" }
 
-            val again = ImageAnswers(storage.session(), "reader").of(ByteArray(1), "re-read", { it.isNotBlank() }) {
+            val again = ImageAnswers(storage.session(), "reader") { true }.of(ByteArray(1), "re-read", {
+                it.isNotBlank()
+            }) {
                 "You"
             }
 
@@ -51,19 +59,48 @@ class ImageAnswersTest {
     // A name learned on an earlier page, or one the user set since, changes the names a question lists, not the question
     @Test
     fun `a question asked again with other names listed is answered what was already paid for`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader").ask("whole page" + AiEngine.NAMES)
+        val _ = ImageAnswers(storage.session(), "reader") { true }.ask("whole page" + AiEngine.NAMES)
 
-        val replayed = ImageAnswers(storage.session(), "reader")
+        val replayed = ImageAnswers(storage.session(), "reader") { true }
             .ask("whole page" + AiEngine.spellings(listOf("상원" to "Sangwon")) + AiEngine.NAMES)
 
         (replayed to asked.size) shouldBe ("answer 0" to 1)
     }
 
-    @Test
-    fun `a question asked again in one run goes to the engine again`() = runTest {
-        val answers = ImageAnswers(storage.session(), "reader")
-        val _ = answers.ask("whole page")
+    // The first answer is "answer 0"; a free engine is asked again as before, one that charges never is
+    @ParameterizedTest(name = "may ask again {0}, first answer usable {1}: second {2}, asked {3}")
+    @CsvSource(
+        "true, true, answer 1, 2",
+        "true, false, answer 1, 2",
+        "false, true, answer 0, 1",
+        "false, false, answer 0, 1",
+    )
+    fun `a question asked again in one run goes out again only to an engine that charges nothing`(
+        mayAskAgain: Boolean,
+        firstUsable: Boolean,
+        second: String,
+        askedTimes: Int,
+    ) = runTest {
+        val answers = ImageAnswers(storage.session(), "reader") { mayAskAgain }
+        val usable = { answer: String -> firstUsable || answer != "answer 0" }
+        val ask =
+            suspend { answers.of(ByteArray(1), "whole page", usable) { "answer ${asked.size}".also { asked += "q" } } }
+        val _ = ask()
 
-        answers.ask("whole page") shouldBe "answer 1"
+        val got = runCatching { ask() }
+
+        (got.getOrNull() ?: (got.exceptionOrNull() as TranslationFailure).code.name) shouldBe second
+        asked.size shouldBe askedTimes
+    }
+
+    @Test
+    fun `a question an engine that charges never answered is not asked again in the run`() = runTest {
+        val answers = ImageAnswers(storage.session(), "reader") { false }
+        val _ = runCatching { answers.of(ByteArray(1), "whole page", { true }) { error("server down") } }
+
+        val again = runCatching { answers.of(ByteArray(1), "whole page", { true }) { "answer".also { asked += "q" } } }
+
+        (again.exceptionOrNull() as TranslationFailure).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        asked shouldBe emptyList()
     }
 }

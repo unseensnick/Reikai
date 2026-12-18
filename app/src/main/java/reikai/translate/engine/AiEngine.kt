@@ -226,7 +226,7 @@ class AiEngine(
             val call = endpoint.request("chat/completions")
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
-            return textOf(answerOf(!chargesPerUse) { http.call(this, call) })
+            return textOf(answerOf(Spending.mayAskAgain(this)) { http.call(this, call) })
         }
         val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
         if (effort == null || refusedThinking == server) return ask(refused = effort != null)

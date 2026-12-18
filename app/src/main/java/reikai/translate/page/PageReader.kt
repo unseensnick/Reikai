@@ -118,10 +118,12 @@ class PageReader(
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
+        // A garbled answer is not kept, so Retry asks afresh rather than replaying it
+        val parses = { answer: String -> runCatching { AiEngine.answerObject(answer, regionList) }.isSuccess }
         val ask =
             suspend {
                 AiEngine.answerObject(
-                    engine.askAboutImage(sent.jpeg, wholePrompt(sent)),
+                    engine.askAboutImage(sent.jpeg, wholePrompt(sent), parses),
                     regionList,
                 )
             }

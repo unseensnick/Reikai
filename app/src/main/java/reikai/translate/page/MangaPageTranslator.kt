@@ -49,6 +49,7 @@ import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -335,8 +336,10 @@ class MangaPageTranslator(
         due: PhoneLock.Due,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> {
-        val reader = (run.reader as? ReadsImages)?.let {
-            GatedImages(it, gate, ImageAnswers(session, run.readKey))
+        val reader = run.reader?.let { engine ->
+            (engine as? ReadsImages)?.let {
+                GatedImages(it, gate, ImageAnswers(session, run.readKey) { Spending.mayAskAgain(engine) })
+            }
         }
         val fileOf = models::fileOf
         val pipeline = pipeline(run)
