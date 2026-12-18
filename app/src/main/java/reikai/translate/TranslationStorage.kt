@@ -144,9 +144,13 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
                 filed.merge(chapter.key, stamp to chapter) { held, new -> maxOf(held, new, BY_STAMP_OF_CHAPTER) }
             }
 
-        /** True when the record changed; false after Clear translations, which drops it. */
-        suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean =
-            writing.withLock { generation == since && files.finish(chapter, to, name) }
+        /**
+         * True when the record changed; false after Clear translations, which drops it, or when the plan, stamped
+         * [stamp], began before the chapter's epochs were last renewed, as [write] refuses it: Delete translation or
+         * Translate again during the name's request must not be undone by the run they stopped.
+         */
+        suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
+            writing.withLock { generation == since && isCurrent(chapter, stamp) && files.finish(chapter, to, name) }
 
         suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
             files.readPage(chapter, to, index, key)

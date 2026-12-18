@@ -104,6 +104,36 @@ BEGIN
     DELETE FROM translation_fix WHERE content_type = 1 AND entry_id = old._id;
 END;
 
+-- And a write for a series that is gone is ignored, rather than left for the next series given its id. These name
+-- manga.id and novels._id too, so a rebuild of either table keeps those names.
+CREATE TRIGGER translation_glossary_orphan BEFORE INSERT ON translation_glossary
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_series_orphan BEFORE INSERT ON translation_series
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_chapter_orphan BEFORE INSERT ON translation_chapter
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_fix_orphan BEFORE INSERT ON translation_fix
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
 CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
 
 ensureTotal:

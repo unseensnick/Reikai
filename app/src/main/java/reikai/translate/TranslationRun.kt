@@ -332,7 +332,7 @@ class TranslationRun(
         if (!finished) return RunResult(results, finished = false, name = null)
         val name = nameOf(plan, results.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
-        if (session.finish(chapter, plan.text.to, name)) this.finished.tryEmit(chapter.key)
+        if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) this.finished.tryEmit(chapter.key)
         return RunResult(results, finished = true, name = name)
     }
 

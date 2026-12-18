@@ -116,6 +116,8 @@ class TranslationRunTest {
         private val applyFailures: Map<String, ErrorCode> = emptyMap(),
         // A part's own language, as a manga page read on no one language shows by its script
         private val ownFrom: Map<String, String> = emptyMap(),
+        // When its plan began, as a plan is stamped before it reads the settings
+        stamp: Long = Long.MAX_VALUE,
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -130,7 +132,8 @@ class TranslationRunTest {
 
         override fun hold() = source.take()
         override val plan = RunPlan(
-            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize),
+            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize)
+                .stamped(stamp),
             inReadingLanguage,
             namesApart,
             key = "plan${chapter.chapterId}",
@@ -240,6 +243,21 @@ class TranslationRunTest {
 
             announced shouldBe listOf(chapter.key)
         }
+
+    // Delete translation or Translate again renews a chapter's epochs while its run is under way
+    @ParameterizedTest(name = "renewed after its plan began {0}: recorded finished {1}")
+    @CsvSource("false, true", "true, false")
+    fun `a chapter renewed after its plan began is not recorded finished by that plan's run`(
+        renewed: Boolean,
+        finished: Boolean,
+    ) = runTest {
+        val subject = Subject(listOf("a"), stamp = storage.planStamp())
+        listOf(chapter).takeIf { renewed }?.let(storage::renewed)
+
+        val _ = runs().run(subject, always)
+
+        (chapter.chapterId in folder.finished) shouldBe finished
+    }
 
     @Test
     fun `a chapter whose name fails is still recorded, with no name`() = runTest {

@@ -29,6 +29,21 @@ class ImprovePromptColumnMigrationTest {
     @Test
     fun `a series' own rewrite prompt becomes its wording and a translating prompt stays`() = runTest {
         Database.Schema.create(driver).await()
+        // The series the settings belong to, as a write for one that is gone is ignored
+        driver.execute(
+            null,
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                "VALUES (1, 'src', '/novel', 'Title', 0, 0, 0, 0)",
+            0,
+        ).await()
+        driver.execute(
+            null,
+            "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
+                "remote_update_strategy, state_chapter_fetch_interval, user_notes, remote_memo) " +
+                "VALUES (1, 7, '/manga', 'Title', 0, 0, 0, 0, 0, 0, 0, 0, '', '{}')",
+            0,
+        ).await()
         val settings = EntryTranslationSettingsRepositoryImpl(DatabaseBindings.providesDatabase(driver))
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
             prompts().set(TranslationPrompt.BUILT_IN + TranslationPrompt("mine", "Mine", "text", rewrite = true))

@@ -1,0 +1,47 @@
+-- A series' translation rows lost their foreign keys in 99.sqm, whose triggers copied only the cascade on delete:
+-- a write landing after its series was deleted (a name learned, a settings sync) left rows that the next series
+-- given the same id, which SQLite reuses, then inherited. Those rows are dropped, and a write for a series that is
+-- gone is ignored from now on.
+DELETE FROM translation_glossary
+WHERE (content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = translation_glossary.entry_id))
+    OR (content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = translation_glossary.entry_id));
+
+DELETE FROM translation_series
+WHERE (content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = translation_series.entry_id))
+    OR (content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = translation_series.entry_id));
+
+DELETE FROM translation_chapter
+WHERE (content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = translation_chapter.entry_id))
+    OR (content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = translation_chapter.entry_id));
+
+DELETE FROM translation_fix
+WHERE (content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = translation_fix.entry_id))
+    OR (content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = translation_fix.entry_id));
+
+CREATE TRIGGER translation_glossary_orphan BEFORE INSERT ON translation_glossary
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_series_orphan BEFORE INSERT ON translation_series
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_chapter_orphan BEFORE INSERT ON translation_chapter
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_fix_orphan BEFORE INSERT ON translation_fix
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;

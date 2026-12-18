@@ -38,7 +38,20 @@ class FolderBehindMigrationTest {
     fun `every series with epochs starts with its folder marked behind, one with only chapter epochs given a row`() =
         runTest {
             val database = DatabaseBindings.providesDatabase(driver)
-            database.transaction { Database.Schema.migrate(driver, 43, 100).await() }
+            // Rows for series that exist, as 101.sqm drops a deleted series' rows
+            database.transaction { Database.Schema.migrate(driver, 43, 62).await() }
+            exec(
+                "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, " +
+                    "remote_memo, user_favorite_at, user_notes, user_reader_flags, user_chapter_flags, " +
+                    "state_chapter_last_update, state_chapter_next_update, state_chapter_fetch_interval, " +
+                    "state_cover_last_modified, state_initialized) VALUES " +
+                    "(6, 1, '/m/6', 'm6', 0, 0, X'7B7D', 0, '', 0, 0, 0, 0, 0, 0, 1)",
+            )
+            exec(
+                "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at, " +
+                    "last_update, cover_last_modified, next_update) VALUES (5, 's', '/n/5', 'n5', 0, 1, 0, 0, 0, 0, 0)",
+            )
+            database.transaction { Database.Schema.migrate(driver, 62, 100).await() }
             exec("INSERT INTO translation_series(content_type, entry_id, epoch) VALUES (1, 5, 'e')")
             exec("INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch) VALUES (0, 6, '/c', 'c')")
 
