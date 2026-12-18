@@ -44,21 +44,14 @@ class TitleTranslator(
     private val seriesSettings: SeriesTranslationSettings,
     private val echoes: EchoedAnswers,
 ) {
-    /**
-     * The engine browse titles are translated by: the picked one with the setting on, while it charges nothing, since
-     * browsing is never a tap asking to spend; null otherwise. Off Main: the first read builds the engines.
-     */
-    fun freeEngine(): TranslationEngine? =
-        planning.global().engine?.takeIf { preferences.translateTitles().get() && !it.charges }?.engine
+    /** The engine browse titles are translated by ([TranslationPlanning.Global.titles]). Off Main: it may build them. */
+    fun freeEngine(): TranslationEngine? = planning.global().titles?.engine
 
-    /** Emits as the engine, the target language or Translate titles changes, when every title shown is stale. */
-    val settingsChanges: Flow<Unit> = preferences.changes().onStart { emit(Unit) }
-        // Off Main: the first read builds the engines
-        .map {
-            withIOContext {
-                Triple(engines.inUse()?.cacheKey, preferences.targetOrDevice(), preferences.translateTitles().get())
-            }
-        }
+    /**
+     * Emits as the titles' engine (its settings, Translate titles, or its starting to charge) or the target language
+     * changes, when every title shown is stale; by the same rule as [freeEngine].
+     */
+    val settingsChanges: Flow<Unit> = planning.setup.map { it.titles?.key to it.target }
         .distinctUntilChanged().drop(1).map { }
 
     /** Emits as an on-device language model lands, when a title asked for before it can be answered. */

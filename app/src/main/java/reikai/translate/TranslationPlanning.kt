@@ -58,7 +58,15 @@ class TranslationPlanning(
         /** Improve English's rewrite prompt where a series picks none, blank for off. */
         val improveEnglish: String = "",
         val manga: MangaGlobal = MangaGlobal(),
+        /** Translate titles, for browse and details pages. */
+        val translateTitles: Boolean = false,
     ) {
+        /**
+         * The engine titles are translated by: the picked one, with Translate titles on, while it charges nothing,
+         * since browsing is never a tap asking to spend; null otherwise.
+         */
+        val titles: SelectedEngine? get() = engine?.takeIf { translateTitles && !it.charges }
+
         /**
          * Every engine of [roles] that charges, by name in role order (joined by [BILLED_TOGETHER]), null when none
          * would: what the ask names and what a tap agrees to. Every role a translation uses counts, the backup too,
@@ -151,6 +159,7 @@ class TranslationPlanning(
                 reader = if (isOn) pageReader() else PageReaderSetup.Phone,
                 font = preferences.letteringFont().get(),
             ),
+            translateTitles = preferences.translateTitles().get(),
         )
     }
 
