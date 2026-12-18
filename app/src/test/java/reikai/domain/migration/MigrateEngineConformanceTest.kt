@@ -70,10 +70,10 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.track.source.SourceTrackerDispatcher
+import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.GlossaryAndSettingsCarry
 import reikai.domain.translate.GlossaryTerm
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
@@ -836,7 +836,7 @@ private class Recorder(private val type: StoredType) : Transactions {
     private val translationSettings = FakeEntryTranslationSettings().apply {
         stored(type)[MigrateEngineConformanceTest.SOURCE] = MigrateEngineConformanceTest.TRANSLATION
     }
-    val carryTranslation = GlossaryAndSettingsCarry(glossary, translationSettings)
+    val carryTranslation = CarryTranslation(glossary, translationSettings)
     val coverDir: File = Files.createTempDirectory("migrate-covers").toFile().apply { deleteOnExit() }
 
     override suspend fun <T> run(block: suspend () -> T): T {

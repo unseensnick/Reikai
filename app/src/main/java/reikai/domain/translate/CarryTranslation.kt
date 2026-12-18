@@ -1,32 +1,20 @@
 package reikai.domain.translate
 
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 
 /**
  * Adds one series' glossary and its own translation settings to another's, for both content types, as its
- * character sheet is carried: a migration under its notes option, and a local Combine.
+ * character sheet is carried: a migration under its notes option, and a local Combine. Both announce once committed,
+ * so a reader open on [to] translates again.
  */
-interface CarryTranslation {
-    suspend fun await(from: EntryId, to: EntryId)
-
-    /** For a migration or Combine built without translation. */
-    object None : CarryTranslation {
-        override suspend fun await(from: EntryId, to: EntryId) = Unit
-    }
-}
-
 @Inject
-@ContributesBinding(AppScope::class)
-class GlossaryAndSettingsCarry(
+class CarryTranslation(
     private val glossary: GlossaryRepository,
     private val settings: EntryTranslationSettingsRepository,
-) : CarryTranslation {
-
-    override suspend fun await(from: EntryId, to: EntryId) {
+) {
+    suspend fun await(from: EntryId, to: EntryId) {
         val terms = glossary.terms(from.storedType, from.rawId)
         // carryGlossary keeps what the other series has, as a restore does
         if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms)

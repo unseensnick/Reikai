@@ -40,6 +40,9 @@ import reikai.domain.novel.interactor.SetNovelCategories
 import reikai.domain.novel.interactor.UpdateNovel
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelUpdate
+import reikai.domain.translate.CarryTranslation
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
@@ -283,6 +286,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
+            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
         )
         val current = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.TARGET))
@@ -349,6 +353,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
+            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
         )
         val current = checkNotNull(novels.getById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(novels.getById(MigrateHiddenRealDbTest.TARGET))

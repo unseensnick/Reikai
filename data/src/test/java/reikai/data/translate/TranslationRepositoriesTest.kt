@@ -6,6 +6,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryTerm
@@ -112,6 +115,39 @@ class TranslationRepositoriesTest {
         }
 
         announced shouldBe emptyList()
+    }
+
+    // A backup restore runs inside its batch's transaction, which rolls back when a later entry fails
+    @ParameterizedTest(name = "rolled back {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a series' restored settings are announced once they commit, never from a restore that rolled back`(
+        rolledBack: Boolean,
+    ) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        val announced = mutableListOf<Pair<StoredType, Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { settings.restored.collect { announced += it } }
+
+        database.transaction {
+            settings.restore(StoredType.MANGA, 1, EntryTranslationSettings("p"))
+            if (rolledBack) rollback()
+        }
+
+        announced shouldBe if (rolledBack) emptyList() else listOf(StoredType.MANGA to 1L)
+    }
+
+    // A restore batch's commit announces every series in it at once, before a listener has run
+    @Test
+    fun `every series a restore batch filled is announced, however many commit together`() = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        val announced = mutableListOf<Pair<StoredType, Long>>()
+        val listening = launch { settings.restored.collect { announced += it } }
+        runCurrent()
+
+        database.transaction { (1L..100L).forEach { settings.restore(StoredType.NOVELS, it, EntryTranslationSettings("p")) } }
+        advanceUntilIdle()
+        listening.cancel()
+
+        announced.size shouldBe 100
     }
 
     @ParameterizedTest

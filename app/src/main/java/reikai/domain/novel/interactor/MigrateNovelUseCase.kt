@@ -76,7 +76,7 @@ class MigrateNovelUseCase(
     private val hideSeries: HideSeries,
     private val carryCustomInfo: CarryCustomInfo,
     private val carryCharacterSheet: CarryCharacterSheet,
-    private val carryTranslation: CarryTranslation = CarryTranslation.None,
+    private val carryTranslation: CarryTranslation,
 ) {
 
     private val novelDownloadManager: NovelDownloadManager get() = novelDownloadManagerProvider()

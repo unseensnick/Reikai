@@ -100,7 +100,15 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
 
     override suspend fun settingsOf(type: StoredType, ids: Collection<Long>) = stored(type).filterKeys { it in ids }
 
-    override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) = update(type, id) {
+    override val restored = MutableSharedFlow<Pair<StoredType, Long>>(extraBufferCapacity = 16)
+
+    // No transaction to roll back, so announced at once
+    override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) {
+        doRestore(type, id, settings)
+        restored.tryEmit(type to id)
+    }
+
+    private fun doRestore(type: StoredType, id: Long, settings: EntryTranslationSettings) = update(type, id) {
         EntryTranslationSettings(
             promptId ?: settings.promptId,
             learnNames ?: settings.learnNames,

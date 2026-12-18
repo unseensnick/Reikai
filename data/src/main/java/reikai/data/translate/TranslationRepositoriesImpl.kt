@@ -120,11 +120,6 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
         if (terms.isEmpty()) return
         database.transaction { edit(type, entryId, emptyList(), carryGlossary(terms, terms(type, entryId))) }
     }
-
-    private companion object {
-        // Listeners only count changes, so a burst past the buffer loses nothing they need
-        const val CHANGES_BUFFER = 64
-    }
 }
 
 @Inject
@@ -219,8 +214,11 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         }
     }
 
+    override val restored = MutableSharedFlow<Pair<StoredType, Long>>(extraBufferCapacity = CHANGES_BUFFER)
+
     override suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings) =
         database.transaction {
+            afterCommit { restored.tryEmit(type to id) }
             val stored = type.toDbValue()
             settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(stored, id, url, epoch) }
             val fixes = settings.groupFix.map { Triple(GROUP, it.key, it.value) } +
@@ -263,3 +261,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         const val CHAPTER = 1L
     }
 }
+
+// Unbounded: a restore batch's commit announces up to a chunk's worth of series at once, and a listener acts on each
+// series named, so a full buffer would drop one it then never replans; it holds one entry per series written
+private const val CHANGES_BUFFER = Int.MAX_VALUE

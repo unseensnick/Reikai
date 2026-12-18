@@ -47,6 +47,9 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
+import reikai.domain.translate.CarryTranslation
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.EpubChapterKey
@@ -164,6 +167,7 @@ class LocalNovelVolumesTest {
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
+            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

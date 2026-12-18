@@ -157,7 +157,7 @@ class CombineLocalVolumes(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val reconcileMergedChapters: ReconcileMergedChapters,
     private val carryCharacterSheet: CarryCharacterSheet,
-    private val carryTranslation: CarryTranslation = CarryTranslation.None,
+    private val carryTranslation: CarryTranslation,
 ) : LocalVolumeHandBack {
 
     /** The local series of [type] in the library, which a series can be added to as a volume. */

@@ -108,6 +108,9 @@ interface EntryTranslationSettingsRepository {
     /** Fills what the series has not set from [settings], as a restore does. */
     suspend fun restore(type: StoredType, id: Long, settings: EntryTranslationSettings)
 
+    /** A series [restore] filled, once its transaction commits, so a rolled-back restore announces nothing. */
+    val restored: Flow<Pair<StoredType, Long>>
+
     /** Sets the series' epoch and the chapter epochs in [chapterEpochs], leaving its other chapters'. */
     suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>)
 

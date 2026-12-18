@@ -3,8 +3,8 @@ package reikai.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
@@ -29,9 +29,8 @@ class SeriesTranslationSettings(
     // Series whose folder copy was read and matched this run; one that could not be read is asked again next time
     private val synced = ConcurrentHashMap.newKeySet<EntryId>()
 
-    /** A series whose settings a restore filled, which an open reader translates again for. */
-    val restored: SharedFlow<EntryId>
-        field = MutableSharedFlow<EntryId>(extraBufferCapacity = CHANGES_BUFFER)
+    /** A series whose settings a restore or a carry filled, once committed, which an open reader translates again for. */
+    val restored: Flow<EntryId> = settings.restored.map { (type, id) -> EntryId.of(type, id) }
 
     /** The settings as the database holds them, for a reader that needs no epoch. */
     suspend fun of(series: EntryId): EntryTranslationSettings? =
@@ -111,6 +110,8 @@ class SeriesTranslationSettings(
         val id = owner.series.rawId
         // Under the writer, so a translation of the series meanwhile cannot key units the epochs then replace
         transactions.run {
+            // Before the write, whose commit announces the series: a reader replanning then matches it again
+            synced -= owner.series
             val fillsEpochs = of(owner.series) == null && when (files.keepsSeries(owner)) {
                 KeptSeries.NOTHING -> true
                 KeptSeries.NO_EPOCHS -> folderBehind
@@ -123,8 +124,6 @@ class SeriesTranslationSettings(
             )
             if (fillsEpochs && folderBehind) settings.setFolderBehind(type, id, true)
         }
-        synced -= owner.series
-        this.restored.emit(owner.series)
     }
 
     // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked
@@ -170,9 +169,4 @@ class SeriesTranslationSettings(
 
     private suspend fun epochsOf(series: EntryId): SeriesEpochs =
         of(series).let { SeriesEpochs(it?.epoch, it?.chapterEpochs.orEmpty()) }
-
-    private companion object {
-        // Listeners only redraw, so a burst past the buffer loses nothing they need
-        const val CHANGES_BUFFER = 64
-    }
 }

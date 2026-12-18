@@ -28,6 +28,9 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.NovelChapterPace
 import reikai.domain.readinglog.ReadingPaceRepository
+import reikai.domain.translate.CarryTranslation
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.download.NovelDownloadManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -74,6 +77,7 @@ class MigrateNovelUseCaseTest {
         hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
         carryCustomInfo = mockk(relaxed = true),
         carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
+        carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
     )
 
     @Test

@@ -1,19 +1,22 @@
 package reikai.domain.translate
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.translate.SeriesTranslationSettings
 
 /** A migrated or combined series keeps the glossary and translation settings the user gave the one it replaced. */
 class CarryTranslationTest {
 
     private val glossary = FakeGlossaryRepository()
     private val settings = FakeEntryTranslationSettings()
-    private val carry = GlossaryAndSettingsCarry(glossary, settings)
+    private val carry = CarryTranslation(glossary, settings)
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
@@ -36,5 +39,21 @@ class CarryTranslationTest {
         glossary.terms(type, 2).map { it.source }.sorted() shouldBe listOf("레온", "미라")
         settings.stored(type)[2] shouldBe
             EntryTranslationSettings(promptId = "polish", learnNames = true, groupFix = mapOf("g" to true))
+    }
+
+    // So a reader open on the series translates again under the settings it took, as after a restore
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a carry announces the series that took the settings to its readers`(type: StoredType) = runTest {
+        settings.stored(type)[1] = EntryTranslationSettings(promptId = "polish")
+        val announced = mutableListOf<EntryId>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions).restored
+                .collect { announced += it }
+        }
+
+        carry.await(EntryId.of(type, 1), EntryId.of(type, 2))
+
+        announced shouldBe listOf(EntryId.of(type, 2))
     }
 }
