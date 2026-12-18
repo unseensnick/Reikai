@@ -1,6 +1,8 @@
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -45,6 +47,23 @@ class PageReaderTest {
                 readAgain++
                 left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
             }
+    }
+
+    /** [inner], noting for each question asked after the page read whether its rule would keep a garbled reply. */
+    private class Ruled(private val inner: ReadsImages) : ReadsImages {
+        override val boxes = inner.boxes
+        val keepsGarbled = mutableListOf<Boolean>()
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            // Asked with no rule, so any reply is kept for a later run
+            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += true
+            return inner.askAboutImage(jpeg, prompt)
+        }
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
+            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += usable("{")
+            return inner.askAboutImage(jpeg, prompt)
+        }
     }
 
     /** Answers every question with [answer], keeping each prompt it was asked. */
@@ -395,6 +414,33 @@ class PageReaderTest {
         read(engine, PageMode.RAW, blocks = listOf(balloon, TextBlock(leg, lines)))
 
         engine.readAgain shouldBe 1
+    }
+
+    // Text outside the blocks read alone (kept as its own), and a mark over the art read alone as a mark
+    enum class ReadAlone(val page: String, val from: String) {
+        OUTSIDE(
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": ""}]}""",
+            "ja",
+        ),
+        MARK(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "재잘", "translation": ""}]}""",
+            "ko",
+        ),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ReadAlone::class)
+    fun `no question a page read asks keeps a garbled reply for a later run`(case: ReadAlone) = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Ruled(Numbered(case.page, """{"text": "재잘", "translation": ""}"""))
+
+        read(engine, PageMode.RAW, from = case.from, blocks = listOf(speech, TextBlock(mark, listOf(mark))))
+
+        engine.keepsGarbled.shouldNotBeEmpty()
+        engine.keepsGarbled shouldNotContain true
     }
 
     @Test

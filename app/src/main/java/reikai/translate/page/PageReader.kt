@@ -354,7 +354,7 @@ class PageReader(
         val cx1 = min(w, box.right + reach)
         val cy1 = min(h, box.bottom + reach)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val text = engine.askAboutImage(crop.jpeg, wholeTextPrompt(crop, region.original))
+        val text = engine.askAboutImage(crop.jpeg, wholeTextPrompt(crop, region.original), RegionAnswer::readable)
         val inCrop = try {
             AiEngine.answerObject(text).boxIn(crop)
         } catch (_: IllegalArgumentException) {
@@ -388,7 +388,7 @@ class PageReader(
         // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
         // copied text, which Retry would otherwise replay
         val asked = askAlone(page, region, margin, target) { a ->
-            keepsOwn || answeredBy(region, a) != null || runCatching {
+            (RegionAnswer.readable(a) && keepsOwn) || answeredBy(region, a) != null || runCatching {
                 !MissedText.hasOriginal(AiEngine.answerObject(a).text("text"))
             }.getOrDefault(false)
         }
@@ -421,7 +421,7 @@ class PageReader(
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
-        val asked = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { true }
+        val asked = askAlone(page, region, margin, target, missedPrompt(target, MARKS), RegionAnswer::readable)
         val text = try {
             AiEngine.answerObject(asked).text("text")
         } catch (_: IllegalArgumentException) {
@@ -561,7 +561,7 @@ class PageReader(
                 outlines = boxes,
             )
             val answer = try {
-                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, SIDE_NOTE_PROMPT))
+                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, SIDE_NOTE_PROMPT, RegionAnswer::readable))
             } catch (_: IllegalArgumentException) {
                 continue
             }
@@ -638,7 +638,7 @@ class PageReader(
         val cy1 = min(h.toFloat(), y1 + py).toInt()
         if (cx1 <= cx0 || cy1 <= cy0) return region
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
-        val text = engine.askAboutImage(crop.jpeg, closeUpPrompt(crop))
+        val text = engine.askAboutImage(crop.jpeg, closeUpPrompt(crop), RegionAnswer::readable)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves; a failed
         // request (a key refused, a rate limit) fails the page, as the next region's would fail too
         val inCrop = try {

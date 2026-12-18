@@ -176,7 +176,8 @@ internal class ReadingCheck(
             terms: List<Pair<String, String>>,
         ): Pair<String, String>? = orNull {
             val prompt = retranslate(target, terms)
-            val answer = AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt))
+            val answer =
+                AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt, RegionAnswer::readable))
             val original = (answer["original"] as? JsonPrimitive)?.content?.let(MissedText::oneLine)
             val translation = (answer["translation"] as? JsonPrimitive)?.content?.trim()
             if (original == null || !MissedText.hasOriginal(original) || translation.isNullOrBlank()) {

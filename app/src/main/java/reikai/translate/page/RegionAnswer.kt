@@ -1,6 +1,7 @@
 package reikai.translate.page
 
 import reikai.translate.TargetScripts
+import reikai.translate.engine.AiEngine
 
 /** What a page region's answer is worth: the one judgement every read of a page makes, numbered, checked or alone. */
 enum class RegionAnswer {
@@ -24,6 +25,9 @@ enum class RegionAnswer {
             missing(original, answer) || TargetScripts.foreignTo(answer, to) -> UNANSWERED
             else -> ANSWERED
         }
+
+        /** Whether [reply] reads as an answer at all; one that does not is [GARBLED], and never kept for a later run. */
+        fun readable(reply: String): Boolean = runCatching { AiEngine.answerObject(reply) }.isSuccess
 
         /**
          * Whether [answer] gives [original] nothing at all: blank, or the original handed back. Only this keeps a page
