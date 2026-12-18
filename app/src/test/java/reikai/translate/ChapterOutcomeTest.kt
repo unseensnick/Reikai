@@ -74,10 +74,10 @@ class ChapterOutcomeTest {
                 ChapterOutcome.Failed(ErrorCode.UNKNOWN),
             ),
             Arguments.of(
-                "a part not asked for with nothing stored is done",
+                "a part an engine nobody agreed to pay refused stops it, so it is planned and held again",
                 listOf(whole, partial(Reason.NOT_ASKED)),
                 true,
-                ChapterOutcome.Done,
+                ChapterOutcome.Stopped,
             ),
         )
     }

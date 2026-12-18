@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
+import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult.ErrorCode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -152,9 +153,19 @@ data class RunProgress(val partsDone: Int, val parts: Int, val unitsDone: Int, v
  * the coroutine context of an engine call, it is checked again before each request
  * [reikai.translate.engine.TranslationHttp] sends, since one call can send several (its batches).
  */
-class SpendGate(val isOpen: () -> Boolean) : AbstractCoroutineContextElement(SpendGate) {
+class SpendGate(
+    val isOpen: () -> Boolean,
+    /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
+    val mayPay: (TranslationEngine) -> Boolean,
+) : AbstractCoroutineContextElement(SpendGate) {
     fun check() {
         if (!isOpen()) throw Stopped()
+    }
+
+    /** As [check], and refused unless [engine] is free or a caller agreed to pay it. */
+    fun check(engine: TranslationEngine) {
+        check()
+        if (engine.chargesPerUse && !mayPay(engine)) throw Stopped(notAgreed = true)
     }
 
     companion object Key : CoroutineContext.Key<SpendGate>
@@ -335,7 +346,7 @@ class TranslationRun(
     private suspend fun nameOf(plan: RunPlan, results: Collection<PartResult>, caller: TranslationCaller): String? {
         val chapter = plan.text.chapter
         if (plan.namesApart) {
-            return names.translate(chapter, plan.text.from, plan.text.to, caller.canTranslate, caller.wanted)
+            return names.translate(chapter, plan.text.from, plan.text.to, caller.consent, caller.wanted)
         }
         val name = chapter.chapterName
         return results.firstNotNullOfOrNull { it.answers[name] }?.takeIf { it.isNotBlank() && it != name }
@@ -350,7 +361,7 @@ class TranslationRun(
         read: (ending: Boolean) -> Unit,
     ): List<PartResult> {
         if (!caller.canTranslate) {
-            return work(subject, group, SpendGate { false }, caller, previous) { ending ->
+            return work(subject, group, SpendGate({ false }) { false }, caller, previous) { ending ->
                 read(ending)
                 turn()
             }
@@ -389,17 +400,16 @@ class TranslationRun(
         own: Map<String, PartJob>,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ) {
-        val gate = SpendGate {
-            val callers = synchronized(jobs) {
-                if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers }
-            }
-            callers.any { it.wanted() }
+        val callers = {
+            synchronized(jobs) { if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers } }
         }
+        // A shared part pays an engine for any caller still wanting it that agreed to that engine
+        val gate = SpendGate({ callers().any { it.wanted() } }) { engine -> callers().any { it.mayPay(engine) } }
         // Released when the job ends, even one cancelled before it starts, since other runs may join it after this one
         val release = subject.hold()
         appScope.launch {
             try {
-                val caller = TranslationCaller(canTranslate = true, gate.isOpen)
+                val caller = TranslationCaller(Consent.Shared(gate.mayPay), gate.isOpen)
                 val results = work(subject, parts, gate, caller, previous) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
@@ -427,8 +437,8 @@ class TranslationRun(
     ): List<PartResult> {
         val reads = try {
             subject.read(parts, gate)
-        } catch (_: Stopped) {
-            val reason = if (caller.canTranslate) Reason.STOPPED else Reason.NOT_ASKED
+        } catch (e: Stopped) {
+            val reason = if (caller.canTranslate && !e.notAgreed) Reason.STOPPED else Reason.NOT_ASKED
             return parts.map { PartResult.Partial(emptyMap(), reason) }
         }
         // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,

@@ -52,6 +52,7 @@ import reikai.translate.RunPlan
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
+import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
 import reikai.translate.TranslationPlanning
@@ -162,6 +163,14 @@ class MangaReaderPagesTest {
     // The engine a plan that charges names, which a reader tap and the queue agree to
     private val chargingEngine = "Claude"
 
+    private class Door(override val name: String, override val chargesPerUse: Boolean) : TranslationEngine {
+        override val id = 1L
+        override val requiresApiKey = false
+        override val isOffline = false
+        override val tags = TagHandling.NONE
+        override suspend fun translate(request: TranslationRequest) = error("never asked")
+    }
+
     private inner class Subject(
         val planned: MangaPageTranslator.Plan.Run,
         override val parts: Flow<MangaPart>,
@@ -183,6 +192,8 @@ class MangaReaderPagesTest {
 
         override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<Int>> {
             gate.check()
+            // The door: the reader's engine, charging as planned or since, asked only as a caller agreed
+            gate.check(Door(chargingEngine, chargingNow || planned.billing != null))
             reads?.await()
             parts.forEach { readAgain += it.read().toList() }
             failing?.let { code ->
@@ -210,8 +221,6 @@ class MangaReaderPagesTest {
         mockk<MangaPageTranslator> {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
-            every { chargesNow(any()) } answers
-                { chargingNow || firstArg<MangaPageTranslator.Plan.Run>().billing != null }
             every { modelsState } returns models
             every { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()

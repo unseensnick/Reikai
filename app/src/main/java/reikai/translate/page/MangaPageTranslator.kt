@@ -254,9 +254,6 @@ class MangaPageTranslator(
     private fun termsKey(spec: ChapterJobSpec) = spec.terms.filter { it.isUsers }.sortedBy { it.source }
         .joinToString("\u0001") { it.source + "\u0002" + it.target }
 
-    /** Whether an engine [run] uses charges now, read again at each paid request rather than when it was planned. */
-    fun chargesNow(run: Plan.Run): Boolean = planning.global().billing(run.roles) != null
-
     /**
      * Every engine that would charge for a manga chapter now, by name, for a tap to agree to. A plan bills some of
      * them ([Plan.Run.billing], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
@@ -339,7 +336,7 @@ class MangaPageTranslator(
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> {
         val reader = (run.reader as? ReadsImages)?.let {
-            GatedImages(it, gate.isOpen, ImageAnswers(session, run.readKey))
+            GatedImages(it, gate, ImageAnswers(session, run.readKey))
         }
         val fileOf = models::fileOf
         val pipeline = pipeline(run)

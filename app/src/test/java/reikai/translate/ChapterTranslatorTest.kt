@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -128,14 +129,14 @@ class ChapterTranslatorTest {
 
     private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
 
-    private val always = TranslationCaller(canTranslate = true) { true }
+    private val always = TranslationCaller(Consent.FREE) { true }
 
     @Test
     fun `two callers of one chapter make one job and one call per chunk`() = runTest {
         val translator = translator()
 
         val first = async { translator.translate(spec(), always) }
-        val second = async { translator.translate(spec(), TranslationCaller(true) { true }) }
+        val second = async { translator.translate(spec(), TranslationCaller(Consent.FREE) { true }) }
 
         (first.await() to engine.requests.size) shouldBe (second.await() to 2)
     }
@@ -154,6 +155,17 @@ class ChapterTranslatorTest {
         (result as ChapterTranslationResult.Translated).engine shouldBe answeredBy
         backupEngine.requests.size.coerceAtMost(1) shouldBe backupCalls
     }
+
+    @Test
+    fun `a main engine refused for want of a tap leaves the chapter waiting, not finished by a free backup`() =
+        runTest {
+            engine.chargesPerUse = true
+
+            val result = translator().translate(withBackup(), always)
+
+            (result.shouldBeInstanceOf<Original>().reason to backupEngine.requests.size) shouldBe
+                (Reason.NOT_ASKED to 0)
+        }
 
     @ParameterizedTest(name = "context of {0}")
     @CsvSource("1, true", "0, false")
@@ -370,7 +382,7 @@ class ChapterTranslatorTest {
         var wanted = true
         engine.onRequest = { wanted = false }
 
-        val result = translator().translate(spec(), TranslationCaller(true) { wanted })
+        val result = translator().translate(spec(), TranslationCaller(Consent.FREE) { wanted })
 
         (result.shouldBeInstanceOf<Original>().reason to engine.requests.size) shouldBe (Reason.STOPPED to 1)
     }
@@ -405,7 +417,7 @@ class ChapterTranslatorTest {
         cache.rows[ChapterTranslator.unitKey(spec(), "가")] = "A"
         files.stored[ChapterTranslator.unitKey(spec(), "나")] = "B"
 
-        val result = translator().translate(spec(), TranslationCaller(canTranslate = false) { true })
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
 
         result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"))
         engine.requests.shouldBeEmpty()
@@ -416,7 +428,7 @@ class ChapterTranslatorTest {
         val units = listOf("가", "나", chapter.chapterName)
         listOf("가", "나").forEach { cache.rows[ChapterTranslator.unitKey(spec(units), it)] = "EN $it" }
 
-        val result = translator().translate(spec(units), TranslationCaller(canTranslate = false) { true })
+        val result = translator().translate(spec(units), TranslationCaller(Consent.KeptOnly) { true })
 
         result.shouldBeInstanceOf<Translated>()
     }
@@ -483,13 +495,13 @@ class ChapterTranslatorTest {
         files.stored.size shouldBe 3
     }
 
-    @ParameterizedTest(name = "may translate {0}")
-    @ValueSource(booleans = [true, false])
-    fun `a chapter the cache holds whole is filed with no call`(canTranslate: Boolean) = runTest {
+    @ParameterizedTest(name = "consent {0}")
+    @MethodSource("consents")
+    fun `a chapter the cache holds whole is filed with no call`(consent: Consent) = runTest {
         val keys = listOf("가", "나", "다", "라").map { ChapterTranslator.unitKey(spec(), it) }
         keys.forEach { cache.rows[it] = "EN" }
 
-        val _ = translator().translate(spec(), TranslationCaller(canTranslate) { true })
+        val _ = translator().translate(spec(), TranslationCaller(consent) { true })
 
         files.stored.keys shouldBe keys.toSet()
         engine.requests.shouldBeEmpty()
@@ -540,7 +552,8 @@ class ChapterTranslatorTest {
             engine.dropTags = true
             engine.chargesPerUse = true
 
-            val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), always)
+            val agreed = TranslationCaller(Consent.Agreed { engine.name }) { true }
+            val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), agreed)
 
             (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)
         }
@@ -550,7 +563,7 @@ class ChapterTranslatorTest {
         engine.dropTags = true
         var wanted = true
         engine.onRequest = { wanted = false }
-        val caller = TranslationCaller(true) { wanted }
+        val caller = TranslationCaller(Consent.FREE) { wanted }
 
         val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), caller)
 
@@ -632,7 +645,7 @@ class ChapterTranslatorTest {
         var wanted = true
         engine.onRequest = { wanted = false }
 
-        val _ = translator().translate(spec(), TranslationCaller(true) { wanted })
+        val _ = translator().translate(spec(), TranslationCaller(Consent.FREE) { wanted })
 
         files.stored.keys shouldContainAll listOf("가", "나").map { ChapterTranslator.unitKey(spec(), it) }
     }
@@ -685,4 +698,9 @@ class ChapterTranslatorTest {
                 )
                 )
         }
+
+    companion object {
+        @JvmStatic
+        fun consents() = listOf(Consent.FREE, Consent.KeptOnly)
+    }
 }

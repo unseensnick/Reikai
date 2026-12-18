@@ -1,16 +1,17 @@
 package reikai.translate.page
 
-import reikai.translate.Stopped
+import kotlinx.coroutines.withContext
+import reikai.translate.SpendGate
 import reikai.translate.engine.ReadsImages
 
 /**
- * [engine] asked only while [wanted], each answer kept in [answers]: every paid question about a page goes through
+ * [engine] asked only through [gate], each answer kept in [answers]: every paid question about a page goes through
  * here, the whole-page read, each close-up and each check, so a pause or a chapter taken off the queue stops the
- * spending at the next request, and what was paid for is not paid for again.
+ * spending at the next request, a retry included, and what was paid for is not paid for again.
  */
 internal class GatedImages(
     private val engine: ReadsImages,
-    private val wanted: () -> Boolean,
+    private val gate: SpendGate,
     private val answers: ImageAnswers,
 ) : ReadsImages by engine {
 
@@ -18,7 +19,7 @@ internal class GatedImages(
         askAboutImage(jpeg, prompt) { true }
 
     override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
-        if (!wanted()) throw Stopped()
-        return answers.of(jpeg, prompt, usable) { engine.askAboutImage(jpeg, prompt) }
+        gate.check()
+        return answers.of(jpeg, prompt, usable) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
     }
 }

@@ -22,6 +22,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelChapterContent
 import reikai.translate.ChapterKey
+import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
 import reikai.translate.TranslationProgress
@@ -59,9 +60,10 @@ class NovelReaderTranslationTest {
         override suspend fun translate(
             chapter: NovelChapter,
             prepared: NovelChapterContent,
-            mayTranslate: Boolean,
+            consent: Consent,
             wanted: () -> Boolean,
         ): NovelChapterTranslation.Translation {
+            val mayTranslate = consent != Consent.KeptOnly
             calls += chapter.id to mayTranslate
             val status = answer(chapter.id, mayTranslate, calls.count { it.first == chapter.id })
             if (status !is TranslationStatus.Translated) {

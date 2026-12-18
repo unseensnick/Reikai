@@ -191,7 +191,7 @@ class MangaSubjectTest {
         val page =
             Answered(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
 
-        val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
+        val applied = subject(reader).apply(listOf(page), SpendGate({ true }) { true }).single()
 
         (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
     }
@@ -229,7 +229,7 @@ class MangaSubjectTest {
             PartResult.Whole(emptyMap(), "Text + Backup"),
         )
 
-        val applied = subject(reader).apply(listOf(page), SpendGate { true }).single()
+        val applied = subject(reader).apply(listOf(page), SpendGate({ true }) { true }).single()
 
         (applied as PartResult.Whole).engine shouldBe named
     }
@@ -245,7 +245,7 @@ class MangaSubjectTest {
             PartResult.Whole(emptyMap(), "Engine"),
         )
 
-        val applied = subject("phone").apply(listOf(page), SpendGate { true }).single()
+        val applied = subject("phone").apply(listOf(page), SpendGate({ true }) { true }).single()
 
         applied shouldBe when (write) {
             PageWrite.KEPT -> PartResult.Whole(emptyMap(), "Engine")
@@ -278,7 +278,9 @@ class MangaSubjectTest {
         }
 
         // A page without a record goes to the readers, which have no models here
-        val read = runCatching { subject("phone").read(listOf(part), SpendGate { true }) }.getOrNull()?.single()
+        val read = runCatching {
+            subject("phone").read(listOf(part), SpendGate({ true }) { true })
+        }.getOrNull()?.single()
 
         ((read as? PartRead.Ok)?.read?.recorded == true) shouldBe fromRecord
         imageRead shouldBe false
@@ -304,7 +306,7 @@ class MangaSubjectTest {
             val page = Answered(MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }, read, result)
 
             // The draw itself needs the models, which are not here
-            val _ = runCatching { subject("phone").apply(listOf(page), SpendGate { true }) }
+            val _ = runCatching { subject("phone").apply(listOf(page), SpendGate({ true }) { true }) }
 
             records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
                 listOf("No").takeIf { kept }

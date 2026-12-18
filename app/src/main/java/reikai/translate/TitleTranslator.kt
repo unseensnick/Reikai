@@ -99,7 +99,14 @@ class TitleTranslator(
         val missing = wanted.filter { it !in found }
         if (missing.isEmpty()) return found
         // A batch that landed before a later one failed was paid for, so it is kept too
-        val texts = when (val result = engine.translate(TranslationRequest(missing, from, to))) {
+        // Asked under no consent, so an engine that charges is refused at the HTTP layer rather than paid
+        val result = try {
+            engine.translate(TranslationRequest(missing, from, to))
+        } catch (e: Stopped) {
+            if (!e.notAgreed) throw e
+            return found
+        }
+        val texts = when (result) {
             is TranslationResult.Success -> result.texts
             is TranslationResult.Partial -> result.texts
             is TranslationResult.Error -> return found

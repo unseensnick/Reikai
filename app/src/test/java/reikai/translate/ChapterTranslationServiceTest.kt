@@ -240,9 +240,9 @@ class ChapterTranslationServiceTest {
         content: NovelChapterContent = html(
             "<p>가</p><p>나</p>",
         ),
-        mayTranslate: Boolean = true,
+        consent: Consent = Consent.FREE,
     ) =
-        service().translate(chapter, content, mayTranslate) { true }
+        service().translate(chapter, content, consent) { true }
 
     @Test
     fun `translation is off until asked for`() = runTest {
@@ -315,7 +315,7 @@ class ChapterTranslationServiceTest {
             ),
         )
 
-        val result = translate(mayTranslate = false)
+        val result = translate(consent = Consent.KeptOnly)
 
         (result.status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
@@ -378,19 +378,35 @@ class ChapterTranslationServiceTest {
         var wanted = true
         engine.stop = { wanted = false }
 
-        val result = service().translate(chapter, html((1..30).joinToString("") { "<p>가$it</p>" }), true) { wanted }
+        val result = service().translate(
+            chapter,
+            html(
+                (1..30).joinToString("") {
+                    "<p>가$it</p>"
+                },
+            ),
+            Consent.FREE,
+        ) { wanted }
 
         (result.status to result.content.text.startsWith("<p>가1</p>")) shouldBe
             (TranslationStatus.Original(Reason.STOPPED) to true)
     }
 
     @Test
-    fun `a chapter let translate while nothing charged stops once its engine starts charging`() = runTest {
+    fun `a chapter let translate while nothing charged waits for a tap once its engine starts charging`() = runTest {
         engine.stop = { engine.requiresApiKey = true }
 
-        val result = service().translate(chapter, html((1..30).joinToString("") { "<p>가$it</p>" }), true) { true }
+        val result = service().translate(
+            chapter,
+            html(
+                (1..30).joinToString("") {
+                    "<p>가$it</p>"
+                },
+            ),
+            Consent.FREE,
+        ) { true }
 
-        (result.status to engine.requests.size) shouldBe (TranslationStatus.Original(Reason.STOPPED) to 1)
+        (result.status to engine.requests.size) shouldBe (TranslationStatus.Original(Reason.NOT_ASKED) to 1)
     }
 
     @ParameterizedTest(name = "global {0}, own {1}: translated {2}")
@@ -428,7 +444,7 @@ class ChapterTranslationServiceTest {
 
             service().forgetTranslated(listOf(translatedChapter(novel, chapter))) shouldBe true
             val _ = translate()
-            val _ = service().translate(other, html("<p>가</p><p>나</p>"), mayTranslate = true) { true }
+            val _ = service().translate(other, html("<p>가</p><p>나</p>"), consent = Consent.FREE) { true }
 
             (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
         }
@@ -593,7 +609,7 @@ class ChapterTranslationServiceTest {
         charge = { engine.requiresApiKey = true },
         landModel = { modelsChanged.emit(Unit) },
         movePageModels = { pageModels.value = ModelsState.DOWNLOADING },
-        finishChapter = { service.translate(chapter, html("<p>가</p>"), mayTranslate = true) { true } },
+        finishChapter = { service.translate(chapter, html("<p>가</p>"), consent = Consent.FREE) { true } },
     ) { engine.cacheKey = it }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
@@ -660,7 +676,7 @@ class ChapterTranslationServiceTest {
         settings.setGroupFix(StoredType.NOVELS, novel.id, "Group", true)
         settings.setImprovePrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
 
-        val status = service().translate(grouped, html("<p>He go home.</p>"), mayTranslate = true) { true }.status
+        val status = service().translate(grouped, html("<p>He go home.</p>"), consent = Consent.FREE) { true }.status
 
         (status to engine.prompts.last()) shouldBe
             (TranslationStatus.Polished("Engine") to TranslationPrompt.POLISH_TEXT)
@@ -702,7 +718,7 @@ class ChapterTranslationServiceTest {
     fun `a chapter that opens with its own heading sends the heading last`(apart: Boolean, name: String) = runTest {
         preferences.translateChapterNames().set(apart)
 
-        service().translate(chapter.copy(name = name), html("<h1>Chapter</h1><p>가</p><p>나</p>"), true) { true }
+        service().translate(chapter.copy(name = name), html("<h1>Chapter</h1><p>가</p><p>나</p>"), Consent.FREE) { true }
 
         engine.requests.first() shouldBe listOf("가", "나", "Chapter")
     }

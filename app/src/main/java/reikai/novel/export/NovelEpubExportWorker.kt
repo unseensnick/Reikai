@@ -54,6 +54,7 @@ import reikai.novel.local.epub.EpubBook
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.translate.ChapterTranslationService
+import reikai.translate.Consent
 import reikai.translate.GlossarySwap
 import reikai.translate.PreparedChapters
 import reikai.translate.TranslationSegments
@@ -292,8 +293,9 @@ class NovelEpubExportWorker(
     ): String {
         val prepared = preparedChapters.of(chapter, raw)
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
-        val mayPay = exportMayPay(translation.billingEngine, inputData.getString(KEY_ASKED))
-        val result = translation.translateInto(target, chapter, prepared, mayTranslate = mayPay) { !isStopped }
+        val asked = inputData.getString(KEY_ASKED)
+        val consent = if (exportMayPay(translation.billingEngine, asked)) Consent.Agreed { asked } else Consent.KeptOnly
+        val result = translation.translateInto(target, chapter, prepared, consent) { !isStopped }
         val answeredBy = when (val status = result.status) {
             is TranslationStatus.Translated -> status.engine
             is TranslationStatus.Polished -> status.engine

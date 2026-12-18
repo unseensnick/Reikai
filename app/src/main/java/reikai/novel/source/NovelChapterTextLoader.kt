@@ -17,6 +17,7 @@ import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.describing
 import reikai.novel.local.LocalNovelSource
+import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
@@ -84,7 +85,7 @@ class NovelChapterTextLoader(
         chapter: NovelChapter,
         own: NovelRenderingMode?,
         fromSource: Boolean = false,
-        mayTranslate: Boolean = true,
+        consent: Consent = Consent.FREE,
         wanted: () -> Boolean = { true },
     ): NovelChapterText {
         val prepared = prepared(chapter, own, fromSource)
@@ -95,7 +96,7 @@ class NovelChapterTextLoader(
             NovelChapterTranslation.Translation(prepared.content, TranslationStatus.Off)
         } else {
             withOriginalsShown(
-                translation.translate(chapter, prepared.content, mayTranslate) { coroutine.isActive && wanted() },
+                translation.translate(chapter, prepared.content, consent) { coroutine.isActive && wanted() },
             )
         }
         val processed = NovelContentPipeline.finish(translated.content, config)

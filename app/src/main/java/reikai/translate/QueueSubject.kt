@@ -88,9 +88,8 @@ fun chapterOutcome(parts: Collection<PartResult>, expected: Int, wanted: Boolean
     val result = chapterResultOf(parts, expected) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
     return when {
         result.reason == Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
-        !wanted || result.reason == Reason.STOPPED -> ChapterOutcome.Stopped
-        // Only a caller that may not pay gets it, and it leaves nothing to retry
-        result.reason == Reason.NOT_ASKED -> ChapterOutcome.Done
+        // Not asked means an engine no tap agreed to started charging: planned again, which holds it until a tap
+        !wanted || result.reason == Reason.STOPPED || result.reason == Reason.NOT_ASKED -> ChapterOutcome.Stopped
         result.reason == Reason.INCOMPLETE -> ChapterOutcome.Failed(result.error ?: ErrorCode.BAD_ANSWER)
         // Unknown where the engine failed without a code; none for pages never reached, listed as pages missing
         else -> ChapterOutcome.Failed(

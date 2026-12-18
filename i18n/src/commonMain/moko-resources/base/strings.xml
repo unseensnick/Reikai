@@ -2450,6 +2450,7 @@
     <string name="pref_translate_downloads">Translate downloaded chapters</string>
     <string name="action_translate_details">Translate details</string>
     <string name="translation_failed_details">Couldn\'t translate this page</string>
+    <string name="translation_details_paid">Not translated: %1$s charges per use</string>
     <string name="pref_translate_downloads_summary">Downloads of a translated series open translated</string>
     <string name="pref_translation_prompt">Prompt</string>
     <string name="pref_translation_prompts">Saved prompts</string>

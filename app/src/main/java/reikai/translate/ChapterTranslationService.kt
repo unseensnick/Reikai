@@ -240,16 +240,16 @@ class ChapterTranslationService(
     override suspend fun translate(
         chapter: NovelChapter,
         prepared: NovelChapterContent,
-        mayTranslate: Boolean,
+        consent: Consent,
         wanted: () -> Boolean,
-    ): Translation = translateInto(targetLanguage(), chapter, prepared, mayTranslate, wanted)
+    ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted)
 
     /** As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. */
     suspend fun translateInto(
         to: String,
         chapter: NovelChapter,
         prepared: NovelChapterContent,
-        mayTranslate: Boolean,
+        consent: Consent,
         wanted: () -> Boolean,
     ): Translation {
         val plan = when (val planned = plan(chapter, prepared, to)) {
@@ -260,9 +260,7 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        // A caller let translate while nothing charged was let for that reason, so it stops once something does
-        val charges = { billing != null }
-        val result = run(plan, TranslationCaller.lapsing(mayTranslate, freeAtStart = !charges(), charges, wanted))
+        val result = run(plan, TranslationCaller(consent, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)

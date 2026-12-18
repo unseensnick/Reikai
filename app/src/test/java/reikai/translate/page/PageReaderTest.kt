@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
@@ -682,7 +683,7 @@ class PageReaderTest {
                 engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
         }
         suspend fun run() = read(
-            GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(counted, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
         )
@@ -795,7 +796,7 @@ class PageReaderTest {
         val caption = Box(100, 100, 300, 300)
         val copy = Box(400, 400, 800, 440)
         suspend fun run() = read(
-            GatedImages(counted, { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(counted, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
             PageMode.RAW,
             from = "zh",
             blocks = listOf(TextBlock(caption, listOf(Box(100, 100, 300, 120))), TextBlock(copy, listOf(copy))),
@@ -866,7 +867,7 @@ class PageReaderTest {
             """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}]}""",
         )
         suspend fun run() = read(
-            GatedImages(engine, { true }, ImageAnswers(storage.session(), "reader")),
+            GatedImages(engine, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader")),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
         )

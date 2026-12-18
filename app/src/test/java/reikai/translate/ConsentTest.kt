@@ -1,0 +1,49 @@
+package reikai.translate
+
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationRequest
+
+class ConsentTest {
+
+    private class Engine(override val chargesPerUse: Boolean) : TranslationEngine {
+        override val id = 1L
+        override val name = "Claude"
+        override val requiresApiKey = false
+        override val isOffline = false
+        override val tags = TagHandling.NONE
+        override suspend fun translate(request: TranslationRequest) = error("never asked")
+    }
+
+    // What the agreement names when the engine is asked, as the billing joins them; a shared job answers for itself
+    @ParameterizedTest(name = "{0} agreed to \"{1}\", the engine charges {2}: may pay {3}")
+    @CsvSource(
+        "kept, '', false, false",
+        "kept, Claude, true, false",
+        "agreed, '', false, true",
+        "agreed, '', true, false",
+        "agreed, Claude, true, true",
+        "agreed, DeepL, true, false",
+        "agreed, Claude + DeepL, true, true",
+        "shared, Claude, true, true",
+        "shared, '', true, false",
+    )
+    fun `a caller pays an engine only when it is free or agreed to now`(
+        kind: String,
+        agreed: String,
+        charges: Boolean,
+        mayPay: Boolean,
+    ) {
+        val engines = agreed.ifEmpty { null }
+        val consent = mapOf(
+            "kept" to Consent.KeptOnly,
+            "agreed" to Consent.Agreed { engines },
+            "shared" to Consent.Shared { engines != null },
+        ).getValue(kind)
+
+        consent.mayPay(Engine(charges)) shouldBe mayPay
+    }
+}

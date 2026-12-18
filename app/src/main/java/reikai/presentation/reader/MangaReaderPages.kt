@@ -28,7 +28,9 @@ import reikai.domain.library.StoredType
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
 import reikai.translate.ChapterTranslationResult
+import reikai.translate.Consent
 import reikai.translate.ModelsState
+import reikai.translate.PartResult
 import reikai.translate.Replan
 import reikai.translate.SourceHold
 import reikai.translate.TranslationCaller
@@ -247,11 +249,11 @@ class MangaReaderPages(
         val onDevice = DeviceChapter { devicePages.open(chapter.chapter, manga) }.takeIf { readerLoader.isLocal }
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
-        val mayPay = asked.mayTranslate(id, plan.billing)
+        val consent = asked.consent(id, plan.billing)
+        val mayPay = consent != Consent.KeptOnly
         if (!mayPay) unasked.update { it + id }
         val current = { scope.isActive && plans.value[id] === plan }
-        val charges = { translator.chargesNow(plan) }
-        val caller = TranslationCaller.lapsing(mayPay, freeAtStart = plan.billing == null, charges, current)
+        val caller = TranslationCaller(consent, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val source = SourceHold { onDevice?.recycle() }
         val release = source.take()
@@ -303,8 +305,13 @@ class MangaReaderPages(
             if (current()) failures.update { it + (id to failure((e as? TranslationFailure)?.code)) }
             return
         }
-        // Stopped because the engine started charging: it waits for Translate like any chapter nobody asked for
-        if (mayPay && current() && !caller.wanted()) unasked.update { it + id }
+        // Refused because an engine started charging that no tap agreed to: it waits for Translate like any chapter
+        // nobody asked for
+        val refused = ended.parts.values.any {
+            it is PartResult.Partial &&
+                it.reason == ChapterTranslationResult.Reason.NOT_ASKED
+        }
+        if (mayPay && current() && refused) unasked.update { it + id }
         val result = chapterResultOf(ended.parts.values, pages.size)
         if (result is ChapterTranslationResult.Translated) {
             unasked.update { it - id }

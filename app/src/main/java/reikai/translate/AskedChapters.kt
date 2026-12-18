@@ -30,6 +30,21 @@ class AskedChapters(
     fun mayTranslate(chapterId: Long, billing: String?) = TranslationPlanning.covers(asked[chapterId], billing) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], billing)
 
+    /**
+     * What a run of [chapterId] may spend: nothing beyond what is kept while [billing] is not agreed to now, else the
+     * engines this reader's taps and the queue's agreed to, read again at each request.
+     */
+    fun consent(chapterId: Long, billing: String?): Consent {
+        val own = { asked[chapterId] }
+        val queue = { queued.value[ChapterKey(type, chapterId)] }
+        // The ask that covered the plan, read again at each request; two asks are never added up into one
+        return when {
+            TranslationPlanning.covers(own(), billing) -> Consent.Agreed(own)
+            TranslationPlanning.covers(queue(), billing) -> Consent.Agreed(queue)
+            else -> Consent.KeptOnly
+        }
+    }
+
     /** Each chapter a tap queued, or agreed anew for, since this was collected, for a reader to plan it again. */
     val queuedAsks: Flow<Long> = flow {
         var before = own(queued.value)

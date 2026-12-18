@@ -1,12 +1,90 @@
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.translate.SpendGate
+import reikai.translate.Stopped
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Duration
 
 /** A server's refusal reaches the user as its own sentence, never as the JSON it came in. */
 class TranslationHttpTest {
+
+    private class Engine(override val chargesPerUse: Boolean) : TranslationEngine {
+        override val id = 1L
+        override val name = "Paid"
+        override val requiresApiKey = false
+        override val isOffline = false
+        override val tags = TagHandling.NONE
+        override suspend fun translate(request: TranslationRequest) = error("never asked")
+    }
+
+    @Test
+    fun `listing an engine's models costs nothing, so it needs no gate even on one that charges`() = runTest {
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body("ok".toResponseBody()).build()
+        }.build()
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource)
+
+        val _ = http.list(Engine(chargesPerUse = true), Request.Builder().url("https://mt.example/models").build())
+
+        requests shouldBe 1
+    }
+
+    // The server answers 429 first where [busyFirst], then 200; [agreement] is what the gate's callers agreed to,
+    // which [revokedOnRetry] withdraws after the first answer, as a setting changed during the backoff would
+    @ParameterizedTest(name = "charges {0}, gate {1}, busy first {2}, revoked on retry {3}: sent {4}, refused {5}")
+    @CsvSource(
+        "false, absent, false, false, 1, false",
+        "true, absent, false, false, 0, true",
+        "true, agreed, false, false, 1, false",
+        "true, refused, false, false, 0, true",
+        "true, agreed, true, false, 2, false",
+        "true, agreed, true, true, 1, true",
+        "false, agreed, true, true, 2, false",
+    )
+    fun `a request to an engine that charges goes out only while a caller agreed to it, checked before each retry`(
+        charges: Boolean,
+        gate: String,
+        busyFirst: Boolean,
+        revokedOnRetry: Boolean,
+        sent: Int,
+        refused: Boolean,
+    ) = runTest {
+        var agreed = gate == "agreed"
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            if (revokedOnRetry) agreed = false
+            val code = if (busyFirst && requests == 1) 429 else 200
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .body("ok".toResponseBody()).build()
+        }.build()
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource)
+        val call = suspend { http.call(Engine(charges), Request.Builder().url("https://mt.example/t").build()) }
+        val spend = SpendGate({ true }) { agreed }
+
+        val context = mapOf("absent" to EmptyCoroutineContext, "agreed" to spend, "refused" to spend).getValue(gate)
+
+        val outcome = runCatching { withContext(context) { call() } }
+
+        requests shouldBe sent
+        (outcome.exceptionOrNull() as? Stopped)?.notAgreed shouldBe refused.takeIf { it }
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("bodies")

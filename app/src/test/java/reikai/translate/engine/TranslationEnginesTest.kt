@@ -98,7 +98,10 @@ class TranslationEnginesTest {
 
     @ParameterizedTest(name = "translation on {0}: an engine in use {1}")
     @CsvSource("true, true", "false, false")
-    fun `the picked engine is in use only while translation is switched on`(on: Boolean, inUse: Boolean) = runTest {
+    fun `the picked engine is in use only while translation is switched on`(
+        on: Boolean,
+        inUse: Boolean,
+    ) = runTest(AGREED) {
         preferences.engineId().set(GoogleFreeEngine.ID)
         preferences.enabled().set(on)
         val engines = TranslationEngines(
@@ -113,7 +116,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `About translation lists every engine by its own name and every AI provider by its label`() = runTest {
+    fun `About translation lists every engine by its own name and every AI provider by its label`() = runTest(AGREED) {
         val engines = TranslationEngines(
             { mockk(relaxed = true) },
             preferences,
@@ -130,7 +133,7 @@ class TranslationEnginesTest {
 
     @Test
     fun `Claude is sent the contract as its system prompt, the context and units in one turn, and no sampling`() =
-        runTest {
+        runTest(AGREED) {
             preferences.claudeApiKey().set("ck")
             answers += 200 to claude("""{"translations":["A","B"]}""")
 
@@ -148,7 +151,7 @@ class TranslationEnginesTest {
 
     @Test
     fun `free Google is sent a batch as one text in a form body and read back split where it was joined`() =
-        runTest {
+        runTest(AGREED) {
             // Its sentences as the live endpoint answers them, each line's break kept at its end
             answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Two.","둘.",null,null,10]],null,"ko",null]"""
 
@@ -160,7 +163,7 @@ class TranslationEnginesTest {
         }
 
     @Test
-    fun `free Google sends a text with line breaks of its own alone and reads it back whole`() = runTest {
+    fun `free Google sends a text with line breaks of its own alone and reads it back whole`() = runTest(AGREED) {
         answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Two.","둘.",null,null,10]],null,"ko",null]"""
         answers += 200 to """[[["Three.","셋.",null,null,10]],null,"ko",null]"""
 
@@ -171,7 +174,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a custom service is sent its request filled in and read at its answer path`() = runTest {
+    fun `a custom service is sent its request filled in and read at its answer path`() = runTest(AGREED) {
         preferences.customHttpUrl().set("https://mt.example/api")
         preferences.customHttpHeaders().set("X-Team: novels\nnot a header")
         preferences.customHttpTemplate().set("""{"q": {texts}, "to": "{target}"}""")
@@ -199,7 +202,7 @@ class TranslationEnginesTest {
         key: String,
         headers: String,
         charges: Boolean,
-    ) = runTest {
+    ) = runTest(AGREED) {
         preferences.customHttpApiKey().set(key)
         // One header a line, written with | here
         preferences.customHttpHeaders().set(headers.replace('|', '\n'))
@@ -218,7 +221,7 @@ class TranslationEnginesTest {
         address: String,
         template: String,
         charges: Boolean,
-    ) = runTest {
+    ) = runTest(AGREED) {
         preferences.customHttpUrl().set(address)
         preferences.customHttpTemplate().set(template)
 
@@ -227,14 +230,14 @@ class TranslationEnginesTest {
 
     @ParameterizedTest(name = "key \"{0}\": charges {1}")
     @CsvSource("'', false", "abc, true")
-    fun `a LibreTranslate server charges once a key is set for it`(key: String, charges: Boolean) = runTest {
+    fun `a LibreTranslate server charges once a key is set for it`(key: String, charges: Boolean) = runTest(AGREED) {
         preferences.libreTranslateApiKey().set(key)
 
         LibreTranslateEngine(http(), preferences).chargesPerUse shouldBe charges
     }
 
     @Test
-    fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest {
+    fun `a custom service asked by GET gets one text in its address and may answer a bare string`() = runTest(AGREED) {
         preferences.customHttpUrl().set("https://mt.example/t?q={text}&sl={source}")
         preferences.customHttpMethod().set("GET")
         preferences.customHttpPath().set("result[0]")
@@ -257,7 +260,7 @@ class TranslationEnginesTest {
     )
     fun `a server that refuses the reasoning effort is asked by the chat template's switch, then never sent it`(
         refusal: String,
-    ) = runTest {
+    ) = runTest(AGREED) {
         localQwen()
         answers += 400 to refusal
         repeat(2) { answers += 200 to """{"choices":[{"message":{"content":"seen"}}]}""" }
@@ -274,7 +277,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a refusal of one effort leaves another asked for`() = runTest {
+    fun `a refusal of one effort leaves another asked for`() = runTest(AGREED) {
         localQwen()
         preferences.aiThinking(AiPreset.CUSTOM.name).set(TranslationPreferences.THINKING_OFF)
         answers += 400 to """{"error": {"message": "Invalid 'reasoning_effort' value: 'none'"}}"""
@@ -308,7 +311,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a refusal that is not about the reasoning effort fails the request, asked once`() = runTest {
+    fun `a refusal that is not about the reasoning effort fails the request, asked once`() = runTest(AGREED) {
         localQwen()
         answers += 400 to """{"error": {"message": "Model not found"}}"""
 
@@ -329,7 +332,9 @@ class TranslationEnginesTest {
         .entries.joinToString { (key, value) -> "$key=$value" }
 
     @Test
-    fun `an AI server is asked about an image as a data URL beside the prompt, and its text answered back`() = runTest {
+    fun `an AI server is asked about an image as a data URL beside the prompt, and its text answered back`() = runTest(
+        AGREED,
+    ) {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)
         preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1")
         preferences.aiModel(AiPreset.CUSTOM.name).set("qwen3-vl")
@@ -347,7 +352,9 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `Claude is asked about an image as a base64 block beside the prompt, and its text answered back`() = runTest {
+    fun `Claude is asked about an image as a base64 block beside the prompt, and its text answered back`() = runTest(
+        AGREED,
+    ) {
         preferences.claudeApiKey().set("ck")
         answers += 200 to claude("seen")
 
@@ -376,7 +383,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a refusal from Claude fails the batch, with no other model asked to answer under its key`() = runTest {
+    fun `a refusal from Claude fails the batch, with no other model asked to answer under its key`() = runTest(AGREED) {
         preferences.claudeApiKey().set("ck")
         answers += 200 to """{"stop_reason":"refusal","content":[]}"""
 
@@ -389,7 +396,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `DeepL sends the tags as XML and reads entities back once`() = runTest {
+    fun `DeepL sends the tags as XML and reads entities back once`() = runTest(AGREED) {
         preferences.deepLApiKey().set("k:fx")
         answers +=
             200 to
@@ -410,7 +417,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `Google Cloud sends the tags as spans in HTML and reads them back`() = runTest {
+    fun `Google Cloud sends the tags as spans in HTML and reads them back`() = runTest(AGREED) {
         preferences.googleApiKey().set("key")
         answers +=
             200 to
@@ -425,7 +432,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `LibreTranslate reads one text answered as a string`() = runTest {
+    fun `LibreTranslate reads one text answered as a string`() = runTest(AGREED) {
         preferences.libreTranslateApiKey().set("lk")
         answers += 200 to """{"translatedText":"Hello"}"""
 
@@ -453,7 +460,7 @@ class TranslationEnginesTest {
         model: String,
         field: String?,
         cap: Int?,
-    ) = runTest {
+    ) = runTest(AGREED) {
         preferences.aiPreset().set(preset.name)
         preferences.aiBaseUrl(preset.name).set("http://host/v1")
         preferences.aiApiKey(preset.name).set("k")
@@ -468,7 +475,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `the AI engine sends the units as a JSON array under the contract`() = runTest {
+    fun `the AI engine sends the units as a JSON array under the contract`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.CUSTOM.name)
         preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
         preferences.aiModel(AiPreset.CUSTOM.name).set("m")
@@ -497,7 +504,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a key saved for one AI provider is never sent to another`() = runTest {
+    fun `a key saved for one AI provider is never sent to another`() = runTest(AGREED) {
         preferences.aiApiKey(AiPreset.OPENAI.name).set("sk-openai")
         preferences.aiPreset().set(AiPreset.CUSTOM.name)
         preferences.aiBaseUrl(AiPreset.CUSTOM.name).set("http://host:1234/v1/")
@@ -510,7 +517,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a LibreTranslate server's answers are kept apart from another server's`() = runTest {
+    fun `a LibreTranslate server's answers are kept apart from another server's`() = runTest(AGREED) {
         val engine = LibreTranslateEngine(http(), preferences)
         preferences.libreTranslateUrl().set("https://one.example/translate")
         val one = engine.cacheKey
@@ -521,7 +528,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `the AI engine reads an answer behind a reasoning block, a fence and text parts`() = runTest {
+    fun `the AI engine reads an answer behind a reasoning block, a fence and text parts`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         val content = "<think>{no}</think>```json\\n{\\\"translations\\\":[\\\"He <b1>left</b1>.\\\"]}\\n```"
         answers += 200 to """{"choices":[{"message":{"content":[{"type":"text","text":"$content"}]}}]}"""
@@ -531,7 +538,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `the AI engine keeps a name only if sent, of two characters, first spelling winning`() = runTest {
+    fun `the AI engine keeps a name only if sent, of two characters, first spelling winning`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat(
             """{"translations":["Leon left."],"names":[
@@ -547,7 +554,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a malformed names list costs the names, never the translations`() = runTest {
+    fun `a malformed names list costs the names, never the translations`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat("""{"translations":["A"],"names":"none"}""")
 
@@ -563,7 +570,9 @@ class TranslationEnginesTest {
             "{\"translations\":[\"A\",null]}",
         ],
     )
-    fun `a batch answered with the wrong count or unreadably is sent again a unit at a time`(first: String) = runTest {
+    fun `a batch answered with the wrong count or unreadably is sent again a unit at a time`(
+        first: String,
+    ) = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat(first)
         answers += 200 to chat("""{"translations":["A"]}""")
@@ -575,7 +584,9 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `on an engine that charges, a batch answered unreadably fails rather than being sent again`() = runTest {
+    fun `on an engine that charges, a batch answered unreadably fails rather than being sent again`() = runTest(
+        AGREED,
+    ) {
         preferences.aiPreset().set(AiPreset.OPENAI.name)
         preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
         answers += 200 to chat("{\"names\":[]}")
@@ -598,7 +609,7 @@ class TranslationEnginesTest {
         preset: AiPreset,
         case: String,
         answer: String,
-    ) = runTest {
+    ) = runTest(AGREED) {
         preferences.aiPreset().set(preset.name)
         preferences.aiApiKey(preset.name).set("k")
         answers += 200 to answer
@@ -612,7 +623,7 @@ class TranslationEnginesTest {
     private val twoBatches = request("가".repeat(4_000), "나".repeat(4_000))
 
     @Test
-    fun `a batch the engine refuses keeps the batches answered before it`() = runTest {
+    fun `a batch the engine refuses keeps the batches answered before it`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat("""{"translations":["A"]}""")
         answers += 401 to "{}"
@@ -624,18 +635,18 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `nobody wanting the rest sends no further batch, keeping those answered`() = runTest {
+    fun `nobody wanting the rest sends no further batch, keeping those answered`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to chat("""{"translations":["A"]}""")
         val engine = AiEngine(http(), preferences)
 
-        val result = withContext(SpendGate { sent.isEmpty() }) { engine.translate(twoBatches) }
+        val result = withContext(SpendGate({ sent.isEmpty() }) { true }) { engine.translate(twoBatches) }
 
         (result to sent.size) shouldBe (TranslationResult.Partial(listOf("A", null), null) to 1)
     }
 
     @Test
-    fun `an engine with no key answers that it is not set up and sends nothing`() = runTest {
+    fun `an engine with no key answers that it is not set up and sends nothing`() = runTest(AGREED) {
         val result = DeepLEngine(http(), preferences).translate(request("가"))
 
         ((result as TranslationResult.Error).code to sent.size) shouldBe
@@ -643,7 +654,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a server error is retried, then succeeds`() = runTest {
+    fun `a server error is retried, then succeeds`() = runTest(AGREED) {
         preferences.libreTranslateApiKey().set("")
         answers += 503 to "busy"
         answers += 429 to "slow down"
@@ -654,7 +665,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a server error past the retries is reported, after three tries`() = runTest {
+    fun `a server error past the retries is reported, after three tries`() = runTest(AGREED) {
         repeat(3) { answers += 503 to "busy" }
 
         val result = LibreTranslateEngine(http(), preferences).translate(request("가"))
@@ -664,7 +675,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a refused key is reported at once, never retried`() = runTest {
+    fun `a refused key is reported at once, never retried`() = runTest(AGREED) {
         preferences.googleApiKey().set("bad")
         answers += 403 to "denied"
 
@@ -675,7 +686,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `a request waits for its answer as long as the setting says, read as each one is sent`() = runTest {
+    fun `a request waits for its answer as long as the setting says, read as each one is sent`() = runTest(AGREED) {
         var limit = 45.seconds
         val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource, timeout = { limit })
         preferences.libreTranslateUrl().set("https://lt.example/translate")
@@ -690,7 +701,7 @@ class TranslationEnginesTest {
     }
 
     @Test
-    fun `two requests to one engine are spaced by the delay`() = runTest {
+    fun `two requests to one engine are spaced by the delay`() = runTest(AGREED) {
         answers += 200 to """{"translatedText":["A"]}"""
         answers += 200 to """{"translatedText":["B"]}"""
         val engine = LibreTranslateEngine(http(spacing = 500.milliseconds), preferences)
@@ -726,5 +737,10 @@ class TranslationEnginesTest {
 
         (instruction.contains(AiEngine.REWRITE_CONTRACT.trim()) to instruction.contains("unchanged")) shouldBe
             (true to false)
+    }
+
+    private companion object {
+        // A test asks each engine as a tap would, agreed to pay it
+        val AGREED = SpendGate({ true }) { true }
     }
 }

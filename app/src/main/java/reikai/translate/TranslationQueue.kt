@@ -314,10 +314,10 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
-                        // Run while nothing charged, it stops once something does, and its next plan holds it unless a
-                        // tap queued it
-                        val charging = { billing(plan.roles) != null }
-                        val caller = TranslationCaller.lapsing(canTranslate = true, !charging(), charging) {
+                        // Pays only the engine a tap agreed to, read at each request, so one that starts charging
+                        // mid-run is refused and the next plan holds the chapter
+                        val agreed = Consent.Agreed { entries.value[ChapterKey(entry.type, entry.chapterId)]?.asked }
+                        val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
                         plan.run(caller)

@@ -17,7 +17,7 @@ class SpendingTest {
         override suspend fun translate(request: TranslationRequest) = error("never asked")
     }
 
-    @ParameterizedTest(name = "on device {0}, needs a key {1}, key \"{2}\", header \"{3}\", address \"{4}\", body \"{5}\": charges {6}")
+    @ParameterizedTest(name = "device {0}, needs key {1}, key {2}, header {3}, address {4}, body {5}: charges {6}")
     @CsvSource(
         "false, false, '', '', '', '', false",
         "false, true, '', '', '', '', true",

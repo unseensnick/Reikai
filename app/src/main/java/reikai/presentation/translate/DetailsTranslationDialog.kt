@@ -52,6 +52,8 @@ data class DetailsTranslation(
     val tags: List<String>? = null,
     /** The engine asked, credited under the answers. */
     val engine: String? = null,
+    /** Not asked, since the engine charges and nothing here asks first. */
+    val paid: Boolean = false,
 )
 
 @Inject
@@ -71,14 +73,18 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
         asking = viewModelScope.launch {
-            val (engine, answers) = withIOContext {
-                val engine = translator.inUse()
+            val engine = withIOContext { translator.inUse() }
+            // Nothing here asks before spending, so an engine that charges is not asked
+            if (engine?.chargesPerUse == true) {
+                translation.value = DetailsTranslation(null, null, engine = engine.name, paid = true)
+                return@launch
+            }
+            val answers = withIOContext {
                 val texts = listOfNotNull(title, description) + tags
-                engine?.name to
-                    engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }.orEmpty()
+                engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }.orEmpty()
             }
             translation.value =
-                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers), engine)
+                DetailsTranslation(answers[title], description?.let(answers::get), tagsOf(tags, answers), engine?.name)
         }
     }
 }
@@ -130,6 +136,8 @@ fun DetailsTranslationDialog(
             val shown = translation
             if (shown == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (shown.paid) {
+                Text(stringResource(MR.strings.translation_details_paid, shown.engine.orEmpty()))
             } else if (shown.title == null && shown.description == null && shown.tags == null) {
                 Text(stringResource(MR.strings.translation_failed_details))
             } else {
@@ -177,6 +185,10 @@ fun PassageTranslationDialog(source: SourceKey, novelId: Long, text: String, onD
                     val shown = translation
                     when {
                         shown == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                        shown.paid -> Text(
+                            stringResource(MR.strings.translation_details_paid, shown.engine.orEmpty()),
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
                         shown.title == null -> Text(
                             stringResource(MR.strings.translation_failed_passage),
                             modifier = Modifier.padding(top = 12.dp),

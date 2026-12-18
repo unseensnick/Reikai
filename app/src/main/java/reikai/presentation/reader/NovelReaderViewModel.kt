@@ -136,6 +136,7 @@ import reikai.presentation.reader.text.NovelOpenLanding
 import reikai.presentation.reader.text.NovelResume
 import reikai.presentation.reader.text.NovelWindowReach
 import reikai.translate.AskedChapters
+import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
 import reikai.translate.TranslationQueue
@@ -1314,7 +1315,7 @@ class NovelReaderViewModel(
                     htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
                         row,
                         fromSource,
-                        mayTranslate = askedChapters.mayTranslate(row.id, chapterTranslation.billing),
+                        consent = askedChapters.consent(row.id, chapterTranslation.billing),
                         wanted = { request.ticket == openTickets.get() && generation == textGeneration },
                     ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
@@ -1826,7 +1827,8 @@ class NovelReaderViewModel(
      */
     private fun warmNeighbour(chapterId: Long?, translates: Boolean) {
         val id = chapterId ?: return
-        val mayTranslate = translates && askedChapters.mayTranslate(id, chapterTranslation.billing)
+        val consent = if (translates) askedChapters.consent(id, chapterTranslation.billing) else Consent.KeptOnly
+        val mayTranslate = consent != Consent.KeptOnly
         // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
         val held = htmlCache[id]
         if (held != null && !(mayTranslate && held.translation.isReplaceable)) return
@@ -1839,7 +1841,7 @@ class NovelReaderViewModel(
                 // than the source, since the reload that change ran skips a warm already running.
                 do {
                     val generation = textGeneration
-                    val loaded = loadChapterHtml(row, mayTranslate = mayTranslate, wanted = {
+                    val loaded = loadChapterHtml(row, consent = consent, wanted = {
                         generation ==
                             textGeneration
                     })
@@ -1975,10 +1977,10 @@ class NovelReaderViewModel(
     private suspend fun loadChapterHtml(
         chapter: NovelChapter,
         fromSource: Boolean = false,
-        mayTranslate: Boolean = true,
+        consent: Consent = Consent.FREE,
         wanted: () -> Boolean = { true },
     ): NovelChapterText = try {
-        textLoader.load(chapter, renderingMode.value, fromSource, mayTranslate, wanted)
+        textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted)
     } catch (e: EmptyChapterException) {
         throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
     }

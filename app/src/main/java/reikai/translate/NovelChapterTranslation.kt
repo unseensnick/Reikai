@@ -120,13 +120,13 @@ interface NovelChapterTranslation {
     suspend fun setImproveEnglish(chapter: NovelChapter, scope: ImproveEnglish.Scope, on: Boolean?) = Unit
 
     /**
-     * [prepared] translated as the settings ask for [chapter], or as it is with why not. [mayTranslate] false
-     * makes no engine call and serves what is stored; [wanted] turning false stops the chapter's job.
+     * [prepared] translated as the settings ask for [chapter], or as it is with why not. [consent] says what
+     * may be spent, `Consent.KeptOnly` making no engine call and serving what is stored; [wanted] turning false stops the chapter's job.
      */
     suspend fun translate(
         chapter: NovelChapter,
         prepared: NovelChapterContent,
-        mayTranslate: Boolean,
+        consent: Consent,
         wanted: () -> Boolean,
     ): Translation
 
@@ -156,7 +156,7 @@ interface NovelChapterTranslation {
         override suspend fun translate(
             chapter: NovelChapter,
             prepared: NovelChapterContent,
-            mayTranslate: Boolean,
+            consent: Consent,
             wanted: () -> Boolean,
         ) = Translation(prepared, TranslationStatus.Off)
     }

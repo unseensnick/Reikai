@@ -11,6 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import reikai.translate.SpendGate
+import reikai.translate.Stopped
 import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.IOException
@@ -53,13 +54,26 @@ class TranslationHttp(
         var last: ComparableTimeMark? = null
     }
 
-    /** [request]'s body, or a [TranslationFailure] naming why there is none. */
-    suspend fun call(engine: TranslationEngine, request: Request): String {
+    /**
+     * [request]'s body, or a [TranslationFailure] naming why there is none. The one place money is spent: a request to
+     * an engine that charges goes out only under a [SpendGate] whose callers agreed to that engine, checked after the
+     * pacing wait and before each retry, since a pause or a setting can change in between.
+     */
+    suspend fun call(engine: TranslationEngine, request: Request): String = send(engine, request, spends = true)
+
+    /** [request] that costs nothing whatever the engine charges for translating, such as listing its models. */
+    suspend fun list(engine: TranslationEngine, request: Request): String = send(engine, request, spends = false)
+
+    private suspend fun send(engine: TranslationEngine, request: Request, spends: Boolean): String {
         var attempt = 0
         while (true) {
             if (!engine.isOffline) paced(engine.id)
-            // After the pacing wait, which a pause can outlast
-            currentCoroutineContext()[SpendGate]?.check()
+            val gate = currentCoroutineContext()[SpendGate]
+            when {
+                !spends -> gate?.check()
+                gate != null -> gate.check(engine)
+                engine.chargesPerUse -> throw Stopped(notAgreed = true)
+            }
             val (code, body) = try {
                 withIOContext { clientFor(timeout()).newCall(request).execute().use { it.code to it.body.string() } }
             } catch (e: IOException) {

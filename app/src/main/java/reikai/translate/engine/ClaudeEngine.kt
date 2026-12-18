@@ -56,7 +56,7 @@ class ClaudeEngine(
             .header("x-api-key", preferences.claudeApiKey().get())
             .header("anthropic-version", API_VERSION)
             .build()
-        return listedModels(http.call(this, call))
+        return listedModels(http.list(this, call))
     }
 
     @Serializable

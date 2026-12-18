@@ -216,18 +216,15 @@ data class ChapterJobSpec(
 /** How many of a chapter's paragraphs are translated so far, of [total]. */
 data class TranslationProgress(val done: Int, val total: Int)
 
-/** One caller of a job: whether it may pay for engine calls, and whether it still wants the chapter. */
-class TranslationCaller(val canTranslate: Boolean, val wanted: () -> Boolean) {
-    companion object {
-        /**
-         * A caller let translate because nothing charged ([freeAtStart]) stops wanting the chapter once an engine it
-         * uses charges, read live through [charges] at each paid request: a key typed mid-run must not leave a run
-         * nobody agreed to pay for paying. A caller that may not translate keeps [wanted], since it only shows what is
-         * kept. Each surface then plans again by its own ask rule.
-         */
-        fun lapsing(canTranslate: Boolean, freeAtStart: Boolean, charges: () -> Boolean, wanted: () -> Boolean) =
-            TranslationCaller(canTranslate) { wanted() && !(canTranslate && freeAtStart && charges()) }
-    }
+/**
+ * One caller of a job: what it may spend ([consent], read live at each paid request, so an engine that starts charging
+ * mid-run is refused rather than paid) and whether it still wants the chapter.
+ */
+class TranslationCaller(val consent: Consent, val wanted: () -> Boolean) {
+    val canTranslate get() = consent != Consent.KeptOnly
+
+    /** Whether [engine] may be paid for this caller now: it still wants the chapter, and the engine is free or agreed. */
+    fun mayPay(engine: TranslationEngine) = wanted() && consent.mayPay(engine)
 }
 
 /** A chapter's answers by unit text (fallback pieces included), what [TranslationSegments.rebuild] reads. */
@@ -295,6 +292,8 @@ class ChapterTranslator(
         val result = translateOne(spec, caller, spec.backup)
         val backup = spec.backup ?: return result
         if (result !is ChapterTranslationResult.Original || result.reason !in FALLS_BACK) return result
+        // Refused for want of a tap, it waits for one rather than finishing on the backup
+        if (result.reason == ChapterTranslationResult.Reason.NOT_ASKED && caller.canTranslate) return result
         // The backup would meet the same unreadable folder
         if (result.error == TranslationResult.ErrorCode.STORAGE_FAILED) return result
         val filled = translateOne(backup, caller, spec.copy(backup = null))
@@ -303,7 +302,7 @@ class ChapterTranslator(
             return filled.copy(translations = result.translations + filled.translations)
         }
         // Read again through the main job's view, which holds both engines' answers and names them
-        val both = translateOne(spec, TranslationCaller(canTranslate = false) { false }, backup)
+        val both = translateOne(spec, TranslationCaller(Consent.KeptOnly) { false }, backup)
         if (both is ChapterTranslationResult.Translated) return both
         val short = filled as? ChapterTranslationResult.Original ?: result
         return ChapterTranslationResult.Original(short.reason, both.translations, short.error ?: result.error)
@@ -351,6 +350,11 @@ class ChapterTranslator(
 
     private fun wanted(job: Job) = !job.stopped && synchronized(jobs) { job.callers.toList() }.any { it.wanted() }
 
+    // A shared job pays an engine for any caller still wanting it that agreed to that engine
+    private fun gateOf(job: Job) = SpendGate({ wanted(job) }) { engine ->
+        !job.stopped && synchronized(jobs) { job.callers.toList() }.any { it.mayPay(engine) }
+    }
+
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
         val stored = Stored(spec, job.other).also { it.load() }
@@ -373,7 +377,7 @@ class ChapterTranslator(
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
                 val session = storage.session()
-                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()), SpendGate { wanted(job) })
+                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()), gateOf(job))
                 // What landed before a failure or a stop was paid for, so it is stored before the job ends
                 val answered = echoes.dropFrom(request.send(), spec.from, spec.to)
                 // The engine reads its settings as it sends, so one changed since the job began answered under another
@@ -582,6 +586,13 @@ class ChapterTranslator(
         }
 
         // Each text's answer, null for one that did not land
+        // Refused, not stopped, where the work is still wanted but nobody agreed to the engine it now charges for
+        private fun cutShort() = if (gate.isOpen() && spec.engine.chargesPerUse && !gate.mayPay(spec.engine)) {
+            ChapterTranslationResult.Reason.NOT_ASKED
+        } else {
+            ChapterTranslationResult.Reason.STOPPED
+        }
+
         private suspend fun request(texts: List<String>): List<String?> {
             if (texts.isEmpty()) return emptyList()
             if (ended != null) return texts.map { null }
@@ -589,7 +600,7 @@ class ChapterTranslator(
             val prompted = spec.engine.takesPrompt
             val result = try {
                 withContext(gate) {
-                    gate.check()
+                    gate.check(spec.engine)
                     spec.engine.translate(
                         TranslationRequest(
                             texts = swaps.map { it.text },
@@ -602,8 +613,12 @@ class ChapterTranslator(
                         ),
                     )
                 }
-            } catch (_: Stopped) {
-                ended = ChapterTranslationResult.Reason.STOPPED
+            } catch (e: Stopped) {
+                ended = if (e.notAgreed) {
+                    ChapterTranslationResult.Reason.NOT_ASKED
+                } else {
+                    ChapterTranslationResult.Reason.STOPPED
+                }
                 return texts.map { null }
             }
             val (answers, names, failure) = when (result) {
@@ -611,7 +626,8 @@ class ChapterTranslator(
                 is TranslationResult.Partial -> Triple(result.texts, result.names, result.error)
                 is TranslationResult.Error -> Triple(texts.map { null }, emptyList(), result)
             }
-            if (result is TranslationResult.Partial && failure == null) ended = ChapterTranslationResult.Reason.STOPPED
+            // Cut short with no error: stopped, or refused by the gate after a batch landed
+            if (result is TranslationResult.Partial && failure == null) ended = cutShort()
             if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, names, texts.size)
             if (failure != null) {
                 ended = ChapterTranslationResult.Reason.ENGINE_FAILED

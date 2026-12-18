@@ -180,7 +180,7 @@ class ReadAloudSession(
     // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
     private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.billing }
 
-    private fun mayTranslate(chapterId: Long) = asked.mayTranslate(chapterId, chapterTranslation.billing)
+    private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.billing)
 
     val state: StateFlow<ReadAloudSessionState>
         field = MutableStateFlow(ReadAloudSessionState())
@@ -476,7 +476,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await(), mayTranslate = mayTranslate(next))
+                    textLoader.load(row, ownMode.await(), consent = consent(next))
                 }.also { prefetched = next }
             }
         }
@@ -492,7 +492,7 @@ class ReadAloudSession(
                 if (text != null && prefetched == chapterId) return text
             }
             // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            return textLoader.load(row, ownMode.await(), mayTranslate = mayTranslate(chapterId))
+            return textLoader.load(row, ownMode.await(), consent = consent(chapterId))
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */

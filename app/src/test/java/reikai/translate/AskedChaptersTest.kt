@@ -42,4 +42,26 @@ class AskedChaptersTest {
 
         chapters.mayTranslate(7, billing) shouldBe translates
     }
+
+    // The reader agreed to Claude, the queue to DeepL; the plan billed Claude, then DeepL starts charging too
+    @ParameterizedTest(name = "billed {0} at start, now {1}: may pay {2}")
+    @CsvSource(
+        "Claude, Claude, true",
+        "Claude, Claude + DeepL, false",
+        "DeepL, DeepL, true",
+        "Claude + DeepL, Claude, false",
+    )
+    fun `a run is held to the one ask that covered its plan, never two asks added up`(
+        atStart: String,
+        now: String,
+        mayPay: Boolean,
+    ) {
+        val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to "DeepL"))
+        val chapters = AskedChapters(StoredType.MANGA, queued) { "Claude" }
+        chapters.ask(7)
+
+        val consent = chapters.consent(7, atStart)
+
+        TranslationPlanning.covers((consent as? Consent.Agreed)?.engines?.invoke(), now) shouldBe mayPay
+    }
 }

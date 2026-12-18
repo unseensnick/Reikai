@@ -180,7 +180,7 @@ class TranslationRunTest {
         override fun selected() = engine
         override fun backup() = null
     }
-    private val always = TranslationCaller(canTranslate = true) { true }
+    private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
         val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
@@ -325,7 +325,7 @@ class TranslationRunTest {
         var wanted = true
         engine.onRequest = { wanted = false }
 
-        val result = runs().run(Subject(listOf("a", "b")), TranslationCaller(canTranslate = true) { wanted })
+        val result = runs().run(Subject(listOf("a", "b")), TranslationCaller(Consent.FREE) { wanted })
 
         result.parts shouldBe mapOf(
             "a" to PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name),
@@ -379,7 +379,7 @@ class TranslationRunTest {
     fun `a caller that may not pay reads nothing and is given the kept parts`() = runTest {
         val subject = Subject(listOf("k", "a"), keptIds = setOf("k"))
 
-        val result = runs().run(subject, TranslationCaller(canTranslate = false) { true })
+        val result = runs().run(subject, TranslationCaller(Consent.KeptOnly) { true })
 
         (subject.reads to result.parts) shouldBe (
             emptyList<List<String>>() to mapOf(
@@ -430,6 +430,19 @@ class TranslationRunTest {
         second.await()
 
         (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
+    }
+
+    @ParameterizedTest(name = "refused for want of a tap {0}: {1}")
+    @CsvSource("true, NOT_ASKED", "false, STOPPED")
+    fun `a part stopped before its read is told why, so a refused one waits for a tap`(
+        notAgreed: Boolean,
+        reason: Reason,
+    ) = runTest {
+        val subject = Subject(listOf("a"), readFails = Stopped(notAgreed))
+
+        val result = runs().run(subject, always)
+
+        result.parts.getValue("a") shouldBe PartResult.Partial(emptyMap(), reason)
     }
 
     @Test

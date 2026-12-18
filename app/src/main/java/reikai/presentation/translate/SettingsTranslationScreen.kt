@@ -37,6 +37,7 @@ import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
@@ -46,6 +47,7 @@ import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
+import reikai.translate.SpendGate
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.AiEngine
@@ -415,7 +417,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                         Readiness.FAILED -> modelFailed
                         Readiness.UNSUPPORTED -> unsupported
                         Readiness.READY -> when (
-                            val r = engine.translate(TranslationRequest(listOf(sample), "en", to))
+                            val r =
+                                withContext(TESTED) { engine.translate(TranslationRequest(listOf(sample), "en", to)) }
                         ) {
                             is TranslationResult.Success -> r.texts.joinToString(" ")
                             is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
@@ -444,7 +447,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         LaunchedEffect(values) {
             if (values != seen) {
                 seen = values
-                if (engine.isConfigured()) test()
+                // An engine that charges is tried only on a tap, since nothing automatic spends on one
+                if (engine.isConfigured() && !engine.chargesPerUse) test()
             }
         }
         return Preference.PreferenceItem.TextPreference(
@@ -783,7 +787,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             result = testing
             scope.launchIO {
                 val answer = try {
-                    val said = reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT)
+                    val said = withContext(TESTED) { reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT) }
                     if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
                 } catch (e: CancellationException) {
                     throw e
@@ -805,7 +809,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         LaunchedEffect(values) {
             if (values != seen) {
                 seen = values
-                if (engine.isConfigured()) test()
+                // An engine that charges is tried only on a tap, since nothing automatic spends on one
+                if (engine.isConfigured() && !engine.chargesPerUse) test()
             }
         }
         return Preference.PreferenceItem.TextPreference(
@@ -978,3 +983,6 @@ private data class EngineFacts(
     val paced: Boolean = false,
     val pageReader: PageReaderSetup = PageReaderSetup.Phone,
 )
+
+// A test the user tapped, or one run by itself on an engine that charges nothing, is agreed to for its one request
+private val TESTED = SpendGate({ true }) { true }

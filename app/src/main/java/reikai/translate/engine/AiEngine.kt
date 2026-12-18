@@ -133,7 +133,7 @@ class AiEngine(
 
     // An OpenAI-compatible server lists its models at /models, as LM Studio, OpenRouter and NVIDIA NIM do
     override suspend fun models(): List<ListedModel> =
-        listedModels(http.call(this, endpoint().request("models").get().build()))
+        listedModels(http.list(this, endpoint().request("models").get().build()))
 
     override val boxes get() = boxStyleOf(model)
 

@@ -21,12 +21,12 @@ class ChapterNameTranslation(
 ) {
     val isOn: Boolean get() = preferences.translateChapterNames().get()
 
-    /** [chapter]'s name from [from] into [to] as far as [mayTranslate] allows, while [wanted]; null when not. */
+    /** [chapter]'s name from [from] into [to] as far as [consent] allows, while [wanted]; null when not. */
     suspend fun translate(
         chapter: TranslatedChapter,
         from: String,
         to: String,
-        mayTranslate: Boolean,
+        consent: Consent,
         wanted: () -> Boolean,
     ): String? {
         val global = planning.global()
@@ -48,7 +48,7 @@ class ChapterNameTranslation(
             from, to, own, prompt, false,
         ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
-        val result = translator.translate(spec, TranslationCaller(mayTranslate, wanted))
+        val result = translator.translate(spec, TranslationCaller(consent, wanted))
         return (result as? ChapterTranslationResult.Translated)?.translations?.get(name)
             ?.takeIf { it.isNotBlank() && it != name }
     }
