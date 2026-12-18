@@ -160,7 +160,7 @@ class PageReaderSetupTest(private val choice: Choice) {
         compose.setContent {
             CompositionLocalProvider(LocalContext provides Graphed(context, engines, models)) {
                 ComposeTestHost {
-                    items = SettingsTranslationScreen.pageReaderItems(preferences, reader, "AI")
+                    items = SettingsTranslationScreen.pageReaderItems(preferences, reader, "AI", null)
                 }
             }
         }

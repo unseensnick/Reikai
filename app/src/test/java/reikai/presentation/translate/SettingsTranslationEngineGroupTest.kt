@@ -126,12 +126,13 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
             after: () -> Unit = {},
         ): List<String> {
             val context = Graphed(ApplicationProvider.getApplicationContext())
+            val screenModel = listingModel()
             var shown = emptyList<String>()
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
                     ComposeTestHost {
                         Rows({
-                            SettingsTranslationScreen.engineItems(preferences, engine)
+                            SettingsTranslationScreen.engineItems(preferences, engine, screenModel)
                                 .filter { it.visible }
                                 .map { it.title }
                         }) { shown = it }.Content()

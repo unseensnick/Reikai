@@ -55,7 +55,6 @@ import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
-import reikai.translate.engine.ListedModel
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -195,7 +194,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_engine),
                         subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
                     ),
-                ) + engine?.let { engineItems(prefs, it) }.orEmpty() + listOf(
+                ) + engine?.let { picked -> model?.let { engineItems(prefs, picked, it) } }.orEmpty() + listOf(
                     Preference.PreferenceItem.ListPreference(
                         preference = prefs.backupEngineId(),
                         entries = mapOf(TranslationPreferences.NO_ENGINE to stringResource(MR.strings.none)) +
@@ -211,7 +210,7 @@ data object SettingsTranslationScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_manga_pages),
                 visible = shown.pageGroup,
-                preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel) +
+                preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel, model) +
                     letteringFontItem(prefs, visible = true),
             ),
             Preference.PreferenceGroup(
@@ -306,48 +305,33 @@ data object SettingsTranslationScreen : SearchableSettings {
     private fun modelPicker(
         engine: TranslationEngine,
         setting: EngineSetting.Model,
+        screenModel: SettingsTranslationModel?,
     ): Preference.PreferenceItem<out Any, out Any> {
-        val scope = rememberCoroutineScope()
         val model by setting.preference.collectAsState()
-        var open by remember(engine.id) { mutableStateOf(false) }
-        var listed by remember(engine.id) { mutableStateOf<List<ListedModel>?>(null) }
-        var error by remember(engine.id) { mutableStateOf<TranslationFailure?>(null) }
-        if (open) {
+        // Held by the model, so the open picker and its answer outlive a rotation; none while settings search indexes,
+        // which only reads the row
+        val listing = screenModel?.models?.collectAsState()?.value
+        val open = listing as? ModelListing.Open
+        if (screenModel != null && open?.key == setting.preference.key()) {
             ModelPickerDialog(
-                models = listed,
+                models = (open as? ModelListing.Listed)?.models,
                 // What went wrong in plain words first, then the server's own reason, as Test engine says it
-                error = error?.let {
+                error = (open as? ModelListing.Failed)?.let {
                     stringResource(MR.strings.translation_models_failed, engineErrorText(it.code)) + "\n" + it.message
                 },
                 current = model.ifBlank { setting.default },
                 recommended = setting.recommended,
                 onPick = {
                     setting.preference.set(it)
-                    open = false
+                    screenModel.closeModels()
                 },
-                onDismiss = { open = false },
+                onDismiss = screenModel::closeModels,
             )
         }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_translation_model),
             subtitle = model.ifBlank { defaultOf(setting.default) }.escaped(),
-            onClick = {
-                open = true
-                // Asked again on each open, since a key or address may have changed since
-                listed = null
-                error = null
-                scope.launch {
-                    try {
-                        listed = withIOContext { engine.models() }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: TranslationFailure) {
-                        error = e
-                    } catch (e: Exception) {
-                        error = TranslationFailure(e.message ?: e.javaClass.simpleName, ErrorCode.UNKNOWN)
-                    }
-                }
-            },
+            onClick = { screenModel?.listModels(engine, setting.preference.key()) },
         )
     }
 
@@ -479,8 +463,9 @@ data object SettingsTranslationScreen : SearchableSettings {
     internal fun engineItems(
         prefs: TranslationPreferences,
         engine: TranslationEngine,
+        screenModel: SettingsTranslationModel,
     ): List<Preference.PreferenceItem<out Any, out Any>> {
-        val (settings, watched) = settingItems(prefs, engine)
+        val (settings, watched) = settingItems(prefs, engine, screenModel)
         val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
         return settings + prompts + testItem(prefs, engine, watched)
     }
@@ -490,6 +475,7 @@ data object SettingsTranslationScreen : SearchableSettings {
     private fun settingItems(
         prefs: TranslationPreferences,
         engine: TranslationEngine,
+        screenModel: SettingsTranslationModel?,
     ): Pair<
         List<Preference.PreferenceItem<out Any, out Any>>,
         List<tachiyomi.core.common.preference.Preference<String>>,
@@ -499,7 +485,11 @@ data object SettingsTranslationScreen : SearchableSettings {
         val all = remember(engine, changed) { engine.settings() }
         val settings = all.map { setting ->
             // Picked from the server's own list where the engine can ask for it, else typed
-            if (setting is EngineSetting.Model && engine.listsModels) modelPicker(engine, setting) else setting.item()
+            if (setting is EngineSetting.Model && engine.listsModels) {
+                modelPicker(engine, setting, screenModel)
+            } else {
+                setting.item()
+            }
         }
         val watched = all.mapNotNull {
             when (it) {
@@ -698,6 +688,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         prefs: TranslationPreferences,
         reader: PageReaderSetup,
         aiLabel: String,
+        screenModel: SettingsTranslationModel?,
     ): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val graph = remember { context.appGraph }
@@ -729,7 +720,8 @@ data object SettingsTranslationScreen : SearchableSettings {
             },
         )
         val own = readers[choice]
-        val (settings, watched) = own?.let { settingItems(prefs, it) } ?: (emptyList<Item>() to emptyList())
+        val (settings, watched) = own?.let { settingItems(prefs, it, screenModel) }
+            ?: (emptyList<Item>() to emptyList())
         val reading = (reader as? PageReaderSetup.Engine)?.selected?.engine
         return listOf(readWith) + settings + listOfNotNull(reading?.let { imageTestItem(it, watched) }) +
             checkReadingsItem(prefs, reading, visible = reading != null)

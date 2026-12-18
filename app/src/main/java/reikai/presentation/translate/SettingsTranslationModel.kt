@@ -8,6 +8,9 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
@@ -20,8 +23,12 @@ import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationQueue
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.ListedModel
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
+import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.lang.withIOContext
 
 /** What Settings, Translation shows that the setup decides, as any setting changes. */
@@ -34,6 +41,27 @@ data class TranslationSetupFacts(
     val paced: Boolean = false,
     val pageReader: PageReaderSetup = PageReaderSetup.Phone,
 )
+
+/**
+ * Where the model picker stands: closed, or open for the setting [Open.key] names, asking its engine or with its
+ * answer. Keyed by the setting, since the text engine and the page reader may be one engine type with one id, each
+ * with its own model setting.
+ */
+@Immutable
+sealed interface ModelListing {
+    data object Closed : ModelListing
+
+    sealed interface Open : ModelListing {
+        val key: String
+    }
+
+    data class Loading(override val key: String) : Open
+
+    data class Listed(override val key: String, val models: List<ListedModel>) : Open
+
+    /** The engine's refusal: [code] for the plain words, then its own [message]. */
+    data class Failed(override val key: String, val code: ErrorCode, val message: String) : Open
+}
 
 /** Which of Settings, Translation's rows show, and which carry the note that nothing automatic spends. */
 @Immutable
@@ -84,6 +112,38 @@ class SettingsTranslationModel(
 
     val offered: StateFlow<List<TranslationEngine>> = flow { emit(withIOContext { engines.offered() }) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val models: StateFlow<ModelListing>
+        field = MutableStateFlow<ModelListing>(ModelListing.Closed)
+
+    private var listing: Job? = null
+
+    /**
+     * Opens the picker of the model setting [key] on [engine]'s list, asked again on each open since a key or address
+     * may have changed.
+     */
+    fun listModels(engine: TranslationEngine, key: String) {
+        listing?.cancel()
+        models.value = ModelListing.Loading(key)
+        // The answer is written on Main, where cancel runs, and withIOContext drops it once cancelled: so an earlier,
+        // slower listing never lands over a newer one, nor reopens a closed picker
+        listing = viewModelScope.launchUI {
+            models.value = try {
+                ModelListing.Listed(key, withIOContext { engine.models() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TranslationFailure) {
+                ModelListing.Failed(key, e.code, e.message.orEmpty())
+            } catch (e: Exception) {
+                ModelListing.Failed(key, ErrorCode.UNKNOWN, e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun closeModels() {
+        listing?.cancel()
+        models.value = ModelListing.Closed
+    }
 
     init {
         // The queue reads its file only when first touched, so a queue saved before a restart counts here too

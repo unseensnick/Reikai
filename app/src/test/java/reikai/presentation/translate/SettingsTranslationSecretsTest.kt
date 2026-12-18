@@ -41,12 +41,13 @@ class SettingsTranslationSecretsTest(private val case: Case) {
     fun `a secret is edited masked, other text as written`() {
         val preferences = TranslationPreferences(EmittingPreferenceStore())
         val engine = case.engine(preferences)
+        val screenModel = listingModel()
         compose.setContent {
             CompositionLocalProvider(
                 LocalContext provides SecretsGraphed(ApplicationProvider.getApplicationContext()),
             ) {
                 ComposeTestHost {
-                    SettingsTranslationScreen.engineItems(preferences, engine)
+                    SettingsTranslationScreen.engineItems(preferences, engine, screenModel)
                         .first { it.title == case.row }
                         .let { PreferenceItem(it, highlightKey = null, groupTitle = null) }
                 }
