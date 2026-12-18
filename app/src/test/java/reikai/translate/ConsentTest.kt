@@ -3,6 +3,8 @@ package reikai.translate
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -18,7 +20,8 @@ class ConsentTest {
         override suspend fun translate(request: TranslationRequest) = error("never asked")
     }
 
-    // What the agreement names when the engine is asked, as the billing joins them; a shared job answers for itself
+    // The engines agreed to when the engine is asked, each as its payee, joined as the payees join them; a shared job
+    // answers for itself
     @ParameterizedTest(name = "{0} agreed to \"{1}\", the engine charges {2}: may pay {3}")
     @CsvSource(
         "kept, '', false, false",
@@ -37,13 +40,18 @@ class ConsentTest {
         charges: Boolean,
         mayPay: Boolean,
     ) {
+        val engine = Engine(charges)
+        val payees = mapOf("Claude" to Spending.payee(engine), "DeepL" to "DeepL")
         val engines = agreed.ifEmpty { null }
+            ?.split(BILLED_TOGETHER)
+            ?.joinToString(BILLED_TOGETHER, transform = payees::getValue)
+            ?.let(::Payees)
         val consent = mapOf(
             "kept" to Consent.KeptOnly,
             "agreed" to Consent.Agreed { engines },
             "shared" to Consent.Shared { engines != null },
         ).getValue(kind)
 
-        consent.mayPay(Engine(charges)) shouldBe mayPay
+        consent.mayPay(engine) shouldBe mayPay
     }
 }

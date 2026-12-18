@@ -252,7 +252,7 @@ class NovelReaderViewModel(
     private val downloadManager: NovelDownloadManager get() = downloadManagerProvider()
 
     // An engine that charges per use translates only the chapters the reader asks for, or a tap queued
-    private val askedChapters = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.billing }
+    private val askedChapters = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
 
     init {
         // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
@@ -1233,7 +1233,7 @@ class NovelReaderViewModel(
         // Warmed as its original because it was not the next chapter; once it may be translated it opens again
         // where the reader is, as Retry does. A model still downloading reloads every chapter when it lands.
         val reason = (arriving.translation as? TranslationStatus.Original)?.reason
-        if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.billing)) {
+        if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.payees)) {
             reloadChapter(fromSource = false)
         }
         return passed
@@ -1315,7 +1315,7 @@ class NovelReaderViewModel(
                     htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
                         row,
                         fromSource,
-                        consent = askedChapters.consent(row.id, chapterTranslation.billing),
+                        consent = askedChapters.consent(row.id, chapterTranslation.payees),
                         wanted = { request.ticket == openTickets.get() && generation == textGeneration },
                     ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
@@ -1827,7 +1827,7 @@ class NovelReaderViewModel(
      */
     private fun warmNeighbour(chapterId: Long?, translates: Boolean) {
         val id = chapterId ?: return
-        val consent = if (translates) askedChapters.consent(id, chapterTranslation.billing) else Consent.KeptOnly
+        val consent = if (translates) askedChapters.consent(id, chapterTranslation.payees) else Consent.KeptOnly
         val mayTranslate = consent != Consent.KeptOnly
         // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
         val held = htmlCache[id]

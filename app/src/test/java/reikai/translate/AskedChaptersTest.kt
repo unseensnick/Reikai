@@ -33,14 +33,14 @@ class AskedChaptersTest {
         askedFor: Long,
         translates: Boolean,
     ) {
-        val queued = MutableStateFlow(emptyMap<ChapterKey, String>())
-        val chapters = AskedChapters(StoredType.MANGA, queued) { askedOn }
+        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val chapters = AskedChapters(StoredType.MANGA, queued) { askedOn?.let(::Payees) }
         when (askedBy) {
             "the reader" -> chapters.ask(askedFor)
-            "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to askedOn!!)
+            "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to Payees(askedOn!!))
         }
 
-        chapters.mayTranslate(7, billing) shouldBe translates
+        chapters.mayTranslate(7, billing?.let(::Payees)) shouldBe translates
     }
 
     // The reader agreed to Claude, the queue to DeepL; the plan billed Claude, then DeepL starts charging too
@@ -56,12 +56,12 @@ class AskedChaptersTest {
         now: String,
         mayPay: Boolean,
     ) {
-        val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to "DeepL"))
-        val chapters = AskedChapters(StoredType.MANGA, queued) { "Claude" }
+        val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("DeepL")))
+        val chapters = AskedChapters(StoredType.MANGA, queued) { Payees("Claude") }
         chapters.ask(7)
 
-        val consent = chapters.consent(7, atStart)
+        val consent = chapters.consent(7, Payees(atStart))
 
-        TranslationPlanning.covers((consent as? Consent.Agreed)?.engines?.invoke(), now) shouldBe mayPay
+        TranslationPlanning.covers((consent as? Consent.Agreed)?.engines?.invoke(), Payees(now)) shouldBe mayPay
     }
 }

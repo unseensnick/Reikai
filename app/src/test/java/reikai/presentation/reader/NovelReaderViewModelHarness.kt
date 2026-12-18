@@ -181,7 +181,7 @@ class NovelReaderViewModelHarness private constructor(
         engines = object : EngineSelection {
             override fun selected() = null
         },
-        billing = { null },
+        payees = { null },
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },

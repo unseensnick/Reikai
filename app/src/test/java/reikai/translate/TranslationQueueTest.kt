@@ -27,12 +27,15 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -147,6 +150,18 @@ class TranslationQueueTest {
     }
 
     private val engine = Engine()
+
+    // The engines a row names: Fake is the one the queue asks, the others another model it may be switched to
+    private val byName = mapOf(
+        "Fake" to engine,
+        "Claude" to Engine().apply { cacheKey = "claude" },
+        "Backup" to Engine().apply { cacheKey = "backup" },
+    )
+
+    /** What a tap agrees to pay when it names [names], each engine as its payee. */
+    private fun agreedTo(names: String?) = names?.split(BILLED_TOGETHER)
+        ?.joinToString(BILLED_TOGETHER) { Spending.payee(byName.getValue(it)) }
+        ?.let(::Payees)
     private val cache = Cache()
     private val saved = Saved()
     private val specs = Specs()
@@ -173,7 +188,9 @@ class TranslationQueueTest {
             object : EngineSelection {
                 override fun selected() = engine
             },
-            billing = { roles -> engine?.takeIf { EngineRole.TEXT in roles && it.chargesPerUse }?.name },
+            payees = { roles ->
+                engine.takeIf { EngineRole.TEXT in roles && it.chargesPerUse }?.let { Payees(Spending.payee(it)) }
+            },
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
@@ -306,7 +323,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
 
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = "Fake")
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
         queue.run()
 
         engine.requests.shouldNotBeEmpty()
@@ -336,15 +353,19 @@ class TranslationQueueTest {
         held: Boolean,
     ) = runTest {
         specs.on = on
+        val agreedPayees = agreedTo(agreed)
         engine.charges = charging != null
-        charging?.let { engine.name = it }
+        charging?.let {
+            engine.name = it
+            engine.cacheKey = byName.getValue(it).cacheKey
+        }
         var ran = false
         specs.pages = {
             ran = true
             ChapterOutcome.Done
         }
         val queue = queue()
-        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L), tap = true, agreed = agreed)
+        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L), tap = true, agreed = agreedPayees)
 
         queue.run()
 
@@ -364,7 +385,7 @@ class TranslationQueueTest {
         held: Boolean,
     ) = runTest {
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = tap, agreed = agreed)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = tap, agreed = agreedTo(agreed))
         engine.onRequest = { engine.charges = true }
 
         queue.run()
@@ -549,12 +570,12 @@ class TranslationQueueTest {
     fun `a chapter counts as asked for while the queue holds it as a tap queued it`(case: AskedCase) = runTest {
         engine.fail = true
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = case.agreed)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo(case.agreed))
 
         case.after(queue)
 
         queue.asked.value shouldBe if (case == AskedCase.QUEUED_BY_A_TAP) {
-            mapOf(ChapterKey(StoredType.NOVELS, 10L) to "Fake")
+            mapOf(ChapterKey(StoredType.NOVELS, 10L) to agreedTo("Fake"))
         } else {
             emptyMap()
         }
@@ -595,7 +616,7 @@ class TranslationQueueTest {
         engine.failure = code
         engine.charges = charging
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = "Fake")
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
 
         queue.run()
 
@@ -780,6 +801,20 @@ class TranslationQueueTest {
         val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
 
         file.load().map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    // Older builds saved the ask as the engine's name, and before that as a flag; neither is consent now
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["\"askedEngine\":\"Claude\"", "\"asked\":true", "\"asked\":false"])
+    fun `a saved queue from an older build keeps every chapter, as asked by no tap`(
+        oldAsk: String,
+        @TempDir dir: File,
+    ) = runTest {
+        File(dir, "translation_queue.json")
+            .writeText("""[{"id":1,"seriesId":1,"chapterId":10,"sourceOrder":1,$oldAsk}]""")
+        val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+
+        file.load().map { it.chapterId to it.asked } shouldBe listOf(10L to null)
     }
 
     @ParameterizedTest(name = "{0}")

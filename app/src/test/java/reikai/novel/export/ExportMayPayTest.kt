@@ -4,14 +4,15 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.translate.Payees
 
 /** A translated export pays only an engine the user said yes to. */
 class ExportMayPayTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `an export pays only the engine it asked about`(case: String, billing: String?, asked: String?, pays: Boolean) {
-        exportMayPay(billing, asked) shouldBe pays
+    fun `an export pays only the engine it asked about`(case: String, needed: String?, asked: String?, pays: Boolean) {
+        exportMayPay(needed?.let(::Payees), asked?.let(::Payees)) shouldBe pays
     }
 
     companion object {

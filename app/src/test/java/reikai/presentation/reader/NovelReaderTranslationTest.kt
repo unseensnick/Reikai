@@ -24,6 +24,7 @@ import reikai.novel.content.NovelChapterContent
 import reikai.translate.ChapterKey
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
 import reikai.translate.Replan
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
@@ -45,7 +46,7 @@ class NovelReaderTranslationTest {
     private class Scripted(
         override val readAheadIsFree: Boolean = false,
         override val bilingual: Boolean = false,
-        override var billing: String? = null,
+        override var payees: Payees? = null,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
         override val isOn = true
@@ -107,7 +108,7 @@ class NovelReaderTranslationTest {
     @Test
     fun `an engine that charges translates only the chapter Translate is tapped on, never on open or ahead`() =
         readerTest { harness ->
-            val translation = Scripted(billing = "Claude") { _, mayTranslate, _ ->
+            val translation = Scripted(payees = Payees("Claude")) { _, mayTranslate, _ ->
                 if (mayTranslate) translated else notAsked
             }
             harness.translation = translation
@@ -141,7 +142,7 @@ class NovelReaderTranslationTest {
         val model = harness.open(novel, chapter.id)
         advanceUntilIdle()
 
-        translation.billing = "Claude"
+        translation.payees = Payees("Claude")
         translation.replans.emit(Replan.Series(EntryId.Novel(if (reaches) novel else novel + 1)))
         advanceUntilIdle()
 
@@ -157,7 +158,7 @@ class NovelReaderTranslationTest {
         event: QueueEvent,
     ) = readerTest { harness ->
         var kept = false
-        val translation = Scripted(billing = "Claude") { _, mayTranslate, _ ->
+        val translation = Scripted(payees = Payees("Claude")) { _, mayTranslate, _ ->
             if (mayTranslate ||
                 kept
             ) {
@@ -182,7 +183,7 @@ class NovelReaderTranslationTest {
                     EntryId.Novel(novel),
                     listOf(chapter.id to 0L),
                     tap = true,
-                    agreed = "Claude",
+                    agreed = Payees("Claude"),
                 )
             QueueEvent.FINISHED_ANOTHER -> {
                 kept = true
@@ -224,7 +225,7 @@ class NovelReaderTranslationTest {
     fun `a chapter crossed into as its original is translated where it is, unless an engine charges`(paid: Boolean) =
         readerTest { harness ->
             harness.novelPreferences.readerSeamlessChapters().set(true)
-            val translation = Scripted(billing = "Claude".takeIf { paid }) { _, mayTranslate, _ ->
+            val translation = Scripted(payees = Payees("Claude").takeIf { paid }) { _, mayTranslate, _ ->
                 if (mayTranslate) translated else notAsked
             }
             harness.translation = translation

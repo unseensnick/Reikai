@@ -228,6 +228,49 @@ class TranslationEnginesTest {
         CustomHttpEngine(http(), preferences).chargesPerUse shouldBe charges
     }
 
+    // Each engine set up with one account, then another: a tap on the first agrees to nothing on the second
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = ["Claude", "DeepL", "Google Cloud", "LibreTranslate", "Custom HTTP key", "Custom HTTP header", "AI"],
+    )
+    fun `a new account on any engine is a new payee, so a tap on the old one agrees to nothing on it`(engine: String) =
+        runTest {
+            val account = mapOf<String, (String) -> TranslationEngine>(
+                "Claude" to {
+                    preferences.claudeApiKey().set(it)
+                    ClaudeEngine(http(), preferences)
+                },
+                "DeepL" to {
+                    preferences.deepLApiKey().set(it)
+                    DeepLEngine(http(), preferences)
+                },
+                "Google Cloud" to {
+                    preferences.googleApiKey().set(it)
+                    GoogleCloudEngine(http(), preferences)
+                },
+                "LibreTranslate" to
+                    {
+                        preferences.libreTranslateApiKey().set(it)
+                        LibreTranslateEngine(http(), preferences)
+                    },
+                "Custom HTTP key" to {
+                    preferences.customHttpApiKey().set(it)
+                    CustomHttpEngine(http(), preferences)
+                },
+                "Custom HTTP header" to {
+                    preferences.customHttpHeaders().set("X-Api-Key: $it")
+                    CustomHttpEngine(http(), preferences)
+                },
+                "AI" to {
+                    preferences.aiApiKey(AiPreset.OPENAI.name).set(it)
+                    AiEngine(mockk(relaxed = true), preferences)
+                },
+            ).getValue(engine)
+            val first = Spending.payee(account("sk-a"))
+
+            Spending.payee(account("sk-b")) shouldNotBe first
+        }
+
     @ParameterizedTest(name = "key \"{0}\": charges {1}")
     @CsvSource("'', false", "abc, true")
     fun `a LibreTranslate server charges once a key is set for it`(key: String, charges: Boolean) = runTest(AGREED) {

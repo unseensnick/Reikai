@@ -27,6 +27,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override val credentials get() = Credentials(
         key = preferences.customHttpApiKey().get(),
         headers = headersOf(preferences.customHttpHeaders().get()).map { (name, _) -> name },
+        headerValues = headersOf(preferences.customHttpHeaders().get()).map { (_, value) -> value },
         address = preferences.customHttpUrl().get(),
         body = template,
     )

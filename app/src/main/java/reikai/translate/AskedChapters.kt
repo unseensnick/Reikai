@@ -9,38 +9,38 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The chapters of [type] a reader may pay to translate, for manga and novels alike, each on the engine a tap agreed
  * to: an engine that charges per use translates only those, never on open, ahead or in the background, and a tap on
- * one engine is no permission to pay another. A tap is this reader's own this session, recorded for the engine
- * [billing] names then, or one that queued the chapter while the queue still holds it ([queued],
- * [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse.
+ * one engine is no permission to pay another. A tap is this reader's own this session, recorded for the engines
+ * [payees] names then (each bound to its account and model), or one that queued the chapter while the queue still
+ * holds it ([queued], [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse.
  */
 class AskedChapters(
     private val type: StoredType,
-    private val queued: StateFlow<Map<ChapterKey, String>>,
-    /** The engine that would charge for a chapter of [type] now, by name, null when none would. */
-    private val billing: () -> String?,
+    private val queued: StateFlow<Map<ChapterKey, Payees>>,
+    /** The engines that would charge for a chapter of [type] now, null when none would. */
+    private val payees: () -> Payees?,
 ) {
-    private val asked = ConcurrentHashMap<Long, String>()
+    private val asked = ConcurrentHashMap<Long, Payees>()
 
     // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
     fun ask(chapterId: Long) {
-        billing()?.let { asked[chapterId] = it }
+        payees()?.let { asked[chapterId] = it }
     }
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
-    fun mayTranslate(chapterId: Long, billing: String?) = TranslationPlanning.covers(asked[chapterId], billing) ||
-        TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], billing)
+    fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(asked[chapterId], needed) ||
+        TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)
 
     /**
-     * What a run of [chapterId] may spend: nothing beyond what is kept while [billing] is not agreed to now, else the
+     * What a run of [chapterId] may spend: nothing beyond what is kept while [needed] is not agreed to now, else the
      * engines this reader's taps and the queue's agreed to, read again at each request.
      */
-    fun consent(chapterId: Long, billing: String?): Consent {
+    fun consent(chapterId: Long, needed: Payees?): Consent {
         val own = { asked[chapterId] }
         val queue = { queued.value[ChapterKey(type, chapterId)] }
         // The ask that covered the plan, read again at each request; two asks are never added up into one
         return when {
-            TranslationPlanning.covers(own(), billing) -> Consent.Agreed(own)
-            TranslationPlanning.covers(queue(), billing) -> Consent.Agreed(queue)
+            TranslationPlanning.covers(own(), needed) -> Consent.Agreed(own)
+            TranslationPlanning.covers(queue(), needed) -> Consent.Agreed(queue)
             else -> Consent.KeptOnly
         }
     }
@@ -55,6 +55,6 @@ class AskedChapters(
         }
     }
 
-    private fun own(asks: Map<ChapterKey, String>) =
+    private fun own(asks: Map<ChapterKey, Payees>) =
         asks.filterKeys { it.type == type }.mapKeys { (key, _) -> key.chapterId }
 }

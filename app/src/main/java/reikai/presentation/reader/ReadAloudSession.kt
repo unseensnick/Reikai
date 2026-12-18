@@ -178,9 +178,9 @@ class ReadAloudSession(
     private val clock: Clock = Clock.System,
 ) {
     // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
-    private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.billing }
+    private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
 
-    private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.billing)
+    private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.payees)
 
     val state: StateFlow<ReadAloudSessionState>
         field = MutableStateFlow(ReadAloudSessionState())

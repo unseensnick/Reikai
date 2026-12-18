@@ -188,6 +188,7 @@ import reikai.presentation.novel.selectChaptersForDownloadAction
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
+import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationActions
 import reikai.translate.toPicked
@@ -1754,8 +1755,10 @@ class NovelDetailsViewModel(
      */
     fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) {
         dismissDialog()
-        // The picker is modal, so the engine billing now is the one the ask named.
-        val asked = translationActions.billing(StoredType.NOVELS)?.engine.takeIf { mode != EpubTextMode.ORIGINAL }
+        // The picker is modal, so the engines billing now are the ones the ask named; a model or key changed since no
+        // longer matches them, and the export then pays for nothing
+        val asked = translationActions.billing(StoredType.NOVELS)?.payees?.joined
+            .takeIf { mode != EpubTextMode.ORIGINAL }
         appScope.launchIO {
             NovelEpubExportWorker.start(
                 context,
@@ -1776,7 +1779,7 @@ class NovelDetailsViewModel(
         val run: EpubRun?,
         val mode: EpubTextMode,
         val count: Int,
-        val engine: String,
+        val billing: Billing,
     )
 
     val exportAsk: StateFlow<ExportAsk?>
@@ -1784,13 +1787,13 @@ class NovelDetailsViewModel(
 
     /** True when exporting [run] in [mode] must be asked about first, which [exportAsk] then holds. */
     fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode): Boolean {
-        val engine =
-            translationActions.billing(StoredType.NOVELS)?.engine.takeIf { mode != EpubTextMode.ORIGINAL }
+        val billing =
+            translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
                 ?: return false
         val count = run?.let { exportCounted.indexOf(it.lastId) - exportCounted.indexOf(it.firstId) + 1 }
             ?: exportCounted.size
         dismissDialog()
-        exportAsk.value = ExportAsk(includePictures, run, mode, count, engine)
+        exportAsk.value = ExportAsk(includePictures, run, mode, count, billing)
         return true
     }
 

@@ -1,5 +1,6 @@
 package reikai.translate.engine
 
+import eu.kanade.tachiyomi.util.lang.Hash
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -11,6 +12,8 @@ data class Credentials(
     val headers: List<String> = emptyList(),
     val address: String = "",
     val body: String = "",
+    /** The header values sent: they say whose account pays, never whether it charges, so only [Spending.payee] reads them. */
+    val headerValues: List<String> = emptyList(),
 ) {
     companion object {
         val NONE = Credentials()
@@ -28,6 +31,16 @@ object Spending {
         !engine.isOffline && (engine.requiresApiKey || sendsCredential(engine.credentials))
 
     /**
+     * Who [engine] pays, as consent is bound to it: the engine, the account its key opens and the model, with the
+     * address and the thinking asked for, all its [TranslationEngine.cacheKey] holds. The key is digested, never
+     * stored; a change to any of them asks again.
+     */
+    fun payee(engine: TranslationEngine): String =
+        "${engine.id}:" + Hash.sha256(
+            (listOf(engine.cacheKey, engine.credentials.key) + engine.credentials.headerValues).joinToString("\u0000"),
+        ).take(PAYEE_DIGEST)
+
+    /**
      * Whether [engine] may be sent the same work again after an answer that could not be used: an engine that charges
      * never is without a tap, since the second answer is paid for as the first was.
      */
@@ -43,6 +56,8 @@ object Spending {
 
     private fun addressCarries(address: String) =
         address.toHttpUrlOrNull()?.queryParameterNames?.any(::isCredential) ?: false
+
+    private const val PAYEE_DIGEST = 16
 
     private val WORD_BREAK = Regex("""[^A-Za-z]+|(?<=[a-z])(?=[A-Z])""")
     private val CREDENTIAL_WORDS = setOf(

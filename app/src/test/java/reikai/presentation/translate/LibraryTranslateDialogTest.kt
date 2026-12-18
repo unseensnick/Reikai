@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.presentation.ComposeTestHost
 import reikai.translate.Billing
+import reikai.translate.Payees
 
 /** The library's Translate: downloaded chapters unless the box is ticked, with a warning that names what it costs. */
 @RunWith(RobolectricTestRunner::class)
@@ -26,7 +27,7 @@ class LibraryTranslateDialogTest {
                 LibraryTranslateDialog(
                     downloaded = 3,
                     more = 40,
-                    billing = Billing("Claude"),
+                    billing = Billing("Claude", Payees("Claude")),
                     onConfirm = { confirmed += it },
                     onDismissRequest = {},
                 )
@@ -50,7 +51,7 @@ class LibraryTranslateDialogTest {
                 LibraryTranslateDialog(
                     downloaded = 3,
                     more = 0,
-                    billing = Billing("Claude", rereads = true),
+                    billing = Billing("Claude", Payees("Claude"), rereads = true),
                     onConfirm = {},
                     onDismissRequest = {},
                 )

@@ -48,6 +48,7 @@ import reikai.domain.merge.EntryMergeManager
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.util.mockIoDispatcher
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
@@ -710,9 +711,10 @@ class LibraryEngineTest {
     fun `Translate over a mixed selection keeps any type's notice that rereads cost a request`() = runTest {
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         try {
-            every { manga.translation } returns translationCounting(TranslateCounts(1, 0), Billing("Picked"))
+            every { manga.translation } returns
+                translationCounting(TranslateCounts(1, 0), Billing("Picked", Payees("Picked")))
             every { novel.translation } returns
-                translationCounting(TranslateCounts(1, 0), Billing("Reader", rereads = true))
+                translationCounting(TranslateCounts(1, 0), Billing("Reader", Payees("Reader"), rereads = true))
             engine.toggleSelection(bucket, m1)
             engine.toggleSelection(bucket, n1)
 

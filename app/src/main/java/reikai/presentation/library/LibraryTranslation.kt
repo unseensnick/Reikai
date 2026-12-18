@@ -2,6 +2,7 @@ package reikai.presentation.library
 
 import reikai.domain.entry.EntryId
 import reikai.translate.Billing
+import reikai.translate.Payees
 
 /** How many of the selection's chapters are downloaded and how many are not, for the Translate dialog. */
 data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)
@@ -26,7 +27,7 @@ interface LibraryTranslation {
      * Queues [entries]' downloaded chapters, or every chapter with [all], agreeing to pay the engine the dialog named
      * ([agreed], null when none), which alone may charge for them.
      */
-    fun translate(entries: Set<EntryId>, all: Boolean, agreed: String?, onQueued: (Int) -> Unit)
+    fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int) -> Unit)
 
     /** Deletes every translation [entries]' chapters have. */
     fun deleteTranslations(entries: Set<EntryId>)

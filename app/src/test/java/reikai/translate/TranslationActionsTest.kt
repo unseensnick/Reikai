@@ -30,9 +30,11 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaQueueSubject
@@ -148,6 +150,7 @@ class TranslationActionsTest {
         mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
             every { chargesPerUse } returns charges
             every { this@mockk.name } returns name
+            every { cacheKey } returns name
         }
 
     private suspend fun switchedOn(type: StoredType, id: Long) = when (type) {
@@ -186,8 +189,13 @@ class TranslationActionsTest {
         engine = engine("Picked", picked)
         backup = engine("Backup", backedUp)
         pageReader = engine("Reader", reads)
+        // A tap agrees to each named engine's own payee, joined in the order the names are
+        val byName = mapOf("Picked" to engine, "Backup" to backup, "Reader" to pageReader)
+        val payees = { names: String ->
+            Payees(names.split(BILLED_TOGETHER).joinToString(BILLED_TOGETHER) { Spending.payee(byName[it]!!) })
+        }
 
-        actions().billing(type) shouldBe named?.let { Billing(it, rereads) }
+        actions().billing(type) shouldBe named?.let { Billing(it, payees(it), rereads) }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -196,11 +204,11 @@ class TranslationActionsTest {
         type: StoredType,
     ) = runTest {
         val picked = listOf(picked(10, 1), picked(20, 2))
-        val _ = actions().translate(type, picked, members = listOf(1L, 2L), agreed = "Claude")
+        val _ = actions().translate(type, picked, members = listOf(1L, 2L), agreed = Payees("Claude"))
 
         switchedOn(type, 1)
-        coVerify { queue.enqueue(EntryId.of(type, 1), listOf(10L to 10L), tap = true, agreed = "Claude") }
-        coVerify { queue.enqueue(EntryId.of(type, 2), listOf(20L to 20L), tap = true, agreed = "Claude") }
+        coVerify { queue.enqueue(EntryId.of(type, 1), listOf(10L to 10L), tap = true, agreed = Payees("Claude")) }
+        coVerify { queue.enqueue(EntryId.of(type, 2), listOf(20L to 20L), tap = true, agreed = Payees("Claude")) }
     }
 
     @ParameterizedTest(name = "{0}")

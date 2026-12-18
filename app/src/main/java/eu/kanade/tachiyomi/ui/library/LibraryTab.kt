@@ -792,7 +792,7 @@ fun LibraryTab() {
             more = dialog.counts.notDownloaded,
             billing = dialog.billing,
             onConfirm = { all ->
-                engine.translateEntries(dialog.entries, all, dialog.billing?.engine)
+                engine.translateEntries(dialog.entries, all, dialog.billing?.payees)
                 engine.clearSelection()
             },
             onDismissRequest = onDismissRequest,

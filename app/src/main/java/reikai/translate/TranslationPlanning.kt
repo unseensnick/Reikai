@@ -22,6 +22,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult
 import reikai.translate.page.model.PageModels
@@ -63,8 +64,14 @@ class TranslationPlanning(
          * would: what the ask names and what a tap agrees to. Every role a translation uses counts, the backup too,
          * since a failure falls through to it with no tap, so agreeing to the main engine alone is no consent for it.
          */
-        fun billing(roles: Set<EngineRole>): String? = EngineRole.entries.filter { it in roles }
-            .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.name }
+        fun billing(roles: Set<EngineRole>): String? = charging(roles) { it.name }
+
+        /** The engines [billing] names, each as consent is bound to it ([Spending.payee]): what a tap agrees to. */
+        fun payees(roles: Set<EngineRole>): Payees? = charging(roles, Spending::payee)?.let(::Payees)
+
+        private fun charging(roles: Set<EngineRole>, of: (TranslationEngine) -> String) = EngineRole.entries
+            .filter { it in roles }
+            .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.let(of) }
             .distinct()
             .takeIf { it.isNotEmpty() }
             ?.joinToString(BILLED_TOGETHER)
@@ -279,6 +286,9 @@ class TranslationPlanning(
          */
         fun covers(agreed: String?, billing: String?): Boolean = billing == null ||
             (agreed != null && billing.split(BILLED_TOGETHER).all { it in agreed.split(BILLED_TOGETHER) })
+
+        /** As [covers], over the engines a tap agreed to pay and those a plan would ([Global.payees]). */
+        fun covers(agreed: Payees?, needed: Payees?): Boolean = covers(agreed?.joined, needed?.joined)
 
         /**
          * The prompt an AI engine translates with: the series' own where it has one, else the global one. Never a

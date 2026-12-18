@@ -1,5 +1,6 @@
 package reikai.novel.export
 
+import reikai.translate.Payees
 import reikai.translate.TranslationPlanning
 
 /** What text an exported book holds: the stored chapter, its translation, or each original with its translation. */
@@ -13,7 +14,7 @@ enum class EpubTextMode {
  * Whether a translated export may send chapters to the engine: always when none bills, else only the [billing] engine
  * the user was [asked] about, so an engine switched to a paid one while the export waited in line never pays.
  */
-fun exportMayPay(billing: String?, asked: String?): Boolean = TranslationPlanning.covers(asked, billing)
+fun exportMayPay(needed: Payees?, asked: Payees?): Boolean = TranslationPlanning.covers(asked, needed)
 
 /**
  * The title a book exported as [this] is named by: one holding a translation says so ([translated] is the word),

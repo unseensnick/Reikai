@@ -39,15 +39,20 @@ data class QueueEntry(
     val sourceOrder: Long,
     val type: StoredType = StoredType.NOVELS,
     /**
-     * The charging engine a tap agreed to pay, by name, which alone may translate it; null when no tap agreed to one,
-     * so it is held while any engine its plan uses charges. A free tap agrees to no engine a later switch picks.
+     * The charging engines a tap agreed to pay ([Payees.joined]), which alone may translate it; null when no tap
+     * agreed to one, so it is held while any engine its plan uses charges. A free tap agrees to no engine a later
+     * switch picks. Saved under a name of its own: the older field named engines by name, which a changed model or key
+     * kept agreed, so a file written before is read as asked by no tap and waits for one, never dropped.
      */
-    @SerialName("askedEngine")
+    @SerialName("agreed")
     val asked: String? = null,
     val state: QueueState = QueueState.Queued,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
     val key: ChapterKey get() = ChapterKey(type, chapterId)
+
+    /** What [asked] agreed to pay, as consent compares it. */
+    val agreed: Payees? get() = asked?.let(::Payees)
 }
 
 /** Where a queued chapter is. Only [Failed] is saved as itself; the rest load as [Queued], to be planned again. */
@@ -108,8 +113,8 @@ class TranslationQueue(
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
     private val engines: EngineSelection,
-    /** The engine of the roles that charges now, by name, null when none does; one no tap agreed to holds a chapter. */
-    private val billing: (Set<EngineRole>) -> String?,
+    /** The engines of the roles that charge now, null when none does; one no tap agreed to holds a chapter. */
+    private val payees: (Set<EngineRole>) -> Payees?,
     /** Translation's switch; off holds every queued chapter, of every type. */
     private val isOn: () -> Boolean,
     /** Counts every change to a setting that decides a series' answers; a running chapter compares it per chunk. */
@@ -151,8 +156,8 @@ class TranslationQueue(
      * The engine a tap agreed to pay for each chapter the queue still holds to translate, which an open reader counts
      * as asked for on that engine ([AskedChapters]); a failed one or one taken off is no longer asked.
      */
-    val asked: StateFlow<Map<ChapterKey, String>> = entries.mapState { all ->
-        all.values.filter { it.isQueued }.mapNotNull { entry -> entry.asked?.let { entry.key to it } }.toMap()
+    val asked: StateFlow<Map<ChapterKey, Payees>> = entries.mapState { all ->
+        all.values.filter { it.isQueued }.mapNotNull { entry -> entry.agreed?.let { entry.key to it } }.toMap()
     }
 
     /** The chapters being translated now. */
@@ -190,9 +195,9 @@ class TranslationQueue(
         series: EntryId,
         chapters: List<Pair<Long, Long>>,
         tap: Boolean = false,
-        agreed: String? = null,
+        agreed: Payees? = null,
     ): Int = change { all ->
-        val asked = agreed.takeIf { tap }
+        val asked = agreed?.joined.takeIf { tap }
         if (tap) engines.retryModels()
         chapters.count { (chapterId, sourceOrder) ->
             val key = ChapterKey(series.storedType, chapterId)
@@ -316,7 +321,7 @@ class TranslationQueue(
                         roles = plan.roles
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
                         // mid-run is refused and the next plan holds the chapter
-                        val agreed = Consent.Agreed { entries.value[ChapterKey(entry.type, entry.chapterId)]?.asked }
+                        val agreed = Consent.Agreed { entries.value[ChapterKey(entry.type, entry.chapterId)]?.agreed }
                         val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
@@ -334,7 +339,7 @@ class TranslationQueue(
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
-                    if (!retried && outcome.code in RETRIED && billing(roles) == null) {
+                    if (!retried && outcome.code in RETRIED && payees(roles) == null) {
                         retried = true
                         continue
                     }
@@ -356,8 +361,7 @@ class TranslationQueue(
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
         val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
         if (plan is QueuePlan.Run) {
-            val engine = billing(plan.roles)
-            if (!TranslationPlanning.covers(entries.value[entry.key]?.asked, engine)) {
+            if (!TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(plan.roles))) {
                 return QueuePlan.Held(HoldReason.CHARGES)
             }
         }

@@ -249,7 +249,7 @@ class MangaReaderPages(
         val onDevice = DeviceChapter { devicePages.open(chapter.chapter, manga) }.takeIf { readerLoader.isLocal }
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
-        val consent = asked.consent(id, plan.billing)
+        val consent = asked.consent(id, plan.payees)
         val mayPay = consent != Consent.KeptOnly
         if (!mayPay) unasked.update { it + id }
         val current = { scope.isActive && plans.value[id] === plan }

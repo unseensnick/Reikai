@@ -70,6 +70,7 @@ import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.selection.SelectionStore
 import reikai.presentation.translate.queuedMessage
+import reikai.translate.Payees
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -781,7 +782,7 @@ class LibraryEngine(
     }
 
     /** [agreed] is the engine the dialog named, which alone may charge; a type another engine bills stays held. */
-    fun translateEntries(entries: Set<EntryId>, all: Boolean, agreed: String?) {
+    fun translateEntries(entries: Set<EntryId>, all: Boolean, agreed: Payees?) {
         val live = stillSelected(entries)
         providers.owning(live).forEach { provider ->
             provider.translation?.translate(live, all, agreed) { added ->

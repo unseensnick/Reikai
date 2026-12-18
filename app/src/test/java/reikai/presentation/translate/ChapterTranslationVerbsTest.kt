@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Billing
+import reikai.translate.Payees
 
 /**
  * Translate on chosen chapters: an engine that charges asks first however few they are and queues them agreed to the
@@ -25,14 +26,15 @@ class ChapterTranslationVerbsTest {
         asks: Boolean,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
-        val queued = mutableListOf<Pair<List<Long>, String?>>()
+        val payees = billing?.let { Payees("$it:account") }
+        val queued = mutableListOf<Pair<List<Long>, Payees?>>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
             scope,
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { billing?.let(::Billing) },
+            billing = { billing?.let { Billing(it, Payees("$it:account")) } },
             queue = { chapters, _, agreed ->
                 queued += chapters to agreed
                 chapters.size
@@ -49,7 +51,7 @@ class ChapterTranslationVerbsTest {
         advanceUntilIdle()
 
         (asked to queuedFirst) shouldBe (asks to !asks)
-        queued shouldBe listOf(listOf(7L) to billing)
+        queued shouldBe listOf(listOf(7L) to payees)
         scope.cancel()
     }
 }

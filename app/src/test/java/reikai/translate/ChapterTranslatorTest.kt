@@ -28,6 +28,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslationResult.Translated
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -552,7 +553,7 @@ class ChapterTranslatorTest {
             engine.dropTags = true
             engine.chargesPerUse = true
 
-            val agreed = TranslationCaller(Consent.Agreed { engine.name }) { true }
+            val agreed = TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true }
             val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), agreed)
 
             (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)

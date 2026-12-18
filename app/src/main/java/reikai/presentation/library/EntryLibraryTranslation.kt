@@ -5,6 +5,7 @@ import kotlinx.coroutines.launch
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.translate.Payees
 import reikai.translate.TranslationActions
 
 /**
@@ -27,7 +28,7 @@ class EntryLibraryTranslation(
     override suspend fun counts(entries: Set<EntryId>) =
         actions.chapters(type, ownIds(entries)).let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
 
-    override fun translate(entries: Set<EntryId>, all: Boolean, agreed: String?, onQueued: (Int) -> Unit) {
+    override fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int) -> Unit) {
         val ids = members(ownIds(entries))
         appScope.launch {
             val split = actions.chapters(type, ownIds(entries))

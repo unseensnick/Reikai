@@ -34,6 +34,7 @@ class ClaudeEngine(
     override val id = ID
     override val name = "Claude"
     override val requiresApiKey = true
+    override val credentials get() = Credentials(key = preferences.claudeApiKey().get())
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
     override val maxBatchCount = 40

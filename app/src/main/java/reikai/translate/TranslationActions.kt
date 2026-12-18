@@ -41,10 +41,11 @@ class TranslationActions(
         val roles = subject(type).roles
         val setup = planning.global()
         val engine = setup.billing(roles) ?: return null
+        val payees = setup.payees(roles) ?: return null
         val reader = setup.manga.reader.takeIf { EngineRole.IMAGE_READER in roles }
         val rereads = reader is PageReaderSetup.Engine && reader.checks != PageReaderSetup.Checks.OFF &&
             reader.selected.charges
-        return Billing(engine, rereads)
+        return Billing(engine, payees, rereads)
     }
 
     /** [seriesIds]' chapters of [type] a Translate offers, split by whether they are on the device. */
@@ -61,7 +62,7 @@ class TranslationActions(
         type: StoredType,
         picked: List<PickedChapter>,
         members: Collection<Long>,
-        agreed: String?,
+        agreed: Payees?,
         scope: MergeScope = MergeScope.Group,
     ): Int {
         if (picked.isEmpty()) return 0
@@ -81,7 +82,7 @@ class TranslationActions(
         type: StoredType,
         picked: List<PickedChapter>,
         members: Collection<Long>,
-        agreed: String?,
+        agreed: Payees?,
         scope: MergeScope = MergeScope.Group,
     ): Int {
         service.renew(locate(type, withCopies(type, picked, scope)))
@@ -119,5 +120,8 @@ class TranslationActions(
     }
 }
 
-/** The [engine] that charges for a translation, and whether Check page readings may add requests of its own on it. */
-data class Billing(val engine: String, val rereads: Boolean = false)
+/**
+ * The [engine] that charges for a translation as the ask names it, the [payees] a tap on that ask agrees to, and
+ * whether Check page readings may add requests of its own on it.
+ */
+data class Billing(val engine: String, val payees: Payees, val rereads: Boolean = false)

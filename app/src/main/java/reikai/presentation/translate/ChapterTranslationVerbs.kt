@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
 import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -36,7 +37,7 @@ class ChapterTranslationVerbs<C>(
      * Queues the chapters, deleting their translations first when again, agreeing to pay the engine named, null when
      * none was asked about; how many were added.
      */
-    private val queue: suspend (chapters: List<C>, again: Boolean, agreed: String?) -> Int,
+    private val queue: suspend (chapters: List<C>, again: Boolean, agreed: Payees?) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
     private val forget: suspend (chapters: List<C>) -> Boolean,
 ) {
@@ -71,7 +72,7 @@ class ChapterTranslationVerbs<C>(
     fun confirm(ask: Ask<C>) {
         asking.value = null
         when (ask) {
-            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.engine)
+            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.payees)
             is Ask.Delete -> deleteNow(ask.chapters)
         }
     }
@@ -80,7 +81,7 @@ class ChapterTranslationVerbs<C>(
         asking.value = null
     }
 
-    private fun queueNow(chapters: List<C>, again: Boolean, agreed: String?) {
+    private fun queueNow(chapters: List<C>, again: Boolean, agreed: Payees?) {
         scope.launch {
             var added = 0
             appScope.launch { added = queue(chapters, again, agreed) }.join()

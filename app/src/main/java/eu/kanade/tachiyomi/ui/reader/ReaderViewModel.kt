@@ -254,7 +254,7 @@ class ReaderViewModel(
         mangaPageTranslator,
         translationRun,
         chapterTranslation.replans,
-        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::billing),
+        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees),
         devicePages,
     )
 

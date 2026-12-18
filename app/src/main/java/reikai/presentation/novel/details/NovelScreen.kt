@@ -75,7 +75,6 @@ import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.detailsTranslationSetup
-import reikai.translate.Billing
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -243,7 +242,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
         exportAsk?.let { ask ->
             TranslateAskDialog(
                 count = ask.count,
-                billing = Billing(ask.engine),
+                billing = ask.billing,
                 onConfirm = {
                     val name = epubFileName(ask.mode.bookTitle(s.novel.title, translatedWord))
                     exportEpub(ask.includePictures, ask.run, ask.mode, name)

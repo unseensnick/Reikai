@@ -31,6 +31,7 @@ import reikai.translate.ModelsState
 import reikai.translate.PageWrite
 import reikai.translate.PartRead
 import reikai.translate.PartResult
+import reikai.translate.Payees
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
@@ -111,9 +112,9 @@ class MangaPageTranslator(
             val led: Boolean = false,
             /** The engines reading and translating the pages use, which decide whether they may charge. */
             val roles: Set<EngineRole> = EngineRole.TEXT_WITH_BACKUP,
-            /** The engine that charges for reading the pages, by name, when only a chapter asked for on it is read
+            /** The engines that charge for this chapter, when only a chapter asked for on them is read
              *  ([AskedChapters]); null when none charges. */
-            val billing: String? = null,
+            val payees: Payees? = null,
             /** [PageMode.OVERLAID] for a scanlation in the reading language, whose leftover original text is cleaned. */
             val mode: PageMode = PageMode.RAW,
             /**
@@ -239,7 +240,7 @@ class MangaPageTranslator(
             listOfNotNull(reader?.cacheKey, spec.epoch).joinToString(" "),
             led,
             roles,
-            global.billing(roles),
+            global.payees(roles),
             mode,
             names,
             rewrite,
@@ -256,10 +257,10 @@ class MangaPageTranslator(
         .joinToString("\u0001") { it.source + "\u0002" + it.target }
 
     /**
-     * Every engine that would charge for a manga chapter now, by name, for a tap to agree to. A plan bills some of
-     * them ([Plan.Run.billing], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
+     * Every engine that would charge for a manga chapter now, for a tap to agree to. A plan bills some of them
+     * ([Plan.Run.payees], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
      */
-    fun billing(): String? = planning.global().billing(ROLES)
+    fun payees(): Payees? = planning.global().payees(ROLES)
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L

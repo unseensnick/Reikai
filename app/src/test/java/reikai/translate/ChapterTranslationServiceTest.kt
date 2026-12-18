@@ -46,6 +46,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -613,18 +614,19 @@ class ChapterTranslationServiceTest {
     ) { engine.cacheKey = it }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
-    // Off bills on no engine's name, so a reader's ask taken while off agrees to no engine the switch later brings
+    // Off bills on no engine's payee, so a reader's ask taken while off agrees to no engine the switch later brings
     @ParameterizedTest(name = "translation on {0}, engine charges {1}: billed by {2}")
     @CsvSource(nullValues = ["null"], value = ["true, false, null", "true, true, Engine", "false, false, ''"])
-    fun `a chapter is billed by the engine that charges, and by no engine's name while translation is off`(
+    fun `a chapter is billed by the engine that charges, and by no engine's payee while translation is off`(
         on: Boolean,
         charges: Boolean,
         billing: String?,
     ) = runTest {
         preferences.enabled().set(on)
         engine.requiresApiKey = charges
+        val payee = mapOf("Engine" to Spending.payee(engine), "" to "")
 
-        service().billing shouldBe billing
+        service().payees shouldBe billing?.let { Payees(payee.getValue(it)) }
     }
 
     @ParameterizedTest(name = "engine reads a prompt {0}: menu {1}")
