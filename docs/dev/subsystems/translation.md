@@ -152,6 +152,8 @@ The details list marks a chapter translated whole into the target language, with
 - **Other is the user's own server.** A Qwen model behind Other gets `top_k` and `repeat_penalty`; a hosted server behind Other may refuse them, which shows as an error, and guessing from the address is out (a Tailscale address or a proxy reads as hosted).
 - **Measured for Improve English.** On the 24-line Improve set, Smooth everything answered exactly as Fix broken lines on Sonnet 5.5 and Haiku 5.5; without the "returned unchanged" sentence Sonnet reworded one acceptable line. A 24-line batch with no output cap ended normally on OpenAI (GPT-5.4 mini 387 output tokens in 4 s, GPT-5.5 1,977 with 1,536 reasoning in 24 s): the cap bounds cost, it does not stop looping.
 - **Left as they are.** `unitKey` never changes, since changing it orphans every paid file and a file cannot be re-keyed without its source text. The design audit found sound and left alone: `TranslationHttp`, `GatedImages`, `Global.billing`, the queue state machine and save format, `TranslationRun` as the only finished-record writer, storage sessions and folder-behind sync, `PagePipeline.sessions` and the OpenCV ports.
+- **An AI or Custom HTTP engine sends its key to whatever address the user types, http included.** A server on the phone or the local network (Ollama, LM Studio) is the intended use, and the app allows cleartext for it on purpose.
+- **A failed queue save is logged, not retried.** The last whole copy stays on disk and the next edit saves the full queue again.
 
 ## Tests
 
