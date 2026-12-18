@@ -24,13 +24,13 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MergeProposal
 import reikai.domain.translate.TranslationPreferences
-import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.asCharacter
 import reikai.domain.translate.characterOffers
 import reikai.domain.translate.editName
@@ -141,22 +141,9 @@ class GlossaryModel(
 
     private suspend fun reloadOwn() {
         // Off Main: the first read builds the engines
-        if (withIOContext { planning.global() }.engine?.engine?.takesPrompt != true) return
-        val prompts = preferences.prompts().get()
-        val held = settings.of(entry)
-        val global = preferences.improveEnglish().get()
-        val translating = prompts.filterNot { it.rewrite }
-        own.value = OwnTranslation(
-            prompts = translating,
-            globalPrompt = translating.firstOrNull { it.id == preferences.promptId().get() }?.name.orEmpty(),
-            promptId = held?.promptId?.takeIf { id -> translating.any { it.id == id } },
-            learnNames = held?.learnNames ?: true,
-            rewrites = prompts.filter { it.rewrite },
-            improve = held?.fixEnglish,
-            improveWording = ImproveEnglish.wording(prompts, global, held).id,
-            globalImprove = global.takeIf { it.isNotBlank() }?.let { ImproveEnglish.wording(prompts, it, null).name },
-            language = preferences.targetLanguage().get(),
-        )
+        val global = withIOContext { planning.global() }
+        if (global.engine?.engine?.takesPrompt != true) return
+        own.value = ownTranslation(global, settings.of(entry))
     }
 
     fun search(query: String) {
@@ -226,22 +213,58 @@ class GlossaryModel(
 }
 
 /**
- * A series' own prompt (null for the global one, named [globalPrompt]) and whether names are learned from it; and its
- * Improve: [improve] null to follow the global one ([globalImprove], null for off), with [improveWording] the rewrite
- * prompt it uses when on.
+ * A series' own prompt and Improve as its glossary page shows them, each with its picker's rows, and whether names are
+ * learned from its translations.
  */
 data class OwnTranslation(
-    val prompts: List<TranslationPrompt>,
-    val globalPrompt: String,
-    val promptId: String?,
+    val prompt: OwnAnswer,
+    val promptChoices: List<OwnChoice>,
     val learnNames: Boolean,
-    val rewrites: List<TranslationPrompt> = emptyList(),
-    val improve: Boolean? = null,
-    val improveWording: String = TranslationPrompt.FIX,
-    val globalImprove: String? = null,
+    val improve: OwnAnswer,
+    val improveChoices: List<OwnChoice>,
     /** The language translated into, blank for the device's, which Improve is named after. */
-    val language: String = "",
+    val language: String,
 )
+
+/** A setting's answer: the prompt [name], null for Off, shown as Default when it [follows] the global setting. */
+data class OwnAnswer(val name: String?, val follows: Boolean)
+
+/** A picker row: what it shows, whether it is the series' answer now, and the [promptId] and [on] picking it saves. */
+data class OwnChoice(val shown: OwnAnswer, val selected: Boolean, val promptId: String?, val on: Boolean? = null)
+
+/** What [held], a series' own settings, shows against the [global] ones, by the rules translating reads them by. */
+fun ownTranslation(global: TranslationPlanning.Global, held: EntryTranslationSettings?): OwnTranslation {
+    val prompt = TranslationPlanning.prompt(global, held?.promptId)
+    // The series' own id resolved to itself only when it names a translate prompt that still exists
+    val promptFollows = prompt.id != held?.promptId
+    val promptDefault = OwnAnswer(TranslationPlanning.prompt(global, null).name, follows = true)
+    // With no settings of its own a series reads no chapter or group, so this is the global answer
+    val globalImprove =
+        ImproveEnglish.prompt(global.prompts, global.improveEnglish, null, chapterUrl = "", group = null)
+    val improveDefault = OwnAnswer(globalImprove?.name, follows = true)
+    val off = OwnAnswer(null, follows = false)
+    val wording = ImproveEnglish.wording(global.prompts, global.improveEnglish, held)
+    val on = held?.fixEnglish
+    return OwnTranslation(
+        prompt = if (promptFollows) promptDefault else OwnAnswer(prompt.name, follows = false),
+        promptChoices = listOf(OwnChoice(promptDefault, promptFollows, null)) +
+            global.prompts.filterNot { it.rewrite }.map {
+                OwnChoice(OwnAnswer(it.name, follows = false), !promptFollows && it.id == prompt.id, it.id)
+            },
+        learnNames = held?.learnNames ?: true,
+        improve = when (on) {
+            null -> improveDefault
+            false -> off
+            true -> OwnAnswer(wording.name, follows = false)
+        },
+        // Default and Off, then each rewrite prompt, which turns Improve on with that wording
+        improveChoices = listOf(OwnChoice(improveDefault, on == null, null), OwnChoice(off, on == false, null, false)) +
+            global.prompts.filter { it.rewrite }.map {
+                OwnChoice(OwnAnswer(it.name, follows = false), on == true && it.id == wording.id, it.id, on = true)
+            },
+        language = global.target,
+    )
+}
 
 /** A series' own source language, null to follow the global [global] one. */
 data class OwnLanguage(val code: String?, val global: String)

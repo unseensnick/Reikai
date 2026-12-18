@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.icerock.moko.resources.StringResource
 import reikai.translate.ChapterTranslationService
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.RadioItem
@@ -62,24 +61,30 @@ fun translationSourceLabel(code: String): String = if (code == ChapterTranslatio
 fun TranslationLanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val device = deviceLanguageLabel()
     val languages = remember(device) { translationTargetLanguages(device) }
-    LanguagePickerDialog(MR.strings.pref_translation_target_language, languages, current, onPick, onDismiss)
+    PickerDialog(
+        stringResource(MR.strings.pref_translation_target_language),
+        languages,
+        current,
+        onPick,
+        onDismiss,
+    )
 }
 
-/** [languages] by code and name, [current] marked; a pick closes it. */
+/** [choices] by key and label, [current] marked, scrolling when long; a pick closes it. */
 @Composable
-fun LanguagePickerDialog(
-    title: StringResource,
-    languages: List<Pair<String, String>>,
+fun PickerDialog(
+    title: String,
+    choices: List<Pair<String, String>>,
     current: String,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(title)) },
+        title = { Text(title) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(languages, key = { it.first }) { (code, name) ->
+                items(choices, key = { it.first }) { (code, name) ->
                     RadioItem(
                         label = name,
                         selected = code == current,

@@ -565,20 +565,14 @@ private fun OwnTranslationSection(
 ) {
     var picking by remember { mutableStateOf(false) }
     var pickingImprove by remember { mutableStateOf(false) }
-    val off = stringResource(MR.strings.off)
+    val promptTitle = stringResource(MR.strings.pref_translation_prompt)
     val improveTitle = stringResource(MR.strings.improve_language, readingLanguageName(own.language))
-    val improveDefault = stringResource(MR.strings.translation_prompt_default, own.globalImprove ?: off)
-    val wording = own.rewrites.firstOrNull { it.id == own.improveWording }?.name.orEmpty()
-    val defaultLabel = stringResource(MR.strings.translation_prompt_default, own.globalPrompt)
     Row(
         Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(MR.strings.pref_translation_prompt), modifier = Modifier.weight(1f))
-        Text(
-            own.prompts.firstOrNull { it.id == own.promptId }?.name ?: defaultLabel,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Text(promptTitle, modifier = Modifier.weight(1f))
+        Text(own.prompt.label(), color = MaterialTheme.colorScheme.primary)
     }
     Row(
         Modifier.fillMaxWidth().clickable {
@@ -601,64 +595,47 @@ private fun OwnTranslationSection(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(improveTitle, modifier = Modifier.weight(1f))
-        Text(
-            when (own.improve) {
-                null -> improveDefault
-                false -> off
-                true -> wording
-            },
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Text(own.improve.label(), color = MaterialTheme.colorScheme.primary)
     }
     if (pickingImprove) {
-        // Default and Off, then each rewrite prompt, which turns Improve on with that wording
-        val choices = listOf(Triple(null, null, improveDefault), Triple(null, false, off)) +
-            own.rewrites.map { Triple(it.id, true, it.name) }
-        AlertDialog(
-            onDismissRequest = { pickingImprove = false },
-            title = { Text(improveTitle) },
-            text = {
-                Column {
-                    choices.forEach { (id, on, name) ->
-                        RadioItem(
-                            label = name,
-                            selected = on == own.improve && (on != true || id == own.improveWording),
-                            onClick = {
-                                onImprove(id, on)
-                                pickingImprove = false
-                            },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickingImprove = false }) { Text(stringResource(MR.strings.action_close)) }
-            },
+        OwnChoiceDialog(
+            improveTitle,
+            own.improveChoices,
+            onPick = { onImprove(it.promptId, it.on) },
+            onDismiss = { pickingImprove = false },
         )
     }
     if (picking) {
-        AlertDialog(
-            onDismissRequest = { picking = false },
-            title = { Text(stringResource(MR.strings.pref_translation_prompt)) },
-            text = {
-                Column {
-                    (listOf(null to defaultLabel) + own.prompts.map { it.id to it.name }).forEach { (id, name) ->
-                        RadioItem(
-                            label = name,
-                            selected = id == own.promptId,
-                            onClick = {
-                                onPrompt(id)
-                                picking = false
-                            },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { picking = false }) { Text(stringResource(MR.strings.action_close)) }
-            },
+        OwnChoiceDialog(
+            promptTitle,
+            own.promptChoices,
+            onPick = { onPrompt(it.promptId) },
+            onDismiss = { picking = false },
         )
     }
+}
+
+/** [choices] in the scrolling picker, keyed by place, since two rows (Default and Off) carry no prompt. */
+@Composable
+private fun OwnChoiceDialog(
+    title: String,
+    choices: List<OwnChoice>,
+    onPick: (OwnChoice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PickerDialog(
+        title,
+        choices.mapIndexed { at, choice -> at.toString() to choice.shown.label() },
+        current = choices.indexOfFirst { it.selected }.toString(),
+        onPick = { onPick(choices[it.toInt()]) },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun OwnAnswer.label(): String {
+    val named = name ?: stringResource(MR.strings.off)
+    return if (follows) stringResource(MR.strings.translation_prompt_default, named) else named
 }
 
 /** The novel's own source language, under the section's heading, which it always shows for a novel. */
@@ -684,8 +661,8 @@ private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
         val languages =
             remember(detect, defaultLabel) { listOf("" to defaultLabel) + translationSourceLanguages(detect) }
         // Blank stands for following the global one, which the store keeps as null
-        LanguagePickerDialog(
-            MR.strings.pref_translation_source_language,
+        PickerDialog(
+            stringResource(MR.strings.pref_translation_source_language),
             languages,
             current = own.code.orEmpty(),
             onPick = { onPick(it.ifEmpty { null }) },
