@@ -132,26 +132,28 @@ fun GlossaryContent(
     /** Learned names that look like the user's own, each offered as a merge above the names. */
     proposals: List<MergeProposal> = emptyList(),
     onKeepApart: (GlossaryName) -> Unit = {},
-    /** Characters an AI engine learned that the character sheet does not hold, offered to it in one review. */
-    characterOffers: List<GlossaryName> = emptyList(),
+    /** Characters an AI engine learned that the character sheet lacks, offered in one review; null until read. */
+    characterOffers: List<GlossaryName>? = emptyList(),
     onAnswerCharacterOffers: (offered: List<GlossaryName>, add: List<GlossaryName>) -> Unit = { _, _ -> },
 ) {
-    // The name being edited, its old self null for a new one; null with no dialog open
-    var editing by remember { mutableStateOf<Pair<GlossaryName?, GlossaryName>?>(null) }
+    // The name being edited by its spelling, read from the list as drawn, so a rotation keeps the dialog
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var addingName by rememberSaveable { mutableStateOf(false) }
     var confirmingRetranslate by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var merging by rememberSaveable { mutableStateOf(false) }
     var reviewingCharacters by rememberSaveable { mutableStateOf(false) }
     // Picked names by their spelling, so a reload keeps the pick
-    var picked by remember { mutableStateOf(listOf<String>()) }
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
     val names = groups.flatMap { it.names }
     val pickedNames = names.filter { it.target in picked }
+    val edited = editing?.let { target -> names.firstOrNull { it.target == target } }
     Column(Modifier.fillMaxSize()) {
         AppBar(
             title = stringResource(MR.strings.action_translation),
             navigateUp = onClose,
             actions = {
-                IconButton(onClick = { editing = null to GlossaryName("", emptyList()) }) {
+                IconButton(onClick = { addingName = true }) {
                     Icon(MaterialSymbols.Rounded.Add, contentDescription = stringResource(MR.strings.glossary_add))
                 }
                 AppBarActions(
@@ -192,7 +194,7 @@ fun GlossaryContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 NameList(
-                    characterOffers = characterOffers.size,
+                    characterOffers = characterOffers?.size ?: 0,
                     onReviewCharacters = { reviewingCharacters = true },
                     proposals = proposals,
                     onMergeProposal = { onMerge(it.into, listOf(it.from)) },
@@ -201,7 +203,7 @@ fun GlossaryContent(
                     picked = picked,
                     onClick = { name ->
                         if (picked.isEmpty()) {
-                            editing = name to name
+                            editing = name.target
                         } else {
                             picked = picked.toggled(name.target)
                         }
@@ -212,19 +214,31 @@ fun GlossaryContent(
             }
         }
     }
-    editing?.let { (old, initial) ->
+    if (addingName || edited != null) {
+        val close = {
+            editing = null
+            addingName = false
+        }
         NameDialog(
-            initial = initial,
-            isNew = old == null,
-            onDismiss = { editing = null },
-            onSave = {
-                onSave(old, it)
-                editing = null
+            initial = edited ?: GlossaryName("", emptyList()),
+            isNew = edited == null,
+            onDismiss = close,
+            onSave = { shown, draft ->
+                // Only the spellings the dialog showed can be removed: one learned while it was open is kept
+                onSave(
+                    edited?.let { name ->
+                        name.copy(spellings = name.spellings.filter { it.source in shown })
+                    },
+                    draft,
+                )
+                close()
             },
-            onDelete = {
-                onDelete(initial)
-                editing = null
-            }.takeIf { old != null },
+            onDelete = edited?.let {
+                {
+                    onDelete(it)
+                    close()
+                }
+            },
         )
     }
     if (merging && pickedNames.size >= 2) {
@@ -238,9 +252,11 @@ fun GlossaryContent(
             },
         )
     }
-    // Offers answered elsewhere close the review, so a later offer does not open it unasked
-    LaunchedEffect(characterOffers.isEmpty()) { if (characterOffers.isEmpty()) reviewingCharacters = false }
-    if (reviewingCharacters && characterOffers.isNotEmpty()) {
+    // Offers answered elsewhere close the review, so a later offer does not open it unasked. Not while they are
+    // still unread, or a review restored after the process died would close before its offers load
+    val noOffers = characterOffers?.isEmpty() == true
+    LaunchedEffect(noOffers) { if (noOffers) reviewingCharacters = false }
+    if (reviewingCharacters && !characterOffers.isNullOrEmpty()) {
         CharacterOffersDialog(
             offered = characterOffers,
             onDismiss = { reviewingCharacters = false },
@@ -391,14 +407,16 @@ private fun NameDialog(
     initial: GlossaryName,
     isNew: Boolean,
     onDismiss: () -> Unit,
-    onSave: (NameDraft) -> Unit,
+    onSave: (shown: List<String>, NameDraft) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    // The spellings as the dialog opened, kept through a rotation
+    val shown by rememberSaveable { mutableStateOf(initial.spellings.map { it.source }) }
     var target by rememberSaveable { mutableStateOf(initial.target) }
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
     var uses by rememberSaveable { mutableStateOf(initial.uses) }
-    var sources by remember { mutableStateOf(initial.spellings.map { it.source }) }
-    var locked by remember { mutableStateOf(initial.spellings.filter { it.locked }.map { it.source }.toSet()) }
+    var sources by rememberSaveable { mutableStateOf(initial.spellings.map { it.source }) }
+    var locked by rememberSaveable { mutableStateOf(initial.spellings.filter { it.locked }.map { it.source }.toSet()) }
     var adding by rememberSaveable { mutableStateOf("") }
     val learned = initial.spellings.filter { it.learned }.map { it.source }.toSet()
     // A spelling typed but not yet added is saved too
@@ -482,7 +500,7 @@ private fun NameDialog(
         confirmButton = {
             TextButton(
                 enabled = target.isNotBlank() && all.isNotEmpty(),
-                onClick = { onSave(NameDraft(target, kind, uses, all, locked)) },
+                onClick = { onSave(shown, NameDraft(target, kind, uses, all, locked)) },
             ) { Text(stringResource(MR.strings.action_save)) }
         },
     )

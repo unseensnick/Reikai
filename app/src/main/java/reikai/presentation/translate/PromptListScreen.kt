@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,13 +100,14 @@ fun PromptListContent(
     onDelete: (TranslationPrompt) -> Unit,
     onClose: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf<TranslationPrompt?>(null) }
+    // The prompt being edited by its id, so a rotation keeps the dialog; an id the list lacks is a new one
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         AppBar(
             title = stringResource(MR.strings.pref_translation_prompts),
             navigateUp = onClose,
             actions = {
-                IconButton(onClick = { editing = TranslationPrompt(UUID.randomUUID().toString(), "", "") }) {
+                IconButton(onClick = { editing = UUID.randomUUID().toString() }) {
                     Icon(MaterialSymbols.Rounded.Add, contentDescription = stringResource(MR.strings.prompt_add))
                 }
             },
@@ -117,7 +117,7 @@ fun PromptListContent(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { editing = prompt }
+                        .clickable { editing = prompt.id }
                         .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -143,9 +143,9 @@ fun PromptListContent(
             }
         }
     }
-    editing?.let { prompt ->
+    editing?.let { id ->
         PromptDialog(
-            initial = prompt,
+            initial = prompts.firstOrNull { it.id == id } ?: TranslationPrompt(id, "", ""),
             onDismiss = { editing = null },
             onSave = {
                 onSave(it)

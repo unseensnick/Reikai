@@ -77,8 +77,8 @@ class GlossaryModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
 
-    /** Characters an AI engine learned that the series' character sheet does not hold, offered to it. */
-    val characterOffers: StateFlow<List<GlossaryName>> = combine(
+    /** Characters an AI engine learned that the series' character sheet lacks, offered to it; null until read. */
+    val characterOffers: StateFlow<List<GlossaryName>?> = combine(
         terms.filterNotNull(),
         characters.sheet(type, entryId),
         preferences.characterOffersDismissed().changes(),
@@ -91,7 +91,7 @@ class GlossaryModel(
         )
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), null)
 
     // Dismissals are kept in one set for every series, so each carries its series
     private val dismissedPrefix get() = "${type.name}:$entryId:"
