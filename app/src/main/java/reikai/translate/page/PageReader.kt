@@ -46,7 +46,18 @@ data class PageRegion(
     val letterBox: PageBox?,
     val drawing: Boolean = false,
     val whole: Boolean = false,
+    /**
+     * What the numbered read answered the region as; null where no read answered it (the phone's and the led readers,
+     * text outside every block, an overlaid page, a record kept before kinds were), which a record leaves out.
+     */
+    val kind: RegionKind? = null,
 )
+
+/**
+ * The kinds of lettering a page's numbered read answers a block as, besides none. Stored by name in a page's record:
+ * a renamed or removed name makes a kept record unreadable, so its page is read and paid for again.
+ */
+enum class RegionKind { SPEECH, CAPTION, SFX, SIGN }
 
 /** A JPEG of the page, whole or a part, and the size it was encoded at, which pixel boxes are given in. */
 class EncodedImage(val jpeg: ByteArray, val width: Int, val height: Int)
@@ -191,7 +202,10 @@ class PageReader(
                 .map { it.box }
             // A refused join's first box answered for the whole bubble, so each block is read alone for its own part
             val onArt = own.none { it.bubble != null }
-            if (join.refused) return@map Read(PageRegion(box, "", "", letterBox = null), glyph, others, onArt)
+            if (join.refused) {
+                val kind = kindOf(join.blocks.mapNotNull { answers[it] })
+                return@map Read(PageRegion(box, "", "", letterBox = null, kind = kind), glyph, others, onArt)
+            }
             val parts = join.blocks.mapNotNull { answers[it] }.filter { it.text("text").isNotBlank() }
             // A partner can repeat its own part of the text the first box answered whole
             val whole = parts.firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
@@ -206,6 +220,8 @@ class PageReader(
                 drawing = used.any {
                     it.text("kind") == SIGN || (it.text("kind") == CAPTION && own.none { b -> b.bubble != null })
                 } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
+                // The kind of the answers whose text it keeps; for a join answered blank, its blocks' own
+                kind = kindOf(used.ifEmpty { join.blocks.mapNotNull { answers[it] } }),
             )
             Read(region, glyph, others, onArt)
         }
@@ -518,6 +534,13 @@ class PageReader(
     }
 
     private class Join(val blocks: List<Int>, val refused: Boolean)
+
+    // The one kind [answers] agree on, past any answered as no text or a word the question never offered; null where
+    // two differ
+    private fun kindOf(answers: List<JsonObject>) =
+        answers.mapNotNull { a -> RegionKind.entries.firstOrNull { it.name.lowercase() == a.text("kind") } }
+            .distinct()
+            .singleOrNull()
 
     private fun bare(text: String) = text.filterNot(Char::isWhitespace)
 

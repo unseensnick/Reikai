@@ -1,6 +1,7 @@
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
@@ -9,7 +10,7 @@ class PageRecordTest {
 
     private val regions = listOf(
         PageRegion(PageBox(0.1f, 0.2f, 0.33333334f, 0.4f), "ダメだ", "No way", PageBox(0.09f, 0.19f, 0.34f, 0.41f)),
-        PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "", "THUD", letterBox = null),
+        PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "", "THUD", letterBox = null, kind = RegionKind.SFX),
     )
 
     // Marked at both ends and in a run across a row's end, so every run boundary is read back
@@ -49,8 +50,27 @@ class PageRecordTest {
         read?.recorded shouldBe true.takeIf { back }
     }
 
+    // A record kept before regions had a kind holds the bytes a kindless region still encodes to
+    @Test
+    fun `a region with no kind is recorded as before kinds were`() {
+        val bytes = PageRecord.encode(PageRead(listOf(KINDLESS), BooleanArray(WIDTH * HEIGHT)), WIDTH, HEIGHT)
+
+        bytes.decodeToString() shouldBe RECORD_BEFORE_KINDS
+    }
+
+    @Test
+    fun `a record kept before kinds were reads as it did, its region kindless`() {
+        val read = PageRecord.decode(RECORD_BEFORE_KINDS.encodeToByteArray(), WIDTH, HEIGHT)
+
+        read?.regions shouldBe listOf(KINDLESS)
+    }
+
     private companion object {
         const val WIDTH = 4
         const val HEIGHT = 3
+        val KINDLESS = PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "ダメ", "No", letterBox = null, drawing = true)
+        const val RECORD_BEFORE_KINDS = """{"width":4,"height":3,"regions":[{"box":{"left":0.5,"top":0.5,""" +
+            """"right":0.9,"bottom":0.7},"original":"ダメ","lettering":"No","letterBox":null,"drawing":true}],""" +
+            """"runs":[12]}"""
     }
 }

@@ -221,6 +221,31 @@ class PageReaderTest {
         read.joinToString { "${it.lettering}@${named(it.box)}" } shouldBe regions
     }
 
+    // In two bubbles, A and B's join is refused and each is read alone, A answering ア and B イ
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("kindCases")
+    fun `a raw page's region carries the kind the numbered read answered it as`(
+        case: String,
+        twoBubbles: Boolean,
+        answers: String,
+        kinds: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [$answers]}""",
+            """{"text": "ア", "translation": "Hola"}""",
+            """{"text": "イ", "translation": "Hey"}""",
+        )
+        val blocks = if (twoBubbles) {
+            listOf(TextBlock(A, listOf(A), Box(50, 50, 250, 310)), TextBlock(B, listOf(B), Box(50, 300, 250, 600)))
+        } else {
+            BLOCKS
+        }
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.joinToString { "${it.kind}" } shouldBe kinds
+    }
+
     // Blocks A and B take x 100 to 200 and y 100 to 500 of the 720 x 1500 page; an outside box in 0-1000 of it. Read
     // again alone, the outside text answers No
     @ParameterizedTest(name = "{0}")
@@ -1056,6 +1081,45 @@ class PageReaderTest {
 
         private fun case(name: String, from: String, regions: String, vararg answers: String) =
             Arguments.of(name, from, answers.joinToString(), regions)
+
+        private fun kindCase(name: String, kinds: String, vararg answers: String, twoBubbles: Boolean = false) =
+            Arguments.of(name, twoBubbles, answers.joinToString(), kinds)
+
+        @JvmStatic
+        fun kindCases() = listOf(
+            kindCase("speech", "SPEECH", answer(1, "ア", "Hola", kind = "speech")),
+            kindCase("caption", "CAPTION", answer(1, "ア", "Hola", kind = "caption")),
+            kindCase("sound effect", "SFX", answer(1, "ア", "Hola", kind = "sfx")),
+            kindCase("sign", "SIGN", answer(1, "ア", "Hola", kind = "sign")),
+            kindCase("no text, still no region", "SPEECH", answer(1, "ア", "Hola"), answer(2, "", "", kind = "none")),
+            kindCase("a word the question never offered", "null", answer(1, "ア", "Hola", kind = "bubble")),
+            kindCase(
+                "joined, the partner repeating its part under another kind",
+                "SPEECH",
+                answer(1, "アイ", "Hola hey", with = listOf(2)),
+                answer(2, "イ", "hey", kind = "caption"),
+            ),
+            kindCase(
+                "joined, each part its own text under one kind",
+                "SPEECH",
+                answer(1, "ア", "Hola", with = listOf(2)),
+                answer(2, "イ", "hey"),
+            ),
+            kindCase(
+                "joined, each part its own text under another kind",
+                "null",
+                answer(1, "ア", "Hola", with = listOf(2)),
+                answer(2, "イ", "hey", kind = "caption"),
+            ),
+            kindCase("answered blank, then read alone", "SFX", answer(1, "", "", kind = "sfx")),
+            kindCase(
+                "a refused join, each block its own answer's",
+                "CAPTION, null",
+                answer(1, "アイ", "Hola hey", with = listOf(2), kind = "caption"),
+                answer(2, "", "", with = listOf(1), kind = "none"),
+                twoBubbles = true,
+            ),
+        )
 
         @JvmStatic
         fun numberedCases() = listOf(
