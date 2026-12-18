@@ -53,10 +53,28 @@ class PageModels(
      * Whether Check readings can run: its models are on the device, Korean's recogniser aside, which came in a later
      * release than the rest, so a check set up before it keeps checking Japanese and Chinese pages without it.
      */
-    fun checksReady(): Boolean = downloader.missingBytes((CHECK_READINGS - KOREAN_CHECK).toList()) == 0L
+    fun checksReady(): Boolean = checkFiles().ready
 
     /** Whether Korean pages go unchecked for want of Korean's own recogniser. */
-    fun koreanCheckMissing(): Boolean = downloader.missingBytes(KOREAN_CHECK.toList()) > 0L
+    fun koreanCheckMissing(): Boolean = checkFiles().koreanMissing
+
+    // What Check readings' files held when last read: read once, then again only where they change (a download, a
+    // delete), so a tap planning a chapter, which asks whether checks run, reads memory rather than the disk
+    @Volatile private var checkFiles: CheckFiles? = null
+
+    private class CheckFiles(val ready: Boolean, val koreanMissing: Boolean)
+
+    private fun checkFiles(): CheckFiles = checkFiles ?: readCheckFiles()
+
+    private fun readCheckFiles() = CheckFiles(
+        ready = downloader.missingBytes((CHECK_READINGS - KOREAN_CHECK).toList()) == 0L,
+        koreanMissing = downloader.missingBytes(KOREAN_CHECK.toList()) > 0L,
+    ).also { checkFiles = it }
+
+    /** Reads Check readings' files again, after something changed them. */
+    internal fun refreshCheckFiles() {
+        val _ = readCheckFiles()
+    }
 
     /** Fetches the missing models in the background, on Wi-Fi alone while the setting says so. */
     fun download() = PageModelWorker.start(context, wifiOnly = preferences.modelsWifiOnly().get())
@@ -78,13 +96,13 @@ class PageModels(
         preferences.translateMangaPages().set(false)
         preferences.pageCheckReadings().set(false)
         PageModelWorker.stop(context)
-        return withIOContext { downloader.deleteAll() }
+        return withIOContext { downloader.deleteAll().also { refreshCheckFiles() } }
     }
 
     // A model a later release dropped goes before anything is fetched, so its megabytes do not stay behind
     internal suspend fun fetch(reader: PageReaderSetup, progress: (done: Long, total: Long) -> Unit): Boolean {
         downloader.dropUnlisted(PageModel.entries)
-        return downloader.fetch(wanted(reader), progress)
+        return downloader.fetch(wanted(reader), progress).also { refreshCheckFiles() }
     }
 
     /** The models a download fetches: those the chosen reader needs, and Check readings' while it runs on [reader]. */

@@ -83,6 +83,26 @@ class PageModelsTest {
         (models.checksReady() to models.koreanCheckMissing()) shouldBe (ready to koreanUnchecked)
     }
 
+    // Read once, as a tap planning a chapter asks: models landing since are seen only once read again, as a download
+    // or a delete does on its way out
+    @ParameterizedTest(name = "read again {0}: ready {1}")
+    @CsvSource("false, false", "true, true")
+    fun `whether checks run is read from the disk once, and again only after the models change`(
+        readAgain: Boolean,
+        ready: Boolean,
+    ) {
+        val models = models()
+        val _ = models.checksReady()
+        PageModel.entries.forEach { model ->
+            models.fileOf(model).apply { parentFile.mkdirs() }.let {
+                java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(model.bytes) }
+            }
+        }
+        mapOf(true to models::refreshCheckFiles, false to {}).getValue(readAgain)()
+
+        models.checksReady() shouldBe ready
+    }
+
     private fun models(): PageModels {
         val context = mockk<Context> { every { noBackupFilesDir } returns dir }
         return PageModels(context, { mockk() }, TranslationPreferences(EmittingPreferenceStore()))
