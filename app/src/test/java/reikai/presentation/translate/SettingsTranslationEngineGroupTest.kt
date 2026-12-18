@@ -84,7 +84,16 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
             ) { GoogleFreeEngine(http) },
             Case(
                 "Custom HTTP",
-                listOf("Server address", "API key", "Method", "Headers", "Request", "Translations in the answer", TEST),
+                listOf(
+                    "Server address",
+                    "API key",
+                    "This service charges",
+                    "Method",
+                    "Headers",
+                    "Request",
+                    "Translations in the answer",
+                    TEST,
+                ),
             ) { CustomHttpEngine(http, it) },
             Case("DeepL", listOf("API key", TEST)) { DeepLEngine(http, it) },
             Case("Google Cloud", listOf("API key", TEST)) { GoogleCloudEngine(http, it) },

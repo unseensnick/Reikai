@@ -14,6 +14,8 @@ data class Credentials(
     val body: String = "",
     /** The header values sent: they say whose account pays, never whether it charges, so only [Spending.payee] reads them. */
     val headerValues: List<String> = emptyList(),
+    /** The user said the service charges, for a key the rule cannot see (in a path, under an unusual name). */
+    val declared: Boolean = false,
 ) {
     companion object {
         val NONE = Credentials()
@@ -28,7 +30,8 @@ object Spending {
      * of the user's own needs none, so a credential is what says the service behind it is a paid one.
      */
     fun charges(engine: TranslationEngine): Boolean =
-        !engine.isOffline && (engine.requiresApiKey || sendsCredential(engine.credentials))
+        !engine.isOffline &&
+            (engine.requiresApiKey || engine.credentials.declared || sendsCredential(engine.credentials))
 
     /**
      * Who [engine] pays, as consent is bound to it: the engine, the account its key opens and the model, with the
@@ -45,6 +48,9 @@ object Spending {
      * never is without a tap, since the second answer is paid for as the first was.
      */
     fun mayAskAgain(engine: TranslationEngine): Boolean = !engine.chargesPerUse
+
+    /** Whether the rule finds a credential in what [engine] sends, so its own switch shows on whatever it says. */
+    fun findsCredential(engine: TranslationEngine): Boolean = sendsCredential(engine.credentials)
 
     private fun sendsCredential(credentials: Credentials) = credentials.key.isNotBlank() ||
         credentials.headers.any(::isCredential) ||

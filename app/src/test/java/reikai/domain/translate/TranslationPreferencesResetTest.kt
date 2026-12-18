@@ -61,7 +61,7 @@ class TranslationPreferencesResetTest {
             "pageAiPreset", "pageClaudeModel", "claudeModel", "aiPreset", "claudeApiKey",
             "deepLApiKey", "googleApiKey", "libreTranslateUrl", "libreTranslateApiKey",
             "customHttpUrl", "customHttpApiKey", "customHttpMethod", "customHttpHeaders", "customHttpTemplate",
-            "customHttpPath",
+            "customHttpPath", "customHttpCharges",
         )
     }
 }

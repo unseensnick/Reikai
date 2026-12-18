@@ -228,6 +228,31 @@ class TranslationEnginesTest {
         CustomHttpEngine(http(), preferences).chargesPerUse shouldBe charges
     }
 
+    // A key the rule cannot see, in a path: the user's own switch says the service charges
+    @ParameterizedTest(name = "{0} switched to charging {1}: charges {2}")
+    @CsvSource(
+        "Custom HTTP, false, false",
+        "Custom HTTP, true, true",
+        "AI under Other, false, false",
+        "AI under Other, true, true",
+    )
+    fun `a service the user says charges is asked before it is paid, though no credential shows`(
+        engine: String,
+        switchedOn: Boolean,
+        charges: Boolean,
+    ) = runTest {
+        preferences.customHttpUrl().set("https://mt.example/key/abc/translate")
+        preferences.customHttpCharges().set(switchedOn)
+        preferences.aiPreset().set(AiPreset.CUSTOM.name)
+        preferences.aiCharges(AiPreset.CUSTOM.name).set(switchedOn)
+        val built = mapOf<String, () -> TranslationEngine>(
+            "Custom HTTP" to { CustomHttpEngine(http(), preferences) },
+            "AI under Other" to { AiEngine(mockk(relaxed = true), preferences) },
+        ).getValue(engine)
+
+        built().chargesPerUse shouldBe charges
+    }
+
     // Each engine set up with one account, then another: a tap on the first agrees to nothing on the second
     @ParameterizedTest(name = "{0}")
     @ValueSource(

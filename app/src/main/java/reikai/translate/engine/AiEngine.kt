@@ -86,7 +86,13 @@ class AiEngine(
     override val requiresApiKey get() = preset.needsKey
 
     // Other is any server: a key set there, or in its address, means a hosted one, which bills like Custom HTTP's
-    override val credentials get() = endpoint().let { Credentials(key = it.apiKey, address = it.baseUrl) }
+    override val credentials get() = endpoint().let {
+        Credentials(
+            key = it.apiKey,
+            address = it.baseUrl,
+            declared = preset == AiPreset.CUSTOM && preferences.aiCharges(preset.name).get(),
+        )
+    }
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
     override val maxBatchCount = 40
@@ -167,6 +173,8 @@ class AiEngine(
         ),
         EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
         EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
+        EngineSetting.Charges(preferences.aiCharges(preset.name)) { Spending.findsCredential(this) }
+            .takeIf { preset == AiPreset.CUSTOM },
         EngineSetting.Model(modelOf(preset.name), default = preset.model, preset.recommended),
         EngineSetting.Options(
             thinkingOf(preset.name),

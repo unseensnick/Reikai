@@ -545,6 +545,22 @@ data object SettingsTranslationScreen : SearchableSettings {
                 canClear = true,
             )
         }
+        is EngineSetting.Charges -> {
+            // Read again as the screen redraws on any setting written, a key typed included; while the rule finds a
+            // credential it charges whatever the switch says, so no switch is offered
+            if (finds()) {
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_translation_charges),
+                    subtitle = stringResource(MR.strings.pref_translation_charges_found),
+                )
+            } else {
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = preference,
+                    title = stringResource(MR.strings.pref_translation_charges),
+                    subtitle = stringResource(MR.strings.pref_translation_charges_summary),
+                )
+            }
+        }
         is EngineSetting.Note -> Preference.PreferenceItem.InfoPreference(stringResource(text))
         EngineSetting.LanguageModels -> modelsItem()
     }

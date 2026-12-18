@@ -137,6 +137,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     fun customHttpApiKey() = secret("translation_custom_http_api_key", "")
 
+    /** The user's own word that the service behind Custom HTTP charges, for a key the charging rule cannot see. */
+    fun customHttpCharges() = preferenceStore.getBoolean("translation_custom_http_charges", false)
+
     /** POST or GET. */
     fun customHttpMethod() = preferenceStore.getString("translation_custom_http_method", "POST")
 
@@ -165,6 +168,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     fun aiBaseUrl(preset: String) = secret("translation_ai_base_url_$preset", "")
 
     fun aiApiKey(preset: String) = secret("translation_ai_api_key_$preset", "")
+
+    /** The user's own word that [preset]'s server charges; offered for Other, whose server the app cannot know. */
+    fun aiCharges(preset: String) = preferenceStore.getBoolean("translation_ai_charges_$preset", false)
 
     /** [preset]'s model; blank means the preset's own default. */
     fun aiModel(preset: String) = preferenceStore.getString("translation_ai_model_$preset", "")

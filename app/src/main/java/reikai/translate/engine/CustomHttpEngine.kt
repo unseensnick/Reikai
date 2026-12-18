@@ -28,6 +28,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
         key = preferences.customHttpApiKey().get(),
         headers = headersOf(preferences.customHttpHeaders().get()).map { (name, _) -> name },
         headerValues = headersOf(preferences.customHttpHeaders().get()).map { (_, value) -> value },
+        declared = preferences.customHttpCharges().get(),
         address = preferences.customHttpUrl().get(),
         body = template,
     )
@@ -46,6 +47,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override fun settings() = listOf(
         EngineSetting.Address(preferences.customHttpUrl()),
         EngineSetting.Key(preferences.customHttpApiKey()),
+        EngineSetting.Charges(preferences.customHttpCharges()) { Spending.findsCredential(this) },
         EngineSetting.Choice(
             preferences.customHttpMethod(),
             MR.strings.pref_translation_method,
