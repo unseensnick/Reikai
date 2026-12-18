@@ -166,19 +166,20 @@ class GlossaryModel(
     /** Saves [draft] over [old], or as a new name. */
     fun save(old: GlossaryName?, draft: NameDraft) = write {
         val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
-        edit.delete.forEach { glossary.delete(type, entryId, it) }
-        edit.put.forEach { glossary.put(type, entryId, it) }
+        glossary.edit(type, entryId, edit.delete, edit.put)
     }
 
-    fun delete(name: GlossaryName) = write { name.spellings.forEach { glossary.delete(type, entryId, it.source) } }
+    fun delete(name: GlossaryName) = write {
+        glossary.edit(type, entryId, name.spellings.map { it.source }, emptyList())
+    }
 
     /** Spells every name of [from] as [into]. */
     fun merge(into: GlossaryName, from: List<GlossaryName>) =
-        write { mergeNames(into, from).forEach { glossary.put(type, entryId, it) } }
+        write { glossary.edit(type, entryId, emptyList(), mergeNames(into, from)) }
 
     /** A proposed learned name kept apart: locked, so it is the user's and never proposed again. */
     fun keepApart(name: GlossaryName) =
-        write { name.spellings.forEach { glossary.put(type, entryId, it.copy(locked = true)) } }
+        write { glossary.edit(type, entryId, emptyList(), name.spellings.map { it.copy(locked = true) }) }
 
     /** Adds [add] to the character sheet and turns the rest of [offered] down, so none is offered again. */
     fun answerCharacterOffers(offered: List<GlossaryName>, add: List<GlossaryName>) {
@@ -191,7 +192,7 @@ class GlossaryModel(
 
     /** Adds the names a text in the export's shape lists. */
     fun import(text: String) = write {
-        importNames(text, glossary.terms(type, entryId)).forEach { glossary.put(type, entryId, it) }
+        glossary.edit(type, entryId, emptyList(), importNames(text, glossary.terms(type, entryId)))
     }
 
     /** The names as text, one a line; empty before the glossary is read. */

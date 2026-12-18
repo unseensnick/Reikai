@@ -82,6 +82,23 @@ class TranslationRepositoriesTest {
     }
 
     @Test
+    fun `one edit of several terms, or a carry of several, is announced once`() = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        val announced = mutableListOf<Pair<StoredType, Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            glossary.userTermsChanged.collect { announced += it }
+        }
+        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("레온", "Leon"))
+        announced.clear()
+
+        glossary.edit(StoredType.NOVELS, 1, listOf("레온"), listOf(GlossaryTerm("미라", "Mira"), GlossaryTerm("카이", "Kai")))
+        glossary.carry(StoredType.NOVELS, 1, listOf(GlossaryTerm("하나", "Hana"), GlossaryTerm("두리", "Duri")))
+
+        (announced to glossary.terms(StoredType.NOVELS, 1).map { it.source }.sorted()) shouldBe
+            (listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L) to listOf("두리", "미라", "카이", "하나"))
+    }
+
+    @Test
     fun `a glossary carried in a restore that rolls back announces nothing`() = runTest {
         val glossary = GlossaryRepositoryImpl(database)
         val announced = mutableListOf<Pair<StoredType, Long>>()

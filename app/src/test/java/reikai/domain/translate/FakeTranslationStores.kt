@@ -34,6 +34,17 @@ class FakeGlossaryRepository : GlossaryRepository {
         userTermsChanged.tryEmit(type to entryId)
     }
 
+    /** How many times a change was announced, for a test that one edit announces once. */
+    var announced = 0
+
+    override suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>) {
+        if (deletes.isEmpty() && puts.isEmpty()) return
+        val kept = terms(type, entryId).filter { it.source !in deletes }
+        stored[type to entryId] = kept.filter { old -> puts.none { it.source == old.source } } + puts
+        announced++
+        userTermsChanged.tryEmit(type to entryId)
+    }
+
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>) =
         entryIds.associateWith { terms(type, it) }.filterValues { it.isNotEmpty() }
 

@@ -47,6 +47,12 @@ interface GlossaryRepository {
 
     suspend fun delete(type: StoredType, entryId: Long, source: String)
 
+    /**
+     * One edit of the user's: [deletes] by source, then [puts], in one transaction announced once, so a save that
+     * renames, a merge or an import is never seen half done and readers recompute once.
+     */
+    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>)
+
     /** Each of [entryIds]' glossary, in one query; an entry with none is absent. */
     suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>>
 

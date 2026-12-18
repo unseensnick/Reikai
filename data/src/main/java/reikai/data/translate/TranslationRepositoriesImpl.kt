@@ -75,19 +75,28 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
     override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> =
         queries.glossary(type.toDbValue(), entryId, toTerm).awaitAsList()
 
+    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) =
+        edit(type, entryId, emptyList(), listOf(term))
+
     // Announced once the enclosing transaction commits, so a carry a restore rolls back announces nothing
-    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) = database.transaction {
-        queries.putTerm(
-            type.toDbValue(),
-            entryId,
-            term.source,
-            term.target,
-            term.kind,
-            term.learned.toLong(),
-            term.locked.toLong(),
-            term.uses?.toLong(),
-        )
-        afterCommit { userTermsChanged.tryEmit(type to entryId) }
+    override suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>) {
+        if (deletes.isEmpty() && puts.isEmpty()) return
+        database.transaction {
+            deletes.forEach { queries.deleteTerm(type.toDbValue(), entryId, it) }
+            puts.forEach { term ->
+                queries.putTerm(
+                    type.toDbValue(),
+                    entryId,
+                    term.source,
+                    term.target,
+                    term.kind,
+                    term.learned.toLong(),
+                    term.locked.toLong(),
+                    term.uses?.toLong(),
+                )
+            }
+            afterCommit { userTermsChanged.tryEmit(type to entryId) }
+        }
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) {
@@ -97,10 +106,8 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
         }
     }
 
-    override suspend fun delete(type: StoredType, entryId: Long, source: String) = database.transaction {
-        queries.deleteTerm(type.toDbValue(), entryId, source)
-        afterCommit { userTermsChanged.tryEmit(type to entryId) }
-    }
+    override suspend fun delete(type: StoredType, entryId: Long, source: String) =
+        edit(type, entryId, listOf(source), emptyList())
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
         if (entryIds.isEmpty()) return emptyMap()
@@ -111,9 +118,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 
     override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) {
         if (terms.isEmpty()) return
-        database.transaction {
-            carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
-        }
+        database.transaction { edit(type, entryId, emptyList(), carryGlossary(terms, terms(type, entryId))) }
     }
 
     private companion object {
