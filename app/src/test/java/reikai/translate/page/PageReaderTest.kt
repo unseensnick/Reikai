@@ -443,19 +443,22 @@ class PageReaderTest {
         engine.keepsGarbled shouldNotContain true
     }
 
+    // The mark read asks whether it is a mark at all; read as the same untranslated text, the sound effect is then
+    // asked the read alone's own question once, and takes that answer
     @Test
-    fun `a short block on the art left untranslated, read alone, is not asked the same again`() = runTest {
+    fun `a sound effect a mark read left untranslated is read alone once more for its own answer`() = runTest {
         val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
         val mark = Box(400, 600, 430, 660)
         val engine = Numbered(
             """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
                 """{"n": 2, "kind": "sound", "text": "재잘", "translation": ""}]}""",
             """{"text": "재잘", "translation": ""}""",
+            """{"text": "재잘", "translation": "Chirp"}""",
         )
 
-        read(engine, PageMode.RAW, from = "ko", blocks = listOf(speech, TextBlock(mark, listOf(mark))))
+        val read = read(engine, PageMode.RAW, from = "ko", blocks = listOf(speech, TextBlock(mark, listOf(mark))))
 
-        engine.readAgain shouldBe 1
+        (read.map { it.lettering } to engine.readAgain) shouldBe (listOf("Hello", "Chirp") to 2)
     }
 
     // A speech balloon in a detected bubble, and a block of one 30 px line elsewhere (on the art unless said) answered as

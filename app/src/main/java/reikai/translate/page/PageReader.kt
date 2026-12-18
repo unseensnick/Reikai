@@ -224,7 +224,9 @@ class PageReader(
         // The page's own scripts as its read wrote them, not the series' language: a Korean series on Detect is planned
         // as Japanese
         val pageScripts = read.flatMap { scriptsOf(it.region.original) }.toSet()
-        val numberedAlone = mutableSetOf<PageRegion>()
+        // Every region read alone under the alone question, so a re-read never asks it again; a mark read asks another
+        // question, so a sound effect it left unanswered still takes its own answer
+        val askedAlone = mutableSetOf<PageRegion>()
         val numbered = kept.mapNotNull { r ->
             val copied = written && kept.any { o ->
                 o !== r && (
@@ -233,18 +235,19 @@ class PageReader(
                     )
             }
             val region = if (copied) {
-                confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)?.also { numberedAlone += it }
+                confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)?.also { askedAlone += it }
             } else {
                 r.region
             }
             val whole = region?.let { if (written) wholeText(page, it, r.glyph, r.others) else it }
+                ?.also { if (region in askedAlone) askedAlone += it }
             // A mark over the art answered as a few characters (느~ on a squiggle, ハーッ on a sound effect's strokes) is
             // read alone, asked to answer a mark as nothing
             // A copy read alone already answered for its own box, short or not
             if (whole != null && written && !copied && r.onArt && MissedText.hasOriginal(whole.original) &&
                 isShort(whole.original)
             ) {
-                markChecked(page, whole, 2 * pageGlyph, pageScripts, target)?.also { numberedAlone += it }
+                markChecked(page, whole, 2 * pageGlyph, pageScripts, target)
             } else {
                 whole
             }
@@ -271,12 +274,12 @@ class PageReader(
             }
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
-        val readAlone = confirmed.filter { written && MissedText.hasOriginal(it.original) }.toSet() + numberedAlone
+        askedAlone += confirmed.filter { written && MissedText.hasOriginal(it.original) }
         val regions = (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
-            val asked = ((blank && written) || unanswered(region)) && region !in readAlone
+            val asked = ((blank && written) || unanswered(region)) && region !in askedAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
                 (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
@@ -302,7 +305,11 @@ class PageReader(
         val copiesRead = strokesGone.mapNotNull { (r, blank) ->
             val copied =
                 !blank && strokesGone.any { (o, oBlank) -> oBlank && o !== r && repeats(r.original, o.original) }
-            if (written && copied) confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false) else r
+            if (written && copied) {
+                confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
+            } else {
+                r
+            }
         }
         // A sign on the art whose box holds its characters at far less than the page's glyph: small print drawn into the
         // scene (a poster's slogan, a label on a vehicle), left as drawn and its English a note, as a sign drawn large is.
