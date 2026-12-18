@@ -225,7 +225,7 @@ data class ChapterJobSpec(
     // The units too, so a caller joins only a job answering its own text: a manga page is one of several per chapter
     internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
         .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
-        GlossarySwap.keyPart(units.joinToString("\n"), terms)
+        GlossarySwap.keyPart(units.joinToString("\n"), terms, TranslationSegments.isSpaced(from))
 
     /** The backup engine as a run's key names it, so a plan with a backup never joins a run planned without one. */
     val backupKey: String get() = backup?.let { "|" + it.engineKey }.orEmpty()
@@ -712,7 +712,7 @@ class ChapterTranslator(
                 spec.from,
                 spec.to,
                 Hash.sha256(text),
-                GlossarySwap.keyPart(text, spec.terms),
+                GlossarySwap.keyPart(text, spec.terms, TranslationSegments.isSpaced(spec.from)),
                 spec.epoch,
             ).joinToString("\u0000"),
         )

@@ -661,21 +661,22 @@ class ChapterTranslatorTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "series", "type", "text"])
     fun `a unit's cache key misses on each part that decides its answer`(part: String) {
-        val base = spec().copy(terms = listOf(GlossaryTerm("가", "A")))
+        // Two characters, the shortest term the swap applies, so it is in the unit's key
+        val base = spec().copy(terms = listOf(GlossaryTerm("가나", "A")))
         val changed = when (part) {
             "engine" -> base.copy(engineKey = "other")
             "prompt" -> base.copy(prompt = "Be terse")
             "from" -> base.copy(from = "ja")
             "to" -> base.copy(to = "de")
             "epoch" -> base.copy(epoch = "renewed")
-            "user term" -> base.copy(terms = listOf(GlossaryTerm("가", "Ga")))
+            "user term" -> base.copy(terms = listOf(GlossaryTerm("가나", "Ga")))
             "series" -> base.copy(chapter = base.chapter.copy(seriesUrl = "/another-novel"))
             "type" -> base.copy(chapter = base.chapter.copy(series = EntryId.Manga(1)))
             else -> base
         }
-        val text = if (part == "text") "가나" else "가"
+        val text = if (part == "text") "가나다" else "가나"
 
-        ChapterTranslator.unitKey(changed, text) shouldNotBe ChapterTranslator.unitKey(base, "가")
+        ChapterTranslator.unitKey(changed, text) shouldNotBe ChapterTranslator.unitKey(base, "가나")
     }
 
     @Test

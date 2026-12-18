@@ -254,8 +254,7 @@ class MangaPageTranslator(
     }
 
     // The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
-    private fun termsKey(spec: ChapterJobSpec) = spec.terms.filter { it.isUsers }.sortedBy { it.source }
-        .joinToString("\u0001") { it.source + "\u0002" + it.target }
+    private fun termsKey(spec: ChapterJobSpec) = GlossarySwap.encoded(spec.terms.filter { it.isUsers })
 
     /**
      * Every engine that would charge for a manga chapter now, for a tap to agree to. A plan bills some of them

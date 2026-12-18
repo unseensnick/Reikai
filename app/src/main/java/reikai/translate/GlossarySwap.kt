@@ -93,11 +93,20 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
             terms.filter { term -> term.source.length >= GlossaryTerm.MIN_SOURCE && texts.any { term.source in it } }
                 .map { it.source to it.target }
 
-        /** The user's own terms [unit] holds, as the part of its cache key a glossary change misses by. */
-        fun keyPart(unit: String, terms: List<GlossaryTerm>): String =
-            terms.filter { it.isUsers && it.source in unit }
-                .sortedBy { it.source }
-                .joinToString("\u0001") { it.source + "\u0002" + it.target }
+        /**
+         * The user's own terms [of] would swap in [unit], as the part of its cache key a glossary change misses by: a
+         * term too short or found only inside a longer word changes nothing there, so an edit to it re-asks nothing.
+         */
+        fun keyPart(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): String = encoded(
+            terms.filter {
+                it.isUsers && it.source.length >= GlossaryTerm.MIN_SOURCE && it.source in unit &&
+                    Regex(edged(it.source, spacedSource)).containsMatchIn(unit)
+            },
+        )
+
+        /** [terms] as a key part, the one encoding a unit's and a page's keys share. */
+        fun encoded(terms: List<GlossaryTerm>): String =
+            terms.sortedBy { it.source }.joinToString("\u0001") { it.source + "\u0002" + it.target }
 
         // At word edges in a spaced script, so a term is never matched inside a longer word
         private fun edged(literal: String, spaced: Boolean): String {

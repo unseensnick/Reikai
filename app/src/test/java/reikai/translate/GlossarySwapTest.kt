@@ -86,4 +86,27 @@ class GlossarySwapTest {
         GlossarySwap.respellHtml(html, listOf(GlossaryTerm("Reon", "Leon")), spaced = true) shouldBe
             "<p><ruby>漢<rt>kan</rt></ruby> Leon <b>met</b>  Reonard.<sup>1</sup></p>"
     }
+
+    // A unit's key holds a user term only where the swap changes the unit, encoded as keys always were
+    @ParameterizedTest(name = "{0} in {1}, spaced {2}: keyed {3}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "레온 | 레온 왔다 | true | 레온\u0002Leon",
+            "레온 | 카레온다 | true | ''",
+            "가 | 가 왔다 | true | ''",
+            "레온 | 다 왔다 | true | ''",
+            "レオン | レオンは来た | false | レオン\u0002Leon",
+        ],
+    )
+    fun `a user term keys a unit only where it is swapped there`(
+        source: String,
+        unit: String,
+        spaced: Boolean,
+        keyed: String,
+    ) {
+        val terms = listOf(GlossaryTerm(source, "Leon"))
+
+        GlossarySwap.keyPart(unit, terms, spaced) shouldBe keyed
+    }
 }
