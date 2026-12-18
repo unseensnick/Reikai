@@ -62,6 +62,26 @@ class TranslationFolderSeriesTest {
     private fun chapter(series: EntryId) = TranslatedChapter(series, 7L, "1234", "/series", "Chapter 1", "/c/1")
 
     @Test
+    fun `a series counts as kept once the folder holds anything of it, unknown with no folder`() = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        folder.keepsSeries(manga.owner) shouldBe KeptSeries.NOTHING
+
+        folder.write(manga, "en", mapOf("a" to "manga"))
+        val withFiles = folder.keepsSeries(manga.owner)
+        folder.updateEpochs(manga.owner) { SeriesEpochs("renewed") }
+
+        withFiles shouldBe KeptSeries.NO_EPOCHS
+        folder.keepsSeries(manga.owner) shouldBe KeptSeries.EPOCHS
+        folder.keepsSeries(chapter(EntryId.Novel(1L)).owner) shouldBe KeptSeries.NOTHING
+        val noFolder = mockk<StorageManager> {
+            every { getTranslationsDirectory() } returns null
+            every { changes } returns MutableSharedFlow()
+        }
+        TranslationFolder(context = mockk(), storageManager = noFolder).keepsSeries(manga.owner) shouldBe
+            KeptSeries.UNKNOWN
+    }
+
+    @Test
     fun `a manga's translations are kept apart from a novel's of the same source and title`() = runTest {
         val novel = chapter(EntryId.Novel(1L))
         val manga = chapter(EntryId.Manga(1L))

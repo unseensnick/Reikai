@@ -5,6 +5,7 @@ import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.KeptSeries
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
@@ -110,6 +111,9 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
 
     override suspend fun isFolderBehind(type: StoredType, id: Long) = (type to id) in behind
 
+    override suspend fun foldersBehind(type: StoredType, ids: Collection<Long>) =
+        ids.filter { (type to it) in behind }.toSet()
+
     override suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean) {
         if (behind) this.behind += type to id else this.behind -= type to id
     }
@@ -134,8 +138,17 @@ class FakeEpochFiles : TranslationFiles {
         val copy = if (series in kept) kept[series] else SeriesEpochs()
         val next = change(copy)
         if (copy == null || next == null || (next != copy && failsWrites)) return
-        kept[series] = next
+        // As the folder, which makes nothing for a series whose copy did not change
+        if (next != copy) kept[series] = next
         written()
+    }
+
+    // A series with an entry is kept, one whose entry is null cannot be read, one with none is not kept
+    override suspend fun keepsSeries(series: TranslatedSeries) = when {
+        series !in kept -> KeptSeries.NOTHING
+        kept[series] == null -> KeptSeries.UNKNOWN
+        kept[series] == SeriesEpochs() -> KeptSeries.NO_EPOCHS
+        else -> KeptSeries.EPOCHS
     }
 }
 

@@ -192,6 +192,18 @@ class TranslationFolder(
         PageWrite.KEPT
     }
 
+    override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
+        when (val found = seriesDir(series, make = false)) {
+            is Lookup.Found -> when (epochsIn(found.dir)) {
+                null -> KeptSeries.UNKNOWN
+                SeriesEpochs() -> KeptSeries.NO_EPOCHS
+                else -> KeptSeries.EPOCHS
+            }
+            Lookup.Missing -> KeptSeries.NOTHING
+            Lookup.Unknown -> KeptSeries.UNKNOWN
+        }
+    }
+
     override suspend fun updateEpochs(
         series: TranslatedSeries,
         written: suspend () -> Unit,

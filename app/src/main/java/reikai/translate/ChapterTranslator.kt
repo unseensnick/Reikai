@@ -145,6 +145,9 @@ interface TranslationFiles {
     ) {
         if (change(SeriesEpochs()) != null) written()
     }
+
+    /** What the folder keeps of [series], whose kept translations are keyed by its own epochs. */
+    suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = KeptSeries.UNKNOWN
 }
 
 /** What became of a processed page handed to the storage folder. */
@@ -166,6 +169,16 @@ sealed interface KeptPage {
 
     /** The folder could not be read, so whether the page is kept cannot be told and it must not be paid for again. */
     data object Unknown : KeptPage
+}
+
+/** What a storage folder keeps of a series. */
+enum class KeptSeries {
+    NOTHING,
+
+    /** Files, but no epochs of its own: never renewed, or renewed while the folder could not take it. */
+    NO_EPOCHS,
+    EPOCHS,
+    UNKNOWN,
 }
 
 /** A series' epoch and its chapters' own by chapter url, which key every unit of theirs. */

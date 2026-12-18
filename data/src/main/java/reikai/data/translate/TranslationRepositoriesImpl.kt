@@ -243,6 +243,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
     override suspend fun isFolderBehind(type: StoredType, id: Long): Boolean =
         queries.folderBehind(type.toDbValue(), id).awaitAsOneOrNull() == 1L
 
+    override suspend fun foldersBehind(type: StoredType, ids: Collection<Long>): Set<Long> =
+        if (ids.isEmpty()) emptySet() else queries.foldersBehind(type.toDbValue(), ids).awaitAsList().toSet()
+
     override suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean) {
         queries.setFolderBehind(type.toDbValue(), id, behind.toLong())
     }

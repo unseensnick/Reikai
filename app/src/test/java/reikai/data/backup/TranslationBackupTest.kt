@@ -61,7 +61,7 @@ class TranslationBackupTest {
 
     @ParameterizedTest
     @EnumSource(WireType::class)
-    fun `a series' translation settings fill only what the device has not set, its folder's epochs too`(
+    fun `a series' translation settings fill only what the device has not set, and never its epochs`(
         type: WireType,
     ) = runTest {
         val written = FakeEntryTranslationSettings().apply {
@@ -98,7 +98,7 @@ class TranslationBackupTest {
             "p",
             learnNames = false,
             "folder's",
-            mapOf("/a" to "mine", "/b" to "theirs", "/c" to "folder's"),
+            mapOf("/a" to "mine", "/c" to "folder's"),
             "ja",
             fixEnglish = true,
             groupFix = mapOf("g" to true, "h" to true),
@@ -107,6 +107,34 @@ class TranslationBackupTest {
         )
         device.stored(type.stored)[9] shouldBe expected
         folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
+    }
+
+    // A reinstall: the database is empty and the storage folder still holds the series as before a retranslate it
+    // never took, with no epochs file; the backup says whether its epochs were newer than that folder's
+    @ParameterizedTest(name = "{0}, folder behind {1}: epoch {2}")
+    @CsvSource("MANGA, true, renewed", "NOVEL, true, renewed", "MANGA, false, ", "NOVEL, false, ")
+    fun `a backup taken while the folder lagged brings its epochs back over the folder's`(
+        type: WireType,
+        behind: Boolean,
+        expected: String?,
+    ) = runTest {
+        val written = FakeEntryTranslationSettings().apply {
+            stored(type.stored)[1] = EntryTranslationSettings(epoch = "renewed")
+            setFolderBehind(type.stored, 1, behind)
+        }
+        val backup = type.backup()
+        translationBackup(FakeGlossaryRepository(), written)
+            .writeSettings(listOf(1L to backup as BackupTranslationSettingsFields), type.stored) { it }
+        val device = FakeEntryTranslationSettings()
+        val owner = TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s")
+        val folder = FakeEpochFiles().apply { kept[owner] = SeriesEpochs() }
+
+        translationBackup(FakeGlossaryRepository(), device, folder)
+            .restoreSettings(type.afterTheWire(backup) as BackupTranslationSettingsFields, owner)
+        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
+
+        device.stored(type.stored)[9]?.epoch shouldBe expected
+        folder.kept[owner] shouldBe SeriesEpochs(expected)
     }
 
     @ParameterizedTest

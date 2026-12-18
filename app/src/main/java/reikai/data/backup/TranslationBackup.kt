@@ -41,8 +41,13 @@ class TranslationBackup(
         type: StoredType,
         idOf: (E) -> Long,
     ) {
-        val stored = settings.settingsOf(type, batch.map { idOf(it.first) })
-        batch.forEach { (entry, backup) -> backup.translationSettings = stored[idOf(entry)]?.toBackup() }
+        val ids = batch.map { idOf(it.first) }
+        val stored = settings.settingsOf(type, ids)
+        val behind = settings.foldersBehind(type, ids)
+        batch.forEach { (entry, backup) ->
+            val id = idOf(entry)
+            backup.translationSettings = stored[id]?.toBackup(folderBehind = id in behind)
+        }
     }
 
     /** Adds the backup's glossary to the restored entry's, keeping what the device has (`carryGlossary`). */
@@ -55,7 +60,9 @@ class TranslationBackup(
      * epochs are matched with them at the series' next read.
      */
     suspend fun restoreSettings(backup: BackupTranslationSettingsFields, owner: TranslatedSeries) {
-        backup.translationSettings?.let { series.restore(owner, withImprovePromptApart(it.toSettings())) }
+        backup.translationSettings?.let {
+            series.restore(owner, withImprovePromptApart(it.toSettings()), folderBehind = it.folderBehind)
+        }
     }
 
     // A backup from before field 9 kept the Improve English wording in the prompt, as the database did

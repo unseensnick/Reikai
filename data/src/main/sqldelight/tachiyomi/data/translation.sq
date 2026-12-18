@@ -218,6 +218,9 @@ ON CONFLICT(content_type, entry_id) DO UPDATE SET folder_behind = excluded.folde
 folderBehind:
 SELECT folder_behind FROM translation_series WHERE content_type = :contentType AND entry_id = :entryId;
 
+foldersBehind:
+SELECT entry_id FROM translation_series WHERE content_type = :contentType AND entry_id IN :ids AND folder_behind = 1;
+
 seriesOf:
 SELECT entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id
 FROM translation_series WHERE content_type = :contentType AND entry_id IN :entryIds;

@@ -44,6 +44,8 @@ class BackupTranslationSettings(
     @ProtoNumber(7) var groupFix: Map<String, Boolean> = emptyMap(),
     @ProtoNumber(8) var chapterFix: Map<String, Boolean> = emptyMap(),
     @ProtoNumber(9) var improvePromptId: String? = null,
+    // The epochs here were newer than the storage folder's, so a restore keeps them over the folder's
+    @ProtoNumber(10) var folderBehind: Boolean = false,
 ) {
     fun toSettings() = EntryTranslationSettings(
         promptId,
@@ -58,7 +60,7 @@ class BackupTranslationSettings(
     )
 }
 
-fun EntryTranslationSettings.toBackup() = BackupTranslationSettings(
+fun EntryTranslationSettings.toBackup(folderBehind: Boolean) = BackupTranslationSettings(
     promptId,
     learnNames,
     epoch,
@@ -68,4 +70,5 @@ fun EntryTranslationSettings.toBackup() = BackupTranslationSettings(
     groupFix,
     chapterFix,
     improvePromptId,
+    folderBehind,
 )

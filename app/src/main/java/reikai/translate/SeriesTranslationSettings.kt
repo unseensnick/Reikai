@@ -100,20 +100,29 @@ class SeriesTranslationSettings(
     }
 
     /**
-     * Fills what [owner] has not set from a backup's [restored] settings, in the database alone and with the folder not
-     * marked behind, so the next read matches them up key by key and the folder's epochs, which its files are keyed by,
-     * win over a backup's older ones.
+     * Fills what [owner] has not set from a backup's [restored] settings. Its epochs come back only for a series with
+     * no database row here, and only where the folder keeps nothing of it, or keeps files with no epochs of its own
+     * while the backup's [folderBehind] says its epochs were newer than its folder's (a renewal the folder never took),
+     * then marked behind so the next read writes them there. A folder's own epochs always win: they key what it keeps,
+     * and epochs are random, so a backup's cannot be told newer.
      */
-    suspend fun restore(owner: TranslatedSeries, restored: EntryTranslationSettings) {
+    suspend fun restore(owner: TranslatedSeries, restored: EntryTranslationSettings, folderBehind: Boolean) {
         val type = owner.series.storedType
-        // While the folder is marked behind the database's epochs win, and a backup's filling a key the database lacks
-        // would beat the folder's, which the files are keyed by; the folder fills those at the next read
-        val filled = if (settings.isFolderBehind(type, owner.series.rawId)) {
-            restored.copy(epoch = null, chapterEpochs = emptyMap())
-        } else {
-            restored
+        val id = owner.series.rawId
+        // Under the writer, so a translation of the series meanwhile cannot key units the epochs then replace
+        transactions.run {
+            val fillsEpochs = of(owner.series) == null && when (files.keepsSeries(owner)) {
+                KeptSeries.NOTHING -> true
+                KeptSeries.NO_EPOCHS -> folderBehind
+                KeptSeries.EPOCHS, KeptSeries.UNKNOWN -> false
+            }
+            settings.restore(
+                type,
+                id,
+                if (fillsEpochs) restored else restored.copy(epoch = null, chapterEpochs = emptyMap()),
+            )
+            if (fillsEpochs && folderBehind) settings.setFolderBehind(type, id, true)
         }
-        settings.restore(type, owner.series.rawId, filled)
         synced -= owner.series
         this.restored.emit(owner.series)
     }

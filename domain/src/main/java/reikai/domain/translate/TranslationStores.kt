@@ -108,6 +108,9 @@ interface EntryTranslationSettingsRepository {
     /** Whether the storage folder may lack the series' epochs here: from before they change until it holds them. */
     suspend fun isFolderBehind(type: StoredType, id: Long): Boolean
 
+    /** Which of [ids] have their folder marked behind, in one query, for a backup. */
+    suspend fun foldersBehind(type: StoredType, ids: Collection<Long>): Set<Long>
+
     /** Marks the folder behind before the series' epochs change, and clears the mark once it holds them. */
     suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean)
 }
