@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
@@ -268,28 +270,33 @@ class MangaReaderPages(
         )
         val run = appScope.async { runs.run(subject, caller) }
         run.invokeOnCompletion { release() }
+        suspend fun feed(page: ReaderPage) {
+            val stream = page.stream ?: return
+            val read = suspend {
+                withContext(io) {
+                    if (onDevice == null) return@withContext stream().use { it.readBytes() }
+                    onDevice.bytes(page.index, pages.size)
+                        ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
+                }
+            }
+            // A page that cannot be read is left out, so the chapter is not counted whole
+            val image = try {
+                read()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
+                return
+            }
+            parts.send(translator.part(plan, page.index, image, read))
+        }
+        // A few pages' bytes held at once, however many the chapter has ready, so a long one never fills the heap
+        val feeding = Semaphore(FEED_AT_ONCE)
         try {
             coroutineScope {
                 for (page in pages) {
                     launch {
                         page.statusFlow.first { it == Page.State.Ready }
-                        val stream = page.stream ?: return@launch
-                        val read = suspend {
-                            withContext(io) {
-                                if (onDevice == null) return@withContext stream().use { it.readBytes() }
-                                onDevice.bytes(page.index, pages.size)
-                                    ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
-                            }
-                        }
-                        // A page that cannot be read is left out, so the chapter is not counted whole
-                        val image = try {
-                            read()
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
-                            return@launch
-                        }
-                        parts.send(translator.part(plan, page.index, image, read))
+                        feeding.withPermit { feed(page) }
                     }
                 }
             }
@@ -335,6 +342,9 @@ class MangaReaderPages(
 
     private companion object {
         const val ARRIVALS = 64
+
+        // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
+        const val FEED_AT_ONCE = 3
 
         // The run's ends the queue fails; stopped and not asked are shown through [unasked], a settings change replans
         val SHOWN_FAILED = setOf(TranslationStatus.Reason.ENGINE_FAILED, TranslationStatus.Reason.INCOMPLETE)

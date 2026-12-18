@@ -225,7 +225,7 @@ class MangaReaderPagesTest {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
-            every { part(any(), any(), any(), any()) } answers {
+            coEvery { part(any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
                 MangaPart(secondArg(), "k", "r", 1000, 1400, arg(3))
             }
@@ -311,6 +311,30 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
 
         drawn(translation, chapter) shouldBe (0 until 3).map { listOf<Byte>(9, it.toByte()) }
+        scope.cancel()
+    }
+
+    @Test
+    fun `a long chapter's pages are read for translation a few at a time, not all at once`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val gate = CompletableDeferred<Unit>()
+        var reading = 0
+        var mostAtOnce = 0
+        coEvery { translator.part(any(), any(), any(), any()) } coAnswers {
+            reading++
+            mostAtOnce = maxOf(mostAtOnce, reading)
+            gate.await()
+            reading--
+            MangaPart(secondArg(), "k", "r", 1000, 1400, arg(3))
+        }
+        val translation = pages(translator, scope)
+
+        translation.follow(listOf(chapter(pages = 8))) { Manga.create() }
+        advanceUntilIdle()
+
+        mostAtOnce shouldBe 3
+        gate.complete(Unit)
         scope.cancel()
     }
 

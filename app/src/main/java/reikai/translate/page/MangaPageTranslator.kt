@@ -9,7 +9,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -275,8 +277,14 @@ class MangaPageTranslator(
     /** Where the page models stand, which a chapter waiting on them shows. */
     val modelsState: Flow<ModelsState> get() = models.state
 
-    /** One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. */
-    fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart {
+    /**
+     * One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. Off the main
+     * thread: it decodes the page's size and hashes all of its bytes, which a reader feeding pages would stall on.
+     */
+    suspend fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart =
+        withContext(Dispatchers.Default) { partOf(run, index, image, read) }
+
+    private fun partOf(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
         val sample = sampleOf(bounds.outWidth, bounds.outHeight)
