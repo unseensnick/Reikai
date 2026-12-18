@@ -14,6 +14,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
@@ -24,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.ModelsState
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.model.PageModels
@@ -120,6 +122,32 @@ class SettingsMangaPagesTest {
         compose.waitUntil { item?.subtitle?.startsWith("Its models") == true }
         item!!.subtitle shouldBe
             "Its models aren't on this phone, so pages go unchecked. Turn it off and on to download them"
+    }
+
+    @Test
+    fun `Check page readings stops saying its models are missing once a download lands them`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { pageCheckReadings().set(true) }
+        val download = MutableStateFlow(ModelsState.DOWNLOADING)
+        var landed = false
+        every { models.state } returns download
+        every { models.checksReady() } answers { landed }
+        var item: Preference.PreferenceItem.SwitchPreference? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides Graphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    item = SettingsTranslationScreen.checkReadingsItem(preferences, reading = null, visible = true)
+                        as Preference.PreferenceItem.SwitchPreference
+                }
+            }
+        }
+        compose.waitUntil { item?.subtitle?.startsWith("Its models") == true }
+
+        landed = true
+        download.value = ModelsState.READY
+
+        compose.waitUntil { item?.subtitle?.startsWith("Its models") == false }
     }
 
     @Test

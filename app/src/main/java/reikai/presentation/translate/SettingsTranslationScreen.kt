@@ -755,7 +755,9 @@ data object SettingsTranslationScreen : SearchableSettings {
         val on by prefs.pageCheckReadings().collectAsState()
         // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently; one
         // from before Korean's recogniser leaves Korean pages so
-        val unfetched = produceState<StringResource?>(null, on) {
+        // Read again as a download moves on, so a check whose models just landed stops saying they are missing
+        val download by remember { pageModels.state }.collectAsState(initial = null)
+        val unfetched = produceState<StringResource?>(null, on, download) {
             value = if (on) {
                 withIOContext {
                     when {

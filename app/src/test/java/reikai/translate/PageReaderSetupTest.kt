@@ -11,9 +11,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +35,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.model.PageModel
+import reikai.translate.page.model.PageModelWorker
 import reikai.translate.page.model.PageModels
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -85,6 +91,16 @@ class PageReaderSetupTest(private val choice: Choice) {
     }
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    // No download is under way: WorkManager is not set up under Robolectric here, and the rows read its runs
+    @Before
+    fun noDownloads() {
+        mockkObject(PageModelWorker.Companion)
+        every { PageModelWorker.runs(any()) } returns flowOf(emptyList())
+    }
+
+    @After
+    fun restoreWorker() = unmockkObject(PageModelWorker.Companion)
 
     @Test
     fun `the plan, settings, the model download and the ask agree on what reads the pages`() = runTest {
