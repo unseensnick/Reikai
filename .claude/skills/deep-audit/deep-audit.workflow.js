@@ -35,7 +35,7 @@ const AGAINST_READ = AGAINST.startsWith('../refs/')
 // Every agent inherits the session model (Opus). Measured against a known answer key, Sonnet finders on the
 // same slices found under a third of the confirmed findings and none of the data-loss ones, while spending only about 15% fewer tokens.
 const FINDER = { effort: 'medium' }
-const MAX_PAIRS = QUICK ? 5 : 6
+const MAX_PAIRS = QUICK ? 5 : 8
 const MAX_GAPS = 5
 const MEDIUM_BATCH = 5
 const SIBLING_BATCH = 10
