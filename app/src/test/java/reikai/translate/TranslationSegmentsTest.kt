@@ -56,6 +56,33 @@ class TranslationSegmentsTest {
         TranslationSegments.accepts("그는 떠났다.", answer) shouldBe false
     }
 
+    // One rule decides whether an answer is usable, for the writer, the read-back, the rebuild and the finished check
+    @ParameterizedTest(name = "{0} answered {1}: usable {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "<b1>그는</b1> 떠났다. | <b1>He</b1> left. | true",
+            "<b1>그는</b1> 떠났다. | <b1></b1> | false",
+            "<b1>그는</b1> 떠났다. | '' | false",
+            "그는 떠났다. | He left. | true",
+            "그는 떠났다. | '  ' | false",
+            "…… | …… | true",
+            "…… | '' | true",
+        ],
+    )
+    fun `an answer is usable when it has text past its tags, its tags matched`(
+        unit: String,
+        answer: String,
+        usable: Boolean,
+    ) {
+        TranslationSegments.accepts(unit, answer) shouldBe usable
+    }
+
+    @Test
+    fun `a run whose plain answer came back blank keeps its original`() {
+        html("<p>그는 <b>검</b>을 들었다.</p>", "그는 검을 들었다." to "  ") shouldBe "<p>그는 <b>검</b>을 들었다.</p>"
+    }
+
     @Test
     fun `a link keeps its address`() {
         html("<p><a href=\"/x\" class=\"n\">여기</a>를 봐라.</p>", "<a1>여기</a1>를 봐라." to "Look <a1>here</a1>.") shouldBe

@@ -12,9 +12,25 @@ import java.lang.Character.UnicodeScript
 @Inject
 class EchoedAnswers(private val language: ChapterLanguage) {
 
-    /** [answers], by source text, without the ones that echo their source untranslated from [from] into [to]. */
-    suspend fun dropFrom(answers: Map<String, String>, from: String, to: String): Map<String, String> =
-        answers.filterNot { (source, answer) -> isEcho(source, answer, from, to) }
+    /**
+     * [answers], by source text, without the ones that echo their source untranslated from [from] into [to], or the
+     * text it was [sentAs] once the glossary's names were swapped in, which an echo hands back.
+     */
+    suspend fun dropFrom(
+        answers: Map<String, String>,
+        from: String,
+        to: String,
+        sentAs: (String) -> String = { it },
+    ): Map<String, String> = answers.filterNot { (source, answer) ->
+        isEcho(source, answer, from, to) ||
+            sentAs(source).let { sent -> sent != source && isScriptEcho(sent, answer, from, to) }
+    }
+
+    // The sent text handed back while it still holds letters the target is not written in. By script alone: a unit of
+    // names only sends their right spelling, which language identification can misread as another language
+    private fun isScriptEcho(sent: String, answer: String, from: String, to: String): Boolean =
+        answer.trim() == sent.trim() && !sameLanguage(from, to) &&
+            scriptsOf(sent).keys.any { it != UnicodeScript.LATIN && it !in writtenIn(to) }
 
     suspend fun isEcho(source: String, answer: String, from: String, to: String): Boolean {
         // A rewrite keeps its language, so a line it leaves as it was is its answer

@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
@@ -338,6 +339,18 @@ class ChapterTranslatorTest {
         }
 
     @Test
+    fun `a stored answer with only its tags gives way to the backup's stored answer, asking neither`() = runTest {
+        val units = listOf("<b1>가</b1> 왔다")
+        val spec = spec(units).let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+        cache.rows[ChapterTranslator.unitKey(spec, units[0])] = "<b1></b1>"
+        cache.rows[ChapterTranslator.unitKey(spec.backup!!, units[0])] = "<b1>A</b1> came"
+
+        val result = translator().translate(spec, TranslationCaller(Consent.KeptOnly) { true })
+
+        result.shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
+    }
+
+    @Test
     fun `a backup stopped as its chapter is deleted files nothing it was sent`() = runTest {
         engine.fail = true
         val translator = translator()
@@ -370,12 +383,19 @@ class ChapterTranslatorTest {
             translator().translate(spec(listOf("가", "……"), engine = plain), always).shouldBeInstanceOf<Translated>()
         }
 
-    @Test
-    fun `a chapter whose name alone came back blank is still translated`() = runTest {
+    // The name rides as a unit of its own, or is a heading of the chapter that reads as its name
+    @ParameterizedTest(name = "name its own unit {0}: translated {1}")
+    @CsvSource("true, true", "false, false")
+    fun `a chapter whose name alone came back blank is translated, unless the name is text of the chapter`(
+        ownUnit: Boolean,
+        translated: Boolean,
+    ) = runTest {
         val units = listOf("가", "나", chapter.chapterName)
         engine.blanks = setOf(chapter.chapterName)
 
-        translator().translate(spec(units), always).shouldBeInstanceOf<Translated>()
+        val result = translator().translate(spec(units).copy(nameUnit = chapter.chapterName.takeIf { ownUnit }), always)
+
+        (result is Translated) shouldBe translated
     }
 
     @Test
@@ -429,7 +449,10 @@ class ChapterTranslatorTest {
         val units = listOf("가", "나", chapter.chapterName)
         listOf("가", "나").forEach { cache.rows[ChapterTranslator.unitKey(spec(units), it)] = "EN $it" }
 
-        val result = translator().translate(spec(units), TranslationCaller(Consent.KeptOnly) { true })
+        val result = translator().translate(
+            spec(units).copy(nameUnit = chapter.chapterName),
+            TranslationCaller(Consent.KeptOnly) { true },
+        )
 
         result.shouldBeInstanceOf<Translated>()
     }
@@ -518,6 +541,38 @@ class ChapterTranslatorTest {
         files.stored[key] shouldBe cache.rows[key]
         cache.rows[key] shouldNotBe "가"
     }
+
+    @Test
+    fun `a line the cache held only echoed is never filed by a caller that only reads`() = runTest {
+        val key = ChapterTranslator.unitKey(spec(), "가")
+        cache.rows[key] = "가"
+        cache.rows[ChapterTranslator.unitKey(spec(), "나")] = "B"
+
+        val _ = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        files.stored.keys shouldBe setOf(ChapterTranslator.unitKey(spec(), "나"))
+    }
+
+    enum class Unusable(val unit: String, val stored: String?, val echoes: Set<String>) {
+        // The engine hands back the text as sent, the user's name swapped in
+        SWAPPED_ECHO_SENT("레온 왔다", null, setOf("Leon 왔다")),
+        SWAPPED_ECHO_STORED("레온 왔다", "Leon 왔다", emptySet()),
+        TAGS_ONLY_STORED("<b1>가</b1> 왔다", "<b1></b1>", emptySet()),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Unusable::class)
+    fun `an answer that is no translation is never kept, and one stored before is asked again`(case: Unusable) =
+        runTest {
+            val spec = spec(listOf(case.unit)).copy(terms = listOf(GlossaryTerm("레온", "Leon")))
+            val key = ChapterTranslator.unitKey(spec, case.unit)
+            case.stored?.let { cache.rows[key] = it }
+            engine.echoes = case.echoes
+
+            val _ = translator().translate(spec, always)
+
+            (cache.rows[key] in setOf("Leon 왔다", "<b1></b1>")) shouldBe false
+        }
 
     @Test
     fun `a job with nothing new writes no file`() = runTest {

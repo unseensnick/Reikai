@@ -466,7 +466,7 @@ class TranslationRun(
 
     // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
     private fun leadOf(units: List<String>, result: PartResult) =
-        units.map { ContextUnit(it, result.answers[it]?.takeIf(String::isNotEmpty)) }
+        units.map { ContextUnit(it, result.answers[it]?.takeIf { answer -> TranslationSegments.accepts(it, answer) }) }
 
     private suspend fun text(
         plan: RunPlan,

@@ -212,9 +212,14 @@ data class ChapterJobSpec(
      * the chapter is renewed after it. Unstamped, it is always filed.
      */
     val stamp: Long = Long.MAX_VALUE,
+    /** The chapter's name where it is a unit of its own rather than text of the chapter; not in the keys. */
+    val nameUnit: String? = null,
 ) {
     /** This spec and its backup's, stamped [stamp]. */
     fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
+
+    /** [unit] as it is sent, the glossary's names swapped in. */
+    fun sentAs(unit: String): String = GlossarySwap.of(unit, terms, TranslationSegments.isSpaced(from)).text
 
     // The units too, so a caller joins only a job answering its own text: a manga page is one of several per chapter
     internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
@@ -393,7 +398,7 @@ class ChapterTranslator(
                 val session = storage.session()
                 val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()), gateOf(job))
                 // What landed before a failure or a stop was paid for, so it is stored before the job ends
-                val answered = echoes.dropFrom(request.send(), spec.from, spec.to)
+                val answered = echoes.dropFrom(request.send(), spec.from, spec.to, spec::sentAs)
                 // The engine reads its settings as it sends, so one changed since the job began answered under another
                 // key; those answers are not this job's to store
                 if (spec.engine.cacheKey != spec.engineKey) {
@@ -473,21 +478,34 @@ class ChapterTranslator(
             val file = read.orEmpty()
             val fromFile = file.filterKeys { (it in byKey || it in byOtherKey) && it !in cached }
             // Unread, the file may already hold them, and filing waits for a read that can tell
-            unfiled = if (read == null) emptyMap() else cached.filterKeys { it !in file }
             if (fromFile.isNotEmpty()) session.put(fromFile)
             val all = cached + fromFile
 
             // One stored before echoes were caught reads as unanswered, so the line is asked again
-            suspend fun answers(byKeyOf: Map<String, String>) = echoes.dropFrom(
+            suspend fun answers(byKeyOf: Map<String, String>, sent: ChapterJobSpec) = echoes.dropFrom(
                 all.filterKeys { it in byKeyOf }.mapKeys { (key, _) -> byKeyOf.getValue(key) },
                 spec.from,
                 spec.to,
+                sent::sentAs,
             )
-            val own = answers(byKey)
+            val own = answers(byKey, spec)
             // By whether its own answer is usable, not whether one is stored: a fallback marker whose plain run was an
             // echo answers nothing, and the other engine's whole answer stands in for it
-            val usable = own.filter { (text, answer) -> answer.isNotEmpty() || plainCovered(text, own) }
-            val others = answers(byOtherKey).filterKeys { it !in usable }
+            val usable = own.filter { (text, answer) ->
+                TranslationSegments.accepts(text, answer) ||
+                    plainCovered(text, own)
+            }
+            val otherAnswers = other?.let { answers(byOtherKey, it) }.orEmpty()
+            val others = otherAnswers.filterKeys { it !in usable }
+            // Only what passed the echo check, so an echo stored before it was caught is never filed
+            unfiled = if (read == null) {
+                emptyMap()
+            } else {
+                cached.filterKeys { key ->
+                    key !in file &&
+                        (byKey[key]?.let(own::containsKey) ?: byOtherKey[key]?.let(otherAnswers::containsKey)) == true
+                }
+            }
             found += own + others
             fromOther += others.keys
         }
@@ -504,7 +522,7 @@ class ChapterTranslator(
         /** A unit answered whole, or through its fallback with every piece there. */
         fun has(unit: String): Boolean {
             val answer = found[unit] ?: return false
-            return answer.isNotEmpty() || plainCovered(unit, found)
+            return TranslationSegments.accepts(unit, answer) || plainCovered(unit, found)
         }
 
         fun add(answers: Map<String, String>) {
@@ -514,10 +532,10 @@ class ChapterTranslator(
 
         /**
          * Every unit answered, a unit with no letters, which an engine without tags is never sent, counting as one. The
-         * chapter's name is left out, as one stored before names were translated is whole.
+         * chapter's name sent as a unit of its own is left out, as one stored before names were translated is whole;
+         * a heading of the chapter that reads as its name is not.
          */
-        fun whole(): Boolean =
-            spec.units.filter { it != spec.chapter.chapterName }.all { has(it) || it.none(Char::isLetter) }
+        fun whole(): Boolean = spec.units.filter { it != spec.nameUnit }.all { has(it) || it.none(Char::isLetter) }
 
         /**
          * The units just before [unit] in reading order, sent or stored, each with its translation where there is a
@@ -528,7 +546,7 @@ class ChapterTranslator(
             val count = spec.contextUnits.coerceAtLeast(0)
             if (at < 0) return emptyList()
             val own = spec.units.subList(maxOf(0, at - count), at)
-                .map { ContextUnit(it, found[it]?.takeIf { answer -> answer.isNotEmpty() }) }
+                .map { ContextUnit(it, found[it]?.takeIf { answer -> TranslationSegments.accepts(it, answer) }) }
             return (spec.lead + own).takeLast(count)
         }
 
@@ -592,7 +610,7 @@ class ChapterTranslator(
             val pieces = units.flatMap(TranslationSegments::fallbackTexts).distinct()
             // A piece answered blank is left unstored, so its words show and it is asked again
             val out = pieces.zip(request(pieces)).mapNotNull { (piece, answer) ->
-                answer?.takeIf { TranslationSegments.answers(piece, it) }?.let { piece to it }
+                answer?.takeIf { TranslationSegments.accepts(piece, it) }?.let { piece to it }
             }.toMap().toMutableMap()
             units.filter { TranslationSegments.plainOf(it).let { plain -> plain != it && plain in out } }
                 .forEach { out[it] = FALLBACK }

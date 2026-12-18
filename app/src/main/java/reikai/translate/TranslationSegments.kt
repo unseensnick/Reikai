@@ -103,9 +103,13 @@ class TranslationSegments private constructor(
         /** Whether [answer] answers [text] at all: a blank answer to words would erase them and stay cached. */
         fun answers(text: String, answer: String): Boolean = answer.isNotBlank() || !letter.containsMatchIn(text)
 
-        /** Whether [answer] returns [unit]'s tags, each once, closed and properly nested. */
+        /**
+         * Whether [answer] is usable for [unit]: some text once its tags are stripped, where the unit has letters, and
+         * [unit]'s tags each once, closed and properly nested. The one rule the writer, the read-back, the rebuild and
+         * the finished check share, so a chapter is never recorded translated while it shows an empty answer.
+         */
         fun accepts(unit: String, answer: String): Boolean {
-            if (!answers(plainOf(unit), answer)) return false
+            if (!answers(plainOf(unit), plainOf(answer))) return false
             val wanted = tag.findAll(unit)
                 .filter { it.groupValues[1].isEmpty() }
                 .map { it.groupValues[2] + it.groupValues[3] }
@@ -139,7 +143,7 @@ class TranslationSegments private constructor(
             spaced: Boolean,
         ): List<Node>? {
             translations[piece]?.takeIf { accepts(piece, it) }?.let { return tagged(it, tags) }
-            val plain = translations[plainOf(piece)] ?: return null
+            val plain = translations[plainOf(piece)]?.takeIf { accepts(plainOf(piece), it) } ?: return null
             return matched(piece, plain, tags, translations, spaced)
         }
 

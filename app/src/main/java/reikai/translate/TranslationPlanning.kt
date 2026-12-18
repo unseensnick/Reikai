@@ -210,6 +210,8 @@ class TranslationPlanning(
         own: EntryTranslationSettings?,
         prompt: TranslationPrompt,
         rewrite: Boolean,
+        /** The chapter's name where it rides as a unit of its own ([ChapterJobSpec.nameUnit]). */
+        nameUnit: String? = null,
     ): ChapterJobSpec {
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
@@ -240,6 +242,7 @@ class TranslationPlanning(
             learnNames = takesPrompt && learnOn,
             chunkSize = global.chunkSize,
             contextUnits = global.contextUnits,
+            nameUnit = nameUnit,
         )
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }

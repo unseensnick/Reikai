@@ -353,6 +353,8 @@ class ChapterTranslationService(
             // request of its own; a rewrite keeps it, as only the chapter's own prompt improves it
             units = (body + headings + listOfNotNull(chapter.name.takeUnless { namesApart }))
                 .filter { it.isNotBlank() }.distinct(),
+            // Only where it is no text of the chapter's own, so a heading reading as the name still has to be translated
+            nameUnit = chapter.name.takeUnless { namesApart || it in segments.texts },
             from = from,
             to = to,
             own = novelSettings,

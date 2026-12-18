@@ -49,4 +49,27 @@ class EchoedAnswersTest {
     ) = runTest {
         echoes.isEcho(source, if (answer == "same") source else answer, from, to) shouldBe echo
     }
+
+    // The user's names swapped in before sending, so an echo hands back the swapped text; a unit of names only is
+    // answered with that text, which identification may misread (as German here)
+    @ParameterizedTest(name = "{0} sent as {1}, answered {2}: kept {3}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "레온은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | false",
+            "레온은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | 레온은 낡은 지도를 펼쳤다. | false",
+            "레온은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | Leon spread out the old map. | true",
+            "엘리자베스 | Elizabeth von Heartfield-Argentum | Elizabeth von Heartfield-Argentum | true",
+        ],
+    )
+    fun `an answer echoing the text as sent, names swapped in, is dropped too`(
+        source: String,
+        sent: String,
+        answer: String,
+        kept: Boolean,
+    ) = runTest {
+        val left = EchoedAnswers { "de" }.dropFrom(mapOf(source to answer), "ko", "en") { sent }
+
+        (source in left) shouldBe kept
+    }
 }
