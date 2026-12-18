@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -25,6 +26,7 @@ import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
+import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
 import reikai.translate.TranslationStorage
@@ -61,7 +63,7 @@ class MangaSubjectTest {
         ) = (if (isCurrent()) writes else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) written += index }
 
         override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
-            records[key]?.let { KeptPage.Bytes(it) } ?: KeptPage.None
+            (records[key]?.let { KeptPage.Bytes(it) } ?: KeptPage.None).also { recordReads++ }
 
         override suspend fun writeRecord(
             chapter: TranslatedChapter,
@@ -73,6 +75,7 @@ class MangaSubjectTest {
         ) = if (isCurrent()) PageWrite.KEPT.also { records[key] = bytes } else PageWrite.SUPERSEDED
     }
     private val records = mutableMapOf<String, ByteArray>()
+    private var recordReads = 0
     private val storage = TranslationStorage(mockk(), files)
 
     private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
@@ -290,6 +293,22 @@ class MangaSubjectTest {
         ((read as? PartRead.Ok)?.read?.recorded == true) shouldBe fromRecord
         imageRead shouldBe false
     }
+
+    @Test
+    fun `a chapter nobody may pay for or wants any more stops before any page is read, its record and image too`() =
+        runTest {
+            var imageReads = 0
+            val part = MangaPart(0, "k", "r", 2, 3) {
+                imageReads++
+                ByteArray(0)
+            }
+
+            val stopped = shouldThrow<Stopped> { subject("engine").read(listOf(part), SpendGate({ false }) { true }) }
+
+            stopped.notAgreed shouldBe false
+            recordReads shouldBe 0
+            imageReads shouldBe 0
+        }
 
     // Kept before the draw, so a page whose draw fails is drawn again from its read rather than read again
     @ParameterizedTest(name = "{0}: kept {1}")

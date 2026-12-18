@@ -22,6 +22,7 @@ import reikai.translate.TitleTranslator
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
+import reikai.translate.engine.Credentials
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -40,12 +41,13 @@ class MangaPageTranslatorTest {
         reader: String,
         checks: PageReaderSetup.Checks,
         prompt: String,
+        backup: TranslationEngine?,
     ) =
         TranslationPlanning.Global(
             isOn = on,
             translateNovels = false,
             engine = TranslationPlanning.SelectedEngine(engine, "engine"),
-            backup = null,
+            backup = backup?.let(::selected),
             target = "en",
             prompts = listOf(
                 TranslationPrompt(TranslationPrompt.TRANSLATE, "Translate", prompt),
@@ -255,6 +257,44 @@ class MangaPageTranslatorTest {
         plan.roles shouldBe roles.split(' ').map(EngineRole::valueOf).toSet()
     }
 
+    // A cleaned page's English reaches no text engine unless it is rewritten, so only its reader may bill for it
+    @ParameterizedTest(name = "read by {0}, {1}, {2} charging: billed {3}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "engine, ko, none, null",
+            "engine, ko, reader, reader",
+            "engine, ko, text, text",
+            "engine, ko, backup, backup",
+            "engine, ko, reader text backup, reader text backup",
+            "engine, en, text backup, null",
+            "engine, en, reader text, reader",
+            "phone, ja, reader text backup, text backup",
+        ],
+    )
+    fun `a chapter's pages are billed to the charging engines its reader uses, and to none when none charges`(
+        reader: String,
+        language: String,
+        charging: String,
+        billed: String?,
+    ) = runTest {
+        val backup = mockk<TranslationEngine>(relaxed = true)
+        val engines = mapOf("text" to engine, "backup" to backup, "reader" to vision)
+        fun charges(role: String, id: Long) = engines.getValue(role).let {
+            every { it.id } returns id
+            every { it.credentials } returns Credentials.NONE
+            every { it.chargesPerUse } returns (role in charging)
+        }
+        charges("text", 1)
+        charges("backup", 2)
+        charges("reader", 3)
+
+        val plan = planned(true, true, true, language, reader, backup = backup) as MangaPageTranslator.Plan.Run
+
+        plan.payees?.joined?.split(TranslationPlanning.BILLED_TOGETHER)?.map { it.substringBefore(':') } shouldBe
+            billed?.split(' ')?.map { engines.getValue(it).id.toString() }
+    }
+
     // A cleaned page is in the reading language already, so it has no original reading to check
     @ParameterizedTest(name = "{0} page, Check readings {1}: runs {2}")
     @CsvSource("ko, ON, true", "ko, WAITING, false", "en, ON, false")
@@ -308,9 +348,10 @@ class MangaPageTranslatorTest {
         settingsOfSeries: EntryTranslationSettings? = null,
         folderRead: Boolean = true,
         prompt: String = "text",
+        backup: TranslationEngine? = null,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt)
+            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
