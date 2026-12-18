@@ -10,11 +10,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
 import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,13 +31,19 @@ import reikai.translate.engine.AiEngine
 import reikai.translate.engine.ClaudeEngine
 import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.DeepLEngine
+import reikai.translate.engine.EngineSetting
 import reikai.translate.engine.GoogleCloudEngine
 import reikai.translate.engine.GoogleFreeEngine
 import reikai.translate.engine.LibreTranslateEngine
 import reikai.translate.engine.MlKitEngine
+import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationHttp
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.util.mockIoDispatcher
 import kotlin.time.Duration
+import tachiyomi.core.common.preference.Preference as TachiPreference
 
 /** Settings > Translation shows the picked engine's own settings, then a test. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -148,6 +158,54 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
         fun Content() {
             read(rows())
         }
+    }
+}
+
+/** An engine's test runs by itself once its key changes, but never on an engine that charges: only a tap spends. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+class SettingsTranslationTestRowTest(private val charges: Boolean, private val asked: Int) {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before
+    fun runIoInPlace() = mockIoDispatcher(UnconfinedTestDispatcher())
+
+    @After
+    fun restoreIo() = unmockkStatic(Dispatchers::class)
+
+    private class Engine(override val chargesPerUse: Boolean, private val key: TachiPreference<String>) :
+        TranslationEngine {
+        override val id = 9L
+        override val name = "Engine"
+        override val requiresApiKey = true
+        override val tags = TagHandling.AS_WRITTEN
+        var requests = 0
+        override fun settings() = listOf(EngineSetting.Key(key))
+        override val isOffline = false
+        override fun isConfigured() = true
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            requests++
+            return TranslationResult.Success(request.texts)
+        }
+    }
+
+    @Test
+    fun `a new key is tried by itself only on an engine that charges nothing`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        val engine = Engine(charges, preferences.customHttpApiKey())
+
+        val _ = SettingsTranslationEngineGroupTest.engineRows(compose, preferences, engine) {
+            preferences.customHttpApiKey().set("new key")
+        }
+
+        engine.requests shouldBe asked
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "charges {0}: asked {1}")
+        fun cases() = listOf(arrayOf<Any>(false, 1), arrayOf<Any>(true, 0))
     }
 }
 

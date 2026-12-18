@@ -374,53 +374,72 @@ data object SettingsTranslationScreen : SearchableSettings {
         engine: TranslationEngine,
         watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
-        val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        var result by remember(engine.id) { mutableStateOf<String?>(null) }
-        var running by remember(engine.id) { mutableStateOf(false) }
         val sample = stringResource(MR.strings.translation_test_sample)
-        val testing = stringResource(MR.strings.translation_testing)
         val downloading = stringResource(MR.strings.translation_downloading)
         val modelFailed = stringResource(MR.strings.translation_model_failed)
         val unsupported = stringResource(MR.strings.translation_unsupported)
-        val reasons = ErrorCode.entries.associateWith {
-            stringResource(MR.strings.translation_test_failed, engineErrorText(it))
+        val reasons = failureReasons()
+        return engineCheckItem(
+            engine,
+            watched,
+            title = stringResource(MR.strings.pref_translation_test),
+            summary = stringResource(MR.strings.pref_translation_test_summary),
+            testing = stringResource(MR.strings.translation_testing),
+        ) {
+            val to = prefs.targetOrDevice()
+            // A tap is an ask, so a language model whose download failed is fetched again; read here, not in
+            // composition, so drawing the row needs no graph
+            context.appGraph.translationEngines.retryModels()
+            when (engine.readiness("en", to)) {
+                Readiness.DOWNLOADING -> downloading
+                Readiness.FAILED -> modelFailed
+                Readiness.UNSUPPORTED -> unsupported
+                Readiness.READY -> when (
+                    val r = withContext(TESTED) { engine.translate(TranslationRequest(listOf(sample), "en", to)) }
+                ) {
+                    is TranslationResult.Success -> r.texts.joinToString(" ")
+                    is TranslationResult.Error -> "${reasons.getValue(r.code)}\n${r.message}"
+                    // One sample sent once, so it lands whole or not at all
+                    is TranslationResult.Partial ->
+                        "${reasons.getValue(r.error?.code ?: ErrorCode.UNKNOWN)}\n${r.error?.message.orEmpty()}"
+                }
+            }
         }
+    }
 
-        // What went wrong in plain words first, then the engine's own reason, so a refusal is never just a code
-        fun failed(reason: String, detail: String) = "$reason\n$detail"
+    /**
+     * A row that checks [engine] on a tap, and by itself once [watched] changes while the engine charges nothing, since
+     * nothing automatic spends on one: [check] answers the row's line, a failure shown as its reason, then the
+     * engine's own words, so a refusal is never just a code. One rule for every engine test on the screen.
+     */
+    @Composable
+    private fun engineCheckItem(
+        engine: TranslationEngine,
+        watched: List<tachiyomi.core.common.preference.Preference<String>>,
+        title: String,
+        summary: String,
+        testing: String,
+        check: suspend () -> String,
+    ): Preference.PreferenceItem<out Any, out Any> {
+        val scope = rememberCoroutineScope()
+        var result by remember(engine.id) { mutableStateOf<String?>(null) }
+        var running by remember(engine.id) { mutableStateOf(false) }
+        val reasons = failureReasons()
 
         fun test() {
             if (running) return
             running = true
             result = testing
             scope.launchIO {
-                val to = prefs.targetOrDevice()
-                // A tap is an ask, so a language model whose download failed is fetched again; read here, not in
-                // composition, so drawing the row needs no graph
-                context.appGraph.translationEngines.retryModels()
                 val answer = try {
-                    when (engine.readiness("en", to)) {
-                        Readiness.DOWNLOADING -> downloading
-                        Readiness.FAILED -> modelFailed
-                        Readiness.UNSUPPORTED -> unsupported
-                        Readiness.READY -> when (
-                            val r =
-                                withContext(TESTED) { engine.translate(TranslationRequest(listOf(sample), "en", to)) }
-                        ) {
-                            is TranslationResult.Success -> r.texts.joinToString(" ")
-                            is TranslationResult.Error -> failed(reasons.getValue(r.code), r.message)
-                            // One sample sent once, so it lands whole or not at all
-                            is TranslationResult.Partial -> failed(
-                                reasons.getValue(r.error?.code ?: ErrorCode.UNKNOWN),
-                                r.error?.message.orEmpty(),
-                            )
-                        }
-                    }
+                    check()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: TranslationFailure) {
+                    "${reasons.getValue(e.code)}\n${e.message}"
                 } catch (e: Exception) {
-                    failed(reasons.getValue(ErrorCode.UNKNOWN), e.message ?: e.javaClass.simpleName)
+                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${e.message ?: e.javaClass.simpleName}"
                 }
                 withUIContext {
                     result = answer
@@ -429,20 +448,19 @@ data object SettingsTranslationScreen : SearchableSettings {
             }
         }
 
-        // A new key or model is tried at once, so a wrong one shows here rather than on the first chapter
+        // A new key or model is tried at once, so a wrong one shows here rather than on the first chapter or page
         val values = watched.map { key(it.key()) { it.collectAsState().value } }
         var seen by remember(engine.id) { mutableStateOf(values) }
         LaunchedEffect(values) {
             if (values != seen) {
                 seen = values
-                // An engine that charges is tried only on a tap, since nothing automatic spends on one
                 if (engine.isConfigured() && !engine.chargesPerUse) test()
             }
         }
         return Preference.PreferenceItem.TextPreference(
-            title = stringResource(MR.strings.pref_translation_test),
-            subtitle = result ?: stringResource(MR.strings.pref_translation_test_summary),
-            // A slow engine takes a while on one sentence, so the row shows it is working until the answer lands
+            title = title,
+            subtitle = result ?: summary,
+            // A slow engine takes a while on one question, so the row shows it is working until the answer lands
             widget = if (running) {
                 { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             } else {
@@ -451,6 +469,10 @@ data object SettingsTranslationScreen : SearchableSettings {
             onClick = { test() },
         )
     }
+
+    @Composable
+    private fun failureReasons(): Map<ErrorCode, String> =
+        ErrorCode.entries.associateWith { stringResource(MR.strings.translation_test_failed, engineErrorText(it)) }
 
     /** The picked engine's own settings, the prompts where it reads them, then a test. */
     @Composable
@@ -769,64 +791,24 @@ data object SettingsTranslationScreen : SearchableSettings {
         engine: TranslationEngine,
         watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
-        val scope = rememberCoroutineScope()
-        var result by remember(engine) { mutableStateOf<String?>(null) }
-        var running by remember(engine) { mutableStateOf(false) }
-        val testing = stringResource(MR.strings.image_testing)
         val passed = stringResource(MR.strings.image_test_passed)
         val noImages = stringResource(MR.strings.image_test_no_images)
         val missed = stringResource(MR.strings.image_test_missed)
-        val reasons = ErrorCode.entries.associateWith {
-            stringResource(MR.strings.translation_test_failed, engineErrorText(it))
-        }
-
-        fun test() {
-            if (running) return
+        return engineCheckItem(
+            engine,
+            watched,
+            title = stringResource(MR.strings.pref_image_test),
+            summary = stringResource(MR.strings.pref_image_test_summary),
+            testing = stringResource(MR.strings.image_testing),
+        ) {
             val reads = engine as? ReadsImages
             if (reads == null) {
-                result = noImages
-                return
-            }
-            running = true
-            result = testing
-            scope.launchIO {
-                val answer = try {
-                    val said = withContext(TESTED) { reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT) }
-                    if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: TranslationFailure) {
-                    "${reasons.getValue(e.code)}\n${e.message}"
-                } catch (e: Exception) {
-                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${e.message ?: e.javaClass.simpleName}"
-                }
-                withUIContext {
-                    result = answer
-                    running = false
-                }
-            }
-        }
-
-        // A new model is tried at once, so one that cannot see shows here rather than on the first page
-        val values = watched.map { key(it.key()) { it.collectAsState().value } }
-        var seen by remember(engine) { mutableStateOf(values) }
-        LaunchedEffect(values) {
-            if (values != seen) {
-                seen = values
-                // An engine that charges is tried only on a tap, since nothing automatic spends on one
-                if (engine.isConfigured() && !engine.chargesPerUse) test()
-            }
-        }
-        return Preference.PreferenceItem.TextPreference(
-            title = stringResource(MR.strings.pref_image_test),
-            subtitle = result ?: stringResource(MR.strings.pref_image_test_summary),
-            widget = if (running) {
-                { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                noImages
             } else {
-                null
-            },
-            onClick = { test() },
-        )
+                val said = withContext(TESTED) { reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT) }
+                if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
+            }
+        }
     }
 
     /** The font a page is lettered in: Comic Neue Bold, or one the user added for novels. */
