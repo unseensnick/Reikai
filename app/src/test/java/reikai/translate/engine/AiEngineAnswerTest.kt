@@ -3,7 +3,9 @@ package reikai.translate.engine
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -48,6 +50,8 @@ class AiEngineAnswerTest {
             "a bracket in prose before the object | See [1]: {\"regions\": [{\"text\": \"a\"}]} | regions | [{\"text\":\"a\"}]",
             "another list of objects inside the object | {\"names\": [{\"text\": \"a\"}]} | regions | null",
             "a bare list with no list key | [{\"regions\": [{\"text\": \"a\"}]}] | '' | [{\"text\":\"a\"}]",
+            "a bare list with unquoted keys | [{text: \"a\"}] | regions | [{\"text\":\"a\"}]",
+            "two objects with unquoted keys | {regions: [{text: \"a\"}]} {names: []} | '' | [{\"text\":\"a\"}]",
         ],
     )
     fun `an answer that is the bare list the object holds is read as the object`(
@@ -95,5 +99,29 @@ class AiEngineAnswerTest {
         }.exceptionOrNull() as? TranslationFailure
 
         (asked to failed?.code) shouldBe (asks to TranslationResult.ErrorCode.BAD_ANSWER.takeIf { fails })
+    }
+
+    @ParameterizedTest(name = "{0}: learned {3}")
+    @CsvSource(
+        "a name in what was sent, 金田, Kaneda, true",
+        "one character, 金, Gold, false",
+        "longer than a name, 金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金, Kaneda, false",
+        "spelled as itself, Kaneda, Kaneda, false",
+        "spelled as itself in other letters, Kaneda, kaneda, false",
+        "not in what was sent, 山本, Yamamoto, false",
+    )
+    fun `a learned name is kept only as long as a name, spelled other than itself, from what was sent`(
+        case: String,
+        source: String,
+        target: String,
+        learned: Boolean,
+    ) {
+        val answer = Json.parseToJsonElement(
+            """{"names": [{"source": "$source", "target": "$target", "kind": "character"}]}""",
+        ).jsonObject
+
+        // Every case's source but the last is in what was sent, so each is kept or dropped by its own rule
+        val sent = "金田が来た。Kaneda came. 金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金"
+        AiEngine.learnedNames(answer, sent).isNotEmpty() shouldBe learned
     }
 }

@@ -118,6 +118,7 @@ class TranslationPlanningTest {
                 preferences,
                 mockk { every { included } returns false },
                 mockk { every { included } returns false },
+                mockk(),
                 backgroundScope,
             )
             val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))

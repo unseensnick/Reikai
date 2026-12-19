@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -153,12 +154,16 @@ class PageReader(
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         // A garbled answer is not kept, so Retry asks afresh rather than replaying it
-        val parses = { answer: String -> runCatching { AiEngine.answerObject(answer, regionList) }.isSuccess }
+        val parses = { answer: String ->
+            runCatching { regionsIn(AiEngine.answerObject(answer, regionList)) }.isSuccess
+        }
         val ask =
             suspend {
-                AiEngine.answerObject(
-                    engine.askAboutImage(sent.jpeg, wholePrompt(sent), parses),
-                    regionList,
+                regionsIn(
+                    AiEngine.answerObject(
+                        engine.askAboutImage(sent.jpeg, wholePrompt(sent), parses),
+                        regionList,
+                    ),
                 )
             }
         // A model sampling its answer can garble one; asked again, it usually answers whole
@@ -168,7 +173,7 @@ class PageReader(
             ask()
         }
         val lines = textLines.of(page)
-        val read = (answer["regions"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.region(sent) }
+        val read = answer.mapNotNull { (it as? JsonObject)?.region(sent) }
         // Before anything is asked about them, so an invented region costs no further request
         val regions = MissedText.withoutInvented(read, lines, page.width, page.height)
         return withSideNotes(page, regions.map { if (it.lettering.isBlank()) it else closeUp(page, it) })
@@ -946,3 +951,12 @@ class PageReader(
             "{\"red\": {\"english\": \"...\", \"original\": true or false}, \"blue\": {\"english\": \"...\"}}."
     }
 }
+
+/**
+ * An answer's regions, more than a page holds reading as garbled: each region lettered is asked about again on its own,
+ * so a runaway list would be a request apiece.
+ */
+private fun regionsIn(answer: JsonObject): List<JsonElement> =
+    (answer["regions"] as? JsonArray).orEmpty().also { require(it.size <= MAX_REGIONS) { "${it.size} regions" } }
+
+private const val MAX_REGIONS = 100

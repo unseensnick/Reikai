@@ -110,7 +110,7 @@ class AiEngine(
     private fun effort(endpoint: Endpoint) = effortOf(endpoint.model, sendsLocalSampling, thinkingOf(preset.name).get())
 
     override fun isConfigured() = endpoint().let {
-        it.baseUrl.isNotBlank() && it.model.isNotBlank() && (!preset.needsKey || it.apiKey.isNotBlank())
+        isAddress(it.baseUrl) && it.model.isNotBlank() && (!preset.needsKey || it.apiKey.isNotBlank())
     }
 
     // Ollama, and Other, which is how LM Studio is reached
@@ -305,10 +305,8 @@ Also add "names" to the object: the proper names the strings contain (characters
             require(start in 0..<end) { "No JSON object in the answer" }
             val whole = text.substring(start, end + 1)
             return runCatching { engineJson.parseToJsonElement(whole).jsonObject }.getOrElse { error ->
-                runCatching { lenientJson.parseToJsonElement(whole).jsonObject }.getOrNull()?.let { return it }
-                val parts = objectsIn(whole).map {
-                    runCatching { engineJson.parseToJsonElement(it).jsonObject }.getOrNull()
-                }
+                (parsed(whole) as? JsonObject)?.let { return it }
+                val parts = objectsIn(whole).map { parsed(it) as? JsonObject }
                 if (parts.size < 2 || null in parts) throw error
                 val merged = LinkedHashMap<String, JsonElement>()
                 parts.filterNotNull().forEach { part ->
@@ -328,12 +326,16 @@ Also add "names" to the object: the proper names the strings contain (characters
             val brace = text.indexOf('{')
             val end = text.lastIndexOf(']')
             if (start !in 0..<end || brace in 0..<start) return null
-            val array = runCatching { engineJson.parseToJsonElement(text.substring(start, end + 1)) as? JsonArray }
-                .getOrNull()?.takeIf { it.all(list.holds) } ?: return null
+            val array =
+                (parsed(text.substring(start, end + 1)) as? JsonArray)?.takeIf { it.all(list.holds) } ?: return null
             return JsonObject(mapOf(list.key to array))
         }
 
-        // A model writing JavaScript rather than JSON leaves its keys unquoted
+        // Strictly, then leniently, as a model writing JavaScript rather than JSON leaves its keys unquoted; null when
+        // neither reads it
+        private fun parsed(text: String): JsonElement? = runCatching { engineJson.parseToJsonElement(text) }
+            .recoverCatching { lenientJson.parseToJsonElement(text) }.getOrNull()
+
         private val lenientJson = Json(engineJson) { isLenient = true }
 
         // The top-level {...} spans of text, in order, braces inside strings ignored
@@ -378,8 +380,8 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
 
         /**
-         * The names [answer] lists as [NAMES] asks, each kept only if its source is in [sent]; a malformed list costs
-         * the names and nothing else.
+         * The names [answer] lists as [NAMES] asks, each kept only if its source is in [sent], a name's length, and
+         * given a spelling other than itself, as a user's own is; a malformed list costs the names and nothing else.
          */
         fun learnedNames(answer: JsonObject, sent: String): List<LearnedName> = runCatching {
             answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
@@ -391,7 +393,10 @@ Also add "names" to the object: the proper names the strings contain (characters
                 )
             }
         }.getOrDefault(emptyList())
-            .filter { it.source.length >= GlossaryTerm.MIN_SOURCE && it.target.isNotEmpty() && it.source in sent }
+            .filter {
+                it.source.length in GlossaryTerm.MIN_SOURCE..GlossaryTerm.MAX_SOURCE && it.target.isNotEmpty() &&
+                    !it.target.equals(it.source, ignoreCase = true) && it.source in sent
+            }
 
         fun languageName(code: String): String =
             if (code ==

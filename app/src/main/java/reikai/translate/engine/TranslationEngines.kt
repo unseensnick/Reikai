@@ -1,5 +1,6 @@
 package reikai.translate.engine
 
+import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -7,7 +8,9 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.translate.TranslationPreferences
@@ -72,11 +75,18 @@ class TranslationEngines(
     private val preferences: TranslationPreferences,
     mlKit: MlKitTranslator,
     nano: GeminiNano,
+    context: Context,
     @AppCoroutineScope scope: CoroutineScope,
 ) : EngineSelection {
 
     private val onDevice = MlKitEngine(mlKit, preferences, scope).takeIf { mlKit.included }
-    private val gemini = GeminiNanoEngine(nano, scope).takeIf { nano.included }
+
+    // Wi-Fi only read as it changes, so turning it off frees a fetch already waiting
+    private val gemini = GeminiNanoEngine(nano, scope, {
+        val _ = combine(preferences.modelsWifiOnly().changes(), context.unmeteredNetwork()) { wifiOnly, unmetered ->
+            !wifiOnly || unmetered
+        }.first { it }
+    }).takeIf { nano.included }
 
     // Built on first use, since the network stack loads WebView
     private val http by lazy {

@@ -4,11 +4,15 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import reikai.translate.Stopped
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /** A JSON string's text, null for anything else: a JSON null is never read as the word "null". */
 internal fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** Whether [address] is one a request can be sent to, so a typo reads as not set up rather than as a bad answer. */
+internal fun isAddress(address: String) = address.toHttpUrlOrNull() != null
 
 /** A translated text, which must be a JSON string; anything else makes the answer unreadable, so it is retried. */
 internal fun JsonElement.answerText(): String =

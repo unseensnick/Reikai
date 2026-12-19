@@ -30,6 +30,8 @@ import tachiyomi.i18n.MR
 class GeminiNanoEngine(
     private val nano: GeminiNano,
     private val scope: CoroutineScope,
+    /** Returns once the model may be fetched over the network there is, as Wi-Fi only allows; AICore has no such rule. */
+    private val networkAllows: suspend () -> Unit,
     // Monotonic uptime, which a failed fetch is timed by; a test passes its scheduler's
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : TranslationEngine {
@@ -59,7 +61,7 @@ class GeminiNanoEngine(
 
     override suspend fun isAvailable() = status() != NanoStatus.UNAVAILABLE
 
-    override suspend fun readiness(from: String, to: String): Readiness = when (status()) {
+    override suspend fun readiness(from: String, to: String): Readiness = when (val status = status()) {
         NanoStatus.AVAILABLE -> Readiness.READY
         // A download AICore started on its own is followed too, so the chapter waiting on it learns when it lands
         NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> if (
@@ -68,7 +70,7 @@ class GeminiNanoEngine(
             // Left alone for a while after it failed, or every chapter its failure woke would fetch it again at once
             Readiness.FAILED
         } else {
-            Readiness.DOWNLOADING.also { fetch() }
+            Readiness.DOWNLOADING.also { fetch(startedByAiCore = status == NanoStatus.DOWNLOADING) }
         }
         NanoStatus.UNAVAILABLE -> Readiness.UNSUPPORTED
     }
@@ -99,10 +101,12 @@ class GeminiNanoEngine(
     /** A failed model is fetched again as a chapter next asks for it, without waiting out the cooldown. */
     fun retryModels() = models.update { if (it == ModelsState.FAILED) ModelsState.MISSING else it }
 
-    private fun fetch() {
+    private fun fetch(startedByAiCore: Boolean) {
         if (models.getAndUpdate { ModelsState.DOWNLOADING } == ModelsState.DOWNLOADING) return
         scope.launch {
             val ended = try {
+                // One AICore already runs on its own terms is followed at once, so its landing is heard
+                if (!startedByAiCore) networkAllows()
                 // AICore answers false for a download it could not finish, which is a failure as much as a throw
                 if (nano.download()) ModelsState.READY else ModelsState.FAILED
             } catch (e: CancellationException) {

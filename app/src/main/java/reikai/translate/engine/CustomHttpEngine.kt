@@ -35,14 +35,19 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
 
     private val template get() = preferences.customHttpTemplate().get()
 
+    private val isGet get() = preferences.customHttpMethod().get().equals("GET", ignoreCase = true)
+
+    // What a request is filled from: over GET its address, else its body
+    private val filledFrom get() = if (isGet) preferences.customHttpUrl().get() else template
+
     // Only a request that carries every text can take a batch
-    override val maxBatchCount get() = if (TEXTS in template) 20 else 1
+    override val maxBatchCount get() = if (TEXTS in filledFrom) 20 else 1
     override val maxBatchChars = 6_000
 
     override val cacheKey get() =
         listOf(id, preferences.customHttpUrl().get(), template, preferences.customHttpPath().get()).joinToString(":")
 
-    override fun isConfigured() = preferences.customHttpUrl().get().isNotBlank()
+    override fun isConfigured() = isAddress(preferences.customHttpUrl().get())
 
     override fun settings() = listOf(
         EngineSetting.Address(preferences.customHttpUrl()),
@@ -59,10 +64,9 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     )
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
-        val get = preferences.customHttpMethod().get().equals("GET", ignoreCase = true)
         val url = filled(preferences.customHttpUrl().get(), texts, request, encode = true)
         val call = Request.Builder().url(url).apply {
-            if (!get) post(filled(template, texts, request, encode = false).toRequestBody(JSON))
+            if (!isGet) post(filled(template, texts, request, encode = false).toRequestBody(JSON))
             preferences.customHttpApiKey().get().takeIf { it.isNotBlank() }
                 ?.let { header("Authorization", "Bearer $it") }
             headersOf(preferences.customHttpHeaders().get()).forEach { (name, value) -> header(name, value) }

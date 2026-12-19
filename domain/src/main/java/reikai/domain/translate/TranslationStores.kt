@@ -31,6 +31,9 @@ data class GlossaryTerm(
     companion object {
         /** The shortest source term the swap takes, since a single character matches inside too many words. */
         const val MIN_SOURCE = 2
+
+        /** The longest: a name, not a passage, which would be swapped through every chapter. */
+        const val MAX_SOURCE = 40
     }
 }
 

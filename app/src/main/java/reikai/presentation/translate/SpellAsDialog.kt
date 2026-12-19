@@ -101,7 +101,7 @@ fun SpellAsDialog(entry: EntryId, selected: String, onDismissRequest: () -> Unit
         },
         confirmButton = {
             TextButton(
-                enabled = spelling.length in GlossaryTerm.MIN_SOURCE..MAX_SPELLING && '\n' !in spelling &&
+                enabled = spelling.length in GlossaryTerm.MIN_SOURCE..GlossaryTerm.MAX_SOURCE && '\n' !in spelling &&
                     target.isNotBlank() && target != spelling,
                 onClick = {
                     model.save(entry, spelling, names.orEmpty().firstOrNull { it.target == target }, target)
@@ -111,6 +111,3 @@ fun SpellAsDialog(entry: EntryId, selected: String, onDismissRequest: () -> Unit
         },
     )
 }
-
-// A name, not a passage: a longer selection would be swapped through every chapter
-private const val MAX_SPELLING = 40

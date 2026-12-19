@@ -109,6 +109,7 @@ class PageReaderSetupTest(private val choice: Choice) {
             preferences,
             mockk { every { included } returns false },
             mockk { every { included } returns false },
+            mockk(),
             backgroundScope,
         )
         val models = PageModels(context, { mockk(relaxed = true) }, preferences)

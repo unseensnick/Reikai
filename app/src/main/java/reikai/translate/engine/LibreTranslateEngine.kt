@@ -22,7 +22,7 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
     override val maxBatchCount = 50
     override val maxBatchChars = 20_000
 
-    override fun isConfigured() = preferences.libreTranslateUrl().get().isNotBlank()
+    override fun isConfigured() = isAddress(preferences.libreTranslateUrl().get())
 
     // Its key is optional: a server of the user's own needs none, libretranslate.com bills one
     override val credentials get() = Credentials(

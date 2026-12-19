@@ -109,6 +109,7 @@ class TranslationEnginesTest {
             preferences,
             mockk { every { included } returns false },
             mockk { every { included } returns false },
+            mockk(),
             backgroundScope,
         )
 
@@ -122,6 +123,7 @@ class TranslationEnginesTest {
             preferences,
             mockk(relaxed = true) { every { included } returns true },
             mockk(relaxed = true) { every { included } returns true },
+            mockk(),
             backgroundScope,
         )
         val shown = engines.all.filterNot { it is AiEngine }.map { it.id to it.name } +
@@ -302,6 +304,59 @@ class TranslationEnginesTest {
         preferences.libreTranslateApiKey().set(key)
 
         LibreTranslateEngine(http(), preferences).chargesPerUse shouldBe charges
+    }
+
+    @ParameterizedTest(name = "{0} at \"{1}\": set up {2}")
+    @CsvSource(
+        "Custom HTTP, https://mt.example/api, true",
+        "Custom HTTP, mt.example/api, false",
+        "Custom HTTP, '', false",
+        "LibreTranslate, http://localhost:5000, true",
+        "LibreTranslate, localhost:5000, false",
+        "AI under Other, http://localhost:1234/v1, true",
+        "AI under Other, localhost:1234/v1, false",
+    )
+    fun `an engine whose address cannot be sent to is not set up`(engine: String, address: String, setUp: Boolean) =
+        runTest(AGREED) {
+            preferences.customHttpUrl().set(address)
+            preferences.libreTranslateUrl().set(address)
+            preferences.aiPreset().set(AiPreset.CUSTOM.name)
+            preferences.aiBaseUrl(AiPreset.CUSTOM.name).set(address)
+            preferences.aiModel(AiPreset.CUSTOM.name).set("model")
+            val built = mapOf(
+                "Custom HTTP" to { CustomHttpEngine(http(), preferences) },
+                "LibreTranslate" to { LibreTranslateEngine(http(), preferences) },
+                "AI under Other" to { AiEngine(mockk(relaxed = true), preferences) },
+            ).getValue(engine)()
+
+            built.isConfigured() shouldBe setUp
+        }
+
+    @ParameterizedTest(name = "{0}, {1} in the address, {2} in the request: {3} requests for two texts")
+    @CsvSource(
+        "POST, text, texts, 1",
+        "POST, texts, text, 2",
+        "GET, texts, texts, 1",
+        "GET, text, texts, 2",
+    )
+    fun `a custom service batches only where the request it sends carries every text`(
+        method: String,
+        inAddress: String,
+        inRequest: String,
+        requests: Int,
+    ) = runTest(AGREED) {
+        preferences.customHttpMethod().set(method)
+        preferences.customHttpUrl().set("https://mt.example/t?q={$inAddress}")
+        preferences.customHttpTemplate().set("""{"q": {$inRequest}}""")
+        preferences.customHttpPath().set("result")
+        answers += mapOf(
+            1 to listOf(200 to """{"result":["A","B"]}"""),
+            2 to listOf(200 to """{"result":["A"]}""", 200 to """{"result":["B"]}"""),
+        ).getValue(requests)
+
+        val result = CustomHttpEngine(http(), preferences).translate(request("가", "나"))
+
+        (result to sent.size) shouldBe (TranslationResult.Success(listOf("A", "B")) to requests)
     }
 
     @Test

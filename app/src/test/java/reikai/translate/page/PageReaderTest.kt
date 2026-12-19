@@ -1004,6 +1004,19 @@ class PageReaderTest {
         run().single().lettering shouldBe "Hola"
     }
 
+    // Each region lettered on a scanlated page is asked about again alone, so a runaway list would be a request apiece
+    @ParameterizedTest(name = "{0} regions, twice: read {1}")
+    @CsvSource("100, true", "101, false")
+    fun `a page answered with more regions than a page holds reads as garbled`(
+        count: Int,
+        readable: Boolean,
+    ) = runTest {
+        val regions = List(count) { """{"box": [250, 100, 500, 200], "text": "x", "english": ""}""" }
+        val answer = regions.joinToString(", ", """{"regions": [""", "]}")
+
+        runCatching { read(Engine(BoxStyle.XY_1000, answer, answer)) }.isSuccess shouldBe readable
+    }
+
     @Test
     fun `a numbered read answered garbled twice fails the page`() = runTest {
         val engine = Engine(BoxStyle.XY_1000, "not json", """{"regions": []}""")
