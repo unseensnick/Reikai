@@ -137,17 +137,15 @@ class SeamsTest {
     }
 
     @Test
-    fun `a seam's patch is what its draw changed and two pixels round it, clear elsewhere`() {
+    fun `a seam's patch is only what its draw changed, clear elsewhere`() {
         val band = Raster(10, 10, IntArray(100) { WHITE })
         // One pixel lettered at (5, 5)
         val drawn = band.argb.copyOf().also { it[5 * 10 + 5] = INK }
 
         val patch = Seams.patch(drawn, band)
 
-        val taken = (0 until 100).filter { patch[it] != 0 }.map { it % 10 to it / 10 }.toSet()
-        taken shouldBe (3..7).flatMap { x -> (3..7).map { y -> x to y } }.toSet()
+        (0 until 100).filter { patch[it] != 0 } shouldBe listOf(5 * 10 + 5)
         patch[5 * 10 + 5] shouldBe INK
-        patch[3 * 10 + 3] shouldBe WHITE
     }
 
     @ParameterizedTest(name = "{0}")

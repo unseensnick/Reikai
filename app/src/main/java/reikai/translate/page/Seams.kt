@@ -108,34 +108,13 @@ internal object Seams {
     }
 
     /**
-     * The seam's patch: [drawn], the band as its crossing regions were erased and lettered, where that changed [band]
-     * (grown by [GROW], so a stroke's soft edge goes with it), and clear elsewhere, so each page lays over itself only
-     * what the seam's one draw changed.
+     * The seam's patch: [drawn], the band as its crossing regions were erased and lettered, where that changed [band], and
+     * clear elsewhere. Only changed pixels: one the draw left is the original's, which laid over a page would undo what
+     * that page's own draw put there.
      */
-    fun patch(drawn: IntArray, band: Raster): IntArray {
-        val w = band.width
-        val h = band.height
-        val changed = BooleanArray(w * h) { drawn[it] != band.argb[it] }
-        val across = BooleanArray(w * h)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                if (!changed[y * w + x]) continue
-                for (dx in maxOf(0, x - GROW)..minOf(w - 1, x + GROW)) across[y * w + dx] = true
-            }
-        }
-        val grown = BooleanArray(w * h)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                if (!across[y * w + x]) continue
-                for (dy in maxOf(0, y - GROW)..minOf(h - 1, y + GROW)) grown[dy * w + x] = true
-            }
-        }
-        return IntArray(w * h) { if (grown[it]) drawn[it] else 0 }
-    }
+    fun patch(drawn: IntArray, band: Raster): IntArray =
+        IntArray(drawn.size) { i -> if (drawn[i] == band.argb[i]) 0 else drawn[i] }
 
     // How near a page's edge, as a share of its height, a region the cut halved reaches: a glyph's foot short of it
     private const val EDGE = 0.05f
-
-    // Pixels past a changed one a patch takes too
-    private const val GROW = 2
 }

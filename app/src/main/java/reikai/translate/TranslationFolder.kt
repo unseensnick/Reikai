@@ -119,7 +119,7 @@ class TranslationFolder(
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ) = writeKept(chapter, to, pageName(index, key), "$index.", bytes, isCurrent)
+    ) = writeKept(chapter, to, pageName(index, key), "$index.".takeIf { index >= 0 }, bytes, isCurrent)
 
     override suspend fun writeRecord(
         chapter: TranslatedChapter,
@@ -128,7 +128,7 @@ class TranslationFolder(
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ) = writeKept(chapter, to, recordName(index, key), "$RECORD$index.", bytes, isCurrent)
+    ) = writeKept(chapter, to, recordName(index, key), "$RECORD$index.".takeIf { index >= 0 }, bytes, isCurrent)
 
     // A file in [chapter]'s pages folder: a drawn page or a page's read record
     private suspend fun readKept(
@@ -154,12 +154,12 @@ class TranslationFolder(
         }
     }
 
-    // [name] in place of the files of the same page and kind, those starting [same]
+    // [name] in place of the files of the same page and kind, those starting [same]; none replaced without one
     private suspend fun writeKept(
         chapter: TranslatedChapter,
         to: String,
         name: String,
-        same: String,
+        same: String?,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
     ): PageWrite = locked(chapter.owner) {
@@ -178,7 +178,9 @@ class TranslationFolder(
             return@locked PageWrite.NOT_STORED
         }
         // The page's files under other keys, by the kept listing; one left only costs space, so the page counts as
-        // kept either way
+        // kept either way. A strip seam's (a negative index) are all kept, since a page drawn under another key may
+        // still hold its patch and must find the reading that patch came from
+        if (same == null) return@locked PageWrite.KEPT
         namesIn(pages)?.filter { it != name && it.startsWith(same) }?.forEach { other ->
             pages.findFile(other)?.deleteListed(pages, UniFile::delete)
         }

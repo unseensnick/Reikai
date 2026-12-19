@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -291,22 +292,24 @@ class MangaReaderPages(
             return suspend { withContext(io) { stream().use { it.readBytes() } } }
         }
 
-        // A strip's page read online waits for the slice beside it to load, for the seam they share; one that fails has
-        // none. On the device every slice is there, so a slice the viewer never loads holds no page back
+        // A few pages' bytes held at once, however many the chapter has ready, so a long one never fills the heap
+        val feeding = Semaphore(FEED_AT_ONCE)
+
+        // A strip's page read online waits, its feed slot given back, for the slice beside it to load, through a failure
+        // and its retry too: a seam both its pages name alike needs both, never one page with it and one without. On the
+        // device every slice is there, so a slice the viewer never loads holds no page back
         suspend fun neighbour(of: ReaderPage, below: Boolean): Neighbour? {
             val other = pages.getOrNull(pages.indexOf(of) + if (below) 1 else -1) ?: return null
-            if (onDevice == null &&
-                other.statusFlow.first { it == Page.State.Ready || it is Page.State.Error } !is Page.State.Ready
-            ) {
-                return null
+            if (onDevice == null && other.statusFlow.value != Page.State.Ready) {
+                feeding.release()
+                try {
+                    other.statusFlow.first { it == Page.State.Ready }
+                } finally {
+                    withContext(NonCancellable) { feeding.acquire() }
+                }
             }
-            val read = reading(other) ?: return null
-            return try {
-                Neighbour(read(), read)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                null
-            }
+            val read = reading(other) ?: throw FileNotFoundException("A page beside one to translate has no file")
+            return Neighbour(read(), read)
         }
         suspend fun feed(page: ReaderPage) {
             val read = reading(page) ?: return
@@ -318,10 +321,16 @@ class MangaReaderPages(
                 logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
                 return
             }
-            parts.send(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) })
+            // Nor is one whose neighbour cannot be read, rather than kept with half of a bubble their seam cuts
+            val part = try {
+                translator.part(plan, page.index, image, read) { below -> neighbour(page, below) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
+                return
+            }
+            parts.send(part)
         }
-        // A few pages' bytes held at once, however many the chapter has ready, so a long one never fills the heap
-        val feeding = Semaphore(FEED_AT_ONCE)
         try {
             coroutineScope {
                 for (page in pages) {

@@ -5,8 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MergedChapterProvider
@@ -125,14 +124,25 @@ class MangaQueueSubject(
             val pages = loader.getPages()
             // An empty chapter has nothing to record as translated
             if (pages.isEmpty()) return ChapterOutcome.Done
-            val parts = pages.withIndex().asFlow().map { (at, page) ->
-                val read = suspend { loader.bytesOf(page) }
-                // The slices beside a strip's page, for the seams it shares with them
-                translator.part(plan, page.index, read(), read) { below ->
-                    pages.getOrNull(if (below) at + 1 else at - 1)?.let { other ->
-                        val readOther = suspend { loader.bytesOf(other) }
-                        Neighbour(readOther(), readOther)
-                    }
+            // Each page read once, then handed to the parts beside it for the seams a strip's page shares with them,
+            // since an archive read walks the archive from its start
+            val parts = flow {
+                suspend fun sliceAt(at: Int) = pages.getOrNull(at)?.let { page ->
+                    val read = suspend { loader.bytesOf(page) }
+                    Neighbour(read(), read)
+                }
+                var before: Neighbour? = null
+                var here = sliceAt(0) ?: return@flow
+                for (at in pages.indices) {
+                    val after = sliceAt(at + 1)
+                    val above = before
+                    emit(
+                        translator.part(plan, pages[at].index, here.bytes, here.read) { below ->
+                            if (below) after else above
+                        },
+                    )
+                    before = here
+                    here = after ?: break
                 }
             }
             val subject = translator.subject(plan, parts, pages.size, pagesFrom, shown = { _, _ -> }, failed = {})

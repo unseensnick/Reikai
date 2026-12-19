@@ -30,7 +30,8 @@ class MangaPart(
 
 /**
  * Where a part meets another slice of its strip: kept under [index] ([Seams.index]) by [key] for its drawn patch and
- * [record] for its read, both naming the two pages; [atFoot] for the seam below the part; [other] reads the other page.
+ * [record] for its read, both naming the two pages; [atFoot] for the seam below the part; [other] reads the other page,
+ * which decodes at [otherSize].
  */
 class PageSeam(
     val index: Int,
@@ -38,6 +39,7 @@ class PageSeam(
     val record: String,
     val atFoot: Boolean,
     val other: suspend () -> ByteArray,
+    val otherSize: Pair<Int, Int>,
 )
 
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */

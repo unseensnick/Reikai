@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
 import reikai.storage.FakeSafProvider
 import reikai.storage.FakeSafProvider.ChildListingFault
+import reikai.translate.page.Seams
 import tachiyomi.domain.storage.service.StorageManager
 
 /** The storage folder over a picked SAF folder, whose provider can answer a listing it has not finished loading. */
@@ -201,6 +202,20 @@ class TranslationFolderSafTest {
         val _ = folder.writePage(chapter, "en", 0, "k2", byteArrayOf(2)) { true }
 
         folder.readPage(chapter, "en", 0, "k") shouldBe KeptPage.None
+    }
+
+    @Test
+    fun `a strip seam drawn again under a new key keeps its old key, which a kept page may hold`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        val _ = folder.writePage(chapter, "en", Seams.index(0), "k", byteArrayOf(1)) { true }
+        val _ = folder.writeRecord(chapter, "en", Seams.index(0), "r", byteArrayOf(1)) { true }
+        val _ = folder.writePage(chapter, "en", Seams.index(0), "k2", byteArrayOf(2)) { true }
+        val _ = folder.writeRecord(chapter, "en", Seams.index(0), "r2", byteArrayOf(2)) { true }
+
+        (folder.readPage(chapter, "en", Seams.index(0), "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
+        (folder.readRecord(chapter, "en", Seams.index(0), "r") as KeptPage.Bytes).bytes.toList() shouldBe
+            listOf<Byte>(1)
     }
 
     @Test

@@ -317,6 +317,8 @@ class MangaSubjectTest {
         "kept at another size, false",
         "kept for another read, false",
         "none kept, false",
+        "kept with its strip seam's record, true",
+        "kept with its strip seam's record lost, false",
     )
     fun `a page read before under what decides its read is drawn from its record, its image never read`(
         case: String,
@@ -328,8 +330,16 @@ class MangaSubjectTest {
             if (case == "kept at another size") 2 else 3,
         )
         if (case == "none kept") records.clear()
+        if (case == "kept with its strip seam's record") records["seam"] = ByteArray(0)
+        val seams = if ("seam" in
+            case
+        ) {
+            listOf(PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3))
+        } else {
+            listOf()
+        }
         var imageRead = false
-        val part = MangaPart(0, "k", "r", 2, 3) {
+        val part = MangaPart(0, "k", "r", 2, 3, seams) {
             imageRead = true
             ByteArray(0)
         }
