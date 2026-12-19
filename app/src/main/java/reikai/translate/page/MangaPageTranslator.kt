@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.os.Build
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -22,6 +23,8 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
+import reikai.novel.font.ReaderFontSource
+import reikai.novel.font.readerFontSource
 import reikai.translate.Answered
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
@@ -144,6 +147,8 @@ class MangaPageTranslator(
             val readerKey: String? = reader?.cacheKey,
             /** The kinds of text lettered, every one on a cleaned page; in [decision] but not [readDecision]. */
             val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
+            /** The font drawn lettering's English is set in, blank for the bundled one; in [decision]. */
+            val drawnFont: String = "",
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -234,7 +239,7 @@ class MangaPageTranslator(
         // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned; a raw
         // page letters the series' own kinds where it has them
         val kinds = if (cleans) RegionKind.entries.toSet() else own?.pageKinds?.let(RegionKind::ofStored) ?: pages.kinds
-        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, kinds, translatedBy)
+        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, pages.drawnFont, kinds, translatedBy)
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -265,6 +270,7 @@ class MangaPageTranslator(
             reader != null && !led && !cleans && own?.learnNames != false,
             readerKey,
             kinds,
+            pages.drawnFont,
         )
     }
 
@@ -499,7 +505,15 @@ class MangaPageTranslator(
     }
 
     private suspend fun pipeline(run: Plan.Run) =
-        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, run.kinds, phone, shares)
+        PagePipeline(
+            models::fileOf,
+            painter(run.font) { LetterPainter.bundled(context.assets) },
+            painter(run.drawnFont) { LetterPainter.bundledDrawn(context.assets) },
+            raw = run.mode == PageMode.RAW,
+            run.kinds,
+            phone,
+            shares,
+        )
 
     private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
 
@@ -516,13 +530,20 @@ class MangaPageTranslator(
         )
     }
 
-    // A user's font that has gone letters in the bundled one, as a missing reader font falls back
-    private suspend fun painter(font: String): LetterPainter {
-        if (font.isNotBlank()) {
-            fonts.warm(font)
-            fonts.typeface(font)?.let { return LetterPainter(it) }
+    // Any font the novel reader offers, resolved as it resolves them; one that has gone letters in [bundled]
+    private suspend fun painter(font: String, bundled: () -> LetterPainter): LetterPainter {
+        val face = when (val source = readerFontSource(font)) {
+            ReaderFontSource.SourceDefault -> null
+            is ReaderFontSource.Generic -> source.family.typeface
+            is ReaderFontSource.UserFile -> {
+                fonts.warm(source.fileName)
+                fonts.typeface(source.fileName)
+            }
+            is ReaderFontSource.Bundled -> withIOContext {
+                runCatching { Typeface.createFromAsset(context.assets, source.assetPath) }.getOrNull()
+            }
         }
-        return LetterPainter.bundled(context.assets)
+        return face?.let(::LetterPainter) ?: bundled()
     }
 
     private fun decode(bytes: ByteArray): Raster {
@@ -573,23 +594,27 @@ class MangaPageTranslator(
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
          * again from its read record, asking nothing again.
          */
-        const val DRAW_VERSION = 16
+        const val DRAW_VERSION = 18
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the
-         * [drawVersion], the [font] and the [kinds] lettered. Every kind lettered adds nothing, so the pages kept
-         * before kinds could be left out are not all drawn again.
+         * [drawVersion], the [font], the [drawnFont] drawn lettering's English is set in and the [kinds] lettered. Every kind lettered and the bundled drawn font add
+         * nothing, so a page's key reads as it did before either could be chosen.
          */
         internal fun decisions(
             readVersion: Int,
             drawVersion: Int,
             font: String,
+            drawnFont: String,
             kinds: Set<RegionKind>,
             translatedBy: List<String>,
         ) = (listOf(READ_VERSION_MARK + readVersion) + translatedBy).joinToString("\u0000").let { read ->
             val left = RegionKind.entries.filter { it !in kinds }
             val drawn = listOf(read, DRAW_VERSION_MARK + drawVersion, font) +
-                listOfNotNull(left.takeIf { it.isNotEmpty() }?.joinToString(",", prefix = LEFT_OUT_MARK))
+                listOfNotNull(
+                    drawnFont.takeIf { it.isNotBlank() }?.let { DRAWN_FONT_MARK + it },
+                    left.takeIf { it.isNotEmpty() }?.joinToString(",", prefix = LEFT_OUT_MARK),
+                )
             read to drawn.joinToString("\u0000")
         }
 
@@ -613,6 +638,7 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
         private const val READ_VERSION_MARK = "read "
         private const val DRAW_VERSION_MARK = "draw "
         private const val LEFT_OUT_MARK = "left "
+        private const val DRAWN_FONT_MARK = "drawn font "
 
         /** Every role a manga chapter may use; which of them one does is known only once its series is planned. */
         val ROLES = EngineRole.entries.toSet()

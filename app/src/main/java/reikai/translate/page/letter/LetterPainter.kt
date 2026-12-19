@@ -2,6 +2,7 @@ package reikai.translate.page.letter
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -25,10 +26,10 @@ class LetterPainter(typeface: Typeface) : Measure {
         strokeJoin = Paint.Join.ROUND
     }
 
-    private val paper = Paint().apply { color = Color.WHITE }
-    private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.typeface = typeface
         style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
     }
 
     override fun width(text: String, size: Int): Double {
@@ -56,27 +57,52 @@ class LetterPainter(typeface: Typeface) : Measure {
         }
     }
 
-    /** Draws [notes] onto [page], each a white box edged in black round its lines. */
+    /**
+     * Draws [notes] onto [page], in their own colours with no box: a soft glow, a rim, then the glyphs, each note turned
+     * about its middle when it runs along a column.
+     */
     fun drawNotes(page: Bitmap, notes: List<Note>) {
         val canvas = Canvas(page)
         for (note in notes) {
-            val b = note.box
-            val edge = maxOf(1f, note.lines.first().size / 12f)
-            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), paper)
-            box.strokeWidth = edge
-            canvas.drawRect(
-                b.left + edge / 2,
-                b.top + edge / 2,
-                b.right - edge / 2,
-                b.bottom - edge / 2,
-                box,
-            )
+            canvas.save()
+            if (note.angle != 0.0) canvas.rotate(note.angle.toFloat(), note.midX.toFloat(), note.midY.toFloat())
+            for (line in note.lines) {
+                fill.textSize = line.size.toFloat()
+                stroke.textSize = line.size.toFloat()
+                glow.textSize = line.size.toFloat()
+                val x = (line.mid - fill.measureText(line.text) / 2).toFloat()
+                // The glyphs centred on the line's band, as the layout reserved round it ([NoteLayout.HALF_HEIGHT])
+                val metrics = fill.fontMetrics
+                val baseline = (
+                    line.top + line.size * Lettering.LINE_HEIGHT / 2 -
+                        (metrics.ascent + metrics.descent) / 2
+                    )
+                    .toFloat()
+                // Its stroke and its blur each reach half the glow [NoteLayout.GLOW] keeps room for
+                val reach = NoteLayout.GLOW * line.outline / 2f
+                glow.color = OPAQUE or note.style.glow
+                glow.strokeWidth = 2f * reach
+                // A blur's mask filter draws on a software canvas, which a bitmap's is
+                glow.maskFilter = BlurMaskFilter(reach, BlurMaskFilter.Blur.NORMAL)
+                canvas.drawText(line.text, x, baseline, glow)
+                stroke.color = OPAQUE or note.style.rim
+                stroke.strokeWidth = 2f * line.outline
+                canvas.drawText(line.text, x, baseline, stroke)
+                fill.color = OPAQUE or note.style.fill
+                canvas.drawText(line.text, x, baseline, fill)
+            }
+            canvas.restore()
         }
-        draw(page, notes.flatMap { it.lines })
     }
 
     companion object {
         /** Comic Neue Bold (SIL Open Font License, its text beside it in the assets). */
         fun bundled(assets: AssetManager) = LetterPainter(Typeface.createFromAsset(assets, "fonts/comic-neue-bold.ttf"))
+
+        /** Kaushan Script, a brush face for drawn lettering's English (SIL Open Font License, its text beside it). */
+        fun bundledDrawn(assets: AssetManager) =
+            LetterPainter(Typeface.createFromAsset(assets, "fonts/kaushan-script-regular.ttf"))
+
+        private const val OPAQUE = 0xFF shl 24
     }
 }

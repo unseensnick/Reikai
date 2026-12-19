@@ -66,8 +66,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The page reader's Claude model; blank means the engine's default. */
     fun pageClaudeModel() = preferenceStore.getString("translation_page_claude_model", "")
 
-    /** The font a manga page is lettered in: a font the user added, by file name, or blank for Comic Neue Bold. */
+    /** The font a manga page is lettered in: any the novel reader offers, by its family, or blank for Comic Neue Bold. */
     fun letteringFont() = preferenceStore.getString("translation_lettering_font", "")
+
+    /** The font drawn lettering's English is set in: any the novel reader offers, or blank for Kaushan Script. */
+    fun drawnFont() = preferenceStore.getString("translation_drawn_font", "")
 
     /** The kinds of text a raw manga page has lettered, by [RegionKind] name; the rest is left as drawn. */
     fun pageKinds() = preferenceStore.getStringSet(
@@ -227,7 +230,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), improveEnglish(), letteringFont(), pageKinds(), pageReader(), pageBubbles(),
+            promptId(), improveEnglish(), letteringFont(), drawnFont(), pageKinds(), pageReader(), pageBubbles(),
             pageCheckReadings(),
         ).forEach { it.delete() }
     }

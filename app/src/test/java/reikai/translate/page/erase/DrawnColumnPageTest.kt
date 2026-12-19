@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -8,6 +9,7 @@ import reikai.translate.page.PageRecord
 import reikai.translate.page.StripTiles
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
+import reikai.translate.page.image.TextAxis
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -50,5 +52,9 @@ class DrawnColumnPageTest {
         }
         erased shouldBe 0
         result.letters.none { it.lettering == "Huff..." } shouldBe true
+        // Its note runs along it: the detected column leans five or six degrees off upright, its foot to the right
+        val axis = TextAxis.of(result.drawn.single().ink, width)!!
+        axis.down shouldBe true
+        axis.angle shouldBe (84.5 plusOrMinus 2.0)
     }
 }

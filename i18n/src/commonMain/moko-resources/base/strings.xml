@@ -2390,6 +2390,7 @@
     <string name="pref_translate_manga_pages">Translate manga pages</string>
     <string name="pref_translate_manga_pages_summary">Japanese pages, read on this phone</string>
     <string name="pref_lettering_font">Lettering font</string>
+    <string name="pref_drawn_font">Drawn text font</string>
     <string name="pref_page_kinds">Text to translate</string>
     <string name="page_kind_speech">Speech bubbles</string>
     <string name="page_kind_captions">Captions</string>

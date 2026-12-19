@@ -49,6 +49,7 @@ import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.library.ContentType
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
+import reikai.presentation.reader.builtInReaderFonts
 import reikai.translate.SpendGate
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
@@ -212,7 +213,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_category_manga_pages),
                 visible = shown.pageGroup,
                 preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel, model) +
-                    letteringFontItem(prefs, visible = true) +
+                    fontItems(prefs) +
                     pageKindsItem(prefs),
             ),
             Preference.PreferenceGroup(
@@ -822,20 +823,30 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
     }
 
-    /** The font a page is lettered in: Comic Neue Bold, or one the user added for novels. */
+    /**
+     * The fonts a page is lettered in, the bubbles' (Comic Neue Bold) and drawn lettering's English (Kaushan Script),
+     * or any font the novel reader offers, its bundled OpenDyslexic and the user's own included.
+     */
     @Composable
-    private fun letteringFontItem(
-        prefs: TranslationPreferences,
-        visible: Boolean,
-    ): Preference.PreferenceItem<out Any, out Any> {
+    private fun fontItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val fonts = remember { context.appGraph.novelFontManager }
-        val added = produceState(emptyList<NovelFont>()) { value = fonts.installed() }.value
-        return Preference.PreferenceItem.ListPreference(
-            preference = prefs.letteringFont(),
-            entries = mapOf("" to LETTERING_DEFAULT) + added.associate { it.fileName to it.displayName },
-            title = stringResource(MR.strings.pref_lettering_font),
-            visible = visible,
+        // What the novel reader offers past its source default: the system's families, its bundled faces, the user's
+        val added = builtInReaderFonts.drop(1).associate { it.family to it.name } +
+            produceState(emptyList<NovelFont>()) { value = fonts.installed() }.value.associate {
+                it.fileName to it.displayName
+            }
+        return listOf(
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.letteringFont(),
+                entries = mapOf("" to LETTERING_DEFAULT) + added,
+                title = stringResource(MR.strings.pref_lettering_font),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.drawnFont(),
+                entries = mapOf("" to DRAWN_DEFAULT) + added,
+                title = stringResource(MR.strings.pref_drawn_font),
+            ),
         )
     }
 
@@ -925,6 +936,7 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     // The bundled font's own name, the same in every language
     private const val LETTERING_DEFAULT = "Comic Neue"
+    private const val DRAWN_DEFAULT = "Kaushan Script"
 
     // The subtitle is a format string, so a literal % in a value would break it
     private fun String.escaped() = replace("%", "%%")

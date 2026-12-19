@@ -10,6 +10,7 @@ import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.Point
 import reikai.translate.page.image.ShapeOps
 import reikai.translate.page.image.hull
+import reikai.translate.page.letter.DrawnStyle
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -32,8 +33,16 @@ data class EraseRegion(
     val leftOut: Boolean = false,
 )
 
-/** Lettering drawn into the scene, left as drawn: its English and its original's box in the page's pixels. */
-data class Drawn(val lettering: String, val box: Box)
+/**
+ * Lettering drawn into the scene, left as drawn: its English, its original's box in the page's pixels, its detected
+ * lines' pixels ([ink], page indices; the box can hold only part of a column) and its colours there.
+ */
+class Drawn(
+    val lettering: String,
+    val box: Box,
+    val ink: IntArray = IntArray(0),
+    val style: DrawnStyle = DrawnStyle.PLAIN,
+)
 
 /** Cuts a shape out of the page: around [box], or from [point] on it when one is given (the box is then unused). */
 fun interface Segmenter {
@@ -76,6 +85,8 @@ class PageErase(
     private val width: Int,
     private val height: Int,
     private val raw: Boolean,
+    /** The page's colours, 0xAARRGGBB, which drawn lettering's English is set in; none sets it plain. */
+    private val colours: IntArray? = null,
     private val shapes: Segmenter,
 ) {
     private val size = width * height
@@ -195,7 +206,13 @@ class PageErase(
             keptLines,
             Letters.arranged(letters, lines),
             kept.filter { !it.leftOut }.map {
-                Drawn(it.lettering, px(it.box))
+                val ink = drawnLines(px(it.box), others).flatMap { line -> lines.pixelsOf(line).asList() }.toIntArray()
+                Drawn(
+                    it.lettering,
+                    px(it.box),
+                    ink,
+                    colours?.let { c -> DrawnStyle.of(c, width, height, ink) } ?: DrawnStyle.PLAIN,
+                )
             },
             wipedPaper,
         )
@@ -1049,10 +1066,12 @@ class PageErase(
     // strokes; a reader's box can run far past its text into a bubble, so it stands in only where it holds no line
     // [others] given only for drawn lettering, whose box may hold part of a longer line; null leaves a box its own lines
     private fun drawnArea(box: Box, others: List<Box>? = null): Box {
-        val own =
-            (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 } + others?.let { linesPast(box, it) }.orEmpty()
+        val own = drawnLines(box, others)
         return if (own.isEmpty()) box.grown(5, within = page) else reached(own)
     }
+
+    private fun drawnLines(box: Box, others: List<Box>?) =
+        (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 } + others?.let { linesPast(box, it) }.orEmpty()
 
     // Lines out to their strokes, as the sweep reaches them
     private fun reached(own: List<Int>): Box {

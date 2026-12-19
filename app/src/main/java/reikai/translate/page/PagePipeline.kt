@@ -19,6 +19,7 @@ import reikai.translate.page.free.Onnx
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Lines
 import reikai.translate.page.image.Raster
+import reikai.translate.page.letter.DrawnStyle
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.letter.Lettering
 import reikai.translate.page.letter.NoteLayout
@@ -36,6 +37,8 @@ import java.io.File
 internal class PagePipeline(
     private val fileOf: (PageModel) -> File,
     private val painter: LetterPainter,
+    /** Letters drawn lettering's English, in its own face. */
+    private val notePainter: LetterPainter,
     /** Whether the pages are in their original language, rather than a scanlation lettered over it. */
     private val raw: Boolean,
     /** The kinds of text lettered; a region of any other is left as drawn, with no note. */
@@ -186,7 +189,15 @@ internal class PagePipeline(
         val gray = raster.gray()
         val found = detector.detect(raster)
         val shapes = BubbleShapes(gray, tile.core, raster.width, raster.height, found.bubbles, found.onArt)
-        return PageErase(gray, tile.core, raster.width, raster.height, raw = raw, shapes = shapes)
+        return PageErase(
+            gray,
+            tile.core,
+            raster.width,
+            raster.height,
+            raw = raw,
+            shapes = shapes,
+            colours = raster.argb,
+        )
             .run(
                 tile.regions.map {
                     eraseRegion(it, leftOut = isLeftOut(it, kinds, found.bubbles, raster.width, raster.height))
@@ -224,9 +235,14 @@ internal class PagePipeline(
                 )
             }
             val borders = Lines.panelBorders(gray, raster.width, raster.height)
-            painter.drawNotes(
+            val notes = NoteLayout(
+                notePainter,
+            ).place(marks.drawn, borders, marks.labels, set, raster.width, raster.height)
+            notePainter.drawNotes(
                 bitmap,
-                NoteLayout(painter).place(marks.drawn, borders, marks.labels, set, raster.width, raster.height),
+                notes.map {
+                    it.copy(style = it.style.readableOn(DrawnStyle.groundOf(raster.argb, raster.width, it.box)))
+                },
             )
         }
         return bitmap

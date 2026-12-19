@@ -24,7 +24,7 @@ class PagePipelineTest {
     private val phone = PhoneLock()
 
     private fun pipeline(budget: Long = Long.MAX_VALUE) =
-        PagePipeline({ mockk() }, mockk(), raw = true, RegionKind.entries.toSet(), phone, HeapShares(budget))
+        PagePipeline({ mockk() }, mockk(), mockk(), raw = true, RegionKind.entries.toSet(), phone, HeapShares(budget))
 
     // The detector as the tests see it: nothing found, the page's heights recorded
     private val detected = mutableListOf<Int>()

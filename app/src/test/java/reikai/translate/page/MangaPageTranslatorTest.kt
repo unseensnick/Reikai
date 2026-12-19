@@ -440,6 +440,7 @@ class MangaPageTranslatorTest {
         "nothing, false, false",
         "draw version raised, true, false",
         "font changed, true, false",
+        "drawn text font changed, true, false",
         "sound effects left as drawn, true, false",
         "read version raised, true, true",
         "new epoch, true, true",
@@ -449,8 +450,22 @@ class MangaPageTranslatorTest {
         drawn: Boolean,
         read: Boolean,
     ) {
-        fun keys(readVersion: Int, drawVersion: Int, font: String, epoch: String, kinds: Set<RegionKind> = ALL_KINDS) =
-            MangaPageTranslator.decisions(readVersion, drawVersion, font, kinds, listOf("engine", "en", epoch)).let {
+        fun keys(
+            readVersion: Int,
+            drawVersion: Int,
+            font: String,
+            epoch: String,
+            kinds: Set<RegionKind> = ALL_KINDS,
+            drawnFont: String = "",
+        ) =
+            MangaPageTranslator.decisions(
+                readVersion,
+                drawVersion,
+                font,
+                drawnFont,
+                kinds,
+                listOf("engine", "en", epoch),
+            ).let {
                 MangaPageTranslator.keyOf(IMAGE, it.second) to MangaPageTranslator.keyOf(IMAGE, it.first)
             }
         val before = keys(1, 1, "", "1")
@@ -458,6 +473,7 @@ class MangaPageTranslatorTest {
         val after = when (change) {
             "draw version raised" -> keys(1, 2, "", "1")
             "font changed" -> keys(1, 1, "Serif", "1")
+            "drawn text font changed" -> keys(1, 1, "", "1", drawnFont = "OpenDyslexic3-Regular")
             "sound effects left as drawn" -> keys(1, 1, "", "1", ALL_KINDS - RegionKind.SFX)
             "read version raised" -> keys(2, 1, "", "1")
             "new epoch" -> keys(1, 1, "", "2")
@@ -471,7 +487,7 @@ class MangaPageTranslatorTest {
     // Every kind lettered is how every page was kept before kinds could be left out, so its key must not move
     @Test
     fun `with every kind lettered a page's draw decision is what it was before kinds could be left out`() {
-        val (read, drawn) = MangaPageTranslator.decisions(8, 15, "Serif", ALL_KINDS, listOf("engine", "en", "1"))
+        val (read, drawn) = MangaPageTranslator.decisions(8, 15, "Serif", "", ALL_KINDS, listOf("engine", "en", "1"))
 
         read shouldBe "read 8\u0000engine\u0000en\u00001"
         drawn shouldBe "read 8\u0000engine\u0000en\u00001\u0000draw 15\u0000Serif"
@@ -528,6 +544,7 @@ class MangaPageTranslatorTest {
         run.readDecision shouldBe MangaPageTranslator.decisions(
             MangaPageTranslator.READ_VERSION,
             MangaPageTranslator.DRAW_VERSION,
+            "",
             "",
             ALL_KINDS,
             listOf(vision.cacheKey, "en", "1"),
