@@ -7,6 +7,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.groupFlags
 import reikai.domain.novel.NovelChapterRepository
+import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.interactor.GetNextNovelChapter
@@ -29,6 +30,7 @@ class NovelQueueSubject(
     private val downloads: NovelDownloadCache,
     private val groupChapters: GetNextNovelChapter,
     private val preferences: TranslationPreferences,
+    override val mergeManager: NovelMergeManager,
 ) : QueueSubject {
 
     override val type = StoredType.NOVELS
@@ -36,10 +38,14 @@ class NovelQueueSubject(
     override val roles = EngineRole.TEXT_WITH_BACKUP
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
-        val chapter = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
+        val row = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         // Before its text is prepared, which may fetch it from its source
-        val novel = novels.getById(chapter.novelId) ?: return QueuePlan.Gone
-        if (offByDefault(novel.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
+        val owner = novels.getById(row.novelId) ?: return QueuePlan.Gone
+        if (offByDefault(owner.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
+        // Translated as the copy the reader opens, as a row is queued: one saved before copies were queued names its
+        // row, and the copy queued may have left the device while another stays
+        val chapter = readFrom(row, row.toPicked()) { chapters.getById(it) } ?: return QueuePlan.Gone
+        val novel = if (chapter.novelId == owner.id) owner else novels.getById(chapter.novelId) ?: return QueuePlan.Gone
         // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again
         if (!service.hasEngine) return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {

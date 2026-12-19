@@ -142,8 +142,8 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
 private val SHORTFALLS =
     listOf(Reason.SETTINGS_CHANGED, Reason.STOPPED, Reason.NOT_ASKED, Reason.INCOMPLETE, Reason.ENGINE_FAILED)
 
-/** [parts] by part id; [name] is the chapter's name translated, for a chapter [finished] only. */
-data class RunResult(val parts: Map<String, PartResult>, val finished: Boolean, val name: String?)
+/** [parts] by part id; [name] is the chapter's name translated, for a chapter recorded finished only. */
+data class RunResult(val parts: Map<String, PartResult>, val name: String?)
 
 /** A run's parts done of [parts], and the units done of [units] across the parts in flight. */
 data class RunProgress(val partsDone: Int, val parts: Int, val unitsDone: Int, val units: Int)
@@ -188,7 +188,9 @@ class TranslationRun(
     private val names: ChapterNameTranslation,
 ) {
     private val jobs = mutableMapOf<String, PartJob>()
-    private val tallies = MutableStateFlow(emptyMap<ChapterKey, Tally>())
+
+    // Each chapter's runs in the order they began, so one ending first leaves the other's showing
+    private val tallies = MutableStateFlow(emptyMap<ChapterKey, List<Tally>>())
 
     // The text jobs in flight, by job key, to the chapter whose part sent them
     private val texts = MutableStateFlow(emptyMap<String, ChapterKey>())
@@ -222,13 +224,13 @@ class TranslationRun(
         stopped += running.filterValues { (chapter, _) -> chapter in chapters }.keys
     }
 
-    // The run that wrote it, so a second run of the chapter ending first leaves the first's
+    // The run that wrote it, so a run only ever changes or removes its own
     private class Tally(val owner: Any, val done: Int, val parts: Int)
 
     /** How far [chapter]'s run has got, null while none runs. */
     fun progress(chapter: ChapterKey): Flow<RunProgress?> =
         combine(tallies, texts, translator.progress) { tallies, texts, units ->
-            tallies[chapter]?.let { tally ->
+            tallies[chapter]?.lastOrNull()?.let { tally ->
                 val inFlight = texts.filterValues { it == chapter }.keys.mapNotNull { units[it] }
                 RunProgress(tally.done, tally.parts, inFlight.sumOf { it.done }, inFlight.sumOf { it.total })
             }
@@ -243,7 +245,7 @@ class TranslationRun(
         synchronized(jobs) {
             running[plan.key] = chapter.key to (running[plan.key]?.second ?: 0) + 1
         }
-        tallies.update { it + (chapter.key to Tally(owner, 0, subject.partCount)) }
+        tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
         val previous = AtomicReference<Pair<P, List<ContextUnit>>?>()
@@ -329,17 +331,18 @@ class TranslationRun(
         }
         val finished = !plan.inReadingLanguage && seen.get() == subject.partCount &&
             results.values.all { it is PartResult.Whole }
-        if (!finished) return RunResult(results, finished = false, name = null)
+        if (!finished) return RunResult(results, name = null)
         val name = nameOf(plan, results.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) this.finished.tryEmit(chapter.key)
-        return RunResult(results, finished = true, name = name)
+        return RunResult(results, name = name)
     }
 
-    private fun Map<ChapterKey, Tally>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
-        when (val tally = this[key]?.takeIf { it.owner === owner }) {
+    private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
+        when (val runs = this[key]) {
             null -> this
-            else -> change(tally)?.let { this + (key to it) } ?: (this - key)
+            else -> runs.mapNotNull { if (it.owner === owner) change(it) else it }
+                .let { if (it.isEmpty()) this - key else this + (key to it) }
         }
 
     // A label, never a part: a name that fails records the chapter without one

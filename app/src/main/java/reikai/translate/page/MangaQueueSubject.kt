@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import kotlinx.coroutines.flow.flow
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaMergeManager
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.downloadedChapterIds
 import reikai.domain.manga.groupFlags
@@ -25,6 +26,7 @@ import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
 import reikai.translate.chapterOutcome
+import reikai.translate.readFrom
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
@@ -43,6 +45,7 @@ class MangaQueueSubject(
     private val preferences: TranslationPreferences,
     private val setFlags: SetMangaViewerFlags,
     private val mergedChapters: MergedChapterProvider,
+    override val mergeManager: MangaMergeManager,
 ) : QueueSubject {
 
     override val type = StoredType.MANGA
@@ -50,11 +53,16 @@ class MangaQueueSubject(
     override val roles = MangaPageTranslator.ROLES
 
     override suspend fun plan(entry: QueueEntry): QueuePlan {
-        val chapter = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
-        val manga = mangas.getMangaById(chapter.mangaId)
-        if (offByDefault(manga.viewerFlags)) {
+        val row = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
+        val owner = mangas.getMangaById(row.mangaId)
+        // A merged series' members share the switch, so a held chapter loads no group on each wake
+        if (offByDefault(owner.viewerFlags)) {
             return QueuePlan.Held(HoldReason.OFF)
         }
+        // Read from the copy on the device, as a row is queued: one saved before copies were queued names its row, and
+        // the copy queued may have left the device while another stays
+        val chapter = readFrom(row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
+        val manga = if (chapter.mangaId == owner.id) owner else mangas.getMangaById(chapter.mangaId)
         return when (val plan = translator.plan(manga, chapter)) {
             is MangaPageTranslator.Plan.Skip -> QueuePlan.Skipped(plan.status)
             // Held, not dropped, while the page models are still on their way
@@ -116,7 +124,7 @@ class MangaQueueSubject(
     ): ChapterOutcome {
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
         // the reader
-        val loader = devicePages.open(chapter, manga) ?: return ChapterOutcome.Done
+        val loader = devicePages.open(chapter, manga) ?: return ChapterOutcome.Gone
         // A part job the reader joined goes on reading after this run, so the last of them recycles the loader
         val pagesFrom = SourceHold(loader::recycle)
         val release = pagesFrom.take()

@@ -873,7 +873,15 @@ class LibraryEngine(
         val live = stillSelected(entries)
         providers.owning(live).forEach {
             it.deleteEntries(live, deleteFromLibrary, deleteDownloads, removeGroupedSources)
-            if (deleteTranslations) it.translation?.deleteTranslations(live)
+            if (deleteTranslations) {
+                it.translation?.deleteTranslations(live) {
+                    viewModelScope.launch {
+                        volumeMoves.snackbarHostState.showSnackbar(
+                            context.stringResource(MR.strings.translation_delete_failed),
+                        )
+                    }
+                }
+            }
         }
     }
 

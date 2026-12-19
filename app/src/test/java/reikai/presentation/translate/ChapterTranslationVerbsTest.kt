@@ -3,9 +3,12 @@ package reikai.presentation.translate
 import androidx.compose.material3.SnackbarHostState
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
@@ -52,6 +55,39 @@ class ChapterTranslationVerbsTest {
 
         (asked to queuedFirst) shouldBe (asks to !asks)
         queued shouldBe listOf(listOf(7L) to payees)
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "the delete {0}: failure shown {1}")
+    @CsvSource("succeeds, false", "fails, true", "throws, true")
+    fun `a delete that fails or throws says it failed`(outcome: String, shown: Boolean) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        // An app scope like the real one, whose failure is logged rather than failing the test
+        val appScope = CoroutineScope(
+            SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, _ -> },
+        )
+        val snackbar = SnackbarHostState()
+        val verbs = ChapterTranslationVerbs<Long>(
+            scope,
+            appScope,
+            snackbar,
+            mockk(relaxed = true),
+            clearSelection = {},
+            billing = { null },
+            queue = { _, _, _ -> 0 },
+            forget = {
+                when (outcome) {
+                    "throws" -> error("disk")
+                    else -> outcome == "succeeds"
+                }
+            },
+        )
+
+        verbs.delete(listOf(7L))
+        verbs.asking.value?.let(verbs::confirm)
+        advanceUntilIdle()
+
+        (snackbar.currentSnackbarData != null) shouldBe shown
         scope.cancel()
     }
 }

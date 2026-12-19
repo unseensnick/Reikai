@@ -29,6 +29,6 @@ interface LibraryTranslation {
      */
     fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int) -> Unit)
 
-    /** Deletes every translation [entries]' chapters have. */
-    fun deleteTranslations(entries: Set<EntryId>)
+    /** Deletes every translation [entries]' chapters have, calling [onFailed] when a file could not be deleted. */
+    fun deleteTranslations(entries: Set<EntryId>, onFailed: () -> Unit)
 }

@@ -92,7 +92,8 @@ class ChapterTranslationVerbs<C>(
     private fun deleteNow(chapters: List<C>) {
         clearSelection()
         scope.launch {
-            var deleted = true
+            // False until the delete says otherwise, so one that throws is reported as one that failed
+            var deleted = false
             appScope.launch { deleted = forget(chapters) }.join()
             if (!deleted) snackbar.showSnackbar(context.stringResource(MR.strings.translation_delete_failed))
         }

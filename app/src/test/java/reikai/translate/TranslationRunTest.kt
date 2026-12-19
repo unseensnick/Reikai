@@ -224,9 +224,9 @@ class TranslationRunTest {
             failures = if (outcome == Outcome.FAILED) mapOf("b" to ErrorCode.UNKNOWN) else emptyMap(),
         )
 
-        val result = runs().run(subject, always)
+        val _ = runs().run(subject, always)
 
-        (result.finished to (chapter.chapterId in folder.finished)) shouldBe (recorded to recorded)
+        (chapter.chapterId in folder.finished) shouldBe recorded
     }
 
     // A reader drawing a chapter the queue finished runs it again whole; announcing that too would set it off again
@@ -285,6 +285,22 @@ class TranslationRunTest {
 
             (during to runs.progress(chapter.key).first()) shouldBe (RunProgress(1, 3, 1, 2) to null)
         }
+
+    @Test
+    fun `a second run of the chapter ending first leaves the first run's progress showing`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        engine.gated = { true }
+        val first = async { runs.run(Subject(listOf("a", "b", "c")), always) }
+        runCurrent()
+
+        runs.run(Subject(listOf("k"), keptIds = setOf("k")), always)
+        val afterSecond = runs.progress(chapter.key).first()
+        engine.gate!!.complete(Unit)
+        first.await()
+
+        afterSecond?.parts shouldBe 3
+    }
 
     @ParameterizedTest(name = "{0}: {1} reads the part before it {2}")
     @CsvSource(
@@ -375,7 +391,8 @@ class TranslationRunTest {
 
         (failing.reads to first.await().parts.values.toSet()) shouldBe
             (listOf(listOf("a")) to setOf(PartResult.Failed(ErrorCode.RATE_LIMITED)))
-        second.await().finished shouldBe true
+        val _ = second.await()
+        (11L in folder.finished) shouldBe true
     }
 
     @Test

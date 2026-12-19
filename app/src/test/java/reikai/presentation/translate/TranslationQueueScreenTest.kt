@@ -51,7 +51,7 @@ class TranslationQueueScreenTest {
             now = setOf(novel(12)),
             titles = mapOf(EntryId.Novel(1) to "A", EntryId.Manga(1) to "B"),
             names = mapOf(novel(11) to "One", novel(12) to "Two", ChapterKey(manga, 12) to "Page"),
-        )
+        ) { it }
 
         series shouldBe listOf(
             WaitingSeries(
@@ -60,6 +60,30 @@ class TranslationQueueScreenTest {
                 listOf(WaitingChapter(novel(11), "One"), WaitingChapter(novel(12), "Two", QueueRowStatus.Translating)),
             ),
             WaitingSeries(EntryId.Manga(1), "B", listOf(WaitingChapter(ChapterKey(manga, 12), "Page"))),
+        )
+    }
+
+    @Test
+    fun `a merged series' members are listed once, under the series the group is listed as`() {
+        val tasks = listOf(
+            QueueEntry(id = 1, seriesId = 2, chapterId = 40, sourceOrder = 0),
+            QueueEntry(id = 2, seriesId = 3, chapterId = 41, sourceOrder = 1),
+        )
+        val novel = { id: Long -> ChapterKey(StoredType.NOVELS, id) }
+
+        val series = waitingSeries(
+            tasks,
+            now = emptySet(),
+            titles = mapOf(EntryId.Novel(2) to "Merged"),
+            names = mapOf(novel(40) to "Forty", novel(41) to "Forty-one"),
+        ) { EntryId.Novel(2) }
+
+        series shouldBe listOf(
+            WaitingSeries(
+                EntryId.Novel(2),
+                "Merged",
+                listOf(WaitingChapter(novel(40), "Forty"), WaitingChapter(novel(41), "Forty-one")),
+            ),
         )
     }
 

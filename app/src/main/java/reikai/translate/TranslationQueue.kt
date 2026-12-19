@@ -348,6 +348,7 @@ class TranslationQueue(
             }
             when (outcome) {
                 ChapterOutcome.Done -> return settle(entry, null, translated = true)
+                ChapterOutcome.Gone -> return settle(entry, null)
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge

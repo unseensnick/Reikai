@@ -1,6 +1,7 @@
 package reikai.translate
 
 import reikai.domain.library.StoredType
+import reikai.domain.merge.EntryMergeManager
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.EngineRole
@@ -28,6 +29,9 @@ interface QueueSubject {
 
     /** The name of each chapter of [seriesIds], by chapter id. */
     suspend fun chapterNames(seriesIds: Collection<Long>): Map<Long, String>
+
+    /** Its type's merged series, which the queue screen lists each group of under one row. */
+    val mergeManager: EntryMergeManager
 
     /** Sets [seriesId]'s own translate switch on. */
     suspend fun setTranslationOn(seriesId: Long)
@@ -71,6 +75,19 @@ data class PickedChapter(val id: Long, val seriesId: Long, val sourceOrder: Long
 
 class Split(val downloaded: List<PickedChapter>, val notDownloaded: List<PickedChapter>)
 
+/**
+ * The chapter a queued [row] is read from: the copy on the device [QueueSubject.translatedAs] names, as a row is
+ * queued, loaded by [load]; the row itself when that is it, null when the copy is gone.
+ */
+suspend fun <C> QueueSubject.readFrom(row: C, picked: PickedChapter, load: suspend (Long) -> C?): C? {
+    val copy = translatedAs(listOf(picked)).single()
+    return if (copy.id == picked.id) row else load(copy.id)
+}
+
+/** Each of [seriesIds] to the series its merged group is listed as, its first library member; itself in none. */
+suspend fun EntryMergeManager.listedAs(seriesIds: Collection<Long>): Map<Long, Long> =
+    relatedIdsOf(seriesIds.distinct()).mapValues { it.value.first() }
+
 /** What the queue does with an entry under the settings now. */
 sealed interface QueuePlan {
     /** Translated by [run] with the engines of [roles], whose charging holds an entry nobody asked for. */
@@ -92,6 +109,9 @@ sealed interface QueuePlan {
 /** How a chapter's run ended in the queue. */
 sealed interface ChapterOutcome {
     data object Done : ChapterOutcome
+
+    /** Its chapter has no copy left to read, so it leaves uncounted, as one whose plan finds it gone. */
+    data object Gone : ChapterOutcome
 
     /** Stopped short: paused, taken off the queue, or its settings changed. */
     data object Stopped : ChapterOutcome

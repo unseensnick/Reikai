@@ -84,12 +84,17 @@ class TranslationActionsTest {
 
     private val novels = NovelQueueSubject(
         // Chapter 10 of series 3, which follows its type's default
-        chapters = mockk { coEvery { getById(10) } returns chapter(10, 3) },
+        chapters = mockk {
+            coEvery { getById(10) } returns chapter(10, 3)
+            coEvery { getById(40) } returns chapter(40, 2)
+            coEvery { getById(41) } returns chapter(41, 3)
+        },
         prepared = prepared,
         service = service,
         novels = mockk {
             coEvery { getByIds(any()) } answers
                 { listOf(novelOff, novelOn, novelSibling).filter { it.id in firstArg<List<Long>>() } }
+            coEvery { getById(2) } returns novelOn
             coEvery { getById(3) } returns novelSibling
         },
         setFlags = setFlags,
@@ -100,23 +105,31 @@ class TranslationActionsTest {
         },
         groupChapters = groupChapters,
         preferences = preferences,
+        mergeManager = mockk(),
     )
+
+    private val pageTranslator = mockk<MangaPageTranslator> {
+        coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+    }
 
     private val manga = MangaQueueSubject(
         mangas = mockk {
             coEvery { getMangaByIds(any()) } answers
                 { listOf(mangaOff, mangaOn, sibling).filter { it.id in firstArg<List<Long>>() } }
+            coEvery { getMangaById(2) } returns mangaOn
             coEvery { getMangaById(3) } returns sibling
         },
-        chapters = mockk { coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10) },
+        chapters = mockk {
+            coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10)
+            coEvery { getChapterById(40) } returns mergedRow
+            coEvery { getChapterById(41) } returns copyOnDevice
+        },
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
         devicePages = mockk(),
-        translator = mockk {
-            coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
-        },
+        translator = pageTranslator,
         runs = mockk(),
         preferences = preferences,
         setFlags = setMangaFlags,
@@ -131,6 +144,7 @@ class TranslationActionsTest {
                 )
             }
         },
+        mergeManager = mockk(),
     )
 
     private val engines = object : EngineSelection {
@@ -338,6 +352,29 @@ class TranslationActionsTest {
             val series = if (queued == 41L) 3L else 2L
             coVerify { queue.enqueue(EntryId.of(type, series), listOf(queued to 40L), tap = true, agreed = null) }
         }
+
+    // How each type's plan shows the chapter it reads: the page translator's plan, or the text it prepares
+    internal enum class CopyCase(val planned: suspend TranslationActionsTest.() -> Unit) {
+        MANGA({
+            val _ = manga.plan(QueueEntry(1, 2, 40, 40, StoredType.MANGA))
+            coVerify { pageTranslator.plan(any(), match { it.id == copyOnDevice.id }) }
+        }),
+        NOVELS({
+            engine = mockk(relaxed = true)
+            val _ = runCatching { novels.plan(QueueEntry(1, 2, 40, 40, StoredType.NOVELS)) }
+            coVerify { prepared.of(match<NovelChapter> { it.id == 41L }) }
+        }),
+    }
+
+    /**
+     * A row queued before copies were queued, or whose queued copy left the device while another member's stays, is
+     * read from the copy on the device, which the reader opens and the translation is kept under.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(CopyCase::class)
+    internal fun `a queued merged row is read from its copy on the device`(case: CopyCase) = runTest {
+        case.planned(this@TranslationActionsTest)
+    }
 
     /**
      * What is kept may sit under the row or under its copy, so translating again and deleting reach both; a source

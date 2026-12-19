@@ -133,6 +133,7 @@ class TranslationQueueTest {
             override val translatesByDefault get() = error("Not the queue's")
             override suspend fun rows(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun chapterNames(seriesIds: Collection<Long>) = error("Not the queue's")
+            override val mergeManager get() = error("Not the queue's")
             override suspend fun setTranslationOn(seriesId: Long) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun allChapters(seriesIds: Collection<Long>) = error("Not the queue's")
@@ -525,6 +526,17 @@ class TranslationQueueTest {
         queue.run()
 
         queue.queued.value.size shouldBe left
+    }
+
+    @Test
+    fun `a manga chapter whose pages left the device leaves the queue uncounted`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = { ChapterOutcome.Gone }
+
+        queue.run()
+
+        (queue.queued.value.size to queue.doneInRun.value) shouldBe (0 to 0)
     }
 
     @Test

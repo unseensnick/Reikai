@@ -59,6 +59,7 @@ import reikai.translate.QueueState
 import reikai.translate.QueueSubject
 import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
+import reikai.translate.listedAs
 import reikai.translate.page.model.PageModels
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
@@ -200,13 +201,16 @@ class TranslationQueueScreenModel(
         if (tasks.isEmpty()) return emptyList()
         val titles = mutableMapOf<EntryId, String>()
         val names = mutableMapOf<ChapterKey, String>()
-        // One read per type, of the series queued
+        val listed = mutableMapOf<EntryId, EntryId>()
+        // One read per type, of the series queued and the series their merged groups are listed as
         tasks.groupBy({ it.type }, { it.seriesId }).forEach { (type, ids) ->
             val subject = subjects[type] ?: return@forEach
-            subject.rows(ids).forEach { titles[it.series.series] = it.title }
+            val groups = subject.mergeManager.listedAs(ids)
+            groups.forEach { (id, anchor) -> listed[EntryId.of(type, id)] = EntryId.of(type, anchor) }
+            subject.rows(ids + groups.values).forEach { titles[it.series.series] = it.title }
             subject.chapterNames(ids).forEach { (id, name) -> names[ChapterKey(type, id)] = name }
         }
-        return waitingSeries(tasks, now, titles, names)
+        return waitingSeries(tasks, now, titles, names) { listed[it] ?: it }
     }
 
     private companion object {
@@ -215,15 +219,17 @@ class TranslationQueueScreenModel(
 }
 
 /**
- * [tasks] by series in the order they were first met, a manga and a novel of one id apart, each series' chapters in
- * reading order, those translating [now] marked; a chapter listed twice shows once.
+ * [tasks] by series in the order they were first met, a merged series' members under the one it is [listedAs], a manga
+ * and a novel of one id apart, each series' chapters in reading order, those translating [now] marked; a chapter
+ * listed twice shows once.
  */
 internal fun waitingSeries(
     tasks: List<QueueEntry>,
     now: Set<ChapterKey>,
     titles: Map<EntryId, String>,
     names: Map<ChapterKey, String>,
-): List<WaitingSeries> = tasks.distinctBy { it.key }.groupBy { it.series }.map { (series, own) ->
+    listedAs: (EntryId) -> EntryId,
+): List<WaitingSeries> = tasks.distinctBy { it.key }.groupBy { listedAs(it.series) }.map { (series, own) ->
     WaitingSeries(
         series,
         titles[series].orEmpty(),
