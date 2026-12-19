@@ -10,13 +10,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.settings.widget.PreferenceGroupHeader
 import kotlinx.serialization.Serializable
+import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
 import reikai.translate.engine.EngineService
 import tachiyomi.i18n.MR
@@ -31,6 +34,12 @@ data object AboutTranslationRoute : NavKey
 @Composable
 fun AboutTranslationScreen() {
     val navigator = LocalNavigator.current
+    val context = LocalContext.current
+    // A build without Google's on-device code lists no engine it does not have
+    val services = remember {
+        val leftOut = context.appGraph.translationEngines.leftOut
+        EngineService.entries.filter { it.engineId !in leftOut }
+    }
     Scaffold(
         topBar = { scrollBehavior ->
             AppBar(
@@ -55,7 +64,7 @@ fun AboutTranslationScreen() {
                 }
             }
             item(key = "engines") { PreferenceGroupHeader(stringResource(MR.strings.about_translation_engines)) }
-            items(EngineService.entries, key = { it.name }) { EngineServiceRow(it) }
+            items(services, key = { it.name }) { EngineServiceRow(it) }
         }
     }
 }

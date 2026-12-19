@@ -236,7 +236,8 @@ class MangaReaderPages(
         if (planned is MangaPageTranslator.Plan.Run && !highQuality()) {
             return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER))
         }
-        if (planned !is MangaPageTranslator.Plan.Run || translator.modelsReady()) return planned
+        // The readiness check reads each model file's length, so it stays off the main thread the reader plans on
+        if (planned !is MangaPageTranslator.Plan.Run || withContext(io) { translator.modelsReady() }) return planned
         val reason = when (translator.modelsState.first()) {
             ModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
             ModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED

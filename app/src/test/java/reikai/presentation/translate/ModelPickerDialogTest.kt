@@ -1,6 +1,11 @@
 package reikai.presentation.translate
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -23,17 +28,26 @@ class ModelPickerDialogTest {
 
     private val picked = mutableListOf<String>()
 
-    private fun showPicker() = compose.setContent {
+    private fun showPicker(current: String = "strong") = compose.setContent {
         ComposeTestHost {
             ModelPickerDialog(
                 models = listOf(ListedModel("fast", "Fast Model"), ListedModel("strong", "Strong Model")),
                 error = null,
-                current = "strong",
+                current = current,
                 recommended = listOf("retired", "fast"),
                 onPick = { picked += it },
                 onDismiss = {},
             )
         }
+    }
+
+    @Test
+    fun `each model reads as a radio button, the one in use selected`() {
+        showPicker(current = "fast")
+
+        // Fast Model in view twice, under Recommended and All models, each a radio button in use
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        compose.onAllNodes(radio and isSelected() and hasText("Fast Model")).assertCountEquals(2)
     }
 
     @Test

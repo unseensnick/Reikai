@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +55,8 @@ fun ReaderTranslationLine(
     improveEnglish: ImproveEnglish.Menu? = null,
     onImproveEnglish: (ImproveEnglish.Scope, Boolean?) -> Unit = { _, _ -> },
 ) {
-    var picking by remember { mutableStateOf(false) }
-    var improving by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var improving by rememberSaveable { mutableStateOf(false) }
     if (picking) TranslationLanguageDialog(targetLanguage, onPick = onPickLanguage, onDismiss = { picking = false })
     val language = readingLanguageName(targetLanguage)
     if (improving && improveEnglish != null) {
@@ -83,7 +84,7 @@ fun ReaderTranslationLine(
             return
         }
         TranslationStatus.Off ->
-            // Only a novel set to show its original says so, so it can be translated again from here
+            // A series set to show its original says so, so it can be translated again from here
             if (ownTranslation == false) {
                 stringResource(MR.strings.translation_untranslated) to (MR.strings.translation_translate to onTranslate)
             } else {

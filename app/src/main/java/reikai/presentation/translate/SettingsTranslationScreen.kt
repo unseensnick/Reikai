@@ -281,7 +281,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestDelayMs(),
                         title = stringResource(MR.strings.pref_translation_request_delay),
-                        valueText = { "$it ms" },
+                        valueText = { stringResource(MR.strings.translation_milliseconds, it) },
                         valueRange = 0..5_000 step 250,
                         // Only a network engine is paced, in whichever role it reads or translates
                         visible = shown.paced,
@@ -294,7 +294,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                     Preference.PreferenceItem.SliderPreference(
                         preference = prefs.requestTimeoutSeconds(),
                         title = stringResource(MR.strings.pref_translation_request_timeout),
-                        valueText = { "$it s" },
+                        valueText = { stringResource(MR.strings.seconds_short, it) },
                         valueRange = 30..300 step 30,
                         visible = shown.paced,
                     ),
@@ -333,7 +333,8 @@ data object SettingsTranslationScreen : SearchableSettings {
         }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_translation_model),
-            subtitle = model.ifBlank { defaultOf(setting.default) }.escaped(),
+            // Shown as written: a text row never formats its subtitle, unlike an edit row
+            subtitle = model.ifBlank { defaultOf(setting.default) },
             onClick = { screenModel?.listModels(engine, setting.preference.key()) },
         )
     }
@@ -346,8 +347,12 @@ data object SettingsTranslationScreen : SearchableSettings {
         val queue = remember { context.appGraph.translationQueue }
         val waiting by queue.queued.collectAsState()
         val paused by queue.paused.collectAsState()
+        val failed by queue.failed.collectAsState()
         val count = waiting.size
         return when {
+            // Failed chapters stay listed on the queue screen, so they are what it holds once nothing waits
+            count == 0 && failed.isNotEmpty() ->
+                pluralStringResource(MR.plurals.translation_queue_failed, failed.size, failed.size)
             count == 0 -> stringResource(MR.strings.translation_queue_none_waiting)
             paused -> pluralStringResource(MR.plurals.translation_queue_paused, count, count)
             else -> pluralStringResource(MR.plurals.translation_queue_waiting, count, count)

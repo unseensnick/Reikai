@@ -116,6 +116,22 @@ class TranslationEnginesTest {
         (engines.inUse() != null) shouldBe inUse
     }
 
+    @ParameterizedTest(name = "on-device code in the build: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `About translation leaves out the on-device engines a build has no code for`(included: Boolean) = runTest {
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk(relaxed = true) { every { this@mockk.included } returns included },
+            mockk(relaxed = true) { every { this@mockk.included } returns included },
+            mockk(),
+            backgroundScope,
+        )
+
+        engines.leftOut shouldBe mapOf(true to emptySet(), false to setOf(MlKitEngine.ID, GeminiNanoEngine.ID))
+            .getValue(included)
+    }
+
     @Test
     fun `About translation lists every engine by its own name and every AI provider by its label`() = runTest(AGREED) {
         val engines = TranslationEngines(

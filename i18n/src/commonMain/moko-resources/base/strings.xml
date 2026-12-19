@@ -2268,6 +2268,7 @@
     <string name="translation_reset_summary">Engine keys, addresses, models and your prompts are kept</string>
     <string name="translation_queue_nothing">Nothing waiting to be translated</string>
     <string name="translation_queue_none_waiting">Nothing waiting</string>
+    <string name="translation_milliseconds">%d ms</string>
     <string name="translation_queue_now">Translating now</string>
     <string name="translation_queue_pages_missing">Some pages were not translated</string>
     <string name="translation_queue_failed_because">Couldn't translate: %1$s</string>
@@ -2448,7 +2449,6 @@
     <string name="clear_translations_confirm">Delete every saved translation? An engine that charges will charge again to redo them.</string>
     <string name="translations_cleared">Translations cleared</string>
     <string name="translations_cleared_partly">Some translations in the storage folder could not be deleted</string>
-    <string name="action_glossary">Glossary</string>
     <string name="action_translation">Translation</string>
     <string name="export_epub_text">Text</string>
     <string name="export_epub_text_original">Original</string>

@@ -88,6 +88,12 @@ class TranslationEngines(
         }.first { it }
     }).takeIf { nano.included }
 
+    /** The on-device engines this build leaves out, so About translation does not list them. */
+    val leftOut: Set<Long> = setOfNotNull(
+        MlKitEngine.ID.takeIf { onDevice == null },
+        GeminiNanoEngine.ID.takeIf { gemini == null },
+    )
+
     // Built on first use, since the network stack loads WebView
     private val http by lazy {
         TranslationHttp(

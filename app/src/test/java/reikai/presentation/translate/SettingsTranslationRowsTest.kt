@@ -35,6 +35,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.QueueEntry
 import reikai.translate.QueueSubject
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
@@ -82,6 +83,7 @@ class SettingsTranslationIndexingTest {
     fun `indexing the screen for search restores no queue, which would start translating`() {
         val queue = mockk<TranslationQueue>(relaxed = true) {
             every { queued } returns MutableStateFlow(emptyList())
+            every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
         }
 
@@ -89,6 +91,28 @@ class SettingsTranslationIndexingTest {
 
         rows.keys shouldContainAll listOf("Translation queue")
         coVerify(exactly = 0) { queue.restore() }
+    }
+}
+
+/** The queue row says what the queue screen holds, failed chapters included. */
+@RunWith(RobolectricTestRunner::class)
+class SettingsTranslationQueueSummaryTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `a queue holding only chapters that failed says so rather than nothing waiting`() {
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { failed } returns MutableStateFlow(emptyList())
+            every { paused } returns MutableStateFlow(false)
+            every { failed } returns MutableStateFlow(listOf(QueueEntry(1, 1, 10, 10)))
+        }
+
+        val rows = translationRows(compose, ContentType.NOVELS, emptyMap(), queue = queue)
+
+        rows["Translation queue"] shouldBe "1 chapter could not be translated"
     }
 }
 
@@ -138,6 +162,7 @@ private fun translationRows(
     indexing: Boolean = false,
     queue: TranslationQueue = mockk(relaxed = true) {
         every { queued } returns MutableStateFlow(emptyList())
+        every { failed } returns MutableStateFlow(emptyList())
         every { paused } returns MutableStateFlow(false)
     },
 ): Map<String, String?> {
@@ -157,6 +182,7 @@ private fun composedRows(
     indexing: Boolean = false,
     queue: TranslationQueue = mockk(relaxed = true) {
         every { queued } returns MutableStateFlow(emptyList())
+        every { failed } returns MutableStateFlow(emptyList())
         every { paused } returns MutableStateFlow(false)
     },
 ): Map<String, String?> {

@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -48,6 +49,29 @@ class ReaderTranslationLineTest {
         compose.onNodeWithText("German").performClick()
 
         picked shouldBe listOf("de")
+    }
+
+    @Test
+    fun `a dialog opened from the line is still open once the screen is recreated`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE),
+                    ownTranslation = null,
+                    targetLanguage = "kl",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Change language").performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNode(hasScrollAction()).assertExists()
     }
 
     @Test
