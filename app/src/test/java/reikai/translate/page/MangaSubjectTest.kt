@@ -234,7 +234,7 @@ class MangaSubjectTest {
     // A record of the read would hold the sound effect's missing English, so ticking sound effects again would find
     // the page short for good rather than read it again
     @Test
-    fun `a page whole only by a kind left as drawn keeps its read for redraws, and reads again once the kind is ticked`() =
+    fun `a page whole by a kind left as drawn keeps its read, and reads again once that kind is ticked`() =
         runTest {
             val part = MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }
             val sfx = region("ドン", "").copy(kind = RegionKind.SFX)
