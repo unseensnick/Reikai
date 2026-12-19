@@ -51,6 +51,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.page.RegionKind
 import reikai.translate.page.model.PageModels
 import reikai.util.mockIoDispatcher
 import tachiyomi.domain.manga.model.Manga
@@ -684,6 +685,17 @@ class ChapterTranslationServiceTest {
         (afterPrompt.promptId to afterPrompt.improvePromptId) shouldBe ("other" to TranslationPrompt.POLISH)
     }
 
+    // In declaration order whatever order they were picked in, and empty for none, which is not following the global
+    @ParameterizedTest(name = "{0}: [{1}]")
+    @CsvSource(nullValues = ["null"], value = ["'SFX,SPEECH', 'SPEECH,SFX'", "'', ''", "null, null"])
+    fun `a manga series' own page kinds are stored by name`(picked: String?, stored: String?) = runTest {
+        val kinds = picked?.split(',')?.filter { it.isNotEmpty() }?.map(RegionKind::valueOf)?.toSet()
+
+        service().setPageKinds(EntryId.Manga(5), kinds)
+
+        settings.stored(StoredType.MANGA).getValue(5L).pageKinds shouldBe stored
+    }
+
     @Test
     fun `an engine that reads no prompt is sent none`() = runTest {
         engine.takesPrompt = false
@@ -908,6 +920,9 @@ class ChapterTranslationServiceTest {
             },
             Change("a setting that decides no answer", 0, emptySet()) { preferences.requestDelayMs().set(2_000) },
             Change("a page setting", 0, manga) { preferences.letteringFont().set("Serif.ttf") },
+            Change("a manga's own page kinds", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
+                service.setPageKinds(EntryId.Manga(1), setOf(RegionKind.SPEECH))
+            },
             // Charging decides no answer, so a key that makes the engine charge restarts no running chapter; every
             // chapter is planned again by its ask rule all the same
             Change("a key that makes the engine charge", 0, all) {

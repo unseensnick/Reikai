@@ -68,6 +68,7 @@ class TranslationBackupTest {
                 groupFix = mapOf("g" to false, "h" to true),
                 chapterFix = mapOf("/a" to true),
                 improvePromptId = "w",
+                pageKinds = "SFX",
             )
         }
         val backup = type.backup()
@@ -97,6 +98,7 @@ class TranslationBackupTest {
             groupFix = mapOf("g" to true, "h" to true),
             chapterFix = mapOf("/a" to true),
             improvePromptId = "w",
+            pageKinds = "SFX",
         )
         device.stored(type.stored)[9] shouldBe expected
         folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
@@ -159,6 +161,23 @@ class TranslationBackupTest {
         (restored.promptId to restored.improvePromptId) shouldBe (expectedPrompt to expectedImprove)
     }
 
+    // A backup written before field 11 holds no kinds, so the series follows the global Text to translate
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `a backup from before a series' own page kinds restores it following the global ones`(type: WireType) =
+        runTest {
+            val backup = type.backup()
+            backup.translationSettings = BackupTranslationSettings("p")
+            val device = FakeEntryTranslationSettings()
+
+            translationBackup(FakeGlossaryRepository(), device).restore(
+                type.afterTheWire(backup),
+                TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s"),
+            )
+
+            device.stored(type.stored).getValue(9).pageKinds shouldBe null
+        }
+
     // Read as a message holding only these fields, so a renumbered field on either model reads as missing
     @ParameterizedTest
     @EnumSource(WireType::class)
@@ -167,16 +186,33 @@ class TranslationBackupTest {
             glossary =
                 listOf(BackupGlossaryTerm("s", "t", "k", true, false, 3), BackupGlossaryTerm("u", "v", locked = true))
             translationSettings = BackupTranslationSettings(
-                "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true,
+                "p", false, "e",
+                mapOf(
+                    "/c" to "ce",
+                ),
+                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH",
             )
         }
 
         ProtoBuf.decodeFromByteArray(PinnedEntry.serializer(), type.encode(written)) shouldBe PinnedEntry(
             listOf(PinnedTerm("s", "t", "k", true, false, 3), PinnedTerm("u", "v", locked = true)),
             PinnedSettings(
-                "p", false, "e", mapOf("/c" to "ce"), "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true,
+                "p", false, "e",
+                mapOf(
+                    "/c" to "ce",
+                ),
+                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH",
             ),
         )
+    }
+
+    // None ticked is an empty set, kept apart from null, which follows the global one: both must cross the wire as written
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `a series' empty page kinds cross the wire as empty, not as following the global ones`(type: WireType) {
+        val written = type.backup().apply { translationSettings = BackupTranslationSettings(pageKinds = "") }
+
+        type.afterTheWire(written).translationSettings?.pageKinds shouldBe ""
     }
 
     @Serializable
@@ -208,6 +244,7 @@ class TranslationBackupTest {
         @ProtoNumber(8) val chapterFix: Map<String, Boolean>,
         @ProtoNumber(9) val improvePromptId: String,
         @ProtoNumber(10) val folderBehind: Boolean,
+        @ProtoNumber(11) val pageKinds: String,
     )
 
     enum class WireType(val stored: StoredType) {

@@ -1,0 +1,3 @@
+-- A manga series' own kinds of page text to letter, over the global Text to translate. It starts unset on every row,
+-- following the global one.
+ALTER TABLE translation_series ADD COLUMN page_kinds TEXT;

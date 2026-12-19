@@ -161,8 +161,7 @@ class TranslationPlanning(
                 translate = preferences.translateMangaPages().get(),
                 reader = if (isOn) pageReader() else PageReaderSetup.Phone,
                 font = preferences.letteringFont().get(),
-                kinds = preferences.pageKinds().get()
-                    .let { names -> RegionKind.entries.filterTo(HashSet()) { it.name in names } },
+                kinds = RegionKind.named(preferences.pageKinds().get()),
             ),
             translateTitles = preferences.translateTitles().get(),
         )

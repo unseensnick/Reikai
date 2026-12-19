@@ -214,6 +214,25 @@ class TranslationRepositoriesTest {
             EntryTranslationSettings("mine", true, epoch, sourceLanguage = "ja", improvePromptId = "w")
     }
 
+    // Empty is none ticked, kept as the series' own choice; only unset (null) takes the backup's
+    @ParameterizedTest(name = "own [{0}], backup [{1}]: [{2}]")
+    @CsvSource(
+        nullValues = ["null"],
+        value = ["null, SFX, SFX", "SPEECH, SFX, SPEECH", "'', SFX, ''", "SPEECH, null, SPEECH"],
+    )
+    fun `a series' own page kinds are kept, and a restore fills them only where unset`(
+        own: String?,
+        backup: String?,
+        expected: String?,
+    ) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.setPageKinds(StoredType.MANGA, 1, own)
+
+        settings.restore(StoredType.MANGA, 1, EntryTranslationSettings(pageKinds = backup))
+
+        settings.settingsOf(StoredType.MANGA, listOf(1L)).getValue(1L).pageKinds shouldBe expected
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a series' prompt and its Improve English wording are set apart`(type: StoredType) = runTest {

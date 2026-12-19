@@ -42,6 +42,8 @@ class BackupTranslationSettings(
     @ProtoNumber(9) var improvePromptId: String? = null,
     // The epochs here were newer than the storage folder's, so a restore keeps them over the folder's
     @ProtoNumber(10) var folderBehind: Boolean = false,
+    // The kinds of manga page text lettered, as the database stores them
+    @ProtoNumber(11) var pageKinds: String? = null,
 ) {
     fun toSettings() = EntryTranslationSettings(
         promptId,
@@ -53,6 +55,7 @@ class BackupTranslationSettings(
         groupFix,
         chapterFix,
         improvePromptId,
+        pageKinds,
     )
 }
 
@@ -67,4 +70,5 @@ fun EntryTranslationSettings.toBackup(folderBehind: Boolean) = BackupTranslation
     chapterFix,
     improvePromptId,
     folderBehind,
+    pageKinds,
 )

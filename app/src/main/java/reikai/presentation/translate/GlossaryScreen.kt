@@ -55,6 +55,7 @@ import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.MergeProposal
+import reikai.translate.page.RegionKind
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
@@ -79,11 +80,13 @@ fun GlossaryScreen(entry: EntryId) {
     val query by model.query.collectAsState()
     val own by model.own.collectAsState()
     val ownLanguage by model.ownLanguage.collectAsState()
+    val ownKinds by model.ownKinds.collectAsState()
     val label = stringResource(MR.strings.glossary_export)
     Surface(Modifier.fillMaxSize()) {
         GlossaryContent(
             header = {
                 ownLanguage?.let { OwnLanguageRow(it, onPick = model::setSourceLanguage) }
+                ownKinds?.let { OwnKindsRow(it, onSave = model::setPageKinds) }
                 own?.let {
                     OwnTranslationSection(
                         it,
@@ -685,6 +688,64 @@ private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
             current = own.code.orEmpty(),
             onPick = { onPick(it.ifEmpty { null }) },
             onDismiss = { picking = false },
+        )
+    }
+}
+
+/** A manga series' own kinds of page text, Default following the global Text to translate. */
+@Composable
+private fun OwnKindsRow(own: OwnKinds, onSave: (Set<RegionKind>?) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val labels = pageKindLabels()
+    val none = stringResource(MR.strings.page_kinds_none)
+    val shown = { kinds: Set<RegionKind> -> labels.filterKeys { it in kinds }.values.joinToString().ifEmpty { none } }
+    val defaultLabel = stringResource(MR.strings.translation_prompt_default, shown(own.global))
+    val title = stringResource(MR.strings.pref_page_kinds)
+    // The kinds as a line under the title, since four of them do not fit beside it
+    Column(Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title)
+        Text(own.kinds?.let(shown) ?: defaultLabel, color = MaterialTheme.colorScheme.primary)
+    }
+    if (picking) {
+        // By name, so a rotation keeps the draft; ticking a kind while Default is ticked starts from the global ones
+        var follows by rememberSaveable { mutableStateOf(own.kinds == null) }
+        var draft by rememberSaveable { mutableStateOf((own.kinds ?: own.global).map { it.name }) }
+        val ticked = if (follows) own.global.map { it.name } else draft
+        val close = { picking = false }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(title) },
+            text = {
+                Column {
+                    LabeledCheckbox(
+                        label = defaultLabel,
+                        checked = follows,
+                        onCheckedChange = {
+                            if (!it) draft = ticked
+                            follows = it
+                        },
+                    )
+                    labels.forEach { (kind, label) ->
+                        LabeledCheckbox(
+                            label = label,
+                            checked = kind.name in ticked,
+                            onCheckedChange = {
+                                draft = ticked.toggled(kind.name)
+                                follows = false
+                            },
+                        )
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(MR.strings.action_cancel)) } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(if (follows) null else RegionKind.named(draft))
+                        close()
+                    },
+                ) { Text(stringResource(MR.strings.action_save)) }
+            },
         )
     }
 }

@@ -38,6 +38,7 @@ import reikai.translate.NovelChapterTranslation.Translation
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.page.RegionKind
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
@@ -203,6 +204,12 @@ class ChapterTranslationService(
         val (type, id) = series.storedType to series.rawId
         settings.setFixEnglish(type, id, on)
         if (wording != null || on == null) settings.setImprovePrompt(type, id, wording)
+        seriesChanged.emit(series)
+    }
+
+    /** The kinds of page text [series] letters, null to follow the global Text to translate; its pages draw again. */
+    suspend fun setPageKinds(series: EntryId.Manga, kinds: Set<RegionKind>?) {
+        settings.setPageKinds(series.storedType, series.rawId, kinds?.let(RegionKind::stored))
         seriesChanged.emit(series)
     }
 

@@ -92,6 +92,9 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
     override suspend fun setFixEnglish(type: StoredType, id: Long, fix: Boolean?) =
         update(type, id) { copy(fixEnglish = fix) }
 
+    override suspend fun setPageKinds(type: StoredType, id: Long, kinds: String?) =
+        update(type, id) { copy(pageKinds = kinds) }
+
     override suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?) =
         update(type, id) { copy(groupFix = if (fix == null) groupFix - group else groupFix + (group to fix)) }
 
@@ -119,6 +122,7 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             settings.groupFix + groupFix,
             settings.chapterFix + chapterFix,
             improvePromptId ?: settings.improvePromptId,
+            pageKinds ?: settings.pageKinds,
         )
     }
 

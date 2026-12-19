@@ -490,6 +490,36 @@ class MangaPageTranslatorTest {
         some.readDecision shouldBe all.readDecision
     }
 
+    // The global choice leaves sound effects out; a stored name no kind has any more is skipped, not a crash
+    @ParameterizedTest(name = "{0} page, own kinds [{1}]: {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "ja, null, 'SPEECH,CAPTION,SIGN'",
+            "ja, SPEECH, SPEECH",
+            "ja, '', ''",
+            "ja, 'SIGN,GONE', SIGN",
+            "en, SPEECH, 'SPEECH,CAPTION,SFX,SIGN'",
+        ],
+    )
+    fun `a raw page letters the series' own kinds over the global ones`(
+        language: String,
+        own: String?,
+        expected: String,
+    ) = runTest {
+        val run = planned(
+            true,
+            true,
+            true,
+            language,
+            "engine",
+            settingsOfSeries = EntryTranslationSettings(pageKinds = own),
+            kinds = ALL_KINDS - RegionKind.SFX,
+        ) as MangaPageTranslator.Plan.Run
+
+        run.kinds.map { it.name }.toSet() shouldBe expected.split(',').filter { it.isNotEmpty() }.toSet()
+    }
+
     @Test
     fun `a planned chapter's pages keep their reads under what decides the read alone`() = runTest {
         val run = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")

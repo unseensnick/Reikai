@@ -810,12 +810,7 @@ data object SettingsTranslationScreen : SearchableSettings {
     // The kinds of text a raw page has lettered, listed in a fixed order whatever order the set is stored in
     @Composable
     private fun pageKindsItem(prefs: TranslationPreferences): Preference.PreferenceItem<out Any, out Any> {
-        val entries = mapOf(
-            RegionKind.SPEECH.name to stringResource(MR.strings.page_kind_speech),
-            RegionKind.CAPTION.name to stringResource(MR.strings.page_kind_captions),
-            RegionKind.SFX.name to stringResource(MR.strings.page_kind_sound_effects),
-            RegionKind.SIGN.name to stringResource(MR.strings.page_kind_signs),
-        )
+        val entries = pageKindLabels().mapKeys { it.key.name }
         val none = stringResource(MR.strings.page_kinds_none)
         return Preference.PreferenceItem.MultiSelectListPreference(
             preference = prefs.pageKinds(),
@@ -971,6 +966,15 @@ private fun LanguageModelsDialog(models: List<String>, onDelete: (String) -> Uni
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) } },
     )
 }
+
+/** Each kind of manga page text by its name in the app, in declaration order. */
+@Composable
+fun pageKindLabels(): Map<RegionKind, String> = mapOf(
+    RegionKind.SPEECH to stringResource(MR.strings.page_kind_speech),
+    RegionKind.CAPTION to stringResource(MR.strings.page_kind_captions),
+    RegionKind.SFX to stringResource(MR.strings.page_kind_sound_effects),
+    RegionKind.SIGN to stringResource(MR.strings.page_kind_signs),
+)
 
 // ML Kit's built-in model, which it cannot delete
 private const val ENGLISH = "en"

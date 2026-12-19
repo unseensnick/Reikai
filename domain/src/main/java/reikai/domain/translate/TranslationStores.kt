@@ -99,6 +99,9 @@ interface EntryTranslationSettingsRepository {
     /** Whether the series' broken English is fixed, null to follow the global setting. */
     suspend fun setFixEnglish(type: StoredType, id: Long, fix: Boolean?)
 
+    /** The kinds of manga page text the series letters, as [EntryTranslationSettings.pageKinds] stores them. */
+    suspend fun setPageKinds(type: StoredType, id: Long, kinds: String?)
+
     /** Whether one scanlation group's English is fixed in the series, null to follow the series. */
     suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?)
 
@@ -141,6 +144,11 @@ data class EntryTranslationSettings(
     val chapterFix: Map<String, Boolean> = emptyMap(),
     /** The rewrite prompt fixing broken English uses, null for the global one. */
     val improvePromptId: String? = null,
+    /**
+     * The kinds of manga page text lettered, as stored (`RegionKind` names comma-joined, empty for none), null to
+     * follow the global Text to translate.
+     */
+    val pageKinds: String? = null,
 )
 
 /**

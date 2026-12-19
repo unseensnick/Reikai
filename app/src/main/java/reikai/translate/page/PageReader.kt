@@ -57,7 +57,23 @@ data class PageRegion(
  * The kinds of lettering a page's numbered read answers a block as, besides none. Stored by name in a page's record:
  * a renamed or removed name makes a kept record unreadable, so its page is read and paid for again.
  */
-enum class RegionKind { SPEECH, CAPTION, SFX, SIGN }
+enum class RegionKind {
+    SPEECH,
+    CAPTION,
+    SFX,
+    SIGN,
+    ;
+
+    companion object {
+        /** The kinds [names] name; a name no kind has, such as one removed since it was stored, is skipped. */
+        fun named(names: Collection<String>): Set<RegionKind> = entries.filterTo(HashSet()) { it.name in names }
+
+        /** [kinds] as a series stores them: their names comma-joined in declaration order, empty for none. */
+        fun stored(kinds: Set<RegionKind>): String = entries.filter { it in kinds }.joinToString(",") { it.name }
+
+        fun ofStored(stored: String): Set<RegionKind> = named(stored.split(','))
+    }
+}
 
 /** A JPEG of the page, whole or a part, and the size it was encoded at, which pixel boxes are given in. */
 class EncodedImage(val jpeg: ByteArray, val width: Int, val height: Int)

@@ -31,6 +31,7 @@ class CarryTranslationTest {
             epoch = "old",
             groupFix = mapOf("g" to true),
             chapterFix = mapOf("/c" to true),
+            pageKinds = "SPEECH",
         )
         settings.stored(type)[2] = EntryTranslationSettings(learnNames = true)
 
@@ -38,7 +39,12 @@ class CarryTranslationTest {
 
         glossary.terms(type, 2).map { it.source }.sorted() shouldBe listOf("레온", "미라")
         settings.stored(type)[2] shouldBe
-            EntryTranslationSettings(promptId = "polish", learnNames = true, groupFix = mapOf("g" to true))
+            EntryTranslationSettings(
+                promptId = "polish",
+                learnNames = true,
+                groupFix = mapOf("g" to true),
+                pageKinds = "SPEECH",
+            )
     }
 
     // So a reader open on the series translates again under the settings it took, as after a restore

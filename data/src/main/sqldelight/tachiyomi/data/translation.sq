@@ -50,7 +50,7 @@ CREATE TABLE translation_glossary(
 
 -- A series' own settings, null following the global one: its translating prompt, whether an AI engine learns names
 -- from it, its epoch (a random value in every unit's key, also kept in its storage folder), the language it is in,
--- whether its broken English is fixed, and the rewrite prompt that fix uses.
+-- whether its broken English is fixed, the rewrite prompt that fix uses, and the kinds of manga page text lettered.
 CREATE TABLE translation_series(
     content_type INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
@@ -62,6 +62,8 @@ CREATE TABLE translation_series(
     improve_prompt_id TEXT,
     -- 1 while the storage folder may lack the epochs here: set before they change, cleared once the folder holds them
     folder_behind INTEGER NOT NULL DEFAULT 0,
+    -- Page kind names comma-joined, empty for none
+    page_kinds TEXT,
     PRIMARY KEY(content_type, entry_id)
 );
 
@@ -211,6 +213,9 @@ UPDATE translation_series SET source_language = :language WHERE content_type = :
 setFixEnglish:
 UPDATE translation_series SET fix_english = :fix WHERE content_type = :contentType AND entry_id = :entryId;
 
+setPageKinds:
+UPDATE translation_series SET page_kinds = :kinds WHERE content_type = :contentType AND entry_id = :entryId;
+
 setFolderBehind:
 INSERT INTO translation_series(content_type, entry_id, folder_behind) VALUES (:contentType, :entryId, :behind)
 ON CONFLICT(content_type, entry_id) DO UPDATE SET folder_behind = excluded.folder_behind;
@@ -222,22 +227,25 @@ foldersBehind:
 SELECT entry_id FROM translation_series WHERE content_type = :contentType AND entry_id IN :ids AND folder_behind = 1;
 
 seriesOf:
-SELECT entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id
+SELECT entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id, page_kinds
 FROM translation_series WHERE content_type = :contentType AND entry_id IN :entryIds;
 
 -- A restore fills only what the device has not set.
 restoreSeries:
 INSERT INTO translation_series(
-    content_type, entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id
+    content_type, entry_id, prompt_id, learn_names, epoch, source_language, fix_english, improve_prompt_id, page_kinds
 )
-VALUES (:contentType, :entryId, :promptId, :learnNames, :epoch, :sourceLanguage, :fixEnglish, :improvePromptId)
+VALUES (
+    :contentType, :entryId, :promptId, :learnNames, :epoch, :sourceLanguage, :fixEnglish, :improvePromptId, :pageKinds
+)
 ON CONFLICT(content_type, entry_id) DO UPDATE SET
     prompt_id = coalesce(prompt_id, excluded.prompt_id),
     learn_names = coalesce(learn_names, excluded.learn_names),
     epoch = coalesce(epoch, excluded.epoch),
     source_language = coalesce(source_language, excluded.source_language),
     fix_english = coalesce(fix_english, excluded.fix_english),
-    improve_prompt_id = coalesce(improve_prompt_id, excluded.improve_prompt_id);
+    improve_prompt_id = coalesce(improve_prompt_id, excluded.improve_prompt_id),
+    page_kinds = coalesce(page_kinds, excluded.page_kinds);
 
 chapterEpochsOf:
 SELECT entry_id, chapter_url, epoch FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;

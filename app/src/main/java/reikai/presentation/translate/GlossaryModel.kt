@@ -42,6 +42,7 @@ import reikai.domain.translate.mergeProposals
 import reikai.translate.ChapterTranslationService
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslationPlanning
+import reikai.translate.page.RegionKind
 import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.core.common.util.lang.withIOContext
 
@@ -104,11 +105,16 @@ class GlossaryModel(
     val ownLanguage: StateFlow<OwnLanguage?>
         field = MutableStateFlow<OwnLanguage?>(null)
 
+    /** A manga series' own kinds of page text, whatever the engine; always null for a novel, which has no pages. */
+    val ownKinds: StateFlow<OwnKinds?>
+        field = MutableStateFlow<OwnKinds?>(null)
+
     init {
         viewModelScope.launch {
             reload()
             reloadOwn()
             reloadLanguage()
+            reloadKinds()
         }
     }
 
@@ -130,6 +136,21 @@ class GlossaryModel(
         // Either type's own language: it decides how its titles are read, and a novel's chapters
         val held = settings.of(entry)?.sourceLanguage
         ownLanguage.value = OwnLanguage(held, preferences.sourceLanguage().get())
+    }
+
+    /** The series' own kinds of page text, null to follow the global Text to translate. */
+    fun setPageKinds(kinds: Set<RegionKind>?) {
+        val manga = entry as? EntryId.Manga ?: return
+        appScope.launch {
+            translation.setPageKinds(manga, kinds)
+            reloadKinds()
+        }
+    }
+
+    private suspend fun reloadKinds() {
+        if (entry !is EntryId.Manga) return
+        val held = settings.of(entry)?.pageKinds?.let(RegionKind::ofStored)
+        ownKinds.value = OwnKinds(held, RegionKind.named(preferences.pageKinds().get()))
     }
 
     private fun writeOwn(block: suspend () -> Unit) {
@@ -268,6 +289,9 @@ fun ownTranslation(global: TranslationPlanning.Global, held: EntryTranslationSet
 
 /** A series' own source language, null to follow the global [global] one. */
 data class OwnLanguage(val code: String?, val global: String)
+
+/** A manga series' own kinds of page text lettered, null to follow the [global] ones. */
+data class OwnKinds(val kinds: Set<RegionKind>?, val global: Set<RegionKind>)
 
 /** A name as the edit sheet holds it: its uses (null for all), its spellings and those of them locked. */
 data class NameDraft(

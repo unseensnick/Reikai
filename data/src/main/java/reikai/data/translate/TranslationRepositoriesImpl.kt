@@ -170,6 +170,11 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         queries.setFixEnglish(fix?.toLong(), type.toDbValue(), id)
     }
 
+    override suspend fun setPageKinds(type: StoredType, id: Long, kinds: String?) = database.transaction {
+        queries.ensureSeries(type.toDbValue(), id)
+        queries.setPageKinds(kinds, type.toDbValue(), id)
+    }
+
     override suspend fun setGroupFix(type: StoredType, id: Long, group: String, fix: Boolean?) =
         setFix(type, id, GROUP, group, fix)
 
@@ -187,16 +192,17 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
     override suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings> {
         if (ids.isEmpty()) return emptyMap()
         val stored = type.toDbValue()
-        val settings = queries.seriesOf(stored, ids) { seriesId, promptId, learnNames, epoch, language, fix, improve ->
-            seriesId to EntryTranslationSettings(
-                promptId,
-                learnNames?.let { it == 1L },
-                epoch,
-                sourceLanguage = language,
-                fixEnglish = fix?.let { it == 1L },
-                improvePromptId = improve,
+        val settings = queries.seriesOf(stored, ids).awaitAsList().associate { row ->
+            row.entry_id to EntryTranslationSettings(
+                row.prompt_id,
+                row.learn_names?.let { it == 1L },
+                row.epoch,
+                sourceLanguage = row.source_language,
+                fixEnglish = row.fix_english?.let { it == 1L },
+                improvePromptId = row.improve_prompt_id,
+                pageKinds = row.page_kinds,
             )
-        }.awaitAsList().toMap()
+        }
         val epochsBySeries = queries.chapterEpochsOf(stored, ids).awaitAsList()
             .groupBy({ it.entry_id }, { it.chapter_url to it.epoch }).mapValues { it.value.toMap() }
         val fixesBySeries = queries.fixesOf(stored, ids) { seriesId, scope, key, fix ->
@@ -233,6 +239,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
                 settings.sourceLanguage,
                 settings.fixEnglish?.toLong(),
                 settings.improvePromptId,
+                settings.pageKinds,
             )
         }
 

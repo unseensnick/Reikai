@@ -231,8 +231,9 @@ class MangaPageTranslator(
                 listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
                 rewrittenBy
         }
-        // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned
-        val kinds = if (cleans) RegionKind.entries.toSet() else pages.kinds
+        // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned; a raw
+        // page letters the series' own kinds where it has them
+        val kinds = if (cleans) RegionKind.entries.toSet() else own?.pageKinds?.let(RegionKind::ofStored) ?: pages.kinds
         val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, kinds, translatedBy)
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
