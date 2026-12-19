@@ -267,8 +267,10 @@ internal class PagePipeline(
         val gray = raster.gray()
         val lines = Lettering(painter)
             .lay(marks.letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
-        val bitmap = Bitmap.createBitmap(raster.argb, raster.width, raster.height, Bitmap.Config.ARGB_8888)
-            .copy(Bitmap.Config.ARGB_8888, true)
+        // Made mutable at once rather than copied from an immutable one, which would be a second full page left to GC
+        val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
+        }
         painter.draw(bitmap, lines)
         if (marks.drawn.isNotEmpty()) {
             val set = lines.map { line ->

@@ -175,6 +175,6 @@ class SettingsMangaPagesTest {
         compose.waitForIdle()
 
         (answered to preferences.pageCheckReadings().get()) shouldBe (false to true)
-        verify { models.downloadChecks() }
+        verify { models.downloadChanged() }
     }
 }

@@ -178,7 +178,6 @@ class MangaPageTranslator(
         // switched on by hand, never by the manga default, since most have nothing to clean and each page may cost
         val cleans = ChapterTranslationService.sameLanguage(from, to)
         if (cleans && TranslationSwitch.ofFlags(manga.viewerFlags) != true) return Plan.Skip(TranslationStatus.Off)
-        if (cleans && pages.reader is PageReaderSetup.Phone) return Plan.Skip(TranslationStatus.Off)
         if (pages.reader is PageReaderSetup.Unavailable) {
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }

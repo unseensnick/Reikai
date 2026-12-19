@@ -707,7 +707,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val choice by prefs.pageReader().collectAsState()
         val ask = rememberPageModelsAsk {
             prefs.pageReader().set(TranslationPreferences.PAGE_READER_PHONE)
-            graph.pageModels.download()
+            graph.pageModels.downloadChanged()
         }
         val readWith = Preference.PreferenceItem.ListPreference(
             preference = prefs.pageReader(),
@@ -750,7 +750,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         val ask = rememberPageModelsAsk(MR.strings.page_check_ask) {
             // On first, so the download it queues fetches the check's models too
             prefs.pageCheckReadings().set(true)
-            pageModels.downloadChecks()
+            pageModels.downloadChanged()
         }
         val on by prefs.pageCheckReadings().collectAsState()
         // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently; one

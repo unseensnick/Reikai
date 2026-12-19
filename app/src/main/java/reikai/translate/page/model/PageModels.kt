@@ -79,8 +79,11 @@ class PageModels(
     /** Fetches the missing models in the background, on Wi-Fi alone while the setting says so. */
     fun download() = PageModelWorker.start(context, wifiOnly = preferences.modelsWifiOnly().get())
 
-    /** Fetches Check readings' models too, after any download under way, which chose its files without them. */
-    fun downloadChecks() = PageModelWorker.startAfter(context, wifiOnly = preferences.modelsWifiOnly().get())
+    /**
+     * Fetches what the settings now want, Check readings' models or another reader's, after any download under way,
+     * which chose its files when it began and would leave them out.
+     */
+    fun downloadChanged() = PageModelWorker.startAfter(context, wifiOnly = preferences.modelsWifiOnly().get())
 
     /** Called as Wi-Fi only changes, so a download waiting for Wi-Fi does not wait on after it is turned off. */
     suspend fun wifiOnlyChanged(wifiOnly: Boolean) = PageModelWorker.requeueIfWaiting(context, wifiOnly)
