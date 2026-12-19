@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
@@ -66,7 +65,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val url = filled(preferences.customHttpUrl().get(), texts, request, encode = true)
         val call = Request.Builder().url(url).apply {
-            if (!isGet) post(filled(template, texts, request, encode = false).toRequestBody(JSON))
+            if (!isGet) post(filled(template, texts, request, encode = false).toRequestBody(JSON_BODY))
             preferences.customHttpApiKey().get().takeIf { it.isNotBlank() }
                 ?.let { header("Authorization", "Bearer $it") }
             headersOf(preferences.customHttpHeaders().get()).forEach { (name, value) -> header(name, value) }
@@ -78,7 +77,6 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
         const val ID = 10L
 
         private const val TEXTS = "{texts}"
-        private val JSON = "application/json".toMediaType()
 
         /**
          * [template] with its placeholders filled: `{texts}` as a JSON array of every text, `{text}` as the first one

@@ -10,7 +10,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
@@ -128,7 +127,7 @@ class ClaudeEngine(
         .url(URL)
         .header("x-api-key", preferences.claudeApiKey().get())
         .header("anthropic-version", API_VERSION)
-        .post(json.toRequestBody("application/json".toMediaType()))
+        .post(json.toRequestBody(JSON_BODY))
         .build()
 
     companion object {
@@ -141,7 +140,7 @@ class ClaudeEngine(
         private const val MODELS_LIMIT = 100
         private const val API_VERSION = "2026-10-21"
 
-        // Room for a batch's translations and the model's thinking; a cut-off answer is retried a unit at a time
+        // Room for a batch's translations and the model's thinking; a cut-off answer fails as a bad answer, since Claude charges
         private const val MAX_TOKENS = 16_000
 
         // Translating a batch needs little reasoning, so it is asked for no more than the model's default

@@ -104,7 +104,6 @@ data class LearnedName(val source: String, val target: String, val kind: String)
 sealed interface TranslationResult {
     data class Success(
         val texts: List<String>,
-        val detectedSourceLanguage: String? = null,
         val names: List<LearnedName> = emptyList(),
     ) : TranslationResult
 

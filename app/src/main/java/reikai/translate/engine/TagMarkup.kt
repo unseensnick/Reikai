@@ -8,8 +8,11 @@ import org.jsoup.parser.Parser
  */
 object TagMarkup {
 
-    private val tag = Regex("<(/?)([a-z]+\\d+)>")
-    private val htmlTag = Regex("<span data-t=\"([a-z]+\\d+)\">|</span>")
+    /** A numbered tag's name (`b1`), the grammar every reader of the tags shares. */
+    const val NAME = "[a-z]+\\d+"
+
+    private val tag = Regex("<(/?)($NAME)>")
+    private val htmlTag = Regex("<span data-t=\"($NAME)\">|</span>")
 
     /** For DeepL's XML tag handling: the tags as they are, which are valid element names. */
     fun toXml(unit: String): String = escaped(unit) { m -> m.value }

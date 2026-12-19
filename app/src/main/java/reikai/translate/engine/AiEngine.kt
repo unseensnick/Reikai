@@ -20,12 +20,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.translate.ChapterTranslationService
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.preference.Preference
@@ -232,7 +232,7 @@ class AiEngine(
                 }
             }
             val call = endpoint.request("chat/completions")
-                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .post(body.toString().toRequestBody(JSON_BODY))
                 .build()
             return textOf(answerOf(Spending.mayAskAgain(this)) { http.call(this, call) })
         }
@@ -399,9 +399,7 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
 
         fun languageName(code: String): String =
-            if (code ==
-                "auto"
-            ) {
+            if (code == ChapterTranslationService.AUTO) {
                 "the language it is written in"
             } else {
                 Locale.forLanguageTag(code).getDisplayName(Locale.ENGLISH)
@@ -422,7 +420,7 @@ Also add "names" to the object: the proper names the strings contain (characters
          * a field the OpenAI API lacks. Other models keep their server's defaults.
          */
         fun samplingOf(model: String, local: Boolean, maxTokens: Int): Map<String, JsonPrimitive> =
-            if (!model.contains("qwen", ignoreCase = true)) {
+            if (!isQwen(model)) {
                 emptyMap()
             } else {
                 buildMap {
@@ -474,7 +472,7 @@ Also add "names" to the object: the proper names the strings contain (characters
             !local -> null
             thinking == TranslationPreferences.THINKING_ON -> THINKS
             thinking == TranslationPreferences.THINKING_OFF -> NO_THINKING
-            thinking == TranslationPreferences.THINKING_AUTO && model.contains("qwen", ignoreCase = true) -> NO_THINKING
+            thinking == TranslationPreferences.THINKING_AUTO && isQwen(model) -> NO_THINKING
             else -> null
         }
 

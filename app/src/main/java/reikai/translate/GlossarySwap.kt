@@ -4,6 +4,7 @@ import org.jsoup.Jsoup
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.appliesTo
+import reikai.translate.engine.TagMarkup
 
 /**
  * A glossary applied to a unit for every engine alike: each of the user's own terms (two characters at least,
@@ -32,7 +33,7 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
     }
 
     companion object {
-        private val tag = Regex("</?[a-z]+\\d+>")
+        private val tag = Regex("</?${TagMarkup.NAME}>")
 
         fun of(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): GlossarySwap {
             val usable = terms.filter {

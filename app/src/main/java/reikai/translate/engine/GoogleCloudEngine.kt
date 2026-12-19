@@ -4,10 +4,10 @@ package reikai.translate.engine
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.ChapterTranslationService
 
 class GoogleCloudEngine(http: TranslationHttp, private val preferences: TranslationPreferences) :
     NetworkTranslationEngine(http) {
@@ -34,15 +34,24 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
     private class Data(val translations: List<Translation>)
 
     @Serializable
-    private class Translation(val translatedText: String, val detectedSourceLanguage: String? = null)
+    private class Translation(val translatedText: String)
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
-        val body = engineJson.encodeToString(Body(texts, request.to, request.from.takeIf { it != "auto" }))
+        val body = engineJson.encodeToString(
+            Body(
+                texts,
+                request.to,
+                request.from.takeIf {
+                    it !=
+                        ChapterTranslationService.AUTO
+                },
+            ),
+        )
         // In a header rather than the URL, which a server's own logs keep
         val call = Request.Builder().url(URL).header(KEY_HEADER, preferences.googleApiKey().get())
-            .post(body.toRequestBody("application/json".toMediaType())).build()
+            .post(body.toRequestBody(JSON_BODY)).build()
         val translations = engineJson.decodeFromString<Response>(http.call(this, call)).data.translations
-        return Answer(translations.map { it.translatedText }, translations.firstOrNull()?.detectedSourceLanguage)
+        return Answer(translations.map { it.translatedText })
     }
 
     companion object {

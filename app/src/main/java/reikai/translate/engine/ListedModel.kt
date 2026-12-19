@@ -22,19 +22,20 @@ fun listedModels(body: String): List<ListedModel> {
     }
     return data.mapNotNull { it as? JsonObject }
         .mapNotNull { model ->
-            val id = model.text("id")?.removePrefix("models/") ?: return@mapNotNull null
+            val id = model["id"]?.stringOrNull()?.removePrefix("models/") ?: return@mapNotNull null
             val outputs = (model["architecture"] as? JsonObject)?.get("output_modalities") as? JsonArray
             val textOnly = outputs?.all { (it as? JsonPrimitive)?.content == "text" } ?: !NOT_CHAT.containsMatchIn(id)
             if (!textOnly) return@mapNotNull null
             val created = (model["created"] as? JsonPrimitive)?.longOrNull
-                ?: model.text("created_at")?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
-            ListedModel(id, model.text("display_name") ?: model.text("name") ?: id) to (created ?: 0)
+                ?: model["created_at"]?.stringOrNull()?.let {
+                    runCatching { Instant.parse(it).epochSecond }.getOrNull()
+                }
+            ListedModel(id, model["display_name"]?.stringOrNull() ?: model["name"]?.stringOrNull() ?: id) to
+                (created ?: 0)
         }
         .sortedWith(compareByDescending<Pair<ListedModel, Long>> { it.second }.thenBy { it.first.id })
         .map { it.first }
 }
-
-private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 // By name where a server says nothing of what a model outputs; matched as whole words of the id
 private val NOT_CHAT = Regex(

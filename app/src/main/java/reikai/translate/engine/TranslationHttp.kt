@@ -70,7 +70,7 @@ class TranslationHttp(
     private suspend fun send(engine: TranslationEngine, request: Request, spends: Boolean): String {
         var attempt = 0
         while (true) {
-            if (!engine.isOffline) paced(engine.id)
+            paced(engine.id)
             val gate = currentCoroutineContext()[SpendGate]
             when {
                 !spends -> gate?.check()

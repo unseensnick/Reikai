@@ -2,11 +2,11 @@
 // onto the shared HTTP layer, with DeepL's XML tag handling carrying the kernel's tags.
 package reikai.translate.engine
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.FormBody
 import okhttp3.Request
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.ChapterTranslationService
 
 class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPreferences) : NetworkTranslationEngine(
     http,
@@ -28,14 +28,18 @@ class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPre
     private class Response(val translations: List<Translation>)
 
     @Serializable
-    private class Translation(val text: String, @SerialName("detected_source_language") val detected: String? = null)
+    private class Translation(val text: String)
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val key = preferences.deepLApiKey().get()
         val body = FormBody.Builder().apply {
             texts.forEach { add("text", it) }
             add("target_lang", targetCode(request.to))
-            if (request.from != "auto") add("source_lang", request.from.substringBefore('-').uppercase())
+            if (request.from !=
+                ChapterTranslationService.AUTO
+            ) {
+                add("source_lang", request.from.substringBefore('-').uppercase())
+            }
             add("tag_handling", "xml")
         }.build()
         // A free key ends in ":fx" and has its own host
@@ -44,7 +48,7 @@ class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPre
             "$host/v2/translate",
         ).post(body).header("Authorization", "DeepL-Auth-Key $key").build()
         val response = engineJson.decodeFromString<Response>(http.call(this, call))
-        return Answer(response.translations.map { it.text }, response.translations.firstOrNull()?.detected?.lowercase())
+        return Answer(response.translations.map { it.text })
     }
 
     companion object {

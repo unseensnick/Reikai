@@ -5,7 +5,7 @@ import tachiyomi.i18n.MR
 
 /**
  * What each engine sends and where, with the terms and privacy policy that apply there, as About translation lists
- * them: an AI engine once per provider ([preset]). [title] is the engine's own name, so the page and the picker agree.
+ * them: an AI engine once per provider. [title] is the engine's own name, so the page and the picker agree.
  */
 enum class EngineService(
     val engineId: Long,
@@ -14,7 +14,6 @@ enum class EngineService(
     val sentTo: String? = null,
     val terms: String? = null,
     val privacy: String? = null,
-    val preset: AiPreset? = null,
 ) {
     ML_KIT(
         MlKitEngine.ID,
@@ -70,7 +69,6 @@ enum class EngineService(
         "OpenAI",
         "https://openai.com/policies/services-agreement/",
         "https://openai.com/policies/privacy-policy/",
-        AiPreset.OPENAI,
     ),
     DEEPSEEK(
         AiEngine.ID,
@@ -79,7 +77,6 @@ enum class EngineService(
         "DeepSeek",
         "https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html",
         "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html",
-        AiPreset.DEEPSEEK,
     ),
     NVIDIA_NIM(
         AiEngine.ID,
@@ -88,7 +85,6 @@ enum class EngineService(
         "NVIDIA",
         "https://www.nvidia.com/en-us/agreements/trial-service/",
         "https://www.nvidia.com/en-us/about-nvidia/privacy-policy/",
-        AiPreset.NVIDIA_NIM,
     ),
     OPENROUTER(
         AiEngine.ID,
@@ -97,7 +93,6 @@ enum class EngineService(
         "OpenRouter",
         "https://openrouter.ai/terms",
         "https://openrouter.ai/privacy",
-        AiPreset.OPENROUTER,
     ),
     GEMINI(
         AiEngine.ID,
@@ -105,7 +100,6 @@ enum class EngineService(
         MR.strings.engine_sent_gemini,
         terms = "https://aistudio.google.com/docs/terms",
         privacy = GOOGLE_PRIVACY,
-        preset = AiPreset.GEMINI,
     ),
     HUGGINGFACE(
         AiEngine.ID,
@@ -114,10 +108,9 @@ enum class EngineService(
         "Hugging Face",
         "https://huggingface.co/terms-of-service",
         "https://huggingface.co/privacy",
-        AiPreset.HUGGINGFACE,
     ),
-    OLLAMA(AiEngine.ID, "Ollama", MR.strings.engine_sent_own_server_pages, preset = AiPreset.OLLAMA),
-    OTHER(AiEngine.ID, "Other", MR.strings.engine_sent_own_server_pages, preset = AiPreset.CUSTOM),
+    OLLAMA(AiEngine.ID, "Ollama", MR.strings.engine_sent_own_server_pages),
+    OTHER(AiEngine.ID, "Other", MR.strings.engine_sent_own_server_pages),
 }
 
 private const val GOOGLE_PRIVACY = "https://policies.google.com/privacy"

@@ -27,7 +27,7 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         if (texts.size > 1 && texts.any { SEPARATOR in it }) {
             val alone = texts.map { send(listOf(it), request) }
-            return Answer(alone.flatMap { it.texts }, alone.firstNotNullOfOrNull { it.detected })
+            return Answer(alone.flatMap { it.texts })
         }
         val url = URL.toHttpUrl().newBuilder()
             .addQueryParameter("client", "gtx")
@@ -53,7 +53,7 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
             val sentences = requireNotNull(answer.firstOrNull() as? JsonArray) { "No sentences in the answer" }
             val joined = sentences.joinToString("") { (it as? JsonArray)?.firstOrNull()?.stringOrNull().orEmpty() }
             val texts = if (count == 1) listOf(joined) else joined.split(SEPARATOR)
-            return Answer(texts, detected = answer.getOrNull(2)?.stringOrNull())
+            return Answer(texts)
         }
     }
 }

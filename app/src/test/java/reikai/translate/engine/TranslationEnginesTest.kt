@@ -160,7 +160,7 @@ class TranslationEnginesTest {
             val result = GoogleFreeEngine(http()).translate(request("하나.", "둘."))
 
             val call = sent.single()
-            result shouldBe TranslationResult.Success(listOf("One.", "Two."), "ko")
+            result shouldBe TranslationResult.Success(listOf("One.", "Two."))
             (call.url.queryParameter("client") to (call.body as FormBody).value(0)) shouldBe ("gtx" to "하나.\n둘.")
         }
 
@@ -171,7 +171,7 @@ class TranslationEnginesTest {
 
         val result = GoogleFreeEngine(http()).translate(request("하나.\n둘.", "셋."))
 
-        result shouldBe TranslationResult.Success(listOf("One.\nTwo.", "Three."), "ko")
+        result shouldBe TranslationResult.Success(listOf("One.\nTwo.", "Three."))
         sent.map { (it.body as FormBody).value(0) } shouldBe listOf("하나.\n둘.", "셋.")
     }
 
@@ -527,7 +527,7 @@ class TranslationEnginesTest {
 
         val result = DeepLEngine(http(), preferences).translate(request("그는 <b1>검</b1> & 뛰었다"))
 
-        result shouldBe TranslationResult.Success(listOf("He took <b1>the sword</b1> & ran"), "ko")
+        result shouldBe TranslationResult.Success(listOf("He took <b1>the sword</b1> & ran"))
         sent.single().url.toString() shouldBe "https://api-free.deepl.com/v2/translate"
         sent.single().header("Authorization") shouldBe "DeepL-Auth-Key k:fx"
         val form = sent.single().body as FormBody

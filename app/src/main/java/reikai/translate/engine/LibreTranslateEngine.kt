@@ -7,7 +7,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
@@ -55,7 +54,7 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
         val body = engineJson.encodeToString(Body(texts, request.from, request.to, apiKey = key))
         val call = Request.Builder()
             .url(preferences.libreTranslateUrl().get())
-            .post(body.toRequestBody("application/json".toMediaType()))
+            .post(body.toRequestBody(JSON_BODY))
             .build()
         // One text comes back as a string, several as an array
         val answer = engineJson.decodeFromString<Response>(http.call(this, call)).translatedText

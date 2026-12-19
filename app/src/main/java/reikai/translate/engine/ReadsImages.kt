@@ -36,6 +36,6 @@ enum class BoxStyle {
 /** The box convention a model was trained on, by its name, since one OpenAI-compatible server may run any model. */
 fun boxStyleOf(model: String): BoxStyle = when {
     model.contains("gemini", ignoreCase = true) || model.contains("gemma", ignoreCase = true) -> BoxStyle.YX_1000
-    model.contains("qwen", ignoreCase = true) -> BoxStyle.XY_1000
+    isQwen(model) -> BoxStyle.XY_1000
     else -> BoxStyle.PIXELS
 }
