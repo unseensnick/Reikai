@@ -80,7 +80,6 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Translates a manga chapter's pages on the phone, the reader and the background queue alike: planned by the rules a
@@ -309,46 +308,11 @@ class MangaPageTranslator(
         val (width, height) = withContext(Dispatchers.Default) { sizeOf(image) }
         // Only a strip has seams, so a page of any other book never waits on the pages beside it
         val beside = if (StripTiles.isStrip(width, height)) listOf(neighbour(false), neighbour(true)) else emptyList()
-        return withContext(Dispatchers.Default) { partOf(run, index, image, width to height, read, beside) }
-    }
-
-    private fun partOf(
-        run: Plan.Run,
-        index: Int,
-        image: ByteArray,
-        size: Pair<Int, Int>,
-        read: suspend () -> ByteArray,
-        beside: List<Neighbour?>,
-    ): MangaPart {
-        val hash = Hash.sha256(image)
-        fun seam(other: Neighbour, atFoot: Boolean): PageSeam? {
-            val otherSize = sizeOf(other.bytes)
-            if (!(if (atFoot) Seams.joins(size, otherSize) else Seams.joins(otherSize, size))) return null
-            val otherHash = Hash.sha256(other.bytes)
-            val both = if (atFoot) "$hash:$otherHash" else "$otherHash:$hash"
-            val above = if (atFoot) index else index - 1
-            return PageSeam(
-                Seams.index(above),
-                keyOf(both, run.decision),
-                keyOf(both, run.readDecision),
-                atFoot,
-                other.read,
-            )
+        return withContext(Dispatchers.Default) {
+            fun slice(n: Neighbour?) = n?.let { Slice(Hash.sha256(it.bytes), sizeOf(it.bytes), it.read) }
+            val page = Slice(Hash.sha256(image), width to height, read)
+            partOf(run.decision, run.readDecision, index, page, slice(beside.getOrNull(0)), slice(beside.getOrNull(1)))
         }
-        val seams =
-            listOfNotNull(beside.getOrNull(0)?.let { seam(it, false) }, beside.getOrNull(1)?.let { seam(it, true) })
-        // A page's seams decide its read and its pixels too, so a neighbour that changes reads and draws it again
-        val joined = seams.joinToString("") { "\u0000" + it.record }
-        val (width, height) = size
-        return MangaPart(
-            index,
-            keyOf(hash, run.decision + joined),
-            keyOf(hash, run.readDecision + joined),
-            width,
-            height,
-            seams,
-            read,
-        )
     }
 
     // The size a page decodes at
@@ -440,18 +404,6 @@ class MangaPageTranslator(
         PartRead.Ok(PageRead(read.read.regions + crossing, read.read.core, read.read.recorded))
     }
 
-    // [part]'s regions to draw itself: all but its seams', and the halves of theirs it read alone
-    private fun ownOf(part: MangaPart, regions: List<PageRegion>): List<PageRegion> {
-        val crossing = regions.filter(Seams::isCrossing)
-        return regions.filterNot(Seams::isCrossing).filterNot { region ->
-            part.seams.any { seam -> Seams.isHalf(region, crossing.filter { atSeam(it, seam) }, seam.atFoot) }
-        }
-    }
-
-    // A crossing region runs past the page's foot at the seam below it, past its top at the seam above
-    private fun atSeam(region: PageRegion, seam: PageSeam) =
-        if (seam.atFoot) region.box.bottom > 1f else region.box.top < 0f
-
     /** [part]'s seams that hold crossing regions among its lettered [regions], each with its drawn patch. */
     private suspend fun patchesOf(
         run: Plan.Run,
@@ -460,7 +412,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
         gate: SpendGate,
     ): List<Pair<PageSeam, Bitmap>> = part.seams.mapNotNull { seam ->
-        val crossing = regions.filter { Seams.isCrossing(it) && atSeam(it, seam) }
+        val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
         if (crossing.isEmpty()) null else seam to patchOf(run, part, seam, crossing, session, gate)
     }
 
@@ -506,13 +458,18 @@ class MangaPageTranslator(
         if (patches.isEmpty()) return page
         val canvas = Canvas(page)
         for ((seam, patch) in patches) {
-            val own = minOf(part.width, part.height)
-            val (src, dst) = if (seam.atFoot) {
-                Rect(0, 0, part.width, own) to Rect(0, part.height - own, part.width, part.height)
-            } else {
-                Rect(0, patch.height - own, part.width, patch.height) to Rect(0, 0, part.width, own)
-            }
-            canvas.drawBitmap(patch, src, dst, null)
+            val (src, dst) = Seams.rowsOf(part.width, part.height, patch.height, seam.atFoot)
+            canvas.drawBitmap(
+                patch,
+                Rect(0, src.first, part.width, src.last + 1),
+                Rect(
+                    0,
+                    dst.first,
+                    part.width,
+                    dst.last + 1,
+                ),
+                null,
+            )
         }
         return page
     }
@@ -574,10 +531,11 @@ class MangaPageTranslator(
         return if (seam.atFoot) own to other else other to own
     }
 
-    // One band read and one patch drawn per seam, though both its pages, in two runs, come to it at once
-    private fun seamLock(key: String) = seamLocks.getOrPut(key) { Mutex() }
+    // One band read and one patch drawn per seam, though both its pages, in two runs, come to it at once; a fixed set
+    // shared by hash, so a long session keeps no lock per seam it ever met. Never taken while another is held
+    private fun seamLock(key: String) = seamLocks[Math.floorMod(key.hashCode(), SEAM_LOCKS)]
 
-    private val seamLocks = ConcurrentHashMap<String, Mutex>()
+    private val seamLocks = Array(SEAM_LOCKS) { Mutex() }
 
     private suspend fun readPages(
         run: Plan.Run,
@@ -731,7 +689,7 @@ class MangaPageTranslator(
             val drawings = drawn.map { (i, regions) ->
                 PagePipeline.Drawing({
                     decode(pages[i].part.read())
-                }, ownOf(pages[i].part, regions), pages[i].read.core)
+                }, Seams.own(regions, pages[i].part.seams.map { it.atFoot }), pages[i].read.core)
             }
             val bytes = drawBytes(drawn.map { (i, _) -> pages[i].part.width to pages[i].part.height })
             if (drawings.isNotEmpty()) {
@@ -872,6 +830,40 @@ class MangaPageTranslator(
             read to drawn.joinToString("\u0000")
         }
 
+        /**
+         * Page [index], [page], as a part made under [decision] and [readDecision], with a seam to each of the slices
+         * [above] and [below] it that it joins ([Seams.joins]); both pages of a seam name it alike.
+         */
+        internal fun partOf(
+            decision: String,
+            readDecision: String,
+            index: Int,
+            page: Slice,
+            above: Slice?,
+            below: Slice?,
+        ): MangaPart {
+            fun seam(other: Slice, atFoot: Boolean): PageSeam? {
+                val (top, bottom) = if (atFoot) page to other else other to page
+                if (!Seams.joins(top.size, bottom.size)) return null
+                val both = "${top.hash}:${bottom.hash}"
+                val at = Seams.index(if (atFoot) index else index - 1)
+                return PageSeam(at, keyOf(both, decision), keyOf(both, readDecision), atFoot, other.read)
+            }
+            val seams = listOfNotNull(above?.let { seam(it, false) }, below?.let { seam(it, true) })
+            // A page's seams decide its read and its pixels too, so a neighbour that changes reads and draws it again
+            val joined = seams.joinToString("") { "\u0000" + it.record }
+            val (width, height) = page.size
+            return MangaPart(
+                index,
+                keyOf(page.hash, decision + joined),
+                keyOf(page.hash, readDecision + joined),
+                width,
+                height,
+                seams,
+                page.read,
+            )
+        }
+
         /** A page's file, or its read record, named by its image's [hash] and what decided it. */
         internal fun keyOf(hash: String, decision: String) =
             Hash.sha256(hash + "\u0000" + decision).take(KEY_LENGTH)
@@ -954,6 +946,7 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
 
         private const val KEY_LENGTH = 16
         private const val QUALITY = 90
+        private const val SEAM_LOCKS = 64
         private val NOTHING = ByteArray(0)
     }
 }

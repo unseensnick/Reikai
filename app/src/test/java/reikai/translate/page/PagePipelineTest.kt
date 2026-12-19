@@ -65,6 +65,24 @@ class PagePipelineTest {
     }
 
     @Test
+    fun `a page its detection says not to ask is its detected text alone, asked nothing`() = runTest {
+        val reader = Reader(failing = -1)
+
+        val results = pipeline().read(
+            reader,
+            detecting,
+            3,
+            { 1L },
+            { Raster(it, 1, IntArray(it)) },
+            phone.due(),
+            asks = { i, _ -> i != 1 },
+        ) { false }
+
+        reader.read shouldBe listOf(0, 2)
+        results[1].getOrThrow().regions shouldBe emptyList()
+    }
+
+    @Test
     fun `a tall strip is detected and read as overlapping tiles, each region kept once`() = runTest {
         val heights = mutableListOf<Int>()
         // Each tile read finds one region at its middle

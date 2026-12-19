@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -149,6 +150,114 @@ class SeamsTest {
         patch[3 * 10 + 3] shouldBe WHITE
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "the region across the seam at its foot, 0.2, 0.9, 1.1, true, false",
+        "its half the page read alone, 0.25, 0.94, 0.99, true, false",
+        "a region mid page, 0.1, 0.3, 0.5, true, true",
+        "a region at the foot the crossing one misses, 0.7, 0.94, 0.99, true, true",
+        "a half at a foot with no seam there, 0.25, 0.94, 0.99, false, true",
+    )
+    fun `a page draws itself all but its seams' regions and the halves of them it read`(
+        case: String,
+        left: Float,
+        top: Float,
+        bottom: Float,
+        seamAtFoot: Boolean,
+        drawn: Boolean,
+    ) {
+        val crossing = PageRegion(PageBox(0.2f, 0.9f, 0.6f, 1.1f), "그건 자네", "", letterBox = null)
+        val candidate = PageRegion(PageBox(left, top, left + 0.2f, bottom), "그건", "", letterBox = null)
+
+        val own = Seams.own(listOf(crossing, candidate), listOf(seamAtFoot))
+
+        (candidate in own) shouldBe drawn
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "past the foot at the seam below, 0.9, 1.1, true, true",
+        "past the foot at the seam above, 0.9, 1.1, false, false",
+        "past the top at the seam above, -0.1, 0.1, false, true",
+        "past the top at the seam below, -0.1, 0.1, true, false",
+    )
+    fun `a crossing region is the seam's it runs past the page's edge at`(
+        case: String,
+        top: Float,
+        bottom: Float,
+        atFoot: Boolean,
+        at: Boolean,
+    ) {
+        Seams.isAt(region(top, bottom), atFoot) shouldBe at
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a slice above its seam, 1600, 1380, true, 0, 689, 910, 1599",
+        "a slice below its seam, 1600, 1380, false, 690, 1379, 0, 689",
+        "a short page above, 500, 1190, true, 0, 499, 0, 499",
+        "a short page below, 500, 1190, false, 690, 1189, 0, 499",
+    )
+    fun `a page lays over itself only its own rows of its seam's patch`(
+        case: String,
+        height: Int,
+        patchHeight: Int,
+        atFoot: Boolean,
+        srcFirst: Int,
+        srcLast: Int,
+        dstFirst: Int,
+        dstLast: Int,
+    ) {
+        val (src, dst) = Seams.rowsOf(690, height, patchHeight, atFoot)
+
+        src shouldBe srcFirst..srcLast
+        dst shouldBe dstFirst..dstLast
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a page alone, , , ''",
+        "a slice of another width below, , 720, ''",
+        "a slice below, , 690, -6",
+        "a slice above, 690, , -5",
+        "slices both sides, 690, 690, -5 -6",
+    )
+    fun `a page has a seam with each slice of its strip beside it`(
+        case: String,
+        aboveWidth: Int?,
+        belowWidth: Int?,
+        seams: String,
+    ) {
+        val part = partOf(5, "page", slice(aboveWidth, "above"), slice(belowWidth, "below"))
+
+        part.seams.joinToString(" ") { it.index.toString() } shouldBe seams
+        (part.key == MangaPageTranslator.keyOf("page", DECISION)) shouldBe seams.isEmpty()
+    }
+
+    @Test
+    fun `both pages of a seam name it alike`() {
+        val upper = partOf(5, "upper", null, slice(690, "lower")).seams.single()
+        val lower = partOf(6, "lower", slice(690, "upper"), null).seams.single()
+
+        lower.index shouldBe upper.index
+        lower.key shouldBe upper.key
+        lower.record shouldBe upper.record
+    }
+
+    @Test
+    fun `a page is named anew when the slice beside it changes`() {
+        val before = partOf(5, "page", null, slice(690, "lower"))
+        val after = partOf(5, "page", null, slice(690, "lower, edited"))
+
+        after.key shouldNotBe before.key
+        after.record shouldNotBe before.record
+    }
+
+    private fun slice(width: Int?, hash: String) = width?.let { Slice(hash, it to 1600, READ) }
+
+    private fun partOf(index: Int, hash: String, above: Slice?, below: Slice?) =
+        MangaPageTranslator.partOf(DECISION, READ_DECISION, index, Slice(hash, 690 to 1600, READ), above, below)
+
     private fun region(top: Float, bottom: Float) = PageRegion(
         PageBox(0.1f, top, 0.9f, bottom),
         "x",
@@ -159,5 +268,8 @@ class SeamsTest {
     private companion object {
         const val WHITE = -0x1
         const val INK = -0x1000000
+        const val DECISION = "draw"
+        const val READ_DECISION = "read"
+        val READ: suspend () -> ByteArray = { ByteArray(0) }
     }
 }

@@ -278,22 +278,25 @@ class MangaReaderPages(
         val run = appScope.async { runs.run(subject, caller) }
         run.invokeOnCompletion { release() }
         fun reading(page: ReaderPage): (suspend () -> ByteArray)? {
-            val stream = page.stream ?: return null
-            return suspend {
-                withContext(io) {
-                    if (onDevice == null) return@withContext stream().use { it.readBytes() }
-                    onDevice.bytes(page.index, pages.size)
-                        ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
+            // On the device a page is read by its index, whether the viewer loaded it or not
+            if (onDevice != null) {
+                return suspend {
+                    withContext(io) {
+                        onDevice.bytes(page.index, pages.size)
+                            ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
+                    }
                 }
             }
+            val stream = page.stream ?: return null
+            return suspend { withContext(io) { stream().use { it.readBytes() } } }
         }
 
-        // A strip's page waits for the slice beside it to load, for the seam they share; one that fails has none
+        // A strip's page read online waits for the slice beside it to load, for the seam they share; one that fails has
+        // none. On the device every slice is there, so a slice the viewer never loads holds no page back
         suspend fun neighbour(of: ReaderPage, below: Boolean): Neighbour? {
             val other = pages.getOrNull(pages.indexOf(of) + if (below) 1 else -1) ?: return null
-            if (other.statusFlow.first {
-                    it == Page.State.Ready || it is Page.State.Error
-                } !is Page.State.Ready
+            if (onDevice == null &&
+                other.statusFlow.first { it == Page.State.Ready || it is Page.State.Error } !is Page.State.Ready
             ) {
                 return null
             }

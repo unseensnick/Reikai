@@ -43,6 +43,9 @@ class PageSeam(
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */
 class Neighbour(val bytes: ByteArray, val read: suspend () -> ByteArray)
 
+/** A page as its part is named: its image's [hash], the [size] it decodes at, and [read] to read it at its turn. */
+class Slice(val hash: String, val size: Pair<Int, Int>, val read: suspend () -> ByteArray)
+
 /**
  * A manga chapter's pages as a [reikai.translate.TranslationRun] translates them: each read by [run]'s reader, its
  * text answered by the text engine unless the reader translated it as it read, then lettered and kept. [shown] gets

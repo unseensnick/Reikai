@@ -49,6 +49,18 @@ internal object Seams {
     /** Whether [region], placed on a page by [onPage], is a seam's: it runs past the page's top or its foot. */
     fun isCrossing(region: PageRegion) = region.box.top < 0f || region.box.bottom > 1f
 
+    /** Whether [region] is the seam's at the page's foot ([atFoot]), running past it, or at its top, past that. */
+    fun isAt(region: PageRegion, atFoot: Boolean) = if (atFoot) region.box.bottom > 1f else region.box.top < 0f
+
+    /**
+     * The regions of a page with seams [atFoot] (one per seam) that the page draws itself: all but its seams', and the
+     * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead.
+     */
+    fun own(regions: List<PageRegion>, atFoot: List<Boolean>): List<PageRegion> =
+        regions.filterNot(::isCrossing).filterNot { region ->
+            atFoot.any { foot -> isHalf(region, regions.filter { isAt(it, foot) }, foot) }
+        }
+
     /** The regions of a band [height] tall that cross its seam [line], the only ones a seam keeps. */
     fun crossing(regions: List<PageRegion>, height: Int, line: Int) = regions.filter { r ->
         r.box.top * height < line && r.box.bottom * height > line
@@ -64,6 +76,17 @@ internal object Seams {
         fun y(f: Float) = (offset + f * bandHeight) / pageHeight
         return crossing.copy(box = crossing.box.copy(top = y(crossing.box.top), bottom = y(crossing.box.bottom)))
     }
+
+    /**
+     * The rows of a seam's patch, [patchHeight] tall, that a page [width] by [height] lays over itself, and the page's
+     * rows they go on: the band's top for the page above the seam ([atFoot]), its foot for the page below.
+     */
+    fun rowsOf(width: Int, height: Int, patchHeight: Int, atFoot: Boolean): Pair<IntRange, IntRange> =
+        if (atFoot) {
+            aboveRows(width, height).let { (0 until it.count()) to it }
+        } else {
+            belowRows(width, height).let { (patchHeight - it.count() until patchHeight) to it }
+        }
 
     /** [onPage]'s [placed] back in the band's own fractions. */
     fun onBand(placed: PageRegion, bandHeight: Int, line: Int, pageHeight: Int, above: Boolean): PageRegion {
