@@ -22,6 +22,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import reikai.domain.translate.CHARACTER_KIND
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
@@ -277,8 +278,9 @@ $TAGS"""
         /** How [spellings] starts, so a question can be told apart from the names it lists. */
         const val SPELLINGS = "\nSpell these names as given:\n"
 
+        // The character kind is the one the glossary offers to a series' character sheet (CHARACTER_KIND)
         const val NAMES = """
-Also add "names" to the object: the proper names the strings contain (characters, places, families or households, organisations, events), each as {"source": the spelling in the input, "target": your spelling, "kind": "character", "place", "family", "organisation" or "event"}."""
+Also add "names" to the object: the proper names the strings contain (characters, places, families or households, organisations, events), each as {"source": the spelling in the input, "target": your spelling, "kind": "$CHARACTER_KIND", "place", "family", "organisation" or "event"}."""
 
         const val CONTEXT_LEAD = "For context only, do not translate:\n"
         const val CONTEXT_TRANSLATED = "\nAs translated so far:\n"

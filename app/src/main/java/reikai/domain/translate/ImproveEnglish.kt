@@ -29,7 +29,7 @@ object ImproveEnglish {
     )
 
     fun menu(own: EntryTranslationSettings?, chapterUrl: String, group: String?): Menu {
-        val named = group?.takeIf { it.isNotBlank() }
+        val named = named(group)
         return Menu(
             chapterUrl,
             own?.chapterFix?.get(chapterUrl),
@@ -52,9 +52,12 @@ object ImproveEnglish {
 
     fun isOn(global: String, own: EntryTranslationSettings?, chapterUrl: String, group: String?): Boolean =
         own?.chapterFix?.get(chapterUrl)
-            ?: group?.takeIf { it.isNotBlank() }?.let { own?.groupFix?.get(it) }
+            ?: named(group)?.let { own?.groupFix?.get(it) }
             ?: own?.fixEnglish
             ?: global.isNotBlank()
+
+    // A chapter with no group, or a blank one, follows the series rather than a setting every ungrouped chapter shares
+    private fun named(group: String?) = group?.takeIf { it.isNotBlank() }
 
     fun wording(prompts: List<TranslationPrompt>, global: String, own: EntryTranslationSettings?): TranslationPrompt {
         fun rewrite(id: String?) = prompts.firstOrNull { it.id == id && it.rewrite }

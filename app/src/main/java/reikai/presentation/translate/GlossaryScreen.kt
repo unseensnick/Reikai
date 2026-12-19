@@ -659,7 +659,7 @@ private fun OwnAnswer.label(): String {
     return if (follows) stringResource(MR.strings.translation_prompt_default, named) else named
 }
 
-/** The novel's own source language, under the section's heading, which it always shows for a novel. */
+/** The series' own source language, under the section's heading, which it always shows. */
 @Composable
 private fun OwnLanguageRow(own: OwnLanguage, onPick: (String?) -> Unit) {
     var picking by remember { mutableStateOf(false) }

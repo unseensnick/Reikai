@@ -64,7 +64,7 @@ class GlossaryNamesTest {
         val imported = importNames(exportNames(terms), emptyList())
 
         exportNames(imported) shouldBe exportNames(terms)
-        exportNames(terms) shouldBe "Leon = Reon, 레온\nMira = 미라"
+        exportNames(terms) shouldBe "Leon = Reon; uses=3\nLeon = 레온; kind=character; uses=3\nMira = 미라"
     }
 
     @Test
@@ -73,8 +73,70 @@ class GlossaryNamesTest {
 
         importNames("Leon = 레온, L, Leon\nno target here\n = 미라\nMira = 미라", existing) shouldBe listOf(
             GlossaryTerm("레온", "Leon", "character", locked = true, uses = 2),
+            GlossaryTerm("Leon", "Leon"),
             GlossaryTerm("미라", "Mira"),
         )
+    }
+
+    // Each name exported and imported into a series that has none, as a glossary moved to another device is
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "a name kept as written | Leon | Leon | '' | false | ''",
+            "a comma in a spelling | Kim, the elder | Kim | '' | false | ''",
+            "an equals sign and a semicolon | a=b;c | Abc | '' | false | ''",
+            "a backslash | 東\\西 | East-West | '' | false | ''",
+            "its kind and uses | 레온 | Leon | character | false | 3",
+            "a locked spelling | 레온 | Leon | '' | true | ''",
+        ],
+    )
+    fun `a name exported then imported elsewhere comes back whole`(
+        case: String,
+        source: String,
+        target: String,
+        kind: String,
+        locked: Boolean,
+        uses: String,
+    ) {
+        val term = GlossaryTerm(source, target, kind, locked = locked, uses = uses.toIntOrNull())
+
+        importNames(exportNames(listOf(term)), emptyList()) shouldBe listOf(term)
+    }
+
+    @Test
+    fun `spellings of one name that differ in kind or uses each come back as they were`() {
+        val terms = listOf(
+            GlossaryTerm("Reon", "Leon"),
+            GlossaryTerm("레온", "Leon", "character", uses = 1),
+        )
+
+        importNames(exportNames(terms), emptyList()) shouldBe terms
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "a semicolon typed as a separator | Leon = Reon; Lion | Reon,Lion | ''",
+            "uses of every kind, read as all | Leon = Reon; uses=7 | Reon | ''",
+            "bits no use has, dropped | Leon = Reon; uses=9 | Reon | 1",
+        ],
+    )
+    fun `a hand-typed line keeps every spelling it lists and the uses the editor would store`(
+        case: String,
+        line: String,
+        sources: String,
+        uses: String,
+    ) {
+        importNames(line, emptyList()) shouldBe
+            sources.split(',').map { GlossaryTerm(it, "Leon", uses = uses.toIntOrNull()) }
+    }
+
+    @Test
+    fun `a line exported before names were escaped or carried a tail imports as it did`() {
+        importNames("Leon = Reon, 레온", emptyList()) shouldBe
+            listOf(GlossaryTerm("Reon", "Leon"), GlossaryTerm("레온", "Leon"))
     }
 
     @ParameterizedTest(name = "{0}")

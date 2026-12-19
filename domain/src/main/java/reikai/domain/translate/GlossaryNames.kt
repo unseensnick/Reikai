@@ -134,26 +134,101 @@ fun GlossaryName.asCharacter() = CharacterText(target, spellings.joinToString("\
 /** The kind an AI engine gives a person's name (`AiEngine`'s contract). */
 const val CHARACTER_KIND = "character"
 
-/** A line a name per name, `Leon = Reon, Lion, レオン`, the target spelling first. */
-fun exportNames(terms: List<GlossaryTerm>): String =
-    glossaryNames(terms).joinToString("\n") { name -> name.target + " = " + name.spellings.joinToString { it.source } }
+/**
+ * A line a name per name, `Leon = Reon, Lion, レオン; kind=character; uses=1; locked=Reon`, the target spelling first,
+ * then its kind, its uses and its locked spellings, each left out when there is none; spellings of one name that differ
+ * in kind or uses take a line each, so each comes back as it was. `=`, `,`, `;` and `\` in a name are escaped with
+ * `\`, so a name holding one reads back whole.
+ */
+fun exportNames(terms: List<GlossaryTerm>): String = glossaryNames(terms).flatMap { name ->
+    name.spellings.groupBy { it.kind.trim() to it.uses }.map { (shared, spellings) ->
+        val (kind, uses) = shared
+        val tail = listOfNotNull(
+            kind.takeIf { it.isNotEmpty() }?.let { "$KIND=${escaped(it)}" },
+            uses?.let { "$USES=$it" },
+            spellings.filter { it.locked }.takeIf { it.isNotEmpty() }
+                ?.let { locked -> "$LOCKED=" + locked.joinToString(", ") { escaped(it.source) } },
+        )
+        escaped(name.target) + " = " + spellings.joinToString(", ") { escaped(it.source) } +
+            tail.joinToString("") { "; $it" }
+    }
+}.joinToString("\n")
 
 /**
  * The entries a text in [exportNames]' shape asks for, over [existing]: a spelling already there keeps its kind,
- * uses and lock and takes the line's target. A line without `=` or without a target is skipped.
+ * uses and lock and takes the line's target; a new one takes the line's. A line without `=` or without a target is
+ * skipped. Text after a `;` that is no field holds more spellings, as a hand-typed list may use either; a spelling
+ * equal to its target is kept, a name kept as written. An export from before the escapes reads the same unless a name
+ * in it held a `;` or a `\`.
  */
 fun importNames(text: String, existing: List<GlossaryTerm>): List<GlossaryTerm> {
     val held = existing.associateBy { it.source }
     return text.lines().flatMap { line ->
-        val target = line.substringBefore('=', "").trim()
-        if (target.isEmpty()) return@flatMap emptyList()
-        line.substringAfter('=').split(',').map { it.trim() }
-            .filter { it.length >= GlossaryTerm.MIN_SOURCE && it != target }
+        val sides = unescapedSplit(line, '=', limit = 2)
+        val target = sides.first().let(::unescaped).trim()
+        if (sides.size < 2 || target.isEmpty()) return@flatMap emptyList()
+        val (fieldParts, listParts) = unescapedSplit(sides[1], ';').withIndex().partition { (i, part) ->
+            i > 0 && unescapedSplit(part, '=', limit = 2).first().trim() in FIELDS
+        }
+        val fields = fieldParts.associate { (_, field) ->
+            unescapedSplit(field, '=', limit = 2).let { it.first().trim() to it.getOrNull(1).orEmpty() }
+        }
+        val locked = fields[LOCKED]?.let(::sourcesIn).orEmpty().toSet()
+        listParts.flatMap { sourcesIn(it.value) }
+            .filter { it.length >= GlossaryTerm.MIN_SOURCE }
             .map { source ->
                 val before = held[source]
-                (before ?: GlossaryTerm(source, target)).copy(target = target).savedOver(before)
+                val new = GlossaryTerm(
+                    source,
+                    target,
+                    kind = fields[KIND]?.let(::unescaped)?.trim().orEmpty(),
+                    locked = source in locked,
+                    // Bits no use has dropped, and every use as null, as the editor stores them
+                    uses = fields[USES]?.trim()?.toIntOrNull()
+                        ?.let { (it and GlossaryUses.ALL).takeIf { bits -> bits != GlossaryUses.ALL } },
+                )
+                (before ?: new).copy(target = target).savedOver(before)
             }
     }.distinctBy { it.source }
+}
+
+private const val KIND = "kind"
+private const val USES = "uses"
+private const val LOCKED = "locked"
+private val FIELDS = setOf(KIND, USES, LOCKED)
+private const val ESCAPE = '\\'
+
+private fun escaped(text: String) = buildString {
+    text.forEach {
+        if (it == ESCAPE || it == '=' || it == ',' || it == ';') append(ESCAPE)
+        append(it)
+    }
+}
+
+private fun unescaped(text: String) = buildString {
+    var escaping = false
+    text.forEach { c ->
+        if (!escaping && c == ESCAPE) escaping = true else append(c).also { escaping = false }
+    }
+}
+
+// Split before unescaping, so an escaped comma stays inside its spelling
+private fun sourcesIn(list: String) = unescapedSplit(list, ',').map { unescaped(it).trim() }
+
+/** [text] split at each [at] no escape stands before, at most into [limit] parts, each still escaped. */
+private fun unescapedSplit(text: String, at: Char, limit: Int = Int.MAX_VALUE): List<String> {
+    val parts = mutableListOf<String>()
+    val part = StringBuilder()
+    var escaping = false
+    text.forEach { c ->
+        when {
+            escaping -> part.append(c).also { escaping = false }
+            c == ESCAPE -> part.append(c).also { escaping = true }
+            c == at && parts.size < limit - 1 -> parts += part.toString().also { part.clear() }
+            else -> part.append(c)
+        }
+    }
+    return parts + part.toString()
 }
 
 /**
