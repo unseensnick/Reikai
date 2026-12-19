@@ -315,7 +315,9 @@ class PageReader(
             val asked = ((blank && written) || unanswered(region)) && region !in askedAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
-                (it.original.isBlank() && it.lettering.isBlank()) || (written && !MissedText.hasOriginal(it.original))
+                (asked && isForeignMark(it.original, pageScripts)) ||
+                    (it.original.isBlank() && it.lettering.isBlank()) ||
+                    (written && !MissedText.hasOriginal(it.original))
             }?.let { it to blank }
         }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
@@ -566,6 +568,15 @@ class PageReader(
 
     // Too short to be told from a sound effect drawn twice
     private fun isShort(text: String) = ReadingVote.normalized(text).size < REPEAT_LEAST
+
+    // One kana or Hangul character read alone in a script the page's read wrote none of is a mark, as [markChecked]
+    // judges one (カ on a Chinese page's gutter); longer, it may be a sound effect left in its own script. Han is never
+    // foreign, as Japanese and Korean write it too, and a page read into no original text has none to judge by
+    private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>): Boolean {
+        val own = scriptsOf(text)
+        return scripts.isNotEmpty() && ReadingVote.normalized(text).size == 1 &&
+            Character.UnicodeScript.HAN !in own && own.none { it in scripts }
+    }
 
     // The original script's characters in [text], as the vote compares them, katakana as hiragana (ドン read as どん)
     private fun originals(text: String) = ReadingVote.normalized(text)

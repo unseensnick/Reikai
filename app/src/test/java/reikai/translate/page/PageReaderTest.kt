@@ -620,6 +620,41 @@ class PageReaderTest {
         read.map { it.lettering } shouldBe listOfNotNull("Together", "Alone".takeIf { kept })
     }
 
+    // A block answered blank and read alone, apart from a title the page read as given
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        kana on a page read in Han           | 攜手同心共渡難關 | カ     | false
+        Hangul on a page read in Han         | 攜手同心共渡難關 | 쾅     | false
+        Han on a page read in Han            | 攜手同心共渡難關 | 點     | true
+        a sound effect in kana on a Han page | 攜手同心共渡難關 | ドーン | true
+        Han on a page read in kana           | ドキドキする     | 何     | true
+        hiragana on a page read in katakana  | ドキドキ         | か     | true""",
+    )
+    fun `one kana or Hangul character read alone in a script the page's read wrote none of is a mark, no region`(
+        case: String,
+        title: String,
+        alone: String,
+        kept: Boolean,
+    ) = runTest {
+        val titleBox = Box(100, 100, 500, 150)
+        val block = Box(100, 300, 130, 340)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "caption", "text": "$title", "translation": "Together"}, """ +
+                """{"n": 2, "kind": "caption", "text": "", "translation": ""}]}""",
+            """{"text": "$alone", "translation": "Alone"}""",
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = listOf(TextBlock(titleBox, listOf(titleBox)), TextBlock(block, listOf(block))),
+        )
+
+        read.map { it.lettering } shouldBe listOfNotNull("Together", "Alone".takeIf { kept })
+    }
+
     // Only a block read alone is taken for a stroke: one the page read answered stays, inside the title or not (read
     // alone as itself, as a short block on the art is)
     @Test
