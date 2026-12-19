@@ -12,6 +12,9 @@ import reikai.translate.page.image.TextBlocks
  */
 internal object Seams {
 
+    /** The index a seam is kept under, never a page's: one less than minus the index of the page [above] it. */
+    fun index(above: Int) = -1 - above
+
     /** Whether a page [above] (its width to its height) and the page [below] it are one strip cut in two. */
     fun joins(above: Pair<Int, Int>, below: Pair<Int, Int>) = above.first == below.first &&
         StripTiles.isStrip(above.first, above.second) && StripTiles.isStrip(below.first, below.second)
@@ -43,6 +46,9 @@ internal object Seams {
                 )
     }
 
+    /** Whether [region], placed on a page by [onPage], is a seam's: it runs past the page's top or its foot. */
+    fun isCrossing(region: PageRegion) = region.box.top < 0f || region.box.bottom > 1f
+
     /** The regions of a band [height] tall that cross its seam [line], the only ones a seam keeps. */
     fun crossing(regions: List<PageRegion>, height: Int, line: Int) = regions.filter { r ->
         r.box.top * height < line && r.box.bottom * height > line
@@ -59,6 +65,13 @@ internal object Seams {
         return crossing.copy(box = crossing.box.copy(top = y(crossing.box.top), bottom = y(crossing.box.bottom)))
     }
 
+    /** [onPage]'s [placed] back in the band's own fractions. */
+    fun onBand(placed: PageRegion, bandHeight: Int, line: Int, pageHeight: Int, above: Boolean): PageRegion {
+        val offset = if (above) pageHeight - line else -line
+        fun y(f: Float) = (f * pageHeight - offset) / bandHeight
+        return placed.copy(box = placed.box.copy(top = y(placed.box.top), bottom = y(placed.box.bottom)))
+    }
+
     /**
      * Whether [own], a region a page read alone, is the page's half of one of [crossing] (in the page's fractions): it
      * meets that region and runs to the page's edge on the seam's side, [above] for the seam at its foot.
@@ -71,6 +84,35 @@ internal object Seams {
         }
     }
 
+    /**
+     * The seam's patch: [drawn], the band as its crossing regions were erased and lettered, where that changed [band]
+     * (grown by [GROW], so a stroke's soft edge goes with it), and clear elsewhere, so each page lays over itself only
+     * what the seam's one draw changed.
+     */
+    fun patch(drawn: IntArray, band: Raster): IntArray {
+        val w = band.width
+        val h = band.height
+        val changed = BooleanArray(w * h) { drawn[it] != band.argb[it] }
+        val across = BooleanArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (!changed[y * w + x]) continue
+                for (dx in maxOf(0, x - GROW)..minOf(w - 1, x + GROW)) across[y * w + dx] = true
+            }
+        }
+        val grown = BooleanArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (!across[y * w + x]) continue
+                for (dy in maxOf(0, y - GROW)..minOf(h - 1, y + GROW)) grown[dy * w + x] = true
+            }
+        }
+        return IntArray(w * h) { if (grown[it]) drawn[it] else 0 }
+    }
+
     // How near a page's edge, as a share of its height, a region the cut halved reaches: a glyph's foot short of it
     private const val EDGE = 0.05f
+
+    // Pixels past a changed one a patch takes too
+    private const val GROW = 2
 }

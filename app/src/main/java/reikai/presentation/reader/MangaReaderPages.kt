@@ -48,6 +48,7 @@ import reikai.translate.page.DeviceChapter
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
+import reikai.translate.page.Neighbour
 import reikai.translate.page.PageMode
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
@@ -276,15 +277,36 @@ class MangaReaderPages(
         )
         val run = appScope.async { runs.run(subject, caller) }
         run.invokeOnCompletion { release() }
-        suspend fun feed(page: ReaderPage) {
-            val stream = page.stream ?: return
-            val read = suspend {
+        fun reading(page: ReaderPage): (suspend () -> ByteArray)? {
+            val stream = page.stream ?: return null
+            return suspend {
                 withContext(io) {
                     if (onDevice == null) return@withContext stream().use { it.readBytes() }
                     onDevice.bytes(page.index, pages.size)
                         ?: throw FileNotFoundException("The chapter's pages are no longer on the device")
                 }
             }
+        }
+
+        // A strip's page waits for the slice beside it to load, for the seam they share; one that fails has none
+        suspend fun neighbour(of: ReaderPage, below: Boolean): Neighbour? {
+            val other = pages.getOrNull(pages.indexOf(of) + if (below) 1 else -1) ?: return null
+            if (other.statusFlow.first {
+                    it == Page.State.Ready || it is Page.State.Error
+                } !is Page.State.Ready
+            ) {
+                return null
+            }
+            val read = reading(other) ?: return null
+            return try {
+                Neighbour(read(), read)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+        suspend fun feed(page: ReaderPage) {
+            val read = reading(page) ?: return
             // A page that cannot be read is left out, so the chapter is not counted whole
             val image = try {
                 read()
@@ -293,7 +315,7 @@ class MangaReaderPages(
                 logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
                 return
             }
-            parts.send(translator.part(plan, page.index, image, read))
+            parts.send(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) })
         }
         // A few pages' bytes held at once, however many the chapter has ready, so a long one never fills the heap
         val feeding = Semaphore(FEED_AT_ONCE)

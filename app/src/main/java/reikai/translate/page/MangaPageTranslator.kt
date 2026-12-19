@@ -4,14 +4,19 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
@@ -75,6 +80,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Translates a manga chapter's pages on the phone, the reader and the background queue alike: planned by the rules a
@@ -293,17 +299,64 @@ class MangaPageTranslator(
      * One page of [run]'s chapter, [image] its original's bytes, which [read] reads again at its turn. Off the main
      * thread: it decodes the page's size and hashes all of its bytes, which a reader feeding pages would stall on.
      */
-    suspend fun part(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart =
-        withContext(Dispatchers.Default) { partOf(run, index, image, read) }
+    suspend fun part(
+        run: Plan.Run,
+        index: Int,
+        image: ByteArray,
+        read: suspend () -> ByteArray,
+        neighbour: suspend (below: Boolean) -> Neighbour? = { null },
+    ): MangaPart {
+        val (width, height) = withContext(Dispatchers.Default) { sizeOf(image) }
+        // Only a strip has seams, so a page of any other book never waits on the pages beside it
+        val beside = if (StripTiles.isStrip(width, height)) listOf(neighbour(false), neighbour(true)) else emptyList()
+        return withContext(Dispatchers.Default) { partOf(run, index, image, width to height, read, beside) }
+    }
 
-    private fun partOf(run: Plan.Run, index: Int, image: ByteArray, read: suspend () -> ByteArray): MangaPart {
+    private fun partOf(
+        run: Plan.Run,
+        index: Int,
+        image: ByteArray,
+        size: Pair<Int, Int>,
+        read: suspend () -> ByteArray,
+        beside: List<Neighbour?>,
+    ): MangaPart {
+        val hash = Hash.sha256(image)
+        fun seam(other: Neighbour, atFoot: Boolean): PageSeam? {
+            val otherSize = sizeOf(other.bytes)
+            if (!(if (atFoot) Seams.joins(size, otherSize) else Seams.joins(otherSize, size))) return null
+            val otherHash = Hash.sha256(other.bytes)
+            val both = if (atFoot) "$hash:$otherHash" else "$otherHash:$hash"
+            val above = if (atFoot) index else index - 1
+            return PageSeam(
+                Seams.index(above),
+                keyOf(both, run.decision),
+                keyOf(both, run.readDecision),
+                atFoot,
+                other.read,
+            )
+        }
+        val seams =
+            listOfNotNull(beside.getOrNull(0)?.let { seam(it, false) }, beside.getOrNull(1)?.let { seam(it, true) })
+        // A page's seams decide its read and its pixels too, so a neighbour that changes reads and draws it again
+        val joined = seams.joinToString("") { "\u0000" + it.record }
+        val (width, height) = size
+        return MangaPart(
+            index,
+            keyOf(hash, run.decision + joined),
+            keyOf(hash, run.readDecision + joined),
+            width,
+            height,
+            seams,
+            read,
+        )
+    }
+
+    // The size a page decodes at
+    private fun sizeOf(image: ByteArray): Pair<Int, Int> {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
         val sample = sampleOf(bounds.outWidth, bounds.outHeight)
-        val width = bounds.outWidth / sample
-        val height = bounds.outHeight / sample
-        val hash = Hash.sha256(image)
-        return MangaPart(index, keyOf(hash, run.decision), keyOf(hash, run.readDecision), width, height, read)
+        return bounds.outWidth / sample to bounds.outHeight / sample
     }
 
     // One model at a time across the reader and the queue, as a small phone holds no more, reads ahead of draws, and
@@ -353,13 +406,178 @@ class MangaPageTranslator(
                     }
             }
             val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
-            val reads = if (unread.isEmpty()) emptyList() else readPages(run, unread, session, gate, due, failed)
+            val reads = if (unread.isEmpty()) {
+                emptyList()
+            } else {
+                withSeams(run, unread, readPages(run, unread, session, gate, due, failed), session, gate, failed)
+            }
             var next = 0
             recorded.map { it?.let { record -> PartRead.Ok(record) } ?: reads[next++] }
         } finally {
             due.done()
         }
     }
+
+    /**
+     * [reads] of [parts] with the regions crossing each part's seams added, placed on the part past its edge: kept in the
+     * seam's record, or its band read once ([Seams]) by the first page to need it; a seam that cannot be read fails its
+     * page, since a page drawn without it would letter a bubble's half.
+     */
+    private suspend fun withSeams(
+        run: Plan.Run,
+        parts: List<MangaPart>,
+        reads: List<PartRead<PageRead>>,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PartRead<PageRead>> = parts.zip(reads).map { (part, read) ->
+        if (read !is PartRead.Ok || part.seams.isEmpty()) return@map read
+        val crossing = mutableListOf<PageRegion>()
+        for (seam in part.seams) {
+            crossing +=
+                seamRead(run, part, seam, session, gate, failed) ?: return@map PartRead.Failed(null)
+        }
+        PartRead.Ok(PageRead(read.read.regions + crossing, read.read.core, read.read.recorded))
+    }
+
+    // [part]'s regions to draw itself: all but its seams', and the halves of theirs it read alone
+    private fun ownOf(part: MangaPart, regions: List<PageRegion>): List<PageRegion> {
+        val crossing = regions.filter(Seams::isCrossing)
+        return regions.filterNot(Seams::isCrossing).filterNot { region ->
+            part.seams.any { seam -> Seams.isHalf(region, crossing.filter { atSeam(it, seam) }, seam.atFoot) }
+        }
+    }
+
+    // A crossing region runs past the page's foot at the seam below it, past its top at the seam above
+    private fun atSeam(region: PageRegion, seam: PageSeam) =
+        if (seam.atFoot) region.box.bottom > 1f else region.box.top < 0f
+
+    /** [part]'s seams that hold crossing regions among its lettered [regions], each with its drawn patch. */
+    private suspend fun patchesOf(
+        run: Plan.Run,
+        part: MangaPart,
+        regions: List<PageRegion>,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+    ): List<Pair<PageSeam, Bitmap>> = part.seams.mapNotNull { seam ->
+        val crossing = regions.filter { Seams.isCrossing(it) && atSeam(it, seam) }
+        if (crossing.isEmpty()) null else seam to patchOf(run, part, seam, crossing, session, gate)
+    }
+
+    // The seam's band drawn with its crossing regions, kept as its changed pixels alone, once for both its pages
+    private suspend fun patchOf(
+        run: Plan.Run,
+        part: MangaPart,
+        seam: PageSeam,
+        crossing: List<PageRegion>,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+    ): Bitmap = seamLock(seam.key).withLock {
+        (session.readPage(run.chapter, run.to, seam.index, seam.key) as? KeptPage.Bytes)?.bytes
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            ?.let { return@withLock it }
+        val (above, below) = seamPages(part, seam)
+        val band = Seams.band(above, below)
+        val line = Seams.aboveRows(above.width, above.height).count()
+        val core = (session.readRecord(run.chapter, run.to, seam.index, seam.record) as? KeptPage.Bytes)
+            ?.let { PageRecord.decode(it.bytes, band.width, band.height) }?.core
+            ?: BooleanArray(band.width * band.height)
+        val regions = crossing.map { Seams.onBand(it, band.height, line, part.height, seam.atFoot) }
+        val drawn = pipeline(run)
+            .draw(
+                gate.isOpen,
+                listOf(
+                    PagePipeline.Drawing({
+                        band
+                    }, regions, core),
+                ),
+                drawBytes(listOf(band.width to band.height)),
+            )
+            .single().getOrThrow()
+        val patch = Seams.patch(drawn.pixels(), band)
+        drawn.recycle()
+        val bitmap = Bitmap.createBitmap(patch, band.width, band.height, Bitmap.Config.ARGB_8888)
+        val _ = session.writePage(run.chapter, run.to, seam.index, seam.key, run.decision, encode(bitmap))
+        bitmap
+    }
+
+    // [page] with each of its seams' patches laid over its own rows of the band
+    private fun laid(page: Bitmap, part: MangaPart, patches: List<Pair<PageSeam, Bitmap>>): Bitmap {
+        if (patches.isEmpty()) return page
+        val canvas = Canvas(page)
+        for ((seam, patch) in patches) {
+            val own = minOf(part.width, part.height)
+            val (src, dst) = if (seam.atFoot) {
+                Rect(0, 0, part.width, own) to Rect(0, part.height - own, part.width, part.height)
+            } else {
+                Rect(0, patch.height - own, part.width, patch.height) to Rect(0, 0, part.width, own)
+            }
+            canvas.drawBitmap(patch, src, dst, null)
+        }
+        return page
+    }
+
+    private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+
+    // A stop is how a run ends, never a page's failure
+    private inline fun <T> runCatchingUnlessStopped(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: Stopped) {
+        throw e
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    // A seam's crossing regions on [part]; null where its band could not be read
+    private suspend fun seamRead(
+        run: Plan.Run,
+        part: MangaPart,
+        seam: PageSeam,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PageRegion>? = seamLock(seam.record).withLock {
+        val (above, below) = seamPages(part, seam)
+        val band = Seams.band(above, below)
+        val line = Seams.aboveRows(above.width, above.height).count()
+        val kept = (session.readRecord(run.chapter, run.to, seam.index, seam.record) as? KeptPage.Bytes)
+            ?.let { PageRecord.decode(it.bytes, band.width, band.height) }
+        val crossing = if (kept != null) {
+            kept.regions
+        } else {
+            val due = phone.due()
+            val read = readRasters(
+                run,
+                1,
+                { band.width.toLong() * band.height },
+                { band },
+                session,
+                gate,
+                due,
+                failed,
+                asks = { _, found -> Seams.hasText(found.lines, line) },
+            ).single() as? PartRead.Ok ?: return@withLock null
+            val regions = Seams.crossing(read.read.regions, band.height, line)
+            val record = PageRecord.encode(PageRead(regions, read.read.core), band.width, band.height)
+            val _ = session.writeRecord(run.chapter, run.to, seam.index, seam.record, run.decision, record)
+            regions
+        }
+        crossing.map { Seams.onPage(it, band.height, line, part.height, above = seam.atFoot) }
+    }
+
+    // The two pages of [part]'s [seam], above and below, as decoded
+    private suspend fun seamPages(part: MangaPart, seam: PageSeam): Pair<Raster, Raster> {
+        val own = decode(part.read())
+        val other = decode(seam.other())
+        return if (seam.atFoot) own to other else other to own
+    }
+
+    // One band read and one patch drawn per seam, though both its pages, in two runs, come to it at once
+    private fun seamLock(key: String) = seamLocks.getOrPut(key) { Mutex() }
+
+    private val seamLocks = ConcurrentHashMap<String, Mutex>()
 
     private suspend fun readPages(
         run: Plan.Run,
@@ -368,6 +586,31 @@ class MangaPageTranslator(
         gate: SpendGate,
         due: PhoneLock.Due,
         failed: (ErrorCode?) -> Unit,
+    ): List<PartRead<PageRead>> = readRasters(
+        run,
+        parts.size,
+        { parts[it].width.toLong() * parts[it].height },
+        { decode(parts[it].read()) },
+        session,
+        gate,
+        due,
+        failed,
+    )
+
+    /**
+     * [count] images [page] gives, of [pixels] each, read as [run]'s pages are; one whose detection [asks] says to leave
+     * reads as its detected text alone, with no request ([Seams.hasText]).
+     */
+    private suspend fun readRasters(
+        run: Plan.Run,
+        count: Int,
+        pixels: (Int) -> Long,
+        page: suspend (Int) -> Raster,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+        due: PhoneLock.Due,
+        failed: (ErrorCode?) -> Unit,
+        asks: (Int, Detection) -> Boolean = { _, _ -> true },
     ): List<PartRead<PageRead>> {
         val reader = run.reader?.let { engine ->
             (engine as? ReadsImages)?.let {
@@ -382,9 +625,6 @@ class MangaPageTranslator(
         }
         val fileOf = models::fileOf
         val pipeline = pipeline(run)
-        val count = parts.size
-        val pixels = { i: Int -> parts[i].width.toLong() * parts[i].height }
-        val page: suspend (Int) -> Raster = { decode(parts[it].read()) }
         val ends = { e: Exception -> codeOf(e) in TranslationRun.FATAL }
         val detecting = { session: (PageModel) -> OrtSession ->
             val text = TextDetector(session(PageModel.TEXT_DETECTOR))
@@ -397,7 +637,7 @@ class MangaPageTranslator(
                 pipeline.readOnPhone({ FreePageReader.open(it, fileOf) }, count, pixels, page, due, ends)
             run.led -> {
                 val led = LedPageReader(pipeline, fileOf, reader, run.checks)
-                pipeline.read(led, detecting, count, pixels, page, due, ends)
+                pipeline.read(led, detecting, count, pixels, page, due, asks, ends)
             }
             else -> {
                 val target = AiEngine.languageName(run.to)
@@ -411,7 +651,7 @@ class MangaPageTranslator(
                 }
                 val vision =
                     VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, run.to, checks, terms, learn)
-                pipeline.read(vision, detecting, count, pixels, page, due, ends)
+                pipeline.read(vision, detecting, count, pixels, page, due, asks, ends)
             }
         }
         return reads.map { read ->
@@ -480,14 +720,28 @@ class MangaPageTranslator(
         val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
-        val drawings = drawing.map { (i, regions) ->
-            PagePipeline.Drawing({ decode(pages[i].part.read()) }, regions, pages[i].read.core)
-        }
         try {
-            val bytes = drawBytes(drawing.map { (i, _) -> pages[i].part.width to pages[i].part.height })
-            pipeline(run).draw(gate.isOpen, drawings, bytes).forEachIndexed { k, drawn ->
-                val i = drawing[k].first
-                results[i] = drawn.fold({ keep(i, encode(it)) }, { PartResult.Failed(failure(it, failed)) })
+            // Each page's seam patches before its draw, which holds the phone through it; a patch that fails fails its page
+            val patches = drawing.associate { (i, regions) ->
+                i to runCatchingUnlessStopped { patchesOf(run, pages[i].part, regions, session, gate) }
+            }
+            val drawn = drawing.filter { (i, _) ->
+                patches.getValue(i).onFailure { results[i] = PartResult.Failed(failure(it, failed)) }.isSuccess
+            }
+            val drawings = drawn.map { (i, regions) ->
+                PagePipeline.Drawing({
+                    decode(pages[i].part.read())
+                }, ownOf(pages[i].part, regions), pages[i].read.core)
+            }
+            val bytes = drawBytes(drawn.map { (i, _) -> pages[i].part.width to pages[i].part.height })
+            if (drawings.isNotEmpty()) {
+                pipeline(run).draw(gate.isOpen, drawings, bytes).forEachIndexed { k, page ->
+                    val i = drawn[k].first
+                    results[i] = page.fold(
+                        { keep(i, encode(laid(it, pages[i].part, patches.getValue(i).getOrThrow()))) },
+                        { PartResult.Failed(failure(it, failed)) },
+                    )
+                }
             }
         } catch (_: Stopped) {
             // What was kept stays, the rest is tried again when asked

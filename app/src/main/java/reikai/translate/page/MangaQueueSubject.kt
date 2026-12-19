@@ -125,9 +125,15 @@ class MangaQueueSubject(
             val pages = loader.getPages()
             // An empty chapter has nothing to record as translated
             if (pages.isEmpty()) return ChapterOutcome.Done
-            val parts = pages.asFlow().map { page ->
+            val parts = pages.withIndex().asFlow().map { (at, page) ->
                 val read = suspend { loader.bytesOf(page) }
-                translator.part(plan, page.index, read(), read)
+                // The slices beside a strip's page, for the seams it shares with them
+                translator.part(plan, page.index, read(), read) { below ->
+                    pages.getOrNull(if (below) at + 1 else at - 1)?.let { other ->
+                        val readOther = suspend { loader.bytesOf(other) }
+                        Neighbour(readOther(), readOther)
+                    }
+                }
             }
             val subject = translator.subject(plan, parts, pages.size, pagesFrom, shown = { _, _ -> }, failed = {})
             // A page the engine left unanswered is not kept, so the chapter is not whole

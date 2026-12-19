@@ -111,10 +111,53 @@ class SeamsTest {
         Seams.isHalf(own, listOf(crossing), above) shouldBe half
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "the page above, true",
+        "the page below, false",
+    )
+    fun `a crossing region placed on a page goes back onto the band as it was`(case: String, above: Boolean) {
+        val crossing = region(600f / 1380, 780f / 1380)
+
+        val back = Seams.onBand(Seams.onPage(crossing, 1380, 690, 1600, above), 1380, 690, 1600, above)
+
+        back.box.top shouldBe (crossing.box.top plusOrMinus 0.0001f)
+        back.box.bottom shouldBe (crossing.box.bottom plusOrMinus 0.0001f)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "past the page's foot, 0.9, 1.05, true",
+        "past the page's top, -0.05, 0.1, true",
+        "on the page, 0.1, 0.9, false",
+    )
+    fun `a region placed past a page's edge is a seam's`(case: String, top: Float, bottom: Float, crossing: Boolean) {
+        Seams.isCrossing(region(top, bottom)) shouldBe crossing
+    }
+
+    @Test
+    fun `a seam's patch is what its draw changed and two pixels round it, clear elsewhere`() {
+        val band = Raster(10, 10, IntArray(100) { WHITE })
+        // One pixel lettered at (5, 5)
+        val drawn = band.argb.copyOf().also { it[5 * 10 + 5] = INK }
+
+        val patch = Seams.patch(drawn, band)
+
+        val taken = (0 until 100).filter { patch[it] != 0 }.map { it % 10 to it / 10 }.toSet()
+        taken shouldBe (3..7).flatMap { x -> (3..7).map { y -> x to y } }.toSet()
+        patch[5 * 10 + 5] shouldBe INK
+        patch[3 * 10 + 3] shouldBe WHITE
+    }
+
     private fun region(top: Float, bottom: Float) = PageRegion(
         PageBox(0.1f, top, 0.9f, bottom),
         "x",
         "y",
         letterBox = null,
     )
+
+    private companion object {
+        const val WHITE = -0x1
+        const val INK = -0x1000000
+    }
 }

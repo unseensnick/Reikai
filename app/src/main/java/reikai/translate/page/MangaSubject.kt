@@ -15,7 +15,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
- * again when its turn comes, so a long queue of pages holds no copies of the originals, and the size it is decoded at.
+ * again when its turn comes, so a long queue of pages holds no copies of the originals, the size it is decoded at, and
+ * where it meets the slices above and below it in a strip ([Seams]).
  */
 class MangaPart(
     val index: Int,
@@ -23,8 +24,24 @@ class MangaPart(
     val record: String,
     val width: Int,
     val height: Int,
+    val seams: List<PageSeam> = emptyList(),
     val read: suspend () -> ByteArray,
 )
+
+/**
+ * Where a part meets another slice of its strip: kept under [index] ([Seams.index]) by [key] for its drawn patch and
+ * [record] for its read, both naming the two pages; [atFoot] for the seam below the part; [other] reads the other page.
+ */
+class PageSeam(
+    val index: Int,
+    val key: String,
+    val record: String,
+    val atFoot: Boolean,
+    val other: suspend () -> ByteArray,
+)
+
+/** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */
+class Neighbour(val bytes: ByteArray, val read: suspend () -> ByteArray)
 
 /**
  * A manga chapter's pages as a [reikai.translate.TranslationRun] translates them: each read by [run]'s reader, its

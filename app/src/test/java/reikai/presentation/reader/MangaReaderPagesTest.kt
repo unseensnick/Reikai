@@ -228,9 +228,9 @@ class MangaReaderPagesTest {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
-            coEvery { part(any(), any(), any(), any()) } answers {
+            coEvery { part(any(), any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
-                MangaPart(secondArg(), "k", "r", 1000, 1400, arg(3))
+                MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
             }
             every { subject(any(), any(), any(), any(), any(), any()) } answers {
                 Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4), arg(5))
@@ -339,12 +339,12 @@ class MangaReaderPagesTest {
         val gate = CompletableDeferred<Unit>()
         var reading = 0
         var mostAtOnce = 0
-        coEvery { translator.part(any(), any(), any(), any()) } coAnswers {
+        coEvery { translator.part(any(), any(), any(), any(), any()) } coAnswers {
             reading++
             mostAtOnce = maxOf(mostAtOnce, reading)
             gate.await()
             reading--
-            MangaPart(secondArg(), "k", "r", 1000, 1400, arg(3))
+            MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
         }
         val translation = pages(translator, scope)
 

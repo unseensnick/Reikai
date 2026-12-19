@@ -57,7 +57,7 @@ internal class PagePipeline(
      * Reads [count] pages by [reader], holding a share of the heap for all their [pixels]: every page decoded and its
      * lettering found by the detector [detecting] opens, in one step on the phone, so the batch's requests then go out
      * while another batch draws; [due] is done once that step ends. A failure that [ends] the batch is every later
-     * page's, unread.
+     * page's, unread. A page of one tile whose detection [asks] refuses is its detected text alone, asked nothing.
      */
     suspend fun read(
         reader: DetectedReading,
@@ -66,6 +66,7 @@ internal class PagePipeline(
         pixels: (Int) -> Long,
         page: suspend (Int) -> Raster,
         due: PhoneLock.Due,
+        asks: (Int, Detection) -> Boolean = { _, _ -> true },
         ends: (Exception) -> Boolean,
     ): List<Result<PageRead>> = shares.taking(readBytes((0 until count).map(pixels))) {
         val found = try {
@@ -76,7 +77,18 @@ internal class PagePipeline(
         } finally {
             due.done()
         }
-        pages(count, ends) { i -> found[i].then { (raster, detected) -> readTiles(reader, raster, detected) } }
+        pages(count, ends) { i ->
+            found[i].then { (raster, detected) ->
+                val single = detected.singleOrNull()
+                if (single != null &&
+                    !asks(i, single)
+                ) {
+                    PageRead(emptyList(), single.core)
+                } else {
+                    readTiles(reader, raster, detected)
+                }
+            }
+        }
     }
 
     /**
