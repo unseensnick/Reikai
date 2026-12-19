@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
@@ -49,7 +50,7 @@ class MangaSubjectTest {
     private val written = mutableListOf<Int>()
     private var writes = PageWrite.KEPT
     private var kept: KeptPage = KeptPage.None
-    private val files = object : TranslationFiles {
+    private val files = object : TranslationFilesStub() {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit

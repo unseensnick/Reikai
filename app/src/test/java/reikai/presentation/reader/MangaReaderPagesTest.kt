@@ -34,6 +34,7 @@ import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.Answered
@@ -99,7 +100,7 @@ class MangaReaderPagesTest {
         override suspend fun clear() = rows.clear()
     }
 
-    private class Folder : TranslationFiles {
+    private class Folder : TranslationFilesStub() {
         val finished = mutableListOf<String?>()
         private val recorded = mutableSetOf<Long>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()

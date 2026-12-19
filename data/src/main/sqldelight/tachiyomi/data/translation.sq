@@ -138,9 +138,11 @@ END;
 
 CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
 
+-- Seeds the total once; while it exists nothing is summed, as this runs before every put
 ensureTotal:
 INSERT OR IGNORE INTO translation_segment_total(id, bytes)
-SELECT 0, coalesce(sum(bytes), 0) FROM translation_segment;
+SELECT 0, (SELECT coalesce(sum(bytes), 0) FROM translation_segment)
+WHERE NOT EXISTS (SELECT 1 FROM translation_segment_total WHERE id = 0);
 
 total:
 SELECT bytes FROM translation_segment_total WHERE id = 0;
@@ -164,10 +166,6 @@ DELETE FROM translation_segment WHERE key IN (
 clearSegments:
 DELETE FROM translation_segment WHERE key IS NOT NULL;
 
-
-glossary:
-SELECT source, target, kind, origin, locked, uses FROM translation_glossary
-WHERE content_type = :contentType AND entry_id = :entryId;
 
 glossaryOf:
 SELECT entry_id, source, target, kind, origin, locked, uses FROM translation_glossary

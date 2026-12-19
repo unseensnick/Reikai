@@ -9,13 +9,14 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 
 /** Which of a details list's chapters show as translated whole. */
 class FinishedChaptersTest {
 
-    private class Files : TranslationFiles {
+    private class Files : TranslationFilesStub() {
         val held = mutableMapOf<String, Map<Long, String>>()
         override val finishedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()

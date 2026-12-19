@@ -24,6 +24,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslationResult.Translated
@@ -98,7 +99,7 @@ class ChapterTranslatorTest {
         override suspend fun clear() = rows.clear()
     }
 
-    private class FakeFiles : TranslationFiles {
+    private class FakeFiles : TranslationFilesStub() {
         val stored = mutableMapOf<String, String>()
         var writes = 0
         var unreadable = false

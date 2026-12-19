@@ -14,6 +14,7 @@ import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
+import reikai.domain.translate.TranslationFilesStub
 
 /** A series' epochs, kept in its storage folder as well as the database, which loses them first. */
 class SeriesTranslationSettingsTest {
@@ -111,7 +112,7 @@ class SeriesTranslationSettingsTest {
             }
         }
         val lockedInTransaction = mutableListOf<Boolean>()
-        val files = object : TranslationFiles {
+        val files = object : TranslationFilesStub() {
             override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
             override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
             override suspend fun updateEpochs(

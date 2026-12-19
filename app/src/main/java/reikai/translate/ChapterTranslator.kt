@@ -75,7 +75,7 @@ interface TranslationFiles {
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
 
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
-    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage = KeptPage.None
+    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
@@ -89,10 +89,10 @@ interface TranslationFiles {
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ): PageWrite = PageWrite.KEPT
+    ): PageWrite
 
     /** A manga chapter's read record of page [index] whose read [key] decided, in [to], kept beside its pages. */
-    suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage = KeptPage.None
+    suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 
     /** Keeps a page's read record in place of its earlier ones, by [writePage]'s rules. */
     suspend fun writeRecord(
@@ -102,37 +102,37 @@ interface TranslationFiles {
         key: String,
         bytes: ByteArray,
         isCurrent: () -> Boolean,
-    ): PageWrite = PageWrite.KEPT
+    ): PageWrite
 
     /** Deletes every novel's stored translations; false when some could not be deleted. */
-    suspend fun clearAll(): Boolean = true
+    suspend fun clearAll(): Boolean
 
     /** Deletes [chapters]' stored translations in every language; false when some could not be deleted. */
-    suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
+    suspend fun delete(chapters: List<TranslatedChapter>): Boolean
 
     /** Deletes [chapters]' units files in every language, leaving their kept pages. */
-    suspend fun deleteUnits(chapters: List<TranslatedChapter>) = Unit
+    suspend fun deleteUnits(chapters: List<TranslatedChapter>)
 
     /** Deletes the units files of every chapter of [series] but those of [keeping], leaving their kept pages. */
-    suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = Unit
+    suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>)
 
     /** Takes [chapters]' finished marks away in every language, leaving their files. */
-    suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
+    suspend fun unfinish(chapters: List<TranslatedChapter>)
 
     /**
      * Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. True
      * when the record changed, false when it already said so or nothing was written.
      */
-    suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false
+    suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean
 
     /** Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none. */
-    suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()
+    suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>
 
     /** Forgets which of [series]' chapters were translated whole, in every language. */
-    suspend fun dropFinished(series: TranslatedSeries) = Unit
+    suspend fun dropFinished(series: TranslatedSeries)
 
     /** Fires when a record of chapters translated whole changes. */
-    val finishedChanges: Flow<Unit> get() = emptyFlow()
+    val finishedChanges: Flow<Unit>
 
     /**
      * Hands [change] [series]' epochs as its folder keeps them (none when it keeps none, null when they could not be
@@ -143,12 +143,10 @@ interface TranslationFiles {
         series: TranslatedSeries,
         written: suspend () -> Unit = {},
         change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-    ) {
-        if (change(SeriesEpochs()) != null) written()
-    }
+    )
 
     /** What the folder keeps of [series], whose kept translations are keyed by its own epochs. */
-    suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = KeptSeries.UNKNOWN
+    suspend fun keepsSeries(series: TranslatedSeries): KeptSeries
 }
 
 /** What became of a processed page handed to the storage folder. */

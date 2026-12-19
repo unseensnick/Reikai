@@ -1,11 +1,15 @@
 package reikai.domain.translate
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.KeptPage
 import reikai.translate.KeptSeries
+import reikai.translate.PageWrite
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
@@ -143,7 +147,7 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
 }
 
 /** Series' epochs in a storage folder, by series; a null copy could not be read. Nothing else is kept. */
-class FakeEpochFiles : TranslationFiles {
+class FakeEpochFiles : TranslationFilesStub() {
     val kept = mutableMapOf<TranslatedSeries, SeriesEpochs?>()
 
     override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
@@ -189,3 +193,61 @@ fun translationBackup(
     SeriesTranslationSettings(settings, files, PassThroughTransactions),
     TranslationPreferences(EmittingPreferenceStore()),
 )
+
+/**
+ * A storage folder holding nothing and keeping nothing, each fake overriding only what its test reads: the production
+ * interface has no defaults, so a real folder that leaves a method out fails to compile.
+ */
+abstract class TranslationFilesStub : TranslationFiles {
+    override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage =
+        KeptPage.None
+
+    override suspend fun writePage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite = PageWrite.KEPT
+
+    override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage =
+        KeptPage.None
+
+    override suspend fun writeRecord(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite = PageWrite.KEPT
+
+    override suspend fun clearAll(): Boolean = true
+
+    override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
+
+    override suspend fun deleteUnits(chapters: List<TranslatedChapter>) = Unit
+
+    override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = Unit
+
+    override suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
+
+    override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false
+
+    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()
+
+    override suspend fun dropFinished(series: TranslatedSeries) = Unit
+
+    override val finishedChanges: Flow<Unit> get() = emptyFlow()
+
+    override suspend fun updateEpochs(
+        series: TranslatedSeries,
+        written: suspend () -> Unit,
+        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
+    ) {
+        if (change(SeriesEpochs()) != null) written()
+    }
+
+    override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = KeptSeries.UNKNOWN
+}

@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.domain.storage.service.StorageManager
@@ -303,7 +304,7 @@ class TranslationFolderSeriesTest {
         val novel = chapter(EntryId.Novel(1L))
         val writing = CompletableDeferred<Unit>()
         val events = mutableListOf<String>()
-        val files = object : TranslationFiles {
+        val files = object : TranslationFilesStub() {
             override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
             override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
                 writing.await()

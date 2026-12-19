@@ -1,8 +1,8 @@
 package reikai.data
 
 /**
- * How many ids one IN list binds, under SQLite's 999-variable limit on older Android versions. A
- * repository method taking a list of ids reads through [readInChunks] itself, so no caller has to know it.
+ * How many ids one IN list binds, well under the bundled SQLite's 32,766-variable limit. A repository
+ * method taking a list of ids reads through [readInChunks] itself, so no caller has to know it.
  */
 const val MAX_SQL_IDS_PER_QUERY = 500
 

@@ -3,8 +3,8 @@ package reikai.data
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 
-// The stored `content_type` of merge_group, the dedupe_merged tables and the local volume tables, which 50.sqm
-// and 51.sqm also write. Mapped by constant, never by ordinal, since ContentType.ALL sits first and would shift it.
+// The stored `content_type` of merge_group, the dedupe_merged tables, the local volume tables and the translation
+// tables (glossary, series, chapter, fix), which 50.sqm and 51.sqm also write. Mapped by constant, never by ordinal, since ContentType.ALL sits first and would shift it.
 private const val DB_MANGA = 0L
 private const val DB_NOVEL = 1L
 

@@ -73,7 +73,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
     }
 
     override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> =
-        queries.glossary(type.toDbValue(), entryId, toTerm).awaitAsList()
+        termsOf(type, listOf(entryId))[entryId].orEmpty()
 
     override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) =
         edit(type, entryId, emptyList(), listOf(term))

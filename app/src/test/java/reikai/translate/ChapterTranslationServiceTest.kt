@@ -37,6 +37,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
@@ -107,7 +108,7 @@ class ChapterTranslationServiceTest {
         override suspend fun clear() = rows.clear()
     }
 
-    private class Folder : TranslationFiles {
+    private class Folder : TranslationFilesStub() {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
         val dropped = mutableListOf<TranslatedSeries>()

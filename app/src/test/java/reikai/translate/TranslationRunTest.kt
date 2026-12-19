@@ -25,6 +25,7 @@ import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ChapterTranslationResult.Reason
@@ -80,7 +81,7 @@ class TranslationRunTest {
         override suspend fun clear() = rows.clear()
     }
 
-    private class Folder : TranslationFiles {
+    private class Folder : TranslationFilesStub() {
         val finished = mutableMapOf<Long, String?>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
