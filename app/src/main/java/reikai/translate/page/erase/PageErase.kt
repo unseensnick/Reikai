@@ -164,12 +164,14 @@ class PageErase(
         // bubble that is translated
         val kept = all.filter { it.drawing || it.leftOut }
         val drawn = all.filter { it.drawing }
-        // A region whose text the erase finds on the rest of a drawn column, past the reader's box, is the same text too
+        // A region whose text the erase finds on a drawn column, the reader's box round all of it or its top alone, is the
+        // same text too
         val others = all.filter { !it.drawing }.map { px(it.box) }
-        val drawnPast = drawn.map { linesPast(px(it.box), others) }.filter { it.isNotEmpty() }.map(::reached)
+        // Each column on its own, as a box round all of a wide sign's would take in a bubble's text between them
+        val drawnColumns = drawn.flatMap { columnLines(px(it.box), others) }.map { reached(listOf(it)) }
         // Drawn lettering is still a neighbour no other region's box may grow onto
         val regions = all.filter { r -> !r.leftOut && drawn.none { r.box.shareIn(it.box) > 0.5 } }
-            .filter { r -> r.lettering.isBlank() || cleaned(r, all, drawnPast) }
+            .filter { r -> r.lettering.isBlank() || cleaned(r, all, drawnColumns) }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
         // As far as a left-out region's own restore reaches, so a translated neighbour's strokes past its shrunk box stay
@@ -226,7 +228,7 @@ class PageErase(
     }
 
     /** Cleans [r] and answers true, or answers false where the text found for it is drawn lettering's, read again. */
-    private fun cleaned(r: Region, regions: List<Region>, drawnPast: List<Box>): Boolean {
+    private fun cleaned(r: Region, regions: List<Region>, drawnColumns: List<Box>): Boolean {
         var t = px(r.box).heldTo(clip)
         r.model = t
         // A model's box can run far past its text: when the lines in it fill under half of it, it shrinks to them
@@ -285,7 +287,7 @@ class PageErase(
             val inter = l.intersectionArea(t)
             if (inter < 0.3 * maxOf(1, l.area)) r.letterBox = null
         }
-        if (drawnPast.any { t.shareIn(it) > 0.5 }) return false
+        if (drawnColumns.any { t.shareIn(it) > 0.5 }) return false
         shapeOf(r, t, s, glyph)
         return true
     }
@@ -1071,7 +1073,8 @@ class PageErase(
     }
 
     private fun drawnLines(box: Box, others: List<Box>?) =
-        (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 } + others?.let { linesPast(box, it) }.orEmpty()
+        ((1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 } + others?.let { columnLines(box, it) }.orEmpty())
+            .distinct()
 
     // Lines out to their strokes, as the sweep reaches them
     private fun reached(own: List<Int>): Box {
@@ -1079,15 +1082,15 @@ class PageErase(
         return Box.around(own.map(::line)).grown(maxOf(5, reach), within = page)
     }
 
-    // The lines a drawn region's box lies mostly on, over a glyph (the line's thickness) or more of their length, while
-    // holding under half of them: a column whose top characters alone the reader boxed. Only a thin line counts, three
-    // times as long as thick, and none mostly in another region's box: a blob the detector merged out of a sound effect
-    // and dialogue, or a line another region read, is not the drawing's
-    private fun linesPast(box: Box, others: List<Box>) = (1..lines.parts.size).filter { i ->
+    // A drawn region's columns: the thin lines (three times as long as thick) mostly in its box, read whole, and those
+    // its box lies mostly on over a glyph (the line's thickness) or more of their length while holding under half of
+    // them, a column whose top characters alone the reader boxed. None mostly in another region's box: a blob the
+    // detector merged out of a sound effect and dialogue, or a line another region read, is not the drawing's
+    private fun columnLines(box: Box, others: List<Box>) = (1..lines.parts.size).filter { i ->
         val l = line(i)
         val along = if (l.height > l.width) -l.gapY(box) else -l.gapX(box)
-        maxOf(l.width, l.height) >= 3 * side(i) && l.shareIn(box) <= 0.5 && box.shareIn(l) > 0.5 &&
-            along >= side(i) && others.none { l.shareIn(it) > 0.5 }
+        maxOf(l.width, l.height) >= 3 * side(i) && others.none { l.shareIn(it) > 0.5 } &&
+            (l.shareIn(box) > 0.5 || (box.shareIn(l) > 0.5 && along >= side(i)))
     }
 
     // A caption line's growth: half again its thickness, its box's short side, or for a slanted line, whose box is

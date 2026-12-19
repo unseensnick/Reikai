@@ -517,10 +517,14 @@ class PageEraseTest {
         ("Big" in lettered) shouldBe true
     }
 
-    @Test
-    fun `a sign boxed over its column's top keeps the whole column, and a region on its foot is not lettered`() {
-        // A long vertical column drawn on mid-grey art, its detected line 300 px; the sign's box covers its top 90 px,
-        // a short region's box its foot, and a caption beside the foot is close enough for its sweep to reach it
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "the reader boxed its top, 350",
+        "the reader boxed it whole, 875",
+    )
+    fun `a drawn column is kept whole, and a region on its foot is not lettered`(case: String, signBottom: Int) {
+        // A long vertical column drawn on mid-grey art, its detected line 300 px; the sign's box covers its top 90 px or
+        // all of it, a short region's box its foot and the art beside it, and a caption beside the foot is close enough for its sweep to reach it
         val column = { x: Int, y: Int -> x in 200 until 230 && y in 50 until 350 && (x / 4 + y / 4) % 2 == 0 }
         val caption = { x: Int, y: Int -> x in 245 until 275 && y in 280 until 310 && (x / 4 + y / 4) % 2 == 0 }
         val core = mask { x, y ->
@@ -533,8 +537,8 @@ class PageEraseTest {
 
         val result = erase.run(
             listOf(
-                EraseRegion(Box(488, 125, 588, 350), "金龜", "Golden Turtle", drawing = true),
-                EraseRegion(Box(475, 625, 600, 850), "후...", "Huff..."),
+                EraseRegion(Box(488, 125, 588, signBottom), "金龜", "Golden Turtle", drawing = true),
+                EraseRegion(Box(375, 625, 600, 850), "후...", "Huff..."),
                 EraseRegion(Box(600, 687, 700, 787), "こんにちは", "Hello"),
             ),
         )
@@ -545,6 +549,29 @@ class PageEraseTest {
         ("Huff..." in lettered) shouldBe false
         ("Hello" in lettered) shouldBe true
         result.drawn.map { it.lettering } shouldBe listOf("Golden Turtle")
+        result.drawn.single().ink.let { it.distinct().size shouldBe it.size }
+    }
+
+    @Test
+    fun `a bubble's text between a wide sign's columns is still cleaned and lettered`() {
+        // A sign of two thin columns far apart, its box over both; a bubble's line between them, the bubble's box half
+        // outside the sign's, so it is no part of it
+        val ink = { x: Int, y: Int ->
+            ((x in 60 until 80 || x in 320 until 340) && y in 100 until 300) ||
+                (x in 180 until 220 && y in 230 until 270)
+        }
+        val core = mask(ink)
+        val gray = IntArray(width * height) { if (ink(it % width, it / width) && (it % 4 < 2)) 20 else 150 }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(125, 250, 875, 750), "天魔殿", "Demon Hall", drawing = true),
+                EraseRegion(Box(375, 550, 625, 1000), "こんにちは", "Hello"),
+            ),
+        )
+
+        result.letters.map { it.lettering } shouldBe listOf("Hello")
     }
 
     @Test

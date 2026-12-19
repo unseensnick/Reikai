@@ -818,7 +818,7 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        small print on the art  | 24 | 8  | sign   | false | ''                            | ROC, note | 0
+        small print on the art  | 24 | 8  | sign   | false | ''                            | ROC, note | 1
         small print in a bubble | 24 | 8  | sign   | true  | ''                            | ROC       | 0
         read as speech          | 24 | 8  | speech | false | ''                            | ROC       | 0
         a sign its box holds    | 60 | 20 | sign   | false | ''                            | ROC       | 0
@@ -835,7 +835,7 @@ class PageReaderTest {
         asked: Int,
     ) = runTest {
         // A speech block at the page's glyph, and a line of four characters on the art; one holding little of its text
-        // is asked to be boxed whole first
+        // is asked to be boxed whole first, and one left as drawn is asked to be read whole
         val speech = TextBlock(Box(100, 100, 140, 300), listOf(Box(100, 100, 120, 300), Box(120, 100, 140, 300)))
         val line = Box(400, 600, 400 + long, 600 + thick)
         val small = TextBlock(line, listOf(line), bubble = Box(380, 580, 480, 660).takeIf { inBubble })
@@ -1034,6 +1034,190 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, blocks = blocks)
 
         (read.first().drawing to read.last().drawing) shouldBe (drawing to false)
+    }
+
+    /**
+     * Answers the page read with [page], each question to read a drawing whole with the next of [wholes] (the last
+     * again once they run out), a close transcription with [close] where given, and any other with [alone].
+     */
+    private class ByPrompt(
+        private val page: String,
+        private val alone: String,
+        vararg wholes: String,
+        private val close: String? = null,
+    ) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        private val wholes = wholes.toList()
+        var wholeAsked = 0
+        var closeAsked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            if (prompt.startsWith("Transcribe")) closeAsked++
+            return when {
+                prompt.startsWith("This manga page has numbered") -> page
+                prompt.startsWith("This crop from a manga page shows lettering drawn") ->
+                    wholes[minOf(wholeAsked++, wholes.lastIndex)]
+                prompt.startsWith("Transcribe") && close != null -> close
+                else -> alone
+            }
+        }
+    }
+
+    // A sign of three big glyphs whose block holds only its top (80,160 to 120,290; read again whole from the crop 0,0 to
+    // 380,550), a bubble's speech, and a caption on the art in a thin line at 200,300 to 212,420
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the whole lettering read and kept     | sign   | {"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"} | Demon Hall Gate, Hello, Square | 1
+        a box leaving out part of the region  | sign   | {"box": [200, 400, 327, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"} | Demon Hall, Hello, Square      | 1
+        a box over another region's text      | sign   | {"box": [200, 284, 542, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"} | Demon Hall, Hello, Square      | 1
+        a part of it inside the whole box goes | sign   | {"box": [200, 284, 600, 819], "text": "天魔殿大門前の広場", "translation": "Demon Hall Gate"} | Demon Hall Gate, Hello         | 1
+        other text inside the whole box stays | sign   | {"box": [200, 284, 600, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"} | Demon Hall, Hello, Square      | 1
+        a shorter reading                     | sign   | {"box": [200, 284, 327, 819], "text": "天", "translation": "Heaven"}                  | Demon Hall, Hello, Square      | 1
+        a reading left untranslated           | sign   | {"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": ""}                | Demon Hall, Hello, Square      | 1
+        lettering not drawn is not asked     | speech | {"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"} | Demon Hall, Hello, Square      | 0
+        an unreadable answer | sign | { | Demon Hall, Hello, Square | 1""",
+    )
+    fun `lettering read as drawn is read again whole, kept where that reading holds it and crosses no other`(
+        case: String,
+        kind: String,
+        whole: String,
+        lettered: String,
+        asked: Int,
+    ) = runTest {
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+            TextBlock(
+                Box(440, 910, 602, 1150),
+                (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) },
+                bubble = Box(420, 890, 622, 1170),
+            ),
+            TextBlock(Box(200, 300, 212, 420), listOf(Box(200, 300, 212, 420))),
+        )
+        val engine = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "$kind", "text": "天魔殿", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}, """ +
+                """{"n": 3, "kind": "caption", "text": "大門前の広場", "translation": "Square"}]}""",
+            """{"text": "天魔殿", "translation": "Demon Hall"}""",
+            whole,
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.joinToString { it.lettering } shouldBe lettered
+        engine.wholeAsked shouldBe asked
+    }
+
+    // A whole box partly over the caption is refused whatever it reads, and a page in Latin letters is never asked: a
+    // whole reading there could not be kept
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a box over another region's text | ja | 天魔殿 | 1 | 0
+        a page in Latin letters          | en | DEMON  | 0 | 0""",
+    )
+    fun `a whole reading that could not be kept is not paid for`(
+        case: String,
+        from: String,
+        sign: String,
+        wholeAsked: Int,
+        closeAsked: Int,
+    ) = runTest {
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+            TextBlock(
+                Box(440, 910, 602, 1150),
+                (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) },
+                bubble = Box(420, 890, 622, 1170),
+            ),
+            TextBlock(Box(200, 300, 212, 420), listOf(Box(200, 300, 212, 420))),
+        )
+        val engine = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "$sign", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}, """ +
+                """{"n": 3, "kind": "caption", "text": "大門前の広場", "translation": "Square"}]}""",
+            """{"text": "$sign", "translation": "Demon Hall"}""",
+            """{"box": [200, 284, 542, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+            close = """{"original": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+        )
+
+        val _ = read(engine, PageMode.RAW, from = from, blocks = blocks)
+
+        (engine.wholeAsked to engine.closeAsked) shouldBe (wholeAsked to closeAsked)
+    }
+
+    // The wide crop's whole reading misreads the stylised glyphs; read again from a close crop of its box, it is right
+    @Test
+    fun `a drawing read whole takes the close crop's reading of its box over the wide crop's`() = runTest {
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+            TextBlock(
+                Box(440, 910, 602, 1150),
+                (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) },
+                bubble = Box(420, 890, 622, 1170),
+            ),
+        )
+        val engine = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [200, 284, 327, 819], "text": "金煌神殿", "translation": "Golden Shrine"}""",
+            close = """{"original": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.joinToString { it.lettering } shouldBe "Demon Hall Gate, Hello"
+    }
+
+    // Two drawn blocks of one column, top and foot, beside a bubble at the page's glyph: the top's whole reading takes
+    // in the foot, which is not asked again
+    @Test
+    fun `a drawing another's whole reading took in is not read whole again`() = runTest {
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+            TextBlock(Box(80, 300, 120, 420), listOf(Box(80, 300, 120, 420))),
+            TextBlock(
+                Box(440, 910, 602, 1150),
+                (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) },
+                bubble = Box(420, 890, 622, 1170),
+            ),
+        )
+        val engine = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "sign", "text": "大門前", "translation": "Front Gate"}, """ +
+                """{"n": 3, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [200, 284, 327, 819], "text": "天魔殿大門前", "translation": "Demon Hall Gate"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.map { it.lettering to it.whole } shouldBe listOf("Demon Hall Gate" to true, "Hello" to false)
+        engine.wholeAsked shouldBe 1
+    }
+
+    // The first crop's box runs to its foot, so a crop three times wider is asked too; its box crosses the caption
+    @Test
+    fun `a whole reading from the wider crop that crosses other text leaves the first crop's standing`() = runTest {
+        val blocks = listOf(
+            TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+            TextBlock(Box(200, 300, 212, 420), listOf(Box(200, 300, 212, 420))),
+        )
+        val engine = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "caption", "text": "大門前の広場", "translation": "Square"}]}""",
+            """{"text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [200, 284, 327, 1000], "text": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+            """{"box": [100, 140, 300, 420], "text": "天魔殿大門前", "translation": "Wide"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.joinToString { it.lettering } shouldBe "Demon Hall Gate, Square"
+        engine.wholeAsked shouldBe 2
     }
 
     private fun named(box: PageBox) = NAMES.entries.firstOrNull { it.value.onPage(720, 1500) == box }?.key ?: "$box"

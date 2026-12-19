@@ -576,7 +576,7 @@ class MangaPageTranslator(
 
     companion object {
         /** Raised when a change to reading a page must reach the pages already kept: every one is read and drawn again. */
-        const val READ_VERSION = 8
+        const val READ_VERSION = 10
 
         // About 1,500 tokens of names beside a page image, which a 16,384-token local model still fits
         private const val MAX_PAGE_TERMS = 100
