@@ -25,6 +25,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult
+import reikai.translate.page.RegionKind
 import reikai.translate.page.model.PageModels
 
 /**
@@ -109,6 +110,8 @@ class TranslationPlanning(
         val translate: Boolean = false,
         val reader: PageReaderSetup = PageReaderSetup.Phone,
         val font: String = "",
+        /** The kinds of text a raw page has lettered; one of any other is left as drawn. */
+        val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
     )
 
     /**
@@ -158,6 +161,8 @@ class TranslationPlanning(
                 translate = preferences.translateMangaPages().get(),
                 reader = if (isOn) pageReader() else PageReaderSetup.Phone,
                 font = preferences.letteringFont().get(),
+                kinds = preferences.pageKinds().get()
+                    .let { names -> RegionKind.entries.filterTo(HashSet()) { it.name in names } },
             ),
             translateTitles = preferences.translateTitles().get(),
         )

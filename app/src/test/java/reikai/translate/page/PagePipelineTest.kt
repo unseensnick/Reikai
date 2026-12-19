@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Stopped
 import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.model.PageModel
 
@@ -23,7 +24,7 @@ class PagePipelineTest {
     private val phone = PhoneLock()
 
     private fun pipeline(budget: Long = Long.MAX_VALUE) =
-        PagePipeline({ mockk() }, mockk(), raw = true, phone, HeapShares(budget))
+        PagePipeline({ mockk() }, mockk(), raw = true, RegionKind.entries.toSet(), phone, HeapShares(budget))
 
     // The detector as the tests see it: nothing found, the page's heights recorded
     private val detected = mutableListOf<Int>()
@@ -259,5 +260,38 @@ class PagePipelineTest {
         val _ = shouldThrow<Stopped> { pipeline().draw({ false }, listOf(page), 0) }
 
         decoded shouldBe false
+    }
+
+    // A 1000 px square page whose one detected bubble is its top left 400 px
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        read as speech, sound effects left out          | SPEECH | 0.1 | SFX    | false
+        read as a sound effect, though in a bubble      | SFX    | 0.1 | SFX    | true
+        read as a sign, signs left out                  | SIGN   | 0.7 | SIGN   | true
+        no kind, in a bubble, speech left out           | NONE   | 0.1 | SPEECH | true
+        no kind, in a bubble, sound effects left out    | NONE   | 0.1 | SFX    | false
+        no kind (outside every block), on the art       | NONE   | 0.7 | SFX    | true
+        no kind, on the art, speech left out            | NONE   | 0.7 | SPEECH | false
+        nothing left out                                | NONE   | 0.7 | NONE   | false""",
+    )
+    fun `a region is left out by the kind its read gave, else by whether its middle is in a detected bubble`(
+        case: String,
+        kind: String,
+        at: Float,
+        unticked: String,
+        leftOut: Boolean,
+    ) {
+        val region = PageRegion(
+            PageBox(at, at, at + 0.1f, at + 0.1f),
+            "ドン",
+            "Boom",
+            letterBox = null,
+            kind = RegionKind.entries.firstOrNull { it.name == kind },
+        )
+        val kinds = RegionKind.entries.filter { it.name != unticked }.toSet()
+
+        PagePipeline.isLeftOut(region, kinds, listOf(Box(0, 0, 400, 400)), 1000, 1000) shouldBe leftOut
     }
 }

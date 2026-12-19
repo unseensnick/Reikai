@@ -42,6 +42,7 @@ class MangaPageTranslatorTest {
         checks: PageReaderSetup.Checks,
         prompt: String,
         backup: TranslationEngine?,
+        kinds: Set<RegionKind>,
     ) =
         TranslationPlanning.Global(
             isOn = on,
@@ -67,6 +68,7 @@ class MangaPageTranslatorTest {
                     "local" -> PageReaderSetup.Engine(selected(local), leads = true, checks)
                     else -> PageReaderSetup.Engine(selected(vision), leads = false, checks)
                 },
+                kinds = kinds,
             ),
         )
 
@@ -349,9 +351,10 @@ class MangaPageTranslatorTest {
         folderRead: Boolean = true,
         prompt: String = "text",
         backup: TranslationEngine? = null,
+        kinds: Set<RegionKind> = ALL_KINDS,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup)
+            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
@@ -437,6 +440,7 @@ class MangaPageTranslatorTest {
         "nothing, false, false",
         "draw version raised, true, false",
         "font changed, true, false",
+        "sound effects left as drawn, true, false",
         "read version raised, true, true",
         "new epoch, true, true",
     )
@@ -445,8 +449,8 @@ class MangaPageTranslatorTest {
         drawn: Boolean,
         read: Boolean,
     ) {
-        fun keys(readVersion: Int, drawVersion: Int, font: String, epoch: String) =
-            MangaPageTranslator.decisions(readVersion, drawVersion, font, listOf("engine", "en", epoch)).let {
+        fun keys(readVersion: Int, drawVersion: Int, font: String, epoch: String, kinds: Set<RegionKind> = ALL_KINDS) =
+            MangaPageTranslator.decisions(readVersion, drawVersion, font, kinds, listOf("engine", "en", epoch)).let {
                 MangaPageTranslator.keyOf(IMAGE, it.second) to MangaPageTranslator.keyOf(IMAGE, it.first)
             }
         val before = keys(1, 1, "", "1")
@@ -454,6 +458,7 @@ class MangaPageTranslatorTest {
         val after = when (change) {
             "draw version raised" -> keys(1, 2, "", "1")
             "font changed" -> keys(1, 1, "Serif", "1")
+            "sound effects left as drawn" -> keys(1, 1, "", "1", ALL_KINDS - RegionKind.SFX)
             "read version raised" -> keys(2, 1, "", "1")
             "new epoch" -> keys(1, 1, "", "2")
             else -> keys(1, 1, "", "1")
@@ -461,6 +466,28 @@ class MangaPageTranslatorTest {
 
         (after.first != before.first) shouldBe drawn
         (after.second != before.second) shouldBe read
+    }
+
+    // Every kind lettered is how every page was kept before kinds could be left out, so its key must not move
+    @Test
+    fun `with every kind lettered a page's draw decision is what it was before kinds could be left out`() {
+        val (read, drawn) = MangaPageTranslator.decisions(8, 15, "Serif", ALL_KINDS, listOf("engine", "en", "1"))
+
+        read shouldBe "read 8\u0000engine\u0000en\u00001"
+        drawn shouldBe "read 8\u0000engine\u0000en\u00001\u0000draw 15\u0000Serif"
+    }
+
+    // A cleaned page's text is all the scanlation's lettering, so the setting neither filters nor redraws it
+    @ParameterizedTest(name = "{0}: left as drawn follows the setting {1}")
+    @CsvSource("ja, true", "en, false")
+    fun `the kinds left as drawn reach a raw chapter's draw only`(language: String, follows: Boolean) = runTest {
+        val all = planned(true, true, true, language, "engine") as MangaPageTranslator.Plan.Run
+        val some = planned(true, true, true, language, "engine", kinds = ALL_KINDS - RegionKind.SFX)
+            as MangaPageTranslator.Plan.Run
+
+        (some.kinds == ALL_KINDS - RegionKind.SFX) shouldBe follows
+        (some.decision != all.decision) shouldBe follows
+        some.readDecision shouldBe all.readDecision
     }
 
     @Test
@@ -472,6 +499,7 @@ class MangaPageTranslatorTest {
             MangaPageTranslator.READ_VERSION,
             MangaPageTranslator.DRAW_VERSION,
             "",
+            ALL_KINDS,
             listOf(vision.cacheKey, "en", "1"),
         ).first
         run.decision shouldNotBe run.readDecision
@@ -483,5 +511,6 @@ class MangaPageTranslatorTest {
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
         const val MATCHED_STAMP = 7L
         const val MB = 1024L * 1024
+        val ALL_KINDS = RegionKind.entries.toSet()
     }
 }

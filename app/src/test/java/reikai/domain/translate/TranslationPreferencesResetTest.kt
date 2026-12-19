@@ -51,6 +51,7 @@ class TranslationPreferencesResetTest {
         is String -> value + "x"
         is Int -> value + 1
         is Long -> value + 1
+        is Set<*> -> value.drop(1).toSet()
         else -> error("No changed value for ${value::class}")
     }
 

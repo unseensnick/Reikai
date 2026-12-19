@@ -142,6 +142,8 @@ class MangaPageTranslator(
             val learnNames: Boolean = false,
             /** [reader]'s settings as planned, which an answer must still be under to be kept ([answeredUnder]). */
             val readerKey: String? = reader?.cacheKey,
+            /** The kinds of text lettered, every one on a cleaned page; in [decision] but not [readDecision]. */
+            val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -229,7 +231,9 @@ class MangaPageTranslator(
                 listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
                 rewrittenBy
         }
-        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, translatedBy)
+        // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned
+        val kinds = if (cleans) RegionKind.entries.toSet() else pages.kinds
+        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, kinds, translatedBy)
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -259,6 +263,7 @@ class MangaPageTranslator(
             // As a novel's translation learns them, unless the series turns it off; a cleaned page's are English already
             reader != null && !led && !cleans && own?.learnNames != false,
             readerKey,
+            kinds,
         )
     }
 
@@ -334,6 +339,11 @@ class MangaPageTranslator(
             val recorded = parts.map { part ->
                 (session.readRecord(run.chapter, run.to, part.index, part.record) as? KeptPage.Bytes)
                     ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
+                    // A region left unanswered while its kind was left as drawn is asked again once that kind is
+                    // ticked; the rest of the page's answers come back unpaid
+                    ?.takeUnless { read ->
+                        run.readsWhole && read.regions.any { MissedText.unanswered(it) && it.kind in run.kinds }
+                    }
             }
             val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
             val reads = if (unread.isEmpty()) emptyList() else readPages(run, unread, session, gate, due, failed)
@@ -419,8 +429,11 @@ class MangaPageTranslator(
         val lettered = pages.mapIndexedNotNull { i, page ->
             val result = page.result
             when {
-                // A region left without English even once more alone keeps the page from being whole
-                run.readsWhole && page.read.regions.any(MissedText::unanswered) ->
+                // A region left without English even once more alone keeps the page from being whole, unless its kind
+                // is left as drawn; a kindless one's kind waits for the draw's bubbles, so it still counts
+                run.readsWhole && page.read.regions.any { region ->
+                    MissedText.unanswered(region) && region.kind.let { it == null || it in run.kinds }
+                } ->
                     results[i] = PartResult.Partial(result.answers, ChapterTranslationResult.Reason.INCOMPLETE)
                 result !is PartResult.Whole -> {
                     results[i] = result
@@ -485,7 +498,7 @@ class MangaPageTranslator(
     }
 
     private suspend fun pipeline(run: Plan.Run) =
-        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, phone, shares)
+        PagePipeline(models::fileOf, painter(run.font), raw = run.mode == PageMode.RAW, run.kinds, phone, shares)
 
     private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
 
@@ -563,12 +576,21 @@ class MangaPageTranslator(
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the
-         * [drawVersion] and the [font].
+         * [drawVersion], the [font] and the [kinds] lettered. Every kind lettered adds nothing, so the pages kept
+         * before kinds could be left out are not all drawn again.
          */
-        internal fun decisions(readVersion: Int, drawVersion: Int, font: String, translatedBy: List<String>) =
-            (listOf(READ_VERSION_MARK + readVersion) + translatedBy).joinToString("\u0000").let { read ->
-                read to listOf(read, DRAW_VERSION_MARK + drawVersion, font).joinToString("\u0000")
-            }
+        internal fun decisions(
+            readVersion: Int,
+            drawVersion: Int,
+            font: String,
+            kinds: Set<RegionKind>,
+            translatedBy: List<String>,
+        ) = (listOf(READ_VERSION_MARK + readVersion) + translatedBy).joinToString("\u0000").let { read ->
+            val left = RegionKind.entries.filter { it !in kinds }
+            val drawn = listOf(read, DRAW_VERSION_MARK + drawVersion, font) +
+                listOfNotNull(left.takeIf { it.isNotEmpty() }?.joinToString(",", prefix = LEFT_OUT_MARK))
+            read to drawn.joinToString("\u0000")
+        }
 
         /** A page's file, or its read record, named by its image's [hash] and what decided it. */
         internal fun keyOf(hash: String, decision: String) =
@@ -589,6 +611,7 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
         // So no key matches one from before reads and draws were versioned apart
         private const val READ_VERSION_MARK = "read "
         private const val DRAW_VERSION_MARK = "draw "
+        private const val LEFT_OUT_MARK = "left "
 
         /** Every role a manga chapter may use; which of them one does is known only once its series is planned. */
         val ROLES = EngineRole.entries.toSet()

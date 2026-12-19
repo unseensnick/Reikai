@@ -517,6 +517,89 @@ class PageEraseTest {
         ("Big" in lettered) shouldBe true
     }
 
+    @ParameterizedTest(name = "left out: {0}")
+    @CsvSource("true", "false")
+    fun `a kind left as drawn keeps its pixels beside a caption's sweep, with no lettering and no note`(
+        leftOut: Boolean,
+    ) {
+        // A sound effect's strokes on mid-grey art, a caption close enough for its sweep to reach them
+        val sfx = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val caption = { x: Int, y: Int -> x in 195 until 225 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> (x in 100 until 172 || x in 195 until 225) && y in 100 until 130 }
+        val gray = IntArray(width * height) {
+            if (sfx(it % width, it / width) || caption(it % width, it / width)) 20 else 150
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(250, 250, 400, 325), "ドドド", "Rumble", leftOut = leftOut),
+                EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"),
+            ),
+        )
+
+        val sfxErased = count { x, y -> sfx(x, y) && result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        (sfxErased == 0) shouldBe leftOut
+        ("Rumble" in lettered) shouldBe !leftOut
+        ("Hello" in lettered) shouldBe true
+        result.drawn shouldBe emptyList()
+    }
+
+    @Test
+    fun `a bubble inside a kind left as drawn is still cleaned and lettered, the kind keeping only its own pixels`() {
+        // A sound effect's box running wide round its strokes and round a speech line well apart from them
+        val sfx = { x: Int, y: Int -> x in 60 until 120 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val speech = { x: Int, y: Int -> x in 200 until 230 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> (x in 60 until 120 || x in 200 until 230) && y in 100 until 130 }
+        val gray = IntArray(width * height) {
+            if (sfx(it % width, it / width) || speech(it % width, it / width)) 20 else 150
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(125, 225, 625, 350), "ドドド", "Rumble", leftOut = true),
+                EraseRegion(Box(475, 235, 600, 340), "こんにちは", "Hello"),
+            ),
+        )
+
+        val sfxErased = count { x, y -> sfx(x, y) && result.erase[y * width + x] }
+        val speechLeft = count { x, y -> speech(x, y) && !result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        sfxErased shouldBe 0
+        speechLeft shouldBe 0
+        ("Hello" in lettered) shouldBe true
+        ("Rumble" in lettered) shouldBe false
+    }
+
+    @Test
+    fun `a bubble read again as a kind left out brings back none of the speech's strokes past its shrunk box`() {
+        // One 50 px line in a bubble, its strokes 15 px past the detector's core on every side. The model's loose box
+        // shrinks to the text grown 12 px (163 to 236), while the text's own reach is 0.35 of its short side, 17 px
+        // (158 to 242): the strokes in that 3 to 4 px ring outside the shrunk box are the speech's, not the kind's
+        val strokes = { x: Int, y: Int -> x in 160 until 240 && y in 160 until 240 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> x in 175 until 225 && y in 175 until 225 }
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) || strokes(it % width, it / width)) 20 else 245
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(300, 300, 700, 700), "こんにちは", "Hello"),
+                EraseRegion(Box(300, 300, 700, 700), "ゴゴゴ", "Rumble", leftOut = true),
+            ),
+        )
+
+        val strokesLeft = count { x, y -> strokes(x, y) && !result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        strokesLeft shouldBe 0
+        ("Hello" in lettered) shouldBe true
+        ("Rumble" in lettered) shouldBe false
+        result.drawn shouldBe emptyList()
+    }
+
     @ParameterizedTest(name = "an outline between the pieces: {0}")
     @CsvSource("false, 0", "true, 1")
     fun `a raw column's next piece its block rule dropped is erased with it, unless an outline divides them`(

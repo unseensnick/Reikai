@@ -63,6 +63,7 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.ImageCheck
+import reikai.translate.page.RegionKind
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
@@ -211,7 +212,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_category_manga_pages),
                 visible = shown.pageGroup,
                 preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel, model) +
-                    letteringFontItem(prefs, visible = true),
+                    letteringFontItem(prefs, visible = true) +
+                    pageKindsItem(prefs),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_automatic),
@@ -803,6 +805,26 @@ data object SettingsTranslationScreen : SearchableSettings {
                 if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
             }
         }
+    }
+
+    // The kinds of text a raw page has lettered, listed in a fixed order whatever order the set is stored in
+    @Composable
+    private fun pageKindsItem(prefs: TranslationPreferences): Preference.PreferenceItem<out Any, out Any> {
+        val entries = mapOf(
+            RegionKind.SPEECH.name to stringResource(MR.strings.page_kind_speech),
+            RegionKind.CAPTION.name to stringResource(MR.strings.page_kind_captions),
+            RegionKind.SFX.name to stringResource(MR.strings.page_kind_sound_effects),
+            RegionKind.SIGN.name to stringResource(MR.strings.page_kind_signs),
+        )
+        val none = stringResource(MR.strings.page_kinds_none)
+        return Preference.PreferenceItem.MultiSelectListPreference(
+            preference = prefs.pageKinds(),
+            entries = entries,
+            title = stringResource(MR.strings.pref_page_kinds),
+            subtitleProvider = { value, all ->
+                all.filterKeys { it in value }.values.joinToString().ifEmpty { none }
+            },
+        )
     }
 
     /** The font a page is lettered in: Comic Neue Bold, or one the user added for novels. */

@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
 /**
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
  * [drawing] for lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
- * the part of it the detector found.
+ * the part of it the detector found; [leftOut] for a kind of text the user leaves as drawn, kept as a drawing is but
+ * with no note.
  */
 data class EraseRegion(
     val box: Box,
@@ -28,6 +29,7 @@ data class EraseRegion(
     val letterBox: Box? = null,
     val drawing: Boolean = false,
     val whole: Boolean = false,
+    val leftOut: Boolean = false,
 )
 
 /** Lettering drawn into the scene, left as drawn: its English and its original's box in the page's pixels. */
@@ -135,6 +137,7 @@ class PageErase(
         val lettering = source.lettering
         val drawing = source.drawing
         val whole = source.whole
+        val leftOut = source.leftOut
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
         var dropped: Set<Int> = emptySet()
@@ -145,9 +148,12 @@ class PageErase(
 
     fun run(input: List<EraseRegion>): Erased {
         val all = filtered(input).map(::Region)
-        // Lettering drawn into the scene stays, with any region mostly inside it: the same text read again
+        // Lettering drawn into the scene, or of a kind left as drawn, stays. Drawn lettering takes any region mostly
+        // inside it with it, the same text read again; a kind left out does not, since a sound effect's box may hold a
+        // bubble that is translated
+        val kept = all.filter { it.drawing || it.leftOut }
         val drawn = all.filter { it.drawing }
-        val regions = all.filter { r -> drawn.none { r.box.shareIn(it.box) > 0.5 } }
+        val regions = all.filter { r -> !r.leftOut && drawn.none { r.box.shareIn(it.box) > 0.5 } }
         for (r in regions) {
             if (r.lettering.isBlank()) continue
             // Drawn lettering is still a neighbour no other region's box may grow onto
@@ -155,7 +161,16 @@ class PageErase(
         }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
-        for (d in drawn) forEachIn(drawnArea(px(d.box))) { erase[it] = false }
+        // As far as a left-out region's own restore reaches, so a translated neighbour's strokes past its shrunk box stay
+        // erased
+        val cleanedBoxes = regions.map { drawnArea(px(it.box)) }
+        for (d in kept) {
+            forEachIn(drawnArea(px(d.box))) { i ->
+                // A kind left out keeps only its own pixels: a translated neighbour's text is not brought back under its
+                // English
+                if (d.drawing || cleanedBoxes.none { it.holdsIndex(i, width) }) erase[i] = false
+            }
+        }
         // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules. Not
         // where its ink lies mostly within 15 px of detected text, unless followed on behind lettering as a dividing
         // line: that is a glyph whose foot runs past the detector's line, which a bubble below took for the line it
@@ -179,7 +194,7 @@ class PageErase(
             drawings,
             keptLines,
             Letters.arranged(letters, lines),
-            drawn.map {
+            kept.filter { !it.leftOut }.map {
                 Drawn(it.lettering, px(it.box))
             },
             wipedPaper,

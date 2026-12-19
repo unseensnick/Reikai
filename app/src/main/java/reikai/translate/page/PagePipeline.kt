@@ -38,6 +38,8 @@ internal class PagePipeline(
     private val painter: LetterPainter,
     /** Whether the pages are in their original language, rather than a scanlation lettered over it. */
     private val raw: Boolean,
+    /** The kinds of text lettered; a region of any other is left as drawn, with no note. */
+    private val kinds: Set<RegionKind>,
     private val phone: PhoneLock,
     private val shares: HeapShares,
 ) : PhoneStep {
@@ -185,7 +187,11 @@ internal class PagePipeline(
         val found = detector.detect(raster)
         val shapes = BubbleShapes(gray, tile.core, raster.width, raster.height, found.bubbles, found.onArt)
         return PageErase(gray, tile.core, raster.width, raster.height, raw = raw, shapes = shapes)
-            .run(tile.regions.map(::eraseRegion))
+            .run(
+                tile.regions.map {
+                    eraseRegion(it, leftOut = isLeftOut(it, kinds, found.bubbles, raster.width, raster.height))
+                },
+            )
     }
 
     // A page's lettered tiles drawn back into one page, each where its rows are
@@ -258,14 +264,35 @@ internal class PagePipeline(
         }
 
         /** A region as the erase takes it: its box in thousandths of the page, rounded as the spike rounded it. */
-        fun eraseRegion(region: PageRegion) = EraseRegion(
+        fun eraseRegion(region: PageRegion, leftOut: Boolean) = EraseRegion(
             box = region.box.thousandths(),
             original = region.original,
             lettering = region.lettering,
             letterBox = region.letterBox?.thousandths(),
             drawing = region.drawing,
             whole = region.whole,
+            leftOut = leftOut,
         )
+
+        /**
+         * Whether [region] is of a kind not among the lettered [kinds]: the read's kind, else speech when its middle
+         * is in one of the draw's detected [bubbles] and a sound effect on the art. Kindless are the phone's and the
+         * led readers' regions, text outside every block, and a record kept before kinds were, so an engine's older
+         * pages are split by the bubbles too rather than all taken for sound effects.
+         */
+        fun isLeftOut(
+            region: PageRegion,
+            kinds: Set<RegionKind>,
+            bubbles: List<Box>,
+            width: Int,
+            height: Int,
+        ): Boolean {
+            val kind = region.kind ?: region.box.inPixels(width, height).let { box ->
+                val inBubble = bubbles.any { it.holds((box.left + box.right) / 2, (box.top + box.bottom) / 2) }
+                if (inBubble) RegionKind.SPEECH else RegionKind.SFX
+            }
+            return kind !in kinds
+        }
 
         private fun PageBox.thousandths() = Box(t(left), t(top), t(right), t(bottom))
 

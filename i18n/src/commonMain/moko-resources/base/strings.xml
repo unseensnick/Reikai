@@ -2390,6 +2390,12 @@
     <string name="pref_translate_manga_pages">Translate manga pages</string>
     <string name="pref_translate_manga_pages_summary">Japanese pages, read on this phone</string>
     <string name="pref_lettering_font">Lettering font</string>
+    <string name="pref_page_kinds">Text to translate</string>
+    <string name="page_kind_speech">Speech bubbles</string>
+    <string name="page_kind_captions">Captions</string>
+    <string name="page_kind_sound_effects">Sound effects</string>
+    <string name="page_kind_signs">Signs</string>
+    <string name="page_kinds_none">None, pages stay as drawn</string>
     <string name="translation_pages_progress">Translating pages, %1$d of %2$d</string>
     <string name="pref_translation_method">Method</string>
     <string name="pref_translation_backup_engine">Backup engine</string>

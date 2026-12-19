@@ -204,6 +204,55 @@ class MangaSubjectTest {
         (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
     }
 
+    // A kind left as drawn is never lettered, so its missing English leaves nothing short; a kindless region's kind is
+    // known only to the draw's bubbles, so it still counts
+    @ParameterizedTest(name = "unanswered {0}, {1} left out: kept {2}")
+    @CsvSource(
+        "SFX, SFX, true",
+        "SFX, NONE, false",
+        "SPEECH, SFX, false",
+        "NONE, SFX, false",
+    )
+    fun `a region left unanswered keeps a page from being whole unless its kind is left as drawn`(
+        kind: String,
+        unticked: String,
+        kept: Boolean,
+    ) = runTest {
+        val region = region("ドン", "").copy(kind = RegionKind.entries.firstOrNull { it.name == kind })
+        val page = Answered(
+            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            PageRead(listOf(region), BooleanArray(0)),
+            PartResult.Whole(emptyMap(), "Engine"),
+        )
+        val run = run("vision").copy(kinds = RegionKind.entries.filter { it.name != unticked }.toSet())
+
+        val applied = subject("vision", run = run).apply(listOf(page), SpendGate({ true }) { true }).single()
+
+        (written.isNotEmpty() to (applied is PartResult.Whole)) shouldBe (kept to kept)
+    }
+
+    // A record of the read would hold the sound effect's missing English, so ticking sound effects again would find
+    // the page short for good rather than read it again
+    @Test
+    fun `a page whole only by a kind left as drawn keeps its read for redraws, and reads again once the kind is ticked`() =
+        runTest {
+            val part = MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }
+            val sfx = region("ドン", "").copy(kind = RegionKind.SFX)
+            val page = Answered(part, PageRead(listOf(sfx), BooleanArray(6)), PartResult.Whole(emptyMap(), "Engine"))
+            val unticked = run("vision").copy(kinds = RegionKind.entries.toSet() - RegionKind.SFX)
+
+            val applied = subject("vision", run = unticked).apply(listOf(page), SpendGate({ true }) { true }).single()
+            val redrawn = subject("vision", run = unticked).read(listOf(part), SpendGate({ true }) { true }).single()
+            // A page whose record is set aside goes to the readers, which have no models here
+            val ticked = runCatching {
+                subject("vision").read(listOf(part), SpendGate({ true }) { true })
+            }.getOrNull()?.single()
+
+            (applied is PartResult.Whole) shouldBe true
+            ((redrawn as? PartRead.Ok)?.read?.recorded == true) shouldBe true
+            ((ticked as? PartRead.Ok)?.read?.recorded == true) shouldBe false
+        }
+
     // A page the folder cannot say it keeps is not read again, since reading it would pay for it again
     @ParameterizedTest(name = "{0}: {1}")
     @CsvSource("kept, whole", "none, to make", "unknown, failed")

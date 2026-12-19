@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import reikai.translate.engine.AiPreset
 import reikai.translate.mlkit.MlKitBuild
+import reikai.translate.page.RegionKind
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.util.Locale
@@ -67,6 +68,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
 
     /** The font a manga page is lettered in: a font the user added, by file name, or blank for Comic Neue Bold. */
     fun letteringFont() = preferenceStore.getString("translation_lettering_font", "")
+
+    /** The kinds of text a raw manga page has lettered, by [RegionKind] name; the rest is left as drawn. */
+    fun pageKinds() = preferenceStore.getStringSet(
+        "translation_page_kinds",
+        RegionKind.entries.map { it.name }.toSet(),
+    )
 
     /** The engine in use, by its id: ML Kit by default where the build carries it, else none until one is picked. */
     fun engineId() = preferenceStore.getLong(
@@ -220,7 +227,8 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), improveEnglish(), letteringFont(), pageReader(), pageBubbles(), pageCheckReadings(),
+            promptId(), improveEnglish(), letteringFont(), pageKinds(), pageReader(), pageBubbles(),
+            pageCheckReadings(),
         ).forEach { it.delete() }
     }
 
