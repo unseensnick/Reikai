@@ -153,19 +153,19 @@ class PageErase(
         // bubble that is translated
         val kept = all.filter { it.drawing || it.leftOut }
         val drawn = all.filter { it.drawing }
+        // A region whose text the erase finds on the rest of a drawn column, past the reader's box, is the same text too
+        val others = all.filter { !it.drawing }.map { px(it.box) }
+        val drawnPast = drawn.map { linesPast(px(it.box), others) }.filter { it.isNotEmpty() }.map(::reached)
+        // Drawn lettering is still a neighbour no other region's box may grow onto
         val regions = all.filter { r -> !r.leftOut && drawn.none { r.box.shareIn(it.box) > 0.5 } }
-        for (r in regions) {
-            if (r.lettering.isBlank()) continue
-            // Drawn lettering is still a neighbour no other region's box may grow onto
-            cleaned(r, all)
-        }
+            .filter { r -> r.lettering.isBlank() || cleaned(r, all, drawnPast) }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
         // As far as a left-out region's own restore reaches, so a translated neighbour's strokes past its shrunk box stay
         // erased
         val cleanedBoxes = regions.map { drawnArea(px(it.box)) }
         for (d in kept) {
-            forEachIn(drawnArea(px(d.box))) { i ->
+            forEachIn(drawnArea(px(d.box), if (d.drawing) others else null)) { i ->
                 // A kind left out keeps only its own pixels: a translated neighbour's text is not brought back under its
                 // English
                 if (d.drawing || cleanedBoxes.none { it.holdsIndex(i, width) }) erase[i] = false
@@ -208,7 +208,8 @@ class PageErase(
         return BooleanArray(ink.parts.size + 1) { it > 0 && inText[it] > 0.5 * ink.parts[it - 1].pixels }
     }
 
-    private fun cleaned(r: Region, regions: List<Region>) {
+    /** Cleans [r] and answers true, or answers false where the text found for it is drawn lettering's, read again. */
+    private fun cleaned(r: Region, regions: List<Region>, drawnPast: List<Box>): Boolean {
         var t = px(r.box).heldTo(clip)
         r.model = t
         // A model's box can run far past its text: when the lines in it fill under half of it, it shrinks to them
@@ -267,7 +268,9 @@ class PageErase(
             val inter = l.intersectionArea(t)
             if (inter < 0.3 * maxOf(1, l.area)) r.letterBox = null
         }
+        if (drawnPast.any { t.shareIn(it) > 0.5 }) return false
         shapeOf(r, t, s, glyph)
+        return true
     }
 
     /** A raw page's box grown to its text: its own lines and their neighbours closer than a glyph and a half. */
@@ -1042,13 +1045,30 @@ class PageErase(
         b.bottom.coerceIn(0, 1000),
     )
 
-    // Drawn lettering's detected lines, those mostly in the reader's box, out to their strokes as the sweep reaches
-    // them; a reader's box can run far past its text into a bubble, so it stands in only where it holds no line
-    private fun drawnArea(box: Box): Box {
-        val own = (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 }
-        val reach = own.maxOfOrNull { (minOf(line(it).width, line(it).height) * 0.35).toInt() } ?: 0
-        val text = if (own.isEmpty()) box else Box.around(own.map(::line))
-        return text.grown(maxOf(5, reach), within = page)
+    // Drawn lettering's detected lines, those mostly in the reader's box and those it boxed only part of, out to their
+    // strokes; a reader's box can run far past its text into a bubble, so it stands in only where it holds no line
+    // [others] given only for drawn lettering, whose box may hold part of a longer line; null leaves a box its own lines
+    private fun drawnArea(box: Box, others: List<Box>? = null): Box {
+        val own =
+            (1..lines.parts.size).filter { line(it).shareIn(box) > 0.5 } + others?.let { linesPast(box, it) }.orEmpty()
+        return if (own.isEmpty()) box.grown(5, within = page) else reached(own)
+    }
+
+    // Lines out to their strokes, as the sweep reaches them
+    private fun reached(own: List<Int>): Box {
+        val reach = own.maxOf { (side(it) * 0.35).toInt() }
+        return Box.around(own.map(::line)).grown(maxOf(5, reach), within = page)
+    }
+
+    // The lines a drawn region's box lies mostly on, over a glyph (the line's thickness) or more of their length, while
+    // holding under half of them: a column whose top characters alone the reader boxed. Only a thin line counts, three
+    // times as long as thick, and none mostly in another region's box: a blob the detector merged out of a sound effect
+    // and dialogue, or a line another region read, is not the drawing's
+    private fun linesPast(box: Box, others: List<Box>) = (1..lines.parts.size).filter { i ->
+        val l = line(i)
+        val along = if (l.height > l.width) -l.gapY(box) else -l.gapX(box)
+        maxOf(l.width, l.height) >= 3 * side(i) && l.shareIn(box) <= 0.5 && box.shareIn(l) > 0.5 &&
+            along >= side(i) && others.none { l.shareIn(it) > 0.5 }
     }
 
     // A caption line's growth: half again its thickness, its box's short side, or for a slanted line, whose box is

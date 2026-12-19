@@ -517,6 +517,79 @@ class PageEraseTest {
         ("Big" in lettered) shouldBe true
     }
 
+    @Test
+    fun `a sign boxed over its column's top keeps the whole column, and a region on its foot is not lettered`() {
+        // A long vertical column drawn on mid-grey art, its detected line 300 px; the sign's box covers its top 90 px,
+        // a short region's box its foot, and a caption beside the foot is close enough for its sweep to reach it
+        val column = { x: Int, y: Int -> x in 200 until 230 && y in 50 until 350 && (x / 4 + y / 4) % 2 == 0 }
+        val caption = { x: Int, y: Int -> x in 245 until 275 && y in 280 until 310 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y ->
+            (x in 200 until 230 && y in 50 until 350) || (x in 245 until 275 && y in 280 until 310)
+        }
+        val gray = IntArray(width * height) {
+            if (column(it % width, it / width) || caption(it % width, it / width)) 20 else 150
+        }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(488, 125, 588, 350), "金龜", "Golden Turtle", drawing = true),
+                EraseRegion(Box(475, 625, 600, 850), "후...", "Huff..."),
+                EraseRegion(Box(600, 687, 700, 787), "こんにちは", "Hello"),
+            ),
+        )
+
+        val columnErased = count { x, y -> x in 200 until 230 && y in 50 until 350 && result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        columnErased shouldBe 0
+        ("Huff..." in lettered) shouldBe false
+        ("Hello" in lettered) shouldBe true
+        result.drawn.map { it.lettering } shouldBe listOf("Golden Turtle")
+    }
+
+    @Test
+    fun `a sign boxed over part of a blob merged with dialogue leaves the dialogue cleaned and lettered`() {
+        // One detected line 200 x 80 px, not three times as long as thick: a sound effect and dialogue the detector
+        // merged. The sign's box lies wholly on its left half, the dialogue's box covers just under half the line
+        val blob = { x: Int, y: Int -> x in 100 until 300 && y in 160 until 240 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> x in 100 until 300 && y in 160 until 240 }
+        val gray = IntArray(width * height) { if (blob(it % width, it / width)) 20 else 150 }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(250, 425, 500, 575), "ドン", "Bang", drawing = true),
+                EraseRegion(Box(510, 400, 750, 600), "旦那", "Hey, mister"),
+            ),
+        )
+
+        val dialogueLeft = count { x, y -> x >= 210 && blob(x, y) && !result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        ("Hey, mister" in lettered) shouldBe true
+        dialogueLeft shouldBe 0
+    }
+
+    @Test
+    fun `a sign boxed over a column's top another region boxes whole leaves that region cleaned and lettered`() {
+        // The same 300 px column as a sign's, but a caption's box holds all of it: the line is the caption's text
+        val column = { x: Int, y: Int -> x in 200 until 230 && y in 50 until 350 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> x in 200 until 230 && y in 50 until 350 }
+        val gray = IntArray(width * height) { if (column(it % width, it / width)) 20 else 150 }
+        val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(488, 125, 588, 350), "金龜", "Golden Turtle", drawing = true),
+                EraseRegion(Box(475, 100, 600, 900), "金龜殿下", "Hail the turtle king"),
+            ),
+        )
+
+        val captionLeft = count { x, y -> y >= 150 && column(x, y) && !result.erase[y * width + x] }
+        val lettered = result.letters.map { it.lettering }.toSet()
+        ("Hail the turtle king" in lettered) shouldBe true
+        captionLeft shouldBe 0
+    }
+
     @ParameterizedTest(name = "left out: {0}")
     @CsvSource("true", "false")
     fun `a kind left as drawn keeps its pixels beside a caption's sweep, with no lettering and no note`(
