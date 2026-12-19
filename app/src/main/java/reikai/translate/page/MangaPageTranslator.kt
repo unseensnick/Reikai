@@ -305,22 +305,31 @@ class MangaPageTranslator(
         read: suspend () -> ByteArray,
         neighbour: suspend (below: Boolean) -> Neighbour? = { null },
     ): MangaPart {
-        val (width, height) = withContext(Dispatchers.Default) { sizeOf(image) }
-        // Only a strip has seams, so a page of any other book never waits on the pages beside it
-        val beside = if (StripTiles.isStrip(width, height)) listOf(neighbour(false), neighbour(true)) else emptyList()
+        val (size, whole) = withContext(Dispatchers.Default) { sizeOf(image) }
+        val (width, height) = size
+        // Only a strip has seams, so a page of any other book never waits on the pages beside it; and only one decoded
+        // whole, whose size is exact, as a seam's band and its record must be, where a shrunk one may round a pixel apart
+        val beside = if (whole && StripTiles.isStrip(width, height)) {
+            listOf(neighbour(false), neighbour(true))
+        } else {
+            emptyList()
+        }
         return withContext(Dispatchers.Default) {
-            fun slice(n: Neighbour?) = n?.let { Slice(Hash.sha256(it.bytes), sizeOf(it.bytes), it.read) }
+            fun slice(n: Neighbour?) = n?.let {
+                val (otherSize, otherWhole) = sizeOf(it.bytes)
+                Slice(Hash.sha256(it.bytes), otherSize, it.read).takeIf { otherWhole }
+            }
             val page = Slice(Hash.sha256(image), width to height, read)
             partOf(run.decision, run.readDecision, index, page, slice(beside.getOrNull(0)), slice(beside.getOrNull(1)))
         }
     }
 
-    // The size a page decodes at
-    private fun sizeOf(image: ByteArray): Pair<Int, Int> {
+    // The size a page decodes at, and whether it decodes whole, unshrunk
+    private fun sizeOf(image: ByteArray): Pair<Pair<Int, Int>, Boolean> {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
         val sample = sampleOf(bounds.outWidth, bounds.outHeight)
-        return bounds.outWidth / sample to bounds.outHeight / sample
+        return (bounds.outWidth / sample to bounds.outHeight / sample) to (sample == 1)
     }
 
     // One model at a time across the reader and the queue, as a small phone holds no more, reads ahead of draws, and
