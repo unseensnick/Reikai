@@ -38,11 +38,11 @@ class PagePipelineTest {
     private class Reader(private val failing: Int) : DetectedReading {
         val read = mutableListOf<Int>()
 
-        override suspend fun read(page: Raster, found: Detection): PageRead {
+        override suspend fun read(page: Raster, found: Detection): Checking {
             val index = page.width
             read += index
             if (index == failing) error("page $index failed")
-            return PageRead(emptyList(), found.core)
+            return Checking.done(PageRead(emptyList(), found.core))
         }
     }
 
@@ -87,10 +87,10 @@ class PagePipelineTest {
         val heights = mutableListOf<Int>()
         // Each tile read finds one region at its middle
         val reader = object : DetectedReading {
-            override suspend fun read(page: Raster, found: Detection): PageRead {
+            override suspend fun read(page: Raster, found: Detection): Checking {
                 heights += page.height
                 val region = PageRegion(PageBox(0f, 0.45f, 1f, 0.55f), "原文", "", null)
-                return PageRead(listOf(region), found.core)
+                return Checking.done(PageRead(listOf(region), found.core))
             }
         }
 
@@ -112,12 +112,12 @@ class PagePipelineTest {
         val drawing = CompletableDeferred<Unit>()
         val asked = mutableListOf<Int>()
         val reader = object : DetectedReading {
-            override suspend fun read(page: Raster, found: Detection): PageRead {
+            override suspend fun read(page: Raster, found: Detection): Checking {
                 // The first request lets a draw take the phone, as the batch before is drawn
                 if (asked.isEmpty()) launch { phone.draw(HeapShares(Long.MAX_VALUE), 0) { drawing.await() } }
                 yield()
                 asked += page.width
-                return PageRead(emptyList(), found.core)
+                return Checking.done(PageRead(emptyList(), found.core))
             }
         }
 
@@ -134,13 +134,113 @@ class PagePipelineTest {
         askedWhileDrawn shouldBe listOf(1, 2, 3)
     }
 
+    @Test
+    fun `a batch asks every page while their votes wait on a draw, and reads again only once the last is asked`() =
+        runTest {
+            val pipeline = pipeline()
+            val drawing = CompletableDeferred<Unit>()
+            val events = mutableListOf<String>()
+            val reader = object : DetectedReading {
+                override suspend fun read(page: Raster, found: Detection): Checking {
+                    val i = page.width
+                    // The first request lets a draw take the phone, as the batch before is drawn
+                    if (i == 1) launch { phone.draw(HeapShares(Long.MAX_VALUE), 0) { drawing.await() } }
+                    yield()
+                    events += "ask $i"
+                    return object : Checking {
+                        override val read = PageRead(emptyList(), found.core)
+
+                        override suspend fun vote(raster: Raster) = pipeline.run { events += "vote $i" }
+
+                        override suspend fun checked(raster: Raster): PageRead {
+                            events += "again $i"
+                            return read
+                        }
+                    }
+                }
+            }
+
+            val reading = launch {
+                val _ = pipeline.read(reader, detecting, 3, {
+                    1L
+                }, { Raster(it + 1, 1, IntArray(it + 1)) }, phone.due()) {
+                    false
+                }
+            }
+            runCurrent()
+            val whileDrawn = events.toList()
+            drawing.complete(Unit)
+            reading.join()
+
+            whileDrawn shouldBe listOf("ask 1", "ask 2", "ask 3")
+            (events.indexOf("ask 3") < events.indexOf("again 1")) shouldBe true
+            events.filter { it.startsWith("again") } shouldBe listOf("again 1", "again 2", "again 3")
+            (1..3).map { events.indexOf("vote $it") < events.indexOf("again $it") } shouldBe listOf(true, true, true)
+        }
+
+    @Test
+    fun `a page whose vote fails is its own failure, the batch's other pages read`() = runTest {
+        val reader = object : DetectedReading {
+            override suspend fun read(page: Raster, found: Detection): Checking {
+                val i = page.width
+                return object : Checking {
+                    override val read = PageRead(emptyList(), found.core)
+
+                    override suspend fun vote(raster: Raster) {
+                        if (i == 2) error("vote failed")
+                    }
+
+                    override suspend fun checked(raster: Raster) = read
+                }
+            }
+        }
+
+        val results = pipeline().read(reader, detecting, 3, {
+            1L
+        }, { Raster(it + 1, 1, IntArray(it + 1)) }, phone.due()) {
+            false
+        }
+
+        results.map { it.isFailure } shouldBe listOf(false, true, false)
+    }
+
+    @Test
+    fun `a batch an engine's answer ended reads no page again, each read kept as first answered`() = runTest {
+        val again = mutableListOf<Int>()
+        val reader = object : DetectedReading {
+            override suspend fun read(page: Raster, found: Detection): Checking {
+                val i = page.width
+                if (i == 2) error("quota")
+                return object : Checking {
+                    override val read = PageRead(emptyList(), found.core)
+
+                    override suspend fun vote(raster: Raster) = Unit
+
+                    override suspend fun checked(raster: Raster): PageRead {
+                        again += i
+                        return read
+                    }
+                }
+            }
+        }
+
+        val results = pipeline().read(reader, detecting, 3, {
+            1L
+        }, { Raster(it + 1, 1, IntArray(it + 1)) }, phone.due()) {
+            true
+        }
+
+        again shouldBe emptyList()
+        results.map { it.isFailure } shouldBe listOf(false, true, true)
+    }
+
     // A page read that waits on its engine, [request], then takes a step of its own on the phone
     private class Waiting(private val phone: PhoneStep, private val request: CompletableDeferred<Unit>) :
         DetectedReading, PageReading {
-        override suspend fun read(page: Raster, found: Detection): PageRead {
+        override suspend fun read(page: Raster, found: Detection): Checking {
             request.await()
             phone.run { }
-            return PageRead(emptyList(), found.core)
+            return Checking.done(PageRead(emptyList(), found.core))
         }
 
         override suspend fun read(page: Raster): PageRead {

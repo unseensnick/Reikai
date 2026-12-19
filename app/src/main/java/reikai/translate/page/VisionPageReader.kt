@@ -3,6 +3,7 @@ package reikai.translate.page
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
 import reikai.translate.page.model.PageModel
@@ -31,26 +32,40 @@ internal class VisionPageReader(
     private val learn: (suspend (List<LearnedName>, Int) -> Unit)?,
 ) : DetectedReading {
 
-    override suspend fun read(page: Raster, found: Detection): PageRead {
+    override suspend fun read(page: Raster, found: Detection): Checking {
         val image = RasterPageImage(page)
         val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
         val regions = PageReader(engine, { found.lines }, blocks, terms, learn, to).read(image, mode, from, target)
-        if (!checks || regions.none(ReadingCheck::isChecked)) return PageRead(regions, found.core)
-        // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
-        val votes = phone.run { session ->
-            ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
-                val gray = page.gray()
-                regions.filter(ReadingCheck::isChecked).associate {
-                    val box = it.box.inPixels(page.width, page.height)
-                    box to check.vote(page, gray, found.lines, box, it.original)
+        val read = PageRead(regions, found.core)
+        if (!checks || regions.none(ReadingCheck::isChecked)) return Checking.done(read)
+        val lines = found.lines
+        return object : Checking {
+            override val read = read
+            private var votes: Map<Box, (String) -> Int>? = null
+
+            // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
+            override suspend fun vote(raster: Raster) {
+                votes = phone.run { session ->
+                    ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
+                        val gray = raster.gray()
+                        regions.filter(ReadingCheck::isChecked).associate {
+                            val box = it.box.inPixels(raster.width, raster.height)
+                            box to check.vote(raster, gray, lines, box, it.original)
+                        }
+                    }
                 }
             }
-        } ?: return PageRead(regions, found.core)
-        // A region whose original both recognisers doubt is read again, its English with it, since the first English
-        // came from the doubted reading
-        val checked = ReadingCheck.checkedRegions(regions, page.width, page.height, vote = votes::getValue) { box ->
-            ReadingCheck.retranslate(engine, image, box, target, terms)
+
+            // A region whose original both recognisers doubt is read again, its English with it, since the first
+            // English came from the doubted reading
+            override suspend fun checked(raster: Raster): PageRead {
+                val votes = votes ?: return read
+                val image = RasterPageImage(raster)
+                val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
+                    ReadingCheck.retranslate(engine, image, it, target, terms)
+                }
+                return PageRead(checked, read.core)
+            }
         }
-        return PageRead(checked, found.core)
     }
 }

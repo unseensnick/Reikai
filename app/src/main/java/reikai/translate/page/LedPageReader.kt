@@ -4,6 +4,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
+import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
 import reikai.translate.page.model.PageModel
 import java.io.File
@@ -23,29 +24,47 @@ internal class LedPageReader(
     private val checks: Boolean,
 ) : DetectedReading {
 
-    override suspend fun read(page: Raster, found: Detection): PageRead {
+    override suspend fun read(page: Raster, found: Detection): Checking {
         val w = page.width
         val h = page.height
         val blocks = TextBlocks.of(page.gray(), found.lines, found.bubbles, w, h)
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no original script
-        val read = blocks.mapNotNull { block ->
+        val texts = blocks.mapNotNull { block ->
             val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT)
             if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
-        // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
-        val votes = if (!checks || read.isEmpty()) {
-            null
-        } else {
-            phone.run { session ->
-                ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
-                    val gray = page.gray()
-                    read.map { (block, text) -> check.vote(page, gray, block.lines, block.box, text) }
+        val unchecked = regionsOf(texts, null, image, w, h, found.core)
+        if (!checks || texts.isEmpty()) return Checking.done(unchecked)
+        return object : Checking {
+            override val read = unchecked
+            private var votes: List<(String) -> Int>? = null
+
+            // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
+            override suspend fun vote(raster: Raster) {
+                votes = phone.run { session ->
+                    ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
+                        val gray = raster.gray()
+                        texts.map { (block, text) -> check.vote(raster, gray, block.lines, block.box, text) }
+                    }
                 }
             }
+
+            override suspend fun checked(raster: Raster) =
+                regionsOf(texts, votes, RasterPageImage(raster), w, h, unchecked.core)
         }
+    }
+
+    private suspend fun regionsOf(
+        texts: List<Pair<TextBlock, String>>,
+        votes: List<(String) -> Int>?,
+        image: PageImage,
+        w: Int,
+        h: Int,
+        core: BooleanArray,
+    ): PageRead {
         var doubted = 0
-        val regions = read.mapIndexed { i, (block, text) ->
+        val regions = texts.mapIndexed { i, (block, text) ->
             val doubting = votes?.get(i)?.takeIf { it(text) > 0 }
             if (doubting != null) doubted++
             val again = doubting?.let { v ->
@@ -54,7 +73,7 @@ internal class LedPageReader(
             PageRegion(block.box.onPage(w, h), original = again ?: text, lettering = "", letterBox = null)
         }
         if (votes != null) ReadingCheck.logged(votes.size, doubted)
-        return PageRead(regions, found.core)
+        return PageRead(regions, core)
     }
 
     private fun crop(image: PageImage, box: Box): EncodedImage {

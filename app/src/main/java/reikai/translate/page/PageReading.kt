@@ -27,7 +27,32 @@ internal interface PageReading {
  * on the phone, so the page's requests wait on no draw; a step of its own goes through a [PhoneStep].
  */
 internal interface DetectedReading {
-    suspend fun read(page: Raster, found: Detection): PageRead
+    suspend fun read(page: Raster, found: Detection): Checking
+}
+
+/**
+ * A page its engine has [read], its check still to come: [vote] on the phone, which may wait for a draw while the
+ * batch's later pages are asked, then [checked], the engine reading again what the votes doubt. Split so the model
+ * never idles behind a draw, and still answers one request at a time. Each step is handed the [Raster] the read saw,
+ * so a strip's tiles are not held through the batch.
+ */
+internal interface Checking {
+    val read: PageRead
+
+    suspend fun vote(raster: Raster)
+
+    suspend fun checked(raster: Raster): PageRead
+
+    companion object {
+        /** A read with nothing to check. */
+        fun done(read: PageRead) = object : Checking {
+            override val read = read
+
+            override suspend fun vote(raster: Raster) = Unit
+
+            override suspend fun checked(raster: Raster) = read
+        }
+    }
 }
 
 /**
