@@ -442,6 +442,25 @@ class PageEraseTest {
         result.letters.single().from shouldBe listOf(1)
     }
 
+    @Test
+    fun `a region the reader listed twice over the same spot is lettered once, as the first`() {
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) ||
+                text(it % width, it / width)
+            ) {
+                20
+            } else {
+                245
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
+        val box = Box(462, 450, 538, 550)
+
+        val result = erase.run(listOf(EraseRegion(box, "こんにちは", "Hello"), EraseRegion(box, "こんにちは", "Hello")))
+
+        result.letters.map { it.from } shouldBe listOf(listOf(0))
+    }
+
     @ParameterizedTest(name = "{0} as {1}: erased {2}")
     @CsvSource("EXIT, Exit!, false", "Выход, Вход, true")
     fun `lettering already in the reader's language is left, whatever its script`(

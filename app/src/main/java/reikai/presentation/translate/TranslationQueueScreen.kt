@@ -135,13 +135,7 @@ class TranslationQueueScreenModel(
                 models,
             ->
             val rows = rows(queued + failed, running)
-            val waiting = rows.any { series ->
-                series.series is EntryId.Manga &&
-                    series.chapters.any { it.status == QueueRowStatus.Held(HoldReason.MODELS) }
-            }
-            // Held on page models no download is fetching, it would wait for good, so the screen offers the fetch
-            val stuck = models == ModelsState.MISSING || models == ModelsState.FAILED
-            TranslationQueueState(rows, paused, failed.isNotEmpty(), models.takeIf { waiting && stuck })
+            TranslationQueueState(rows, paused, failed.isNotEmpty(), modelsBanner(rows, models))
         }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
             .flowOn(Dispatchers.Default)
@@ -216,6 +210,18 @@ class TranslationQueueScreenModel(
     private companion object {
         const val STOP_MILLIS = 5_000L
     }
+}
+
+/**
+ * Where the page models stand, shown above the list only while a manga chapter is held for them and no download is
+ * fetching them: it would wait for good, so the screen offers the fetch. Null shows no banner.
+ */
+internal fun modelsBanner(rows: List<WaitingSeries>, models: ModelsState): ModelsState? {
+    val waiting = rows.any { series ->
+        series.series is EntryId.Manga && series.chapters.any { it.status == QueueRowStatus.Held(HoldReason.MODELS) }
+    }
+    val stuck = models == ModelsState.MISSING || models == ModelsState.FAILED
+    return models.takeIf { waiting && stuck }
 }
 
 /**

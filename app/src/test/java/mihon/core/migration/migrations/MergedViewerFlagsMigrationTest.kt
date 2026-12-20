@@ -6,11 +6,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mihon.core.migration.MigrationContext
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.merge.GatherGroupViewerFlags
 import reikai.domain.merge.TestMergeManagers
@@ -20,6 +23,7 @@ import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelHistory
+import reikai.domain.translate.TranslationSwitch
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
@@ -103,6 +107,30 @@ class MergedViewerFlagsMigrationTest {
         migrate(type)
 
         flags[5L] shouldBe 0x18L
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `gathering the translation switch announces each member it wrote, once`(type: ContentType) = runTest {
+        // A rotation chosen too, which is written to the group but is no translation switch
+        val portrait = rotation(ReaderOrientation.PORTRAIT)
+        flags.putAll(
+            mapOf(
+                1L to (TranslationSwitch.flagOf(true) or portrait),
+                2L to TranslationSwitch.flagOf(false),
+                3L to 0L,
+            ),
+        )
+        val announced = mutableListOf<EntryId?>()
+        val listening = launch(UnconfinedTestDispatcher(testScheduler)) {
+            TranslationSwitch.switched.collect { announced += it }
+        }
+
+        migrate(type)
+        listening.cancel()
+
+        val member = { id: Long -> if (type == ContentType.MANGA) EntryId.Manga(id) else EntryId.Novel(id) }
+        announced.filter { it in (1L..3L).map(member) } shouldBe (1L..3L).map(member)
     }
 
     companion object {

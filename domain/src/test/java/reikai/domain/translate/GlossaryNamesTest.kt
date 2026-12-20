@@ -197,6 +197,7 @@ class GlossaryNamesTest {
         "two letters off a long name, Salvie, character, false, Selvia",
         "another kind, Reon, place, false, ''",
         "too far, Rio, character, false, ''",
+        "two letters off a short name: over a third of it, Lexo, character, false, ''",
         "locked by the user, Reon, character, true, ''",
     )
     fun `a learned name like one of the user's own of its kind is proposed as a merge into it`(

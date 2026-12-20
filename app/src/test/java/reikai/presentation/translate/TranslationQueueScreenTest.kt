@@ -3,6 +3,9 @@ package reikai.presentation.translate
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -93,6 +96,7 @@ class TranslationQueueScreenTest {
 
         compose.onNodeWithText("Nothing waiting to be translated").assertExists()
         compose.onNodeWithText("Clear").assertDoesNotExist()
+        compose.onNodeWithText("Pause").assertDoesNotExist()
     }
 
     @Test
@@ -166,6 +170,33 @@ class TranslationQueueScreenTest {
         compose.onNodeWithText("Retry").performClick()
 
         verify { models.download() }
+    }
+
+    @Test
+    fun `a running queue pauses from the bar and a paused one resumes`() {
+        val ran = mutableListOf<String>()
+        val chapter = ChapterKey(StoredType.NOVELS, 1)
+        val waiting = listOf(WaitingSeries(EntryId.Novel(1), "A", listOf(WaitingChapter(chapter, "One"))))
+        var paused by mutableStateOf(false)
+        compose.setContent {
+            ComposeTestHost {
+                TranslationQueueContent(
+                    TranslationQueueState(waiting, paused),
+                    {},
+                    {},
+                    { ran += "pause" },
+                    { ran += "resume" },
+                    {},
+                    {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Pause").performClick()
+        paused = true
+        compose.onNodeWithText("Resume").performClick()
+
+        ran shouldBe listOf("pause", "resume")
     }
 
     private fun show(

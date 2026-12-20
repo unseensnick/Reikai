@@ -3,8 +3,14 @@ package reikai.translate.page.model
 import android.content.Context
 import androidx.work.WorkInfo
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
+import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -101,6 +107,28 @@ class PageModelsTest {
         mapOf(true to models::refreshCheckFiles, false to {}).getValue(readAgain)()
 
         models.checksReady() shouldBe ready
+    }
+
+    @Test
+    fun `deleting the models turns off both switches that would fetch them again, and deletes them`() = runTest {
+        mockkObject(PageModelWorker.Companion)
+        try {
+            coEvery { PageModelWorker.stop(any()) } just Runs
+            val preferences = TranslationPreferences(EmittingPreferenceStore())
+            preferences.translateMangaPages().set(true)
+            preferences.pageCheckReadings().set(true)
+            val context = mockk<Context> { every { noBackupFilesDir } returns dir }
+            val models = PageModels(context, { mockk() }, preferences)
+            val kept = models.fileOf(PageModel.entries.first()).apply { parentFile.mkdirs() }.apply { writeText("x") }
+
+            models.delete()
+
+            preferences.translateMangaPages().get() shouldBe false
+            preferences.pageCheckReadings().get() shouldBe false
+            kept.exists() shouldBe false
+        } finally {
+            unmockkObject(PageModelWorker.Companion)
+        }
     }
 
     private fun models(): PageModels {

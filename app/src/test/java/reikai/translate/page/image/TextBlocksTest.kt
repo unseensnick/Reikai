@@ -80,6 +80,18 @@ class TextBlocksTest {
     }
 
     @Test
+    fun `a bubble in a row above is read before one below, though it is on the left`() {
+        val page = Page(height = 400).apply {
+            bubble(10, 10, 90, 90)
+            bubble(210, 250, 290, 330)
+            line(40, 30, 48, 70)
+            line(240, 270, 248, 310)
+        }
+
+        page.blocks().map { it.box.left } shouldBe listOf(40, 240)
+    }
+
+    @Test
     fun `a line the detector ran across two bubbles comes apart at the outline between them`() {
         val page = Page().apply {
             bubble(10, 10, 90, 90)

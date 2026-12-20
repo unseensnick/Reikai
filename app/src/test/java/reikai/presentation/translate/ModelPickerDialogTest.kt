@@ -60,6 +60,16 @@ class ModelPickerDialogTest {
     }
 
     @Test
+    fun `a listed model picked by its name sets its id`() {
+        showPicker(current = "fast")
+
+        compose.onNodeWithText("Search or type a model").performTextInput("Strong")
+        compose.onNodeWithText("Strong Model").performClick()
+
+        picked shouldBe listOf("strong")
+    }
+
+    @Test
     fun `a name the server does not list can be typed and picked`() {
         showPicker()
 

@@ -1,5 +1,6 @@
 package reikai.presentation.translate
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,5 +62,43 @@ class LibraryTranslateDialogTest {
         compose.onNodeWithText(
             "Check page readings may read some speech bubbles again, one more paid request each",
         ).assertExists()
+    }
+
+    @Test
+    fun `left unticked, Translate counts and confirms only the downloaded chapters`() {
+        val confirmed = mutableListOf<Boolean>()
+        compose.setContent {
+            ComposeTestHost {
+                LibraryTranslateDialog(
+                    downloaded = 3,
+                    more = 40,
+                    billing = null,
+                    onConfirm = { confirmed += it },
+                    onDismissRequest = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Translate 3 chapters?").assertExists()
+        compose.onNodeWithText("Translate").performClick()
+
+        confirmed shouldBe listOf(false)
+    }
+
+    @Test
+    fun `with nothing downloaded and the box unticked there is nothing to translate`() {
+        compose.setContent {
+            ComposeTestHost {
+                LibraryTranslateDialog(
+                    downloaded = 0,
+                    more = 40,
+                    billing = null,
+                    onConfirm = {},
+                    onDismissRequest = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Translate").assertIsNotEnabled()
     }
 }
