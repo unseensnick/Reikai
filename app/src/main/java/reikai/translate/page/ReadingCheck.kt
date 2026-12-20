@@ -61,12 +61,21 @@ internal class ReadingCheck(
         const val TRANSCRIBE = "Transcribe the Japanese, Chinese or Korean text in the middle of this manga crop " +
             "exactly, character by character, small kana and long vowel marks included. Reply with the text only."
 
-        fun retranslate(target: String, terms: List<Pair<String, String>>) = "Transcribe the Japanese, Chinese " +
-            "or Korean text in the middle of this manga crop exactly, character by character, small kana and " +
-            "long vowel marks included, then translate it into $target, keeping every name and form of address. " +
-            "${PageReader.soundEffects(target)} Reply with only a JSON object, with no other text: " +
-            "{\"original\": \"...\", \"translation\": \"...\"}." +
-            AiEngine.spellings(terms)
+        /** The user's own [instructions] as a question that translates is told them; nothing for none. */
+        fun guided(instructions: String) = if (instructions.isBlank()) "" else GUIDED + instructions + "\n"
+
+        private const val GUIDED =
+            "\nFollow the reader's own instructions for the translations, as far as they fit the answer asked for below:\n"
+
+        fun retranslate(target: String, terms: List<Pair<String, String>>, instructions: String = "") =
+            "Transcribe the Japanese, Chinese " +
+                "or Korean text in the middle of this manga crop exactly, character by character, small kana and " +
+                "long vowel marks included, then translate it into $target, keeping every name and form of address. " +
+                "${PageReader.soundEffects(
+                    target,
+                )}${guided(instructions)} Reply with only a JSON object, with no other text: " +
+                "{\"original\": \"...\", \"translation\": \"...\"}." +
+                AiEngine.spellings(terms)
 
         /**
          * The check when [checks], or null when it is off or its files will not open, which never stops a page. An
@@ -167,8 +176,9 @@ internal class ReadingCheck(
             box: Box,
             target: String,
             terms: List<Pair<String, String>>,
+            instructions: String = "",
         ): Pair<String, String>? = orNull {
-            val prompt = retranslate(target, terms)
+            val prompt = retranslate(target, terms, instructions)
             val answer =
                 AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt, RegionAnswer::readable))
             val original = (answer["original"] as? JsonPrimitive)?.content?.let(MissedText::oneLine)

@@ -362,13 +362,14 @@ Also add "names" to the object: the proper names the strings contain (characters
 
         private val thinking = Regex("<think>[\\s\\S]*?</think>")
 
+        /** A prompt's placeholders filled for a text from [from] into [to]; the text itself goes apart, so none. */
+        fun filled(prompt: String, from: String, to: String): String = prompt
+            .replace("{SOURCE_LANG}", languageName(from))
+            .replace("{TARGET_LANG}", languageName(to))
+            .replace("{TEXT}", "")
+
         fun instruction(request: TranslationRequest): String = buildString {
-            append(
-                (request.prompt ?: TranslationPrompt.TRANSLATE_TEXT)
-                    .replace("{SOURCE_LANG}", languageName(request.from))
-                    .replace("{TARGET_LANG}", languageName(request.to))
-                    .replace("{TEXT}", ""),
-            )
+            append(filled(request.prompt ?: TranslationPrompt.TRANSLATE_TEXT, request.from, request.to))
             append(if (sameLanguage(request.from, request.to)) REWRITE_CONTRACT else CONTRACT)
             append(spellings(request.terms))
             if (request.learnNames) append(NAMES)

@@ -25,6 +25,7 @@ import reikai.domain.source.SourceKey
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
+import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.font.NovelFontManager
@@ -154,6 +155,8 @@ class MangaPageTranslator(
             val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
             /** The font drawn lettering's English is set in, blank for the bundled one; in [decision]. */
             val drawnFont: String = "",
+            /** The user's own instructions a whole-page reader is told with its questions; blank for none. */
+            val instructions: String = "",
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -214,7 +217,8 @@ class MangaPageTranslator(
                 ?: return Plan.Skip(TranslationPlanning.FOLDER_UNREADABLE)
         val own = matched.settings
         // The user's prompt says how to translate; what a page's units are is said after it, where no edit reaches
-        val prompt = TranslationPlanning.prompt(global, own?.promptId).let { it.copy(text = it.text + PAGE_LETTERING) }
+        val userPrompt = TranslationPlanning.prompt(global, own?.promptId)
+        val prompt = userPrompt.let { it.copy(text = it.text + PAGE_LETTERING) }
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
                 .stamped(matched.stamp)
@@ -244,8 +248,9 @@ class MangaPageTranslator(
         val rewrittenBy = rewriteSpec
             ?.let { listOf(IMPROVED, it.engineKey, Hash.sha256(it.prompt.orEmpty()), Hash.sha256(termsKey(it))) }
             .orEmpty()
-        // An engine finding the bubbles translates too, so the text engine, its prompt and the glossary decide nothing
-        // there; the epoch stays, since Translate again renews it
+        // An engine finding the bubbles translates too, so the text engine and the glossary decide nothing there; the
+        // user's instructions shape only pages read after an edit, as names do, never a kept one (each question is keyed
+        // by its text); the epoch stays, since Translate again renews it
         // Read once, so the decision, the read key and the check on each answer name the same settings
         val readerKey = reader?.cacheKey
         val translatedBy = when {
@@ -290,8 +295,18 @@ class MangaPageTranslator(
             readerKey,
             kinds,
             pages.drawnFont,
+            instructions(global, userPrompt, from, to),
         )
     }
+
+    // A whole-page reader is told the user's own prompt and style choices; for the built-in prompt only the choices, its
+    // own words being about novels, so a default user's questions, and the answers kept under them, stay as they were
+    private fun instructions(global: TranslationPlanning.Global, prompt: TranslationPrompt, from: String, to: String) =
+        if (prompt.text == TranslationPrompt.TRANSLATE_TEXT) {
+            global.style.on("", prose = false).trim()
+        } else {
+            AiEngine.filled(global.style.on(prompt.text, prose = false), from, to)
+        }
 
     // The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
     private fun termsKey(spec: ChapterJobSpec) = GlossarySwap.encoded(spec.terms.filter { it.isUsers })
@@ -672,7 +687,19 @@ class MangaPageTranslator(
                     null
                 }
                 val vision =
-                    VisionPageReader(pipeline, fileOf, reader, run.mode, run.from, target, run.to, checks, terms, learn)
+                    VisionPageReader(
+                        pipeline,
+                        fileOf,
+                        reader,
+                        run.mode,
+                        run.from,
+                        target,
+                        run.to,
+                        checks,
+                        terms,
+                        learn,
+                        run.instructions,
+                    )
                 pipeline.read(vision, detecting, count, pixels, page, due, asks, ends)
             }
         }

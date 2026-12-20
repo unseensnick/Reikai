@@ -30,12 +30,16 @@ internal class VisionPageReader(
     /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
     private val terms: List<Pair<String, String>>,
     private val learn: (suspend (List<LearnedName>, Int) -> Unit)?,
+    /** The user's own instructions for the translations, as [PageReader] takes them. */
+    private val instructions: String = "",
 ) : DetectedReading {
 
     override suspend fun read(page: Raster, found: Detection): Checking {
         val image = RasterPageImage(page)
         val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
-        val regions = PageReader(engine, { found.lines }, blocks, terms, learn, to).read(image, mode, from, target)
+        val regions = PageReader(engine, {
+            found.lines
+        }, blocks, terms, learn, to, instructions).read(image, mode, from, target)
         val read = PageRead(regions, found.core)
         if (!checks || regions.none(ReadingCheck::isChecked)) return Checking.done(read)
         val lines = found.lines
@@ -62,7 +66,7 @@ internal class VisionPageReader(
                 val votes = votes ?: return read
                 val image = RasterPageImage(raster)
                 val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
-                    ReadingCheck.retranslate(engine, image, it, target, terms)
+                    ReadingCheck.retranslate(engine, image, it, target, terms, instructions)
                 }
                 return PageRead(checked, read.core)
             }

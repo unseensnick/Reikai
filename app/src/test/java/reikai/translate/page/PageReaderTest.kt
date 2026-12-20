@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -111,7 +112,10 @@ class PageReaderTest {
         page: PageImage = Sheet(),
         from: String = "ja",
         blocks: List<TextBlock> = emptyList(),
-    ) = PageReader(engine, { lines }, { blocks }, to = "es").read(page, mode, from, "Spanish")
+        instructions: String = "",
+    ) = PageReader(engine, {
+        lines
+    }, { blocks }, to = "es", instructions = instructions).read(page, mode, from, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -486,6 +490,29 @@ class PageReaderTest {
         ).getValue(outcome)
         read.map { it.original } shouldBe expected.first
         asked.size shouldBe expected.second
+    }
+
+    @ParameterizedTest(name = "instructions \"{0}\"")
+    @CsvSource("'', false", "Use British spelling, true")
+    fun `the page's question carries the user's own instructions, and nothing for none`(
+        instructions: String,
+        told: Boolean,
+    ) = runTest {
+        val asked = mutableListOf<String>()
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                asked += prompt
+                return """{"boxes": []}"""
+            }
+        }
+
+        val _ = read(engine, PageMode.RAW, from = "ko", blocks = BLOCKS.take(1), instructions = instructions)
+
+        asked.first().contains("own instructions for the translations") shouldBe told
+        // Before the answer is set out, as a novel's prompt comes before its contract
+        if (told) asked.first().substringBefore("Reply with only JSON") shouldContain instructions
     }
 
     // A small bubble read as 그건, and another the model answered as no text, which no answer lists

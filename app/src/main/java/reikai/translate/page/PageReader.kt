@@ -144,7 +144,12 @@ class PageReader(
     private val learn: (suspend (List<LearnedName>, Int) -> Unit)? = null,
     /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
     private val to: String,
+    /** The user's own instructions for the translations, told with the names in every question that translates. */
+    private val instructions: String = "",
 ) {
+
+    // The user's own instructions, before a question's answer is set out, as a novel's prompt comes before its contract
+    private val guide get() = ReadingCheck.guided(instructions)
 
     // Left without an answer, or with original letters the target is not written in, so worth a read alone
     private fun unanswered(region: PageRegion) =
@@ -467,7 +472,7 @@ class PageReader(
                     o.overlaps(found) && o.shareIn(found) <= MOSTLY
                 }
                 if (!holds || crosses) return@firstNotNullOfOrNull null
-                val (original, lettering) = ReadingCheck.retranslate(engine, page, found, target, terms)
+                val (original, lettering) = ReadingCheck.retranslate(engine, page, found, target, terms, instructions)
                     ?: (answer.text("text").trim() to answer.text("translation").trim())
                 val whole = region.copy(
                     box = found.onPage(w, h),
@@ -855,7 +860,9 @@ class PageReader(
             "empty strings and kind \"$NO_TEXT\". When several boxes hold the parts of one speech bubble or one " +
             "sentence, answer them as one: give the first box the whole text and its whole translation, and list " +
             "the other boxes' numbers in its \"with\". Then list any text on the page that is outside every box, " +
-            "such as a sound effect drawn into the art. ${soundEffects(target)} Reply with only JSON: {\"boxes\": " +
+            "such as a sound effect drawn into the art. ${soundEffects(
+                target,
+            )}$guide Reply with only JSON: {\"boxes\": " +
             "[{\"n\": 1, \"with\": [], \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\" | " +
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
@@ -877,7 +884,7 @@ class PageReader(
         return "This crop from a manga page shows lettering drawn into the art, such as a sign, a title or the name " +
             "of a technique; only part of it may be inside the red box. Give one box around all of that lettering, " +
             "every character of it and nothing else, read all of it, and translate it into $target, keeping every " +
-            "name. Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
+            "name.$guide Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
             "with $unit." + AiEngine.spellings(terms)
     }
 
@@ -894,7 +901,7 @@ class PageReader(
     private fun missedPrompt(target: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
-            "${soundEffects(target)} Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
+            "${soundEffects(target)}$guide Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
             AiEngine.spellings(terms)
 
     companion object {

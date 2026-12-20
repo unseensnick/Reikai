@@ -16,6 +16,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
@@ -48,8 +49,10 @@ class MangaPageTranslatorTest {
         prompt: String,
         backup: TranslationEngine?,
         kinds: Set<RegionKind>,
+        style: PromptStyle = PromptStyle(),
     ) =
         TranslationPlanning.Global(
+            style = style,
             isOn = on,
             translateNovels = false,
             engine = TranslationPlanning.SelectedEngine(engine, "engine"),
@@ -164,6 +167,30 @@ class MangaPageTranslatorTest {
 
         verify(exactly = if (keptOnly) 0 else 1) { storage.planPages(any(), any(), any(), any()) }
     }
+
+    // A whole-page reader is told the user's own prompt, its placeholders filled, but nothing for the built-in one left
+    // as it is, so its questions and every answer kept under them stay the same
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the built-in prompt          | BUILT_IN | neutral | ''
+        the user's own prompt        | Be terse, in {TARGET_LANG} | neutral | Be terse, in English
+        built-in, a tone | BUILT_IN | formal | - Write in formal language, even where the original is casual""",
+    )
+    fun `a page reader is told only the user's own instructions`(
+        case: String,
+        prompt: String,
+        tone: String,
+        told: String,
+    ) =
+        runTest {
+            val text = prompt.replace("BUILT_IN", TranslationPrompt.TRANSLATE_TEXT)
+
+            val plan = planned(true, true, null, "ja", "engine", prompt = text, style = PromptStyle(tone = tone))
+
+            (plan as MangaPageTranslator.Plan.Run).instructions shouldBe told
+        }
 
     // An export reads kept pages only, so an engine still fetching its model neither stops it nor is woken by it
     @ParameterizedTest(name = "kept only {0}")
@@ -382,9 +409,10 @@ class MangaPageTranslatorTest {
         kinds: Set<RegionKind> = ALL_KINDS,
         storage: TranslationStorage = mockk(relaxed = true),
         keptOnly: Boolean = false,
+        style: PromptStyle = PromptStyle(),
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds)
+            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds, style)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
