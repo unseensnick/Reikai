@@ -380,6 +380,57 @@ class PageReaderTest {
         (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
     }
 
+    // Slice 20 of a murim chapter: the model gave the small bubble's block both bubbles' text and listed the large
+    // bubble's block with it, far past a join's reach, and left that block out
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        left out           | ''                                  | 그건;이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군. | 2
+        answered as none   | , {"n": 2, "kind": "none", "text": ""} | 그건에 이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군. | 0""",
+    )
+    fun `a block listed with another but left out past the join's reach is read alone, and so is the one listing it`(
+        case: String,
+        second: String,
+        originals: String,
+        asks: Int,
+    ) = runTest {
+        val small = Box(300, 300, 360, 340)
+        val large = Box(320, 500, 560, 640)
+        val asked = mutableListOf<String>()
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            private val alone = ArrayDeque(
+                listOf(
+                    """{"text": "이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군.", "translation": "Leave it below"}""",
+                    """{"text": "그건", "translation": "That"}""",
+                ),
+            )
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+                if (prompt.startsWith("This manga page has numbered")) {
+                    """{"boxes": [{"n": 1, "with": [2], "kind": "speech", "text": """ +
+                        """"그건에 이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군.", """ +
+                        """"translation": "That, and leave it below"}$second]}"""
+                } else if (prompt.startsWith("This crop")) {
+                    // The close-up asked for the whole of an over-long region's text finds no more of it
+                    "{}"
+                } else {
+                    asked += prompt.take(40)
+                    alone.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
+                }
+        }
+        val blocks = listOf(
+            TextBlock(small, listOf(Box(310, 305, 350, 335)), small),
+            TextBlock(large, (0 until 4).map { Box(340, 510 + it * 32, 540, 538 + it * 32) }, large),
+        )
+
+        val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
+
+        read.map { it.original } shouldBe originals.split(";")
+        asked.size shouldBe asks
+    }
+
     // A balloon's two columns in a detected bubble (unless said), answered アレアレオヒメサマガデマシタヨ, and a block of
     // two 30 px lines elsewhere (on the art unless said), answered as the text given and read alone as given
     @ParameterizedTest(name = "{0}")

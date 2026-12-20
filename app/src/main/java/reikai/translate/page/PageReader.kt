@@ -596,12 +596,12 @@ class PageReader(
     }
 
     /**
-     * The blocks read as one region each, in the order of their first: every block answered as text, joined to those
-     * its answer lists in "with" (from 1). A listed block answered as no text, or left out, joins too, as the model
-     * answers a joined bubble's other columns so, but only within [reach], so a speck at the page's edge does not
-     * stretch a region across the art. A join is refused where it spans two detected bubbles and [splitsBubbles] (an
-     * original script, which a read alone can answer), as each bubble is erased and lettered as its own, or where its
-     * box takes in another block answered as text; each of its blocks is then read alone.
+     * The blocks read as one region each, in the order of their first: each answered as text, joined to those it
+     * lists in "with" (from 1). A listed block answered as no text or left out joins too (a joined bubble's other
+     * columns), but only within [reach], so a speck does not stretch a region across the art; one past it and left out
+     * is a blank region of its own, read alone later (its text given to a small bubble beside it). A join is refused
+     * where it spans two detected bubbles and [splitsBubbles] (each bubble erased and lettered as its own), or where
+     * its box takes in another block answered as text; each of its blocks is then read alone.
      */
     private fun joined(
         blocks: List<TextBlock>,
@@ -618,7 +618,11 @@ class PageReader(
                 if (j in texted || gap(blocks[i].box, blocks[j].box) <= reach) root[find(j)] = find(i)
             }
         }
-        return blocks.indices.groupBy(::find).values.filter { group -> group.any { it in texted } }.flatMap { group ->
+        val listed = texted.flatMap { i -> answers.getValue(i).numbers("with").map { it - 1 } }
+            .filterTo(HashSet()) { it in blocks.indices && it !in answers }
+        return blocks.indices.groupBy(::find).values.filter { group ->
+            group.any { it in texted || it in listed }
+        }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
             val bubbles = group.mapNotNull { blocks[it].bubble }.distinct()
             if (group.size > 1 &&
