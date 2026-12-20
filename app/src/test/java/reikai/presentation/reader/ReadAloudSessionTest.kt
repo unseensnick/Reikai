@@ -6,6 +6,9 @@ import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -18,10 +21,20 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.entry.EntryId
+import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.tts.TtsPauseReason
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.PROGRESS_SAVE_DELAY
+import reikai.novel.content.NovelChapterContent
+import reikai.translate.Consent
+import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
+import reikai.translate.Replan
+import reikai.translate.TranslationProgress
+import reikai.translate.TranslationStatus
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock
@@ -869,5 +882,58 @@ class ReadAloudSessionTest {
             Arguments.of(TtsPauseReason.Refused, TtsPlayback.Stopped),
             Arguments.of(TtsPauseReason.TransientFocusLoss, TtsPlayback.Paused),
         )
+    }
+
+    /** A translation that charges, recording what each chapter it is asked for may spend. */
+    private class Charging : NovelChapterTranslation {
+        override val isOn = true
+        override val readAheadIsFree = false
+        override val payees = Payees("Paid")
+        override val replans = MutableSharedFlow<Replan>()
+        val consents = mutableListOf<Pair<Long, Consent>>()
+
+        override fun translates(viewerFlags: Long) = true
+
+        override fun progress(chapterId: Long): Flow<TranslationProgress?> = emptyFlow()
+
+        override suspend fun translate(
+            chapter: NovelChapter,
+            prepared: NovelChapterContent,
+            consent: Consent,
+            wanted: () -> Boolean,
+        ): NovelChapterTranslation.Translation {
+            consents += chapter.id to consent
+            return NovelChapterTranslation.Translation(
+                prepared,
+                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED),
+            )
+        }
+    }
+
+    @ParameterizedTest(name = "queued with a tap: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `on an engine that charges, read aloud translates the chapter it moves on to only where a tap queued it`(
+        queued: Boolean,
+    ) = sessionTest { harness ->
+        val translation = Charging()
+        harness.translation = translation
+        // Long enough that the next chapter is fetched only after the tap, near the end
+        val paragraphs = (1..6).map { "Line $it" }
+        val reading = reading(harness, paragraphs = paragraphs)
+        closeReader(harness, reading)
+        val next = reading.chapters[1].id
+        if (queued) {
+            harness.translationQueue.enqueue(
+                EntryId.Novel(reading.novel),
+                listOf(next to 2L),
+                tap = true,
+                agreed = translation.payees,
+            )
+        }
+        translation.consents.clear()
+
+        repeat(paragraphs.size) { finishParagraph(harness) }
+
+        translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(queued)
     }
 }
