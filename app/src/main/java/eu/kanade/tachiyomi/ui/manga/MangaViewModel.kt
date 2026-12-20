@@ -1842,7 +1842,8 @@ class MangaViewModel(
     }
 
     fun translateSelected(again: Boolean) {
-        translationVerbs.translate(selectedChapterRows().filter { it.isDownloaded }.map { it.chapter }, again)
+        val (downloaded, online) = selectedChapterRows().partition { it.isDownloaded }
+        translationVerbs.translate(downloaded.map { it.chapter }, again, left = online.size)
     }
 
     fun deleteSelectedTranslations() = translationVerbs.delete(selectedChapterRows().map { it.chapter })

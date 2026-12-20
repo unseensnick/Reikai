@@ -60,6 +60,11 @@
 # - BulkFavoriteViewModel / NovelBulkFavoriteViewModel: the two per-type facades over the shared
 #   bulk engine; Metro annotations, the app-scope parameter and the overrides the base forces, each
 #   delegating to its own adder. Pinned by BulkAddConformanceTest.
+# - BypassPreferences / EngineErrorText: an enum-to-string `when`, each over its own codes and strings.
+# - StatsLibraryLoader / ChapterTranslationService: a DI constructor list naming the same repositories, with
+#   no logic shared.
+# - NovelQueueSubject / MangaQueueSubject: the queue's adapter per type, one-line forwarders (series rows,
+#   chapter names, the series switch) each over its own engine's repositories, the only seam to that side.
 app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsMangaReaderScreen.kt	app/src/main/java/reikai/presentation/recommendation/SettingsRecommendationsScreen.kt	2bbcb70481ae4872
 app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsMangaReaderScreen.kt	app/src/main/java/reikai/presentation/recommendation/SettingsRecommendationsScreen.kt	38f3f7e648005bc6
 app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/NovelBackupCreator.kt	app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/NovelRestorer.kt	1aa132f848e72b43

@@ -42,23 +42,33 @@ class ChapterTranslationVerbs<C>(
     private val forget: suspend (chapters: List<C>) -> Boolean,
 ) {
     sealed interface Ask<C> {
-        data class Translate<C>(val chapters: List<C>, val again: Boolean, val billing: Billing) : Ask<C>
+        data class Translate<C>(val chapters: List<C>, val again: Boolean, val billing: Billing, val left: Int) : Ask<C>
         data class Delete<C>(val chapters: List<C>) : Ask<C>
     }
 
     val asking: StateFlow<Ask<C>?>
         field = MutableStateFlow<Ask<C>?>(null)
 
-    /** Queues [chapters], deleting their translations first when [again]. */
-    fun translate(chapters: List<C>, again: Boolean) {
+    /**
+     * Queues [chapters], deleting their translations first when [again]; [left] more were picked but cannot be queued
+     * (a manga chapter not downloaded, whose pages the queue reads from its download), which the snackbar counts.
+     */
+    fun translate(chapters: List<C>, again: Boolean, left: Int = 0) {
         clearSelection()
         when {
-            chapters.isEmpty() ->
-                scope.launch { snackbar.showSnackbar(context.stringResource(MR.strings.translation_nothing_to_queue)) }
+            chapters.isEmpty() -> scope.launch {
+                snackbar.showSnackbar(
+                    if (left > 0) {
+                        context.pluralStringResource(MR.plurals.translation_not_downloaded, left, left)
+                    } else {
+                        context.stringResource(MR.strings.translation_nothing_to_queue)
+                    },
+                )
+            }
             else -> scope.launch {
                 when (val paid = billing()) {
-                    null -> queueNow(chapters, again, agreed = null)
-                    else -> asking.value = Ask.Translate(chapters, again, paid)
+                    null -> queueNow(chapters, again, agreed = null, left)
+                    else -> asking.value = Ask.Translate(chapters, again, paid, left)
                 }
             }
         }
@@ -72,7 +82,7 @@ class ChapterTranslationVerbs<C>(
     fun confirm(ask: Ask<C>) {
         asking.value = null
         when (ask) {
-            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.payees)
+            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.payees, ask.left)
             is Ask.Delete -> deleteNow(ask.chapters)
         }
     }
@@ -81,11 +91,11 @@ class ChapterTranslationVerbs<C>(
         asking.value = null
     }
 
-    private fun queueNow(chapters: List<C>, again: Boolean, agreed: Payees?) {
+    private fun queueNow(chapters: List<C>, again: Boolean, agreed: Payees?, left: Int) {
         scope.launch {
             var added = 0
             appScope.launch { added = queue(chapters, again, agreed) }.join()
-            snackbar.showSnackbar(queuedMessage(context, added))
+            snackbar.showSnackbar(queuedMessage(context, added, left))
         }
     }
 
@@ -155,9 +165,15 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
     }
 }
 
-/** What a snackbar says once a Translate queued [added] chapters, on a details page and in the library alike. */
-fun queuedMessage(context: Context, added: Int): String = if (added == 0) {
-    context.stringResource(MR.strings.translation_already_queued)
-} else {
-    context.pluralStringResource(MR.plurals.translation_queued, added, added)
-}
+/**
+ * What a snackbar says once a Translate queued [added] chapters, on a details page and in the library alike, and how
+ * many picked were [left] out as not downloaded.
+ */
+fun queuedMessage(context: Context, added: Int, left: Int = 0): String = listOfNotNull(
+    if (added == 0) {
+        context.stringResource(MR.strings.translation_already_queued)
+    } else {
+        context.pluralStringResource(MR.plurals.translation_queued, added, added)
+    },
+    left.takeIf { it > 0 }?.let { context.pluralStringResource(MR.plurals.translation_not_downloaded, it, it) },
+).joinToString(". ")
