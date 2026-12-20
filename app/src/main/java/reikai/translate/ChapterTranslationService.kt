@@ -38,6 +38,7 @@ import reikai.translate.NovelChapterTranslation.Translation
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.page.MissedText
 import reikai.translate.page.RegionKind
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -271,7 +272,7 @@ class ChapterTranslationService(
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
-        val rebuilt = plan.segments.rebuild(result.translations, plan.spec.to)
+        val rebuilt = plan.segments.rebuild(result.translations + plan.asWritten.associateWith { it }, plan.spec.to)
         val title = shownName(result, chapter.name)
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
@@ -302,7 +303,8 @@ class ChapterTranslationService(
         /** [inReadingLanguage] for a chapter already in the target language, shown with the novel's names respelled. */
         data class Skip(val status: TranslationStatus, val inReadingLanguage: Boolean = false) : Planned
 
-        class Job(val subject: NovelSubject, val segments: TranslationSegments) : Planned {
+        /** [asWritten] the units already in the target language, never sent and rebuilt as themselves. */
+        class Job(val subject: NovelSubject, val segments: TranslationSegments, val asWritten: Set<String>) : Planned {
             val spec get() = subject.plan.text
 
             val rewrite get() = subject.plan.inReadingLanguage
@@ -348,9 +350,11 @@ class ChapterTranslationService(
         TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
+        // A chapter that is all such paragraphs still goes, its name its one unit, so it is marked translated
+        val asWritten = if (rewrite) emptySet() else asWritten(segments.texts, from, to)
         // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it
         val heading = TranslationSegments.lineOf(chapter.name)
-        val (headings, body) = segments.texts.partition { it == heading }
+        val (headings, body) = segments.texts.filterNot { it in asWritten }.partition { it == heading }
         val namesApart = names.isOn && !rewrite
         val spec = planning.spec(
             global = global,
@@ -368,7 +372,7 @@ class ChapterTranslationService(
             prompt = novelPrompt,
             rewrite = rewrite,
         ).stamped(own.stamp)
-        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.runKey)), segments)
+        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.runKey)), segments, asWritten)
     }
 
     /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
@@ -390,6 +394,20 @@ class ChapterTranslationService(
 
     private suspend fun shownNames(chapter: NovelChapter) = glossary.terms(StoredType.NOVELS, chapter.novelId)
         .filter { it.isUsers && it.appliesTo(GlossaryUses.SHOWN) }
+
+    /**
+     * The [units] of a chapter in Chinese, Japanese or Korean ([from]) already in [to]: a paragraph with none of their
+     * characters that the device identifies as [to] (an author's note in English). Only such paragraphs are looked at,
+     * since identifying one costs about 6 ms on a low-end phone.
+     */
+    private suspend fun asWritten(units: List<String>, from: String, to: String): Set<String> {
+        if (!MissedText.isWrittenInOriginal(from)) return emptySet()
+        return units.filterTo(HashSet()) { unit ->
+            val plain = TranslationSegments.plainOf(unit)
+            plain.count(Char::isLetter) >= AS_WRITTEN_LETTERS && !MissedText.hasOriginal(plain) &&
+                chapterLanguage.identify(plain)?.let(::engineLanguage)?.let { sameLanguage(it, to) } == true
+        }
+    }
 
     private suspend fun identified(html: String): String? =
         chapterLanguage.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf {
@@ -440,6 +458,9 @@ class ChapterTranslationService(
 
         // Enough text to tell a language apart; a whole chapter only costs time
         private const val IDENTIFY_CHARS = 2_000
+
+        // Identification guesses on less; a shorter line with none of the chapter's characters is a name or a number
+        private const val AS_WRITTEN_LETTERS = 20
 
         // Listeners only count changes, so a burst past the buffer loses nothing they need
         private const val CHANGES_BUFFER = 64

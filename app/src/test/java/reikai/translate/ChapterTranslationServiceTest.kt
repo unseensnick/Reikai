@@ -160,6 +160,7 @@ class ChapterTranslationServiceTest {
     private var selected: TranslationEngine? = engine
     private var backup: TranslationEngine? = null
     private var identifiedAs: String? = null
+    private var identified = 0
     private val settings = FakeEntryTranslationSettings()
     private val glossary = FakeGlossaryRepository()
 
@@ -229,7 +230,10 @@ class ChapterTranslationServiceTest {
             settings,
             SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             glossary,
-            { identifiedAs },
+            {
+                identified++
+                identifiedAs
+            },
             TranslationPlanning(preferences, engines, glossary, models),
             names,
             TranslationRun(this, translator, storage, names),
@@ -289,6 +293,67 @@ class ChapterTranslationServiceTest {
         result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
         result.content.text shouldBe
             "<p><span data-rk-src=\"0\">EN 가</span></p><p><span data-rk-src=\"1\">EN 나</span></p>"
+    }
+
+    // A Korean chapter with a paragraph of Latin letters, which the device identifies as given; NOTE is that paragraph
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        nullValues = ["null"],
+        textBlock = """
+        a note in the target language    | A note from the author, thank you | en   | 가;Chapter
+        a note in another language       | A note from the author, thank you | fr   | 가;NOTE;Chapter
+        a line too short to tell         | Note from me                      | en   | 가;NOTE;Chapter
+        no identification on the device  | A note from the author, thank you | null | 가;NOTE;Chapter""",
+    )
+    fun `a paragraph already in the target language is left as written and never sent`(
+        case: String,
+        note: String,
+        identified: String?,
+        sent: String,
+    ) = runTest {
+        identifiedAs = identified
+
+        val result = translate(NovelChapterContent("<p>가</p><p>$note</p>", isPlainText = false))
+
+        engine.requests.flatten() shouldBe sent.split(";").map { if (it == "NOTE") note else it }
+        // Kept, it is rebuilt as itself; sent, as the engine answered it
+        result.content.text shouldContain if ("NOTE" in sent) "EN $note" else ">$note<"
+    }
+
+    // Identifying a paragraph takes about 6 ms on a low-end phone, so only one that could be in the target is asked about
+    @ParameterizedTest(name = "a chapter in {0}: {1} asked about")
+    @CsvSource("ko, 1", "fr, 0")
+    fun `only a paragraph without a CJK chapter's own characters is identified`(from: String, asked: Int) = runTest {
+        sourceLanguage = from
+        identifiedAs = "en"
+
+        val _ = translate(
+            NovelChapterContent("<p>가나다라마바사아자차카타파하거너더러머버서어</p><p>A note from the author, thanks</p>", false),
+        )
+
+        identified shouldBe asked
+    }
+
+    @Test
+    fun `a paragraph of a Korean sentence and one already in the target keeps the Korean translated`() = runTest {
+        identifiedAs = "en"
+        // Longer than one piece, so its two sentences go as two units
+        val korean = "가".repeat(TranslationSegments.MAX_PIECE) + "."
+
+        val result = translate(NovelChapterContent("<p>$korean A note from the author, thank you.</p>", false))
+
+        result.content.text shouldContain "EN $korean"
+    }
+
+    @Test
+    fun `a chapter of nothing but paragraphs already in the target language sends only its name`() = runTest {
+        identifiedAs = "en"
+
+        val result = translate(NovelChapterContent("<p>A note from the author, thank you</p>", isPlainText = false))
+
+        engine.requests shouldBe listOf(listOf("Chapter"))
+        result.content.text shouldContain ">A note from the author, thank you<"
     }
 
     @Test
