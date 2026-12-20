@@ -307,6 +307,25 @@ class MangaReaderPagesTest {
     }
 
     @Test
+    fun `a chapter the reader moved away from is let go, its pages drawn as their originals again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val left = chapter(pages = 1, id = 7)
+        translation.follow(listOf(left)) { Manga.create() }
+        advanceUntilIdle()
+        val shown = drawn(translation, left)
+
+        translation.follow(listOf(chapter(pages = 1, id = 8))) { Manga.create() }
+        advanceUntilIdle()
+
+        shown shouldBe listOf(listOf<Byte>(5))
+        drawn(translation, left) shouldBe listOf<List<Byte>?>(null)
+        translation.statusOf(7).first() shouldBe TranslationStatus.Off
+        scope.cancel()
+    }
+
+    @Test
     fun `pages not kept yet are translated in the background, each drawn as it lands`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         val translation = pages(translator(), scope)

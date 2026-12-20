@@ -233,7 +233,7 @@ internal class PagePipeline(
             page.then { own ->
                 val drawn = lettered.subList(next, next + own.size)
                 next += own.size
-                stitched(drawn.map { it.getOrThrow() }, own)
+                stitched(drawn.map { it.getOrThrow() }, own.map { it.rows })
             }
         }
     }
@@ -258,18 +258,6 @@ internal class PagePipeline(
                     eraseRegion(it, leftOut = isLeftOut(it, kinds, found.bubbles, raster.width, raster.height))
                 },
             )
-    }
-
-    // A page's lettered tiles drawn back into one page, each where its rows are
-    private fun stitched(drawn: List<Bitmap>, tiles: List<StripTiles.Tile>): Bitmap {
-        if (drawn.size == 1) return drawn.single()
-        val page = Bitmap.createBitmap(drawn.first().width, tiles.last().rows.last + 1, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(page)
-        drawn.zip(tiles).forEach { (bitmap, tile) ->
-            canvas.drawBitmap(bitmap, 0f, tile.rows.first.toFloat(), null)
-            bitmap.recycle()
-        }
-        return page
     }
 
     // A filled tile's lettering laid out, before any cramped line is asked to be shorter
@@ -424,3 +412,15 @@ private inline fun <T> attempt(block: () -> T): Result<T> = try {
 
 private inline fun <T, R> Result<T>.then(block: (T) -> R): Result<R> =
     fold({ attempt { block(it) } }, { Result.failure(it) })
+
+/** A page's lettered tiles drawn back into one page, each at its [rows], each tile recycled once drawn. */
+internal fun stitched(drawn: List<Bitmap>, rows: List<IntRange>): Bitmap {
+    if (drawn.size == 1) return drawn.single()
+    val page = Bitmap.createBitmap(drawn.first().width, rows.last().last + 1, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(page)
+    drawn.zip(rows).forEach { (bitmap, at) ->
+        canvas.drawBitmap(bitmap, 0f, at.first.toFloat(), null)
+        bitmap.recycle()
+    }
+    return page
+}
