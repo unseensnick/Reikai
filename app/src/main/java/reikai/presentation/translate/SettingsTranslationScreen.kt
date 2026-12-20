@@ -482,7 +482,36 @@ data object SettingsTranslationScreen : SearchableSettings {
     ): List<Preference.PreferenceItem<out Any, out Any>> {
         val (settings, watched) = settingItems(prefs, engine, screenModel)
         val prompts = if (engine.takesPrompt) promptItems(prefs) else emptyList()
-        return settings + prompts + testItem(prefs, engine, watched)
+        return settings + batchItems(prefs, engine) + prompts + testItem(prefs, engine, watched)
+    }
+
+    /** [engine]'s own paragraphs per request and earlier paragraphs, at Default until set, over the global ones. */
+    @Composable
+    private fun batchItems(
+        prefs: TranslationPreferences,
+        engine: TranslationEngine,
+    ): List<Preference.PreferenceItem<out Any, out Any>> {
+        // Default names the global count it follows, set in its own row
+        val default = stringResource(MR.strings.label_default)
+        val globalChunk by prefs.chunkSize().collectAsState()
+        val globalContext by prefs.contextParagraphs().collectAsState()
+        val chunk = remember(engine.id) { prefs.engineChunkSize(engine.id) }
+        val context = remember(engine.id) { prefs.engineContext(engine.id) }
+        return listOfNotNull(
+            Preference.PreferenceItem.SliderPreference(
+                preference = chunk,
+                title = stringResource(MR.strings.pref_translation_engine_chunk),
+                valueText = { if (it == 0) "$default ($globalChunk)" else it.toString() },
+                valueRange = 0..100 step 5,
+            ),
+            // Only a prompt carries the paragraphs before
+            Preference.PreferenceItem.SliderPreference(
+                preference = context,
+                title = stringResource(MR.strings.pref_translation_engine_context),
+                valueText = { if (it < 0) "$default ($globalContext)" else it.toString() },
+                valueRange = -1..TranslationPlanning.MAX_CONTEXT,
+            ).takeIf { engine.takesPrompt },
+        )
     }
 
     /** [engine]'s own settings, and the key and model ones, whose change is tested at once. */

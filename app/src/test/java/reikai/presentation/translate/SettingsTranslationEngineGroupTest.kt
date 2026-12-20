@@ -70,7 +70,10 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
 
     companion object {
         private val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
+        private const val CHUNK = "Paragraphs per request for this engine"
         private val prompts = listOf(
+            CHUNK,
+            "Earlier paragraphs for this engine",
             "Prompt",
             "Tone",
             "Kind of text",
@@ -97,6 +100,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 "Google free",
                 listOf(
                     "Not a Google service for apps, and may stop working",
+                    CHUNK,
                     TEST,
                 ),
             ) { GoogleFreeEngine(http) },
@@ -110,17 +114,19 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                     "Headers",
                     "Request",
                     "Translations in the answer",
+                    CHUNK,
                     TEST,
                 ),
             ) { CustomHttpEngine(http, it) },
-            Case("DeepL", listOf("API key", TEST)) { DeepLEngine(http, it) },
-            Case("Google Cloud", listOf("API key", TEST)) { GoogleCloudEngine(http, it) },
-            Case("LibreTranslate", listOf("Server address", "API key", TEST)) { LibreTranslateEngine(http, it) },
+            Case("DeepL", listOf("API key", CHUNK, TEST)) { DeepLEngine(http, it) },
+            Case("Google Cloud", listOf("API key", CHUNK, TEST)) { GoogleCloudEngine(http, it) },
+            Case("LibreTranslate", listOf("Server address", "API key", CHUNK, TEST)) { LibreTranslateEngine(http, it) },
             Case(
                 "ML Kit",
                 listOf(
                     "Language models",
                     "ML Kit translates on your device. Google receives usage data about it.",
+                    CHUNK,
                     TEST,
                 ),
             ) { MlKitEngine(mockk(relaxed = true), it, CoroutineScope(Dispatchers.Unconfined)) },
@@ -238,6 +244,8 @@ class SettingsTranslationProviderSwitchTest {
             "Server address",
             "Model",
             "Thinking",
+            "Paragraphs per request for this engine",
+            "Earlier paragraphs for this engine",
             "Prompt",
             "Tone",
             "Kind of text",

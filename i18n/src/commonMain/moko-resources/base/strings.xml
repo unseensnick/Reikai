@@ -2442,6 +2442,8 @@
     <string name="action_export_translated_pages">Export translated pages</string>
     <string name="translation_export_pages_running">Exporting translated pages</string>
     <string name="translation_export_none_downloaded">None of these chapters is downloaded</string>
+    <string name="pref_translation_engine_chunk">Paragraphs per request for this engine</string>
+    <string name="pref_translation_engine_context">Earlier paragraphs for this engine</string>
     <string name="pref_translation_tone">Tone</string>
     <string name="pref_translation_content">Kind of text</string>
     <string name="translation_style_default">As the prompt says</string>

@@ -62,14 +62,17 @@ import kotlin.time.Instant
 /** Whether a chapter is translated, from which language, and what the reader is shown. */
 class ChapterTranslationServiceTest {
 
-    private class Engine(override val name: String = "Engine", override var cacheKey: String = "9") :
-        TranslationEngine {
-        override val id = 9L
+    private class Engine(
+        override val name: String = "Engine",
+        override var cacheKey: String = "9",
+        override val id: Long = 9L,
+    ) : TranslationEngine {
         override var requiresApiKey = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
         var fail = false
         val requests = mutableListOf<List<String>>()
+        val contexts = mutableListOf<Int>()
         val learning = mutableListOf<Boolean>()
         val prompts = mutableListOf<String?>()
         val terms = mutableListOf<List<Pair<String, String>>>()
@@ -84,6 +87,7 @@ class ChapterTranslationServiceTest {
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            contexts += request.context.size
             learning += request.learnNames
             prompts += request.prompt
             terms += request.terms
@@ -627,6 +631,49 @@ class ChapterTranslationServiceTest {
         backup = Engine("Backup", cacheKey = "backup")
 
         translate().status shouldBe TranslationStatus.Translated("Backup", "ko", "en")
+    }
+
+    // Three paragraphs and the chapter's name, at one a request globally; an engine's own count wins over it
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the global count          | 0  | 0  | false | 1;1;1;1
+        the engine's own          | 10 | 0  | false | 4
+        the backup engine's own   | 0  | 10 | true  | 4""",
+    )
+    fun `a request holds the paragraphs its engine's own count says, else the global count`(
+        case: String,
+        own: Int,
+        backupOwn: Int,
+        fails: Boolean,
+        sizes: String,
+    ) = runTest {
+        preferences.chunkSize().set(1)
+        preferences.engineChunkSize(9L).set(own)
+        preferences.engineChunkSize(10L).set(backupOwn)
+        val second = Engine("Backup", cacheKey = "backup", id = 10L)
+        backup = second.takeIf { fails }
+        engine.fail = fails
+
+        val _ = translate(NovelChapterContent("<p>가</p><p>나</p><p>다</p>", isPlainText = false))
+
+        (if (fails) second else engine).requests.map { it.size }.joinToString(";") shouldBe sizes
+    }
+
+    @ParameterizedTest(name = "own {0}: {1}")
+    @CsvSource("-1, 0;0;0;0", "2, 0;1;2;2")
+    fun `a request carries the earlier paragraphs its engine's own count says, else the global count`(
+        own: Int,
+        sent: String,
+    ) = runTest {
+        preferences.chunkSize().set(1)
+        preferences.contextParagraphs().set(0)
+        preferences.engineContext(9L).set(own)
+
+        val _ = translate(NovelChapterContent("<p>가</p><p>나</p><p>다</p>", isPlainText = false))
+
+        engine.contexts.joinToString(";") shouldBe sent
     }
 
     @Test

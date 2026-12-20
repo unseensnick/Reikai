@@ -44,8 +44,9 @@ class TranslationPlanning(
 ) {
 
     /**
-     * Everything global a plan reads, read once per plan, so a setting that decides answers cannot be left out of
-     * the change signal: any translation setting written makes a new one, and only one that differs is a change.
+     * Everything global a plan reads that decides answers, read once per plan, so none can be left out of the change
+     * signal: any translation setting written makes a new one, and only one that differs is a change. An engine's own
+     * request size and context are read in [spec] instead, as they decide no answer.
      */
     data class Global(
         val isOn: Boolean,
@@ -265,8 +266,8 @@ class TranslationPlanning(
             },
             prompt = styled(global, prompt, rewrite, chapter).takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
-            chunkSize = global.chunkSize,
-            contextUnits = global.contextUnits,
+            chunkSize = chunkOf(selected.engine, global),
+            contextUnits = contextOf(selected.engine, global),
             nameUnit = nameUnit,
         )
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
@@ -292,8 +293,17 @@ class TranslationPlanning(
             engineKey = backup.key,
             prompt = styled(global, prompt, rewrite, spec.chapter).takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
+            chunkSize = chunkOf(backup.engine, global),
+            contextUnits = contextOf(backup.engine, global),
         )
     }
+
+    // An engine's own counts where set, else the global ones; neither keys an answer, so a change pays for nothing again
+    private fun chunkOf(engine: TranslationEngine, global: Global) =
+        preferences.engineChunkSize(engine.id).get().takeIf { it > 0 } ?: global.chunkSize
+
+    private fun contextOf(engine: TranslationEngine, global: Global) =
+        preferences.engineContext(engine.id).get().takeIf { it >= 0 }?.coerceAtMost(MAX_CONTEXT) ?: global.contextUnits
 
     // A rewrite keeps its own wording: Improve English is no translation to set a tone for
     private fun styled(global: Global, prompt: TranslationPrompt, rewrite: Boolean, chapter: TranslatedChapter) =

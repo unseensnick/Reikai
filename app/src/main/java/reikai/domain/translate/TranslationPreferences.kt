@@ -128,6 +128,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
 
+    /** Paragraphs per request for the engine [engineId], over the global count; 0 follows it. */
+    fun engineChunkSize(engineId: Long) = preferenceStore.getInt("$ENGINE_CHUNK$engineId", 0)
+
+    /** Earlier paragraphs sent along to the engine [engineId], over the global count; -1 follows it. */
+    fun engineContext(engineId: Long) = preferenceStore.getInt("$ENGINE_CONTEXT$engineId", -1)
+
     /** Translating more chapters than this at once from a details page asks first, on a free engine too; 0 never asks. */
     fun askAboveChapters() = preferenceStore.getInt("translation_ask_above_chapters", 10)
 
@@ -243,6 +249,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             promptId(), improveEnglish(), letteringFont(), drawnFont(), pageKinds(), pageReader(), pageBubbles(),
             pageCheckReadings(), askAboveChapters(), promptTone(), promptContent(), promptPreserveStyle(),
         ).forEach { it.delete() }
+        // Every engine's own, by the engine's id
+        for (key in preferenceStore.getAll().keys) {
+            if (key.startsWith(ENGINE_CHUNK)) preferenceStore.getInt(key, 0).delete()
+            if (key.startsWith(ENGINE_CONTEXT)) preferenceStore.getInt(key, -1).delete()
+        }
     }
 
     companion object {
@@ -250,6 +261,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         const val CUSTOM_HTTP_TEMPLATE_KEY = "translation_custom_http_template"
 
         const val NO_ENGINE = -1L
+
+        private const val ENGINE_CHUNK = "translation_chunk_size_of_"
+        private const val ENGINE_CONTEXT = "translation_context_of_"
         const val MLKIT_ENGINE = 100L
 
         const val PAGE_READER_PHONE = "phone"

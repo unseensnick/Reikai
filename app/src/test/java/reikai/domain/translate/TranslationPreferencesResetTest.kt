@@ -34,6 +34,16 @@ class TranslationPreferencesResetTest {
     }
 
     @Test
+    fun `reset returns every engine's own counts to the global ones`() {
+        prefs.engineChunkSize(9L).set(40)
+        prefs.engineContext(10L).set(2)
+
+        prefs.resetToDefaults()
+
+        (prefs.engineChunkSize(9L).get() to prefs.engineContext(10L).get()) shouldBe (0 to -1)
+    }
+
+    @Test
     fun `reset returns every setting it does not keep on purpose, one added later included`() {
         val settings = TranslationPreferences::class.java.methods
             .filter { it.parameterCount == 0 && Preference::class.java.isAssignableFrom(it.returnType) }
