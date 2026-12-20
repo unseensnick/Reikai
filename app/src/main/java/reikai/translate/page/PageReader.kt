@@ -345,10 +345,12 @@ class PageReader(
             }
         }
         // A caption the page read gave a far block (texture under it) that a block answered blank then reads alone as
-        // its own: the far block is read alone too, and keeps what it reads there, most often nothing
+        // its own, or holds whole beside its own part (a far bubble listed with it): the far block is read alone too,
+        // and keeps what it reads there, most often nothing
         val copiesRead = strokesGone.mapNotNull { (r, blank) ->
-            val copied =
-                !blank && strokesGone.any { (o, oBlank) -> oBlank && o !== r && repeats(r.original, o.original) }
+            val copied = !blank && strokesGone.any { (o, oBlank) ->
+                oBlank && o !== r && (repeats(r.original, o.original) || holdsAll(r.original, o.original))
+            }
             if (written && copied) {
                 confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
             } else {
@@ -563,6 +565,11 @@ class PageReader(
     private fun repeats(text: String, of: String) = ReadingVote.normalized(text).size >= REPEAT_LEAST &&
         of.isNotBlank() && ReadingVote.similarity(text, of) >= REPEAT
 
+    // [text] holds all of [part], long enough to be no sound effect drawn twice
+    private fun holdsAll(text: String, part: String) = ReadingVote.normalized(part).size.let {
+        it >= REPEAT_LEAST && ReadingVote.longestRun(text, part) == it
+    }
+
     // [text] and [of] share a run as long as a repeat must be
     private fun sharesRun(text: String, of: String) = ReadingVote.longestRun(text, of) >= REPEAT_LEAST
 
@@ -601,11 +608,11 @@ class PageReader(
 
     /**
      * The blocks read as one region each, in the order of their first: each answered as text, joined to those it
-     * lists in "with" (from 1). A listed block answered as no text or left out joins too (a joined bubble's other
-     * columns), but only within [reach], so a speck does not stretch a region across the art; one past it and left out
-     * is a blank region of its own, read alone later (its text given to a small bubble beside it). A join is refused
-     * where it spans two detected bubbles and [splitsBubbles] (each bubble erased and lettered as its own), or where
-     * its box takes in another block answered as text; each of its blocks is then read alone.
+     * lists in "with" (from 1). A listed block answered none or left out joins too (a bubble's other columns) within
+     * [reach] only, so a speck does not stretch a region across the art; past it, one left out, or answered none in a
+     * detected bubble not the listing block's, is a blank region of its own, read alone later (its text given to the
+     * block listing it). A join is refused where it spans two detected bubbles and [splitsBubbles], or where its box
+     * takes in another block answered as text; each of its blocks is then read alone.
      */
     private fun joined(
         blocks: List<TextBlock>,
@@ -622,8 +629,11 @@ class PageReader(
                 if (j in texted || gap(blocks[i].box, blocks[j].box) <= reach) root[find(j)] = find(i)
             }
         }
-        val listed = texted.flatMap { i -> answers.getValue(i).numbers("with").map { it - 1 } }
-            .filterTo(HashSet()) { it in blocks.indices && it !in answers }
+        val listed = texted.flatMap { i -> answers.getValue(i).numbers("with").map { it - 1 to i } }
+            .filter { (j, i) ->
+                j in blocks.indices && (j !in answers || blocks[j].bubble.let { it != null && it != blocks[i].bubble })
+            }
+            .mapTo(HashSet()) { it.first }
         return blocks.indices.groupBy(::find).values.filter { group ->
             group.any { it in texted || it in listed }
         }.flatMap { group ->

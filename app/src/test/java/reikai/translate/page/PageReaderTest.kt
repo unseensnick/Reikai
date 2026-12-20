@@ -414,36 +414,42 @@ class PageReaderTest {
     }
 
     // Slice 20 of a murim chapter: the model gave the small bubble's block both bubbles' text and listed the large
-    // bubble's block with it, far past a join's reach, and left that block out
+    // bubble's block with it, far past a join's reach, and left that block out (or, as on a ZH page, answered it none)
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        left out           | ''                                  | 그건;이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군. | 2
-        answered as none   | , {"n": 2, "kind": "none", "text": ""} | 그건에 이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군. | 0""",
+        left out | '' | none | 그건 | '' | alone
+        answered none in its bubble | , {"n": 2, "kind": "none"} | own | 그건 | '' | alone
+        its own part long | , {"n": 2, "kind": "none"} | own | 그건 정말로 아무래도 상관없는 일이지만 | '' | alone
+        answered none in the same bubble | , {"n": 2, "kind": "none"} | shared | 그건 | '' | kept
+        answered none on the art | , {"n": 2, "kind": "none"} | none | 그건 | '' | kept
+        its far part too short to hold | , {"n": 2, "kind": "none"} | own | 그건 정말 | 그래 | beside""",
     )
-    fun `a block listed with another but left out past the join's reach is read alone, and so is the one listing it`(
+    fun `a listed block past the join's reach, left out or in a bubble, is read alone, and so is the one listing it`(
         case: String,
         second: String,
-        originals: String,
-        asks: Int,
+        bubble: String,
+        own: String,
+        farPart: String,
+        outcome: String,
     ) = runTest {
         val small = Box(300, 300, 360, 340)
         val large = Box(320, 500, 560, 640)
+        val far = farPart.ifEmpty { "이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군." }
         val asked = mutableListOf<String>()
         val engine = object : ReadsImages {
             override val boxes = BoxStyle.XY_1000
             private val alone = ArrayDeque(
                 listOf(
-                    """{"text": "이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군.", "translation": "Leave it below"}""",
-                    """{"text": "그건", "translation": "That"}""",
+                    """{"text": "$far", "translation": "Leave it below"}""",
+                    """{"text": "$own", "translation": "That"}""",
                 ),
             )
 
             override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
                 if (prompt.startsWith("This manga page has numbered")) {
-                    """{"boxes": [{"n": 1, "with": [2], "kind": "speech", "text": """ +
-                        """"그건에 이건 싸움에 거추장스러우니 절벽 아래에 버려야겠군.", """ +
+                    """{"boxes": [{"n": 1, "with": [2], "kind": "speech", "text": "$own $far", """ +
                         """"translation": "That, and leave it below"}$second]}"""
                 } else if (prompt.startsWith("This crop")) {
                     // The close-up asked for the whole of an over-long region's text finds no more of it
@@ -453,15 +459,25 @@ class PageReaderTest {
                     alone.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
                 }
         }
+        val shared = Box(290, 290, 570, 650)
         val blocks = listOf(
-            TextBlock(small, listOf(Box(310, 305, 350, 335)), small),
-            TextBlock(large, (0 until 4).map { Box(340, 510 + it * 32, 540, 538 + it * 32) }, large),
+            TextBlock(small, listOf(Box(310, 305, 350, 335)), if (bubble == "shared") shared else small),
+            TextBlock(
+                large,
+                (0 until 4).map { Box(340, 510 + it * 32, 540, 538 + it * 32) },
+                mapOf("own" to large, "shared" to shared)[bubble],
+            ),
         )
 
         val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
 
-        read.map { it.original } shouldBe originals.split(";")
-        asked.size shouldBe asks
+        val expected = mapOf(
+            "alone" to (listOf(own, far) to 2),
+            "kept" to (listOf("$own $far") to 0),
+            "beside" to (listOf("$own $far", far) to 1),
+        ).getValue(outcome)
+        read.map { it.original } shouldBe expected.first
+        asked.size shouldBe expected.second
     }
 
     // A balloon's two columns in a detected bubble (unless said), answered アレアレオヒメサマガデマシタヨ, and a block of
