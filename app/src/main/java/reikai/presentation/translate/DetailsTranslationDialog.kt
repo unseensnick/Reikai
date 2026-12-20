@@ -111,9 +111,9 @@ internal fun tagsOf(tags: List<String>, answers: Map<String, String>): List<Stri
 data class DetailsTranslationSetup(val isOn: Boolean = false, val hasEngine: Boolean = false)
 
 /**
- * What a details page offers of translation, for manga and novels alike: while off no translation action, not even
- * deleting saved translations. Followed from the settings, so the switch coming on reaches a page already open; built
- * off the main thread, off until known.
+ * What a details page and the library offer of translation, for manga and novels alike: while off no translation
+ * action, not even deleting saved translations. Followed from the settings, so the switch coming on reaches a page
+ * already open; built off the main thread, off until known.
  */
 @Composable
 fun detailsTranslationSetup(): DetailsTranslationSetup {

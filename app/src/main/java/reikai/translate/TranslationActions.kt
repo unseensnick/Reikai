@@ -8,7 +8,6 @@ import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
-import reikai.translate.engine.EngineSelection
 
 /**
  * What the details page and the library do with chapters a user picked, for either content type through its
@@ -21,7 +20,6 @@ import reikai.translate.engine.EngineSelection
 class TranslationActions(
     private val queue: TranslationQueue,
     private val service: ChapterTranslationService,
-    private val engines: EngineSelection,
     private val planning: TranslationPlanning,
     subjects: List<QueueSubject>,
 ) {
@@ -29,9 +27,6 @@ class TranslationActions(
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean get() = service.isOn
-
-    /** Whether an engine is set up, without which only deleting a translation is offered. */
-    val hasEngine: Boolean get() = engines.inUse() != null
 
     /**
      * What would charge for translating [type]'s chapters, and whether Check page readings may read some bubbles

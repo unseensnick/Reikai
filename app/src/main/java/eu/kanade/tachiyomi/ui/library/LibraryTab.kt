@@ -102,6 +102,7 @@ import reikai.presentation.library.visualLabel
 import reikai.presentation.local.LocalImportRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
 import reikai.presentation.translate.LibraryTranslateDialog
+import reikai.presentation.translate.detailsTranslationSetup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibrarySort
@@ -152,6 +153,8 @@ fun LibraryTab() {
         }
         exportIds = emptyList()
     }
+    // Translate is offered as on a details page: followed from the settings, so the switch reaches an open library
+    val translationSetup = detailsTranslationSetup()
     val engine = assistedMetroViewModel<LibraryEngine, LibraryEngine.Factory> {
         create(
             providers = listOf(
@@ -527,7 +530,10 @@ fun LibraryTab() {
                 }.takeIf { engine.canExportSelection() },
                 // RK: the selected series' chapters queued for translation
                 onTranslateClicked = { engine.openTranslateDialog(libraryContentType) }
-                    .takeIf { engine.canTranslateSelection(libraryContentType) },
+                    .takeIf {
+                        translationSetup.isOn && translationSetup.hasEngine &&
+                            engine.canTranslateSelection(libraryContentType)
+                    },
                 // RK: local series of one type become one series with volumes
                 onCombineClicked = engine::openCombineDialog.takeIf {
                     engine.canCombineSelection(libraryContentType)

@@ -131,7 +131,7 @@ class PageReaderSetupTest(private val choice: Choice) {
             every { type } returns StoredType.MANGA
             every { roles } returns EngineRole.entries.toSet()
         }
-        val actions = TranslationActions(mockk(), mockk(), engines, planning, listOf(manga))
+        val actions = TranslationActions(mockk(), mockk(), planning, listOf(manga))
 
         val plan = translator.plan(
             Manga.create().copy(id = 1, source = 2, title = "T"),

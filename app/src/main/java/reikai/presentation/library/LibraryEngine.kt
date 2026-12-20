@@ -755,12 +755,12 @@ class LibraryEngine(
     fun canExportSelection(): Boolean = singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS
 
     /**
-     * Whether Translate takes the selection: translation on, an engine set up, and a translation for every selected
-     * series' type, as the details page asks.
+     * Whether Translate takes the selection: a translation for every selected series' type. Whether translation is on
+     * and an engine set up the toolbar follows as the details page does (`detailsTranslationSetup`).
      */
     fun canTranslateSelection(contentType: ContentType): Boolean {
         val translations = providersFor(contentType).owning(selection.value).map { it.translation }
-        return translations.isNotEmpty() && translations.all { it != null && it.isOn && it.translates }
+        return translations.isNotEmpty() && translations.all { it != null }
     }
 
     // Counted before it opens, so the dialog says how many chapters a tap would queue, over every type selected

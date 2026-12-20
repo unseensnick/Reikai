@@ -157,7 +157,7 @@ class TranslationActionsTest {
 
     private fun planning() = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
 
-    private fun actions() = TranslationActions(queue, service, engines, planning(), listOf(novels, manga))
+    private fun actions() = TranslationActions(queue, service, planning(), listOf(novels, manga))
 
     private fun picked(id: Long, seriesId: Long) = PickedChapter(id, seriesId, id, "Chapter $id", "/c$id")
 

@@ -26,7 +26,6 @@ class EntryLibraryTranslation(
 
     override val billing get() = actions.billing(type)
     override val isOn get() = actions.isOn
-    override val translates get() = actions.hasEngine
 
     override suspend fun counts(entries: Set<EntryId>) =
         actions.chapters(type, ownIds(entries)).let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
