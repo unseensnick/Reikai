@@ -84,4 +84,26 @@ class PhoneLockTest {
 
         order shouldBe listOf("erase", "read", "lama")
     }
+
+    @Test
+    fun `a read takes the phone while a draw's request is out, and the draw letters once it is back`() = runTest {
+        val order = mutableListOf<String>()
+        val answered = CompletableDeferred<Unit>()
+        launch {
+            phone.draw(shares, 10) { held ->
+                held.away {
+                    order += "asked"
+                    answered.await()
+                }
+                order += "lettered"
+            }
+        }
+        runCurrent()
+        launch { phone.step { order += "read" } }
+        runCurrent()
+        answered.complete(Unit)
+        runCurrent()
+
+        order shouldBe listOf("asked", "read", "lettered")
+    }
 }

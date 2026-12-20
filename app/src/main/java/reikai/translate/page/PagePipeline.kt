@@ -12,6 +12,7 @@ import reikai.translate.Stopped
 import reikai.translate.page.erase.BubbleShapes
 import reikai.translate.page.erase.EraseRegion
 import reikai.translate.page.erase.Erased
+import reikai.translate.page.erase.Letters
 import reikai.translate.page.erase.PageErase
 import reikai.translate.page.fill.PageFill
 import reikai.translate.page.free.BubbleDetector
@@ -185,15 +186,21 @@ internal class PagePipeline(
 
     /**
      * Each of [pages] drawn with its English, holding [bytes] of the heap; throws [Stopped] before each model once
-     * nobody is [wanted] any more.
+     * nobody is [wanted] any more. The English of lines the lettering finds cramped goes to [shorter], once for the
+     * batch with the phone let go, and is lettered shorter where it answers so.
      */
-    suspend fun draw(wanted: () -> Boolean, pages: List<Drawing>, bytes: Long): List<Result<Bitmap>> =
-        phone.draw(shares, bytes) { held -> drawn(wanted, pages, held) }
+    suspend fun draw(
+        wanted: () -> Boolean,
+        pages: List<Drawing>,
+        bytes: Long,
+        shorter: (suspend (List<String>) -> List<String?>)? = null,
+    ): List<Result<Bitmap>> = phone.draw(shares, bytes) { held -> drawn(wanted, pages, held, shorter) }
 
     private suspend fun drawn(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         held: PhoneLock.Held,
+        shorter: (suspend (List<String>) -> List<String?>)?,
     ): List<Result<Bitmap>> {
         // Asked before the pages are decoded, as a draw nobody wants after waiting for the phone decodes nothing
         if (!wanted()) throw Stopped()
@@ -218,7 +225,9 @@ internal class PagePipeline(
                 marks.then { fill.run(tile.raster, it.erase, it.labels, it.wiped) }
             }
         }
-        val lettered = filled.zip(erased).map { (raster, marks) -> raster.then { letter(it, marks.getOrThrow()) } }
+        val laid = filled.zip(erased).map { (raster, marks) -> raster.then { laidOut(it, marks.getOrThrow()) } }
+        val shorterOf = shorter?.let { attempt { shorterLines(laid, it, held) } } ?: Result.success(emptyMap())
+        val lettered = laid.map { tile -> tile.then { letter(it, shorterOf) } }
         var next = 0
         return split.map { page ->
             page.then { own ->
@@ -263,10 +272,47 @@ internal class PagePipeline(
         return page
     }
 
-    private fun letter(raster: Raster, marks: Erased): Bitmap {
+    // A filled tile's lettering laid out, before any cramped line is asked to be shorter
+    private class Laid(val raster: Raster, val marks: Erased, val laid: Lettering.Laid)
+
+    private fun laidOut(raster: Raster, marks: Erased) = Laid(
+        raster,
+        marks,
+        Lettering(
+            painter,
+        ).laid(marks.letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height),
+    )
+
+    // Each cramped line's shorter English, asked once for the batch with the phone let go while the request is out
+    private suspend fun shorterLines(
+        laid: List<Result<Laid>>,
+        shorter: suspend (List<String>) -> List<String?>,
+        held: PhoneLock.Held,
+    ): Map<String, String> {
+        val lines = laid.mapNotNull { it.getOrNull() }
+            .flatMap { Letters.crampedEnglish(it.marks.letters, it.laid.cramped) }
+            .distinct()
+        if (lines.isEmpty()) return emptyMap()
+        val answers = held.away { shorter(lines) }
+        return lines.zip(answers).mapNotNull { (line, short) -> short?.let { line to it } }.toMap()
+    }
+
+    // A tile with a cramped line fails where its request failed, so its page is drawn again rather than kept without it
+    private fun letter(tile: Laid, shorter: Result<Map<String, String>>): Bitmap {
+        val raster = tile.raster
+        val marks = tile.marks
+        val cramped = Letters.crampedEnglish(marks.letters, tile.laid.cramped).isNotEmpty()
+        val letters = if (cramped) {
+            Letters.shortened(marks.letters, tile.laid.cramped, shorter.getOrThrow())
+        } else {
+            marks.letters
+        }
         val gray = raster.gray()
-        val lines = Lettering(painter)
-            .lay(marks.letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
+        val lines = if (letters == marks.letters) {
+            tile.laid.lines
+        } else {
+            Lettering(painter).lay(letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
+        }
         // Made mutable at once rather than copied from an immutable one, which would be a second full page left to GC
         val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888).apply {
             setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)

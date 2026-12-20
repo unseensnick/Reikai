@@ -59,5 +59,15 @@ internal class PhoneLock {
             lock.unlock(this)
             lock.lock(this)
         }
+
+        /** [block] with the phone let go, as while a request is out, then the phone taken back in turn. */
+        suspend fun <T> away(block: suspend () -> T): T {
+            lock.unlock(this)
+            try {
+                return block()
+            } finally {
+                lock.lock(this)
+            }
+        }
     }
 }

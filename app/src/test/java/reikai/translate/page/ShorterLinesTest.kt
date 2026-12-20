@@ -1,0 +1,122 @@
+package reikai.translate.page
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.SpendGate
+import reikai.translate.Stopped
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+
+class ShorterLinesTest {
+
+    private class Cache : TranslationCacheRepository {
+        val rows = mutableMapOf<String, String>()
+        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun clear() = rows.clear()
+    }
+
+    private val asked = mutableListOf<List<String>>()
+
+    private fun engine(charges: Boolean = false, answer: (String) -> String? = { it.take(5) }) =
+        object : TranslationEngine {
+            override val id = 1L
+            override val name = "AI"
+            override val requiresApiKey = false
+            override val isOffline = false
+            override val tags = TagHandling.AS_WRITTEN
+            override val takesPrompt = true
+            override val chargesPerUse = charges
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                val texts = request.texts.map(answer)
+                return if (texts.any { it == null }) {
+                    TranslationResult.Error("down", TranslationResult.ErrorCode.NETWORK_ERROR)
+                } else {
+                    TranslationResult.Success(texts.map { it!! })
+                }
+            }
+        }
+
+    private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
+
+    private fun lines(engine: TranslationEngine, agreed: Boolean = true, open: Boolean = true) =
+        ShorterLines(engine, "en", storage.session(), SpendGate({ open }) { agreed })
+
+    @Test
+    fun `the lines go in one request, each answered shorter`() = runTest {
+        val shorter = lines(engine()).of(listOf("Where did everyone go", "Not here either"))
+
+        asked shouldBe listOf(listOf("Where did everyone go", "Not here either"))
+        shorter shouldBe listOf("Where", "Not h")
+    }
+
+    @Test
+    fun `a line answered before is not asked again, the others are`() = runTest {
+        val _ = lines(engine()).of(listOf("Where did everyone go"))
+
+        val shorter = lines(engine()).of(listOf("Where did everyone go", "Not here either"))
+
+        asked shouldBe listOf(listOf("Where did everyone go"), listOf("Not here either"))
+        shorter shouldBe listOf("Where", "Not h")
+    }
+
+    @ParameterizedTest(name = "answered {0}: used {1}")
+    @CsvSource("'Where did everyone go, really', false", "'   ', false", "'Where?', true")
+    fun `an answer is used only when shorter, and kept either way`(answer: String, used: Boolean) = runTest {
+        val engine = engine { answer }
+
+        val shorter = lines(engine).of(listOf("Where did everyone go"))
+        val _ = lines(engine).of(listOf("Where did everyone go"))
+
+        shorter shouldBe listOf(answer.takeIf { used })
+        asked.size shouldBe 1
+    }
+
+    @Test
+    fun `an engine that charges, with nobody agreed to pay it, is asked nothing`() = runTest {
+        val shorter = lines(engine(charges = true), agreed = false).of(listOf("Where did everyone go"))
+
+        asked shouldBe emptyList()
+        shorter shouldBe listOf(null)
+    }
+
+    @Test
+    fun `a failed request fails and keeps nothing, so the line is asked again`() = runTest {
+        var down = true
+        val engine = engine { if (down) null else "Where?" }
+
+        val failure = shouldThrow<TranslationFailure> { lines(engine).of(listOf("Where did everyone go")) }
+        down = false
+        val again = lines(engine).of(listOf("Where did everyone go"))
+
+        failure.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
+        again shouldBe listOf("Where?")
+    }
+
+    @Test
+    fun `a closed gate stops the draw rather than lettering it as laid`() = runTest {
+        shouldThrow<Stopped> { lines(engine(), open = false).of(listOf("Where did everyone go")) }
+
+        asked shouldBe emptyList()
+    }
+
+    @Test
+    fun `an answer of another count fails rather than being matched to the lines by place`() = runTest {
+        val dropping = object : TranslationEngine by engine() {
+            override suspend fun translate(request: TranslationRequest) = TranslationResult.Success(listOf("Not h"))
+        }
+
+        shouldThrow<TranslationFailure> { lines(dropping).of(listOf("Where did everyone go", "Not here either")) }
+    }
+}

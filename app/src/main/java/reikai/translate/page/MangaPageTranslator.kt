@@ -157,6 +157,9 @@ class MangaPageTranslator(
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
+
+            /** The engine that wrote the English, which shortens a cramped line; none that takes no prompt. */
+            val shortens get() = (reader?.takeIf { readsWhole } ?: text.engine).takeIf { it.takesPrompt }
         }
     }
 
@@ -742,7 +745,10 @@ class MangaPageTranslator(
             }
             val bytes = drawBytes(drawn.map { (i, _) -> pages[i].part.width to pages[i].part.height })
             if (drawings.isNotEmpty()) {
-                pipeline(run).draw(gate.isOpen, drawings, bytes).forEachIndexed { k, page ->
+                pipeline(run).draw(gate.isOpen, drawings, bytes, shorter(run, session, gate)).forEachIndexed {
+                        k,
+                        page,
+                    ->
                     val i = drawn[k].first
                     results[i] = page.fold(
                         { keep(i, encode(laid(it, patches.getValue(i).getOrThrow()))) },
@@ -764,6 +770,9 @@ class MangaPageTranslator(
         val sent = if (run.readsWhole) it.lettering else it.original
         answers[sent]?.takeIf(String::isNotBlank)?.let { answer -> it.copy(lettering = answer) } ?: it
     }
+
+    private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
+        run.shortens?.let { ShorterLines(it, run.to, session, gate)::of }
 
     private suspend fun pipeline(run: Plan.Run) =
         PagePipeline(
@@ -853,9 +862,9 @@ class MangaPageTranslator(
 
         /**
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn
-         * again from its read record, asking nothing again.
+         * again from its read record, asking nothing again but a cramped line's shorter English ([ShorterLines]).
          */
-        const val DRAW_VERSION = 18
+        const val DRAW_VERSION = 19
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the

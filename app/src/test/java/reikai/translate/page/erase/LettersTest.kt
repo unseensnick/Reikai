@@ -1,6 +1,7 @@
 package reikai.translate.page.erase
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.page.image.Box
@@ -21,5 +22,39 @@ class LettersTest {
         val plate = Letter("TOSHIKI\n8 years old", Box(90, 90, 310, 170), 200.0, 130.0, 1, 0, 20.0)
 
         Letters.arranged(listOf(plate), parts).size shouldBe letters
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        cramped, a shorter answer | 4   | 4 | Hi there | Hi there
+        cramped, no answer        | 4   | 4 |          | Hello there, how are you
+        not cramped               | 4   | 3 | Hi there | Hello there, how are you
+        joined from two regions   | 4;5 | 4 | Hi there | Hello there, how are you""",
+    )
+    fun `only a cramped region's own letter takes its shorter english`(
+        case: String,
+        from: String,
+        cramped: Int,
+        answer: String?,
+        lettered: String,
+    ) {
+        val long = "Hello there, how are you"
+        val letter = Letter(long, Box(0, 0, 10, 10), 5.0, 5.0, 1, 0, 20.0, from = from.split(';').map(String::toInt))
+        val shorter = listOfNotNull(answer?.let { long to it }).toMap()
+
+        Letters.shortened(listOf(letter), listOf(cramped), shorter).single().lettering shouldBe lettered
+    }
+
+    @Test
+    fun `only the english of a cramped region's own letter is asked to be shorter`() {
+        fun letter(
+            text: String,
+            vararg from: Int,
+        ) = Letter(text, Box(0, 0, 10, 10), 5.0, 5.0, 1, 0, 20.0, from = from.toList())
+        val letters = listOf(letter("cramped", 1), letter("roomy", 2), letter("joined", 1, 3))
+
+        Letters.crampedEnglish(letters, listOf(1, 3)) shouldBe listOf("cramped")
     }
 }

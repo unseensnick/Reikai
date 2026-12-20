@@ -28,6 +28,16 @@ internal object Letters {
     /** [letters] with one bubble's side-by-side columns joined and a name plate's lines split, as they are lettered. */
     fun arranged(letters: List<Letter>, lines: Components): List<Letter> = split(joined(letters), lines)
 
+    /** The English of [letters] made of one region each that [cramped] names ([Letter.from]). */
+    fun crampedEnglish(letters: List<Letter>, cramped: List<Int>): List<String> =
+        letters.filter { it.from.singleOrNull() in cramped }.map { it.lettering }
+
+    /** [letters] with each cramped one's English swapped for the shorter one [shorter] holds for it. */
+    fun shortened(letters: List<Letter>, cramped: List<Int>, shorter: Map<String, String>): List<Letter> =
+        letters.map { l ->
+            shorter[l.lettering]?.takeIf { l.from.singleOrNull() in cramped }?.let { l.copy(lettering = it) } ?: l
+        }
+
     // A model can list one bubble's vertical text as a region per column: side-by-side columns in one lobe become one,
     // read right to left. Stacked lines (a name over an age) stay apart, as do a joined bubble's lobes
     private fun joined(letters: List<Letter>): List<Letter> {

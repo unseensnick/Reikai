@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
@@ -19,6 +20,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
+import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
@@ -550,6 +552,40 @@ class MangaPageTranslatorTest {
             listOf(vision.cacheKey, "en", "1"),
         ).first
         run.decision shouldNotBe run.readDecision
+    }
+
+    @ParameterizedTest(name = "{0}: {4}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the phone reads and an AI translates      | false | true  | false | text
+        the phone reads, a translator without a prompt | false | false | false | none
+        an engine reads and translates            | true  | true  | false | reader
+        an engine reads what the phone found      | true  | true  | true  | text""",
+    )
+    fun `a cramped line is shortened by the engine that wrote its english, where it takes a prompt`(
+        case: String,
+        engineReads: Boolean,
+        prompted: Boolean,
+        led: Boolean,
+        shortens: String,
+    ) {
+        val reader = mockk<TranslationEngine>(relaxed = true) { every { takesPrompt } returns true }
+        val text = mockk<TranslationEngine>(relaxed = true) { every { takesPrompt } returns prompted }
+        val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+        val run = MangaPageTranslator.Plan.Run(
+            chapter,
+            "ja",
+            "en",
+            "Engine",
+            "",
+            "decision",
+            ChapterJobSpec(chapter, emptyList(), text, "engine", "ja", "en", "1"),
+            reader = reader.takeIf { engineReads },
+            led = led,
+        )
+
+        run.shortens shouldBe mapOf("text" to text, "reader" to reader)[shortens]
     }
 
     private companion object {
