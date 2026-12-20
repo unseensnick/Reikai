@@ -19,6 +19,7 @@ import java.io.IOException
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
 
@@ -77,17 +78,23 @@ class TranslationHttp(
                 gate != null -> gate.check(engine)
                 engine.chargesPerUse -> throw Stopped(notAgreed = true)
             }
-            val (code, body) = try {
-                withIOContext { clientFor(timeout()).newCall(request).execute().use { it.code to it.body.string() } }
+            val (code, body, retryAfter) = try {
+                withIOContext {
+                    clientFor(timeout()).newCall(request).execute().use {
+                        Triple(it.code, it.body.string(), it.header("Retry-After"))
+                    }
+                }
             } catch (e: IOException) {
                 throw TranslationFailure(e.message ?: "Network error", ErrorCode.NETWORK_ERROR)
             }
             if (code in 200..299) return body
             val error = errorOf(code)
-            if (attempt >= RETRIES || (code != 429 && code < 500)) {
+            val asked = retryAfter?.trim()?.toLongOrNull()?.seconds
+            // A server asking for longer than a minute will not clear by the next try: failing now spares the wait
+            if (attempt >= RETRIES || (code != 429 && code < 500) || (asked != null && asked > MAX_RETRY_AFTER)) {
                 throw TranslationFailure(listOfNotNull("HTTP $code", serverMessage(body)).joinToString(": "), error)
             }
-            delay(BACKOFF * (1 shl attempt))
+            delay(maxOf(BACKOFF * (1 shl attempt), asked ?: Duration.ZERO))
             attempt++
         }
     }
@@ -103,6 +110,10 @@ class TranslationHttp(
 
     companion object {
         const val RETRIES = 2
+
+        // A server that says how long to wait (Anthropic and OpenAI do on a 429) is waited for up to this, so a low rate tier
+        // is not failed inside its own window; only the seconds form is read
+        private val MAX_RETRY_AFTER = 60.seconds
         private const val MESSAGE_LENGTH = 300
         private val BACKOFF = 1_000.milliseconds
 

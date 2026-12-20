@@ -81,6 +81,29 @@ class TranslationHttpTest {
         (stripped.interceptors + stripped.networkInterceptors) shouldBe emptyList()
     }
 
+    // A 429 asked again after what the server said to wait, where longer than the backoff's first second; one asking for
+    // more than a minute fails at once
+    @ParameterizedTest(name = "Retry-After {0}: asked again at {1} s")
+    @CsvSource(nullValues = ["null"], value = ["null, 1", "5, 5", "60, 60", "3600, null", "Wed, 1"])
+    fun `a 429 is asked again after the wait the server named, up to a minute`(
+        retryAfter: String?,
+        at: Long?,
+    ) = runTest {
+        val sentAt = mutableListOf<Long>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            sentAt += testScheduler.currentTime
+            val busy = sentAt.size == 1
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(if (busy) 429 else 200)
+                .message("").apply { if (busy && retryAfter != null) header("Retry-After", retryAfter) }
+                .body("ok".toResponseBody()).build()
+        }.build()
+        val http = TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource)
+
+        val _ = runCatching { http.call(Engine(false), Request.Builder().url("https://mt.example/t").build()) }
+
+        sentAt shouldBe listOfNotNull(0L, at?.times(1_000))
+    }
+
     // The server answers 429 first where [busyFirst], then 200; [agreement] is what the gate's callers agreed to,
     // which [revokedOnRetry] withdraws after the first answer, as a setting changed during the backoff would
     @ParameterizedTest(name = "charges {0}, gate {1}, busy first {2}, revoked on retry {3}: sent {4}, refused {5}")
