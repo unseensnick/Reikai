@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +24,7 @@ import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import exh.pagepreview.PagePreviewRoute
 import exh.pagepreview.openPreviewPage
 import exh.source.configurableSource
@@ -148,6 +151,10 @@ fun MangaScreen(
     }
 
     // RK --> the shared details body, over the adapter built above
+    // A folder for the selected chapters' translated pages, a CBZ each
+    val pagesFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) viewModel.exportSelectedPages(tree)
+    }
     val translationSetup = detailsTranslationSetup()
     val hasEngine = translationSetup.hasEngine
     val translationOn = translationSetup.isOn
@@ -210,6 +217,7 @@ fun MangaScreen(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
+                    exportSelected = { pagesFolder.launchOrToast(context, null) },
                 ).takeIf { translationOn },
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.

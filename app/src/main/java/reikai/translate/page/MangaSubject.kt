@@ -1,5 +1,7 @@
 package reikai.translate.page
 
+import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import kotlinx.coroutines.flow.Flow
 import reikai.translate.Answered
 import reikai.translate.ChapterTranslationService
@@ -44,6 +46,30 @@ class PageSeam(
 
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */
 class Neighbour(val bytes: ByteArray, val read: suspend () -> ByteArray)
+
+/**
+ * [pages] of [loader] in order, each read once and handed to [each] with the pages beside it, which a strip's page needs
+ * for its seams; an archive read walks the archive from its start, so no page is read twice here.
+ */
+suspend fun eachWithNeighbours(
+    loader: PageLoader,
+    pages: List<ReaderPage>,
+    each: suspend (page: ReaderPage, here: Neighbour, beside: (below: Boolean) -> Neighbour?) -> Unit,
+) {
+    suspend fun sliceAt(at: Int) = pages.getOrNull(at)?.let { page ->
+        val read = suspend { loader.bytesOf(page) }
+        Neighbour(read(), read)
+    }
+    var before: Neighbour? = null
+    var here = sliceAt(0) ?: return
+    for (at in pages.indices) {
+        val after = sliceAt(at + 1)
+        val above = before
+        each(pages[at], here) { below -> if (below) after else above }
+        before = here
+        here = after ?: break
+    }
+}
 
 /** A page as its part is named: its image's [hash], the [size] it decodes at, and [read] to read it at its turn. */
 class Slice(val hash: String, val size: Pair<Int, Int>, val read: suspend () -> ByteArray)

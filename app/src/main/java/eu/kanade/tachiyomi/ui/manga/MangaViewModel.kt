@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -190,6 +192,7 @@ import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationActions
+import reikai.translate.page.MangaPagesExportWorker
 import reikai.translate.page.toPicked
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -1847,6 +1850,23 @@ class MangaViewModel(
     }
 
     fun deleteSelectedTranslations() = translationVerbs.delete(selectedChapterRows().map { it.chapter })
+
+    /** The selected chapters on the device written into [tree], each as a CBZ of its translated pages. */
+    fun exportSelectedPages(tree: Uri) {
+        val ids = selectedChapterRows().filter { it.isDownloaded }.map { it.chapter.id }
+        toggleAllSelection(false)
+        if (ids.isEmpty()) {
+            viewModelScope.launch {
+                snackbarHostState.showSnackbar(context.stringResource(MR.strings.translation_export_none_downloaded))
+            }
+            return
+        }
+        context.contentResolver.takePersistableUriPermission(
+            tree,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        MangaPagesExportWorker.start(context, ids, tree)
+    }
     // RK <--
 
     // Chapters list - end

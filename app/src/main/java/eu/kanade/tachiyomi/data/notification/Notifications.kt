@@ -68,6 +68,10 @@ object Notifications {
     const val ID_EPUB_EXPORT_PROGRESS = -112
     const val ID_EPUB_EXPORT_RESULT = -113
 
+    // RK: exporting translated manga pages as CBZ, on the common channel
+    const val ID_PAGES_EXPORT_PROGRESS = -118
+    const val ID_PAGES_EXPORT_RESULT = -119
+
     // RK: novel translation's background queue, on the common channel
     const val ID_TRANSLATION_PROGRESS = -114
     const val ID_TRANSLATION_FAILED = -117 // RK: chapters the queue could not translate

@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -24,8 +25,10 @@ import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.Credentials
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import tachiyomi.domain.chapter.model.Chapter
@@ -148,6 +151,29 @@ class MangaPageTranslatorTest {
 
         (plan as MangaPageTranslator.Plan.Run).text.stamp shouldBe MATCHED_STAMP
         (reader == "rewrite") shouldBe (plan.rewrite != null)
+    }
+
+    // A plan recorded is its pages' newest, after which a run planned earlier keeps nothing; an export reading kept
+    // pages must not end a translation under way, so the count of records is the behaviour
+    @ParameterizedTest(name = "kept only {0}")
+    @ValueSource(booleans = [false, true])
+    fun `only a plan for translating supersedes a run planned before it`(keptOnly: Boolean) = runTest {
+        val storage = mockk<TranslationStorage>(relaxed = true)
+
+        val _ = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = keptOnly)
+
+        verify(exactly = if (keptOnly) 0 else 1) { storage.planPages(any(), any(), any(), any()) }
+    }
+
+    // An export reads kept pages only, so an engine still fetching its model neither stops it nor is woken by it
+    @ParameterizedTest(name = "kept only {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a plan for kept pages needs no engine ready to translate`(keptOnly: Boolean) = runTest {
+        coEvery { engine.readiness(any(), any()) } returns Readiness.DOWNLOADING
+
+        val plan = planned(true, true, null, "ja", "phone", keptOnly = keptOnly)
+
+        (plan is MangaPageTranslator.Plan.Run) shouldBe keptOnly
     }
 
     @Test
@@ -354,6 +380,8 @@ class MangaPageTranslatorTest {
         prompt: String = "text",
         backup: TranslationEngine? = null,
         kinds: Set<RegionKind> = ALL_KINDS,
+        storage: TranslationStorage = mockk(relaxed = true),
+        keptOnly: Boolean = false,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds)
@@ -379,11 +407,11 @@ class MangaPageTranslatorTest {
             titles,
             mockk(),
             mockk(),
-            mockk(relaxed = true),
+            storage,
             glossary,
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
-        return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"))
+        return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)
     }
 
     private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {

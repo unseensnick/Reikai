@@ -333,6 +333,14 @@
         <item quantity="one">%d chapter queued for translation</item>
         <item quantity="other">%d chapters queued for translation</item>
     </plurals>
+    <plurals name="translation_export_pages_done">
+        <item quantity="one">%d chapter exported</item>
+        <item quantity="other">%d chapters exported</item>
+    </plurals>
+    <plurals name="translation_export_pages_translated">
+        <item quantity="one">%d page translated</item>
+        <item quantity="other">%d pages translated</item>
+    </plurals>
     <plurals name="translation_not_downloaded">
         <item quantity="one">%d chapter not downloaded, so not queued</item>
         <item quantity="other">%d chapters not downloaded, so not queued</item>

@@ -17,6 +17,8 @@ data class DetailsChapterTranslation(
     val translateDownloaded: (() -> Unit)?,
     val translateSelected: (again: Boolean) -> Unit,
     val deleteSelected: () -> Unit,
+    /** The selected chapters' pages written out as CBZ files; null where a type has its own export (a novel's EPUB). */
+    val exportSelected: (() -> Unit)? = null,
 )
 
 /** Of a details list's chapters as they change, those translated whole, each to its name translated (blank for none). */

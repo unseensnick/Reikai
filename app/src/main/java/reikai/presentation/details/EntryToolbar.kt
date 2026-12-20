@@ -184,6 +184,14 @@ fun EntryToolbar(
                                     onClick = translation.deleteSelected,
                                 ),
                             )
+                            translation.exportSelected?.let {
+                                add(
+                                    AppBar.OverflowAction(
+                                        title = stringResource(MR.strings.action_export_translated_pages),
+                                        onClick = it,
+                                    ),
+                                )
+                            }
                         }
                         if (onCorrectChapterNumber != null) {
                             add(

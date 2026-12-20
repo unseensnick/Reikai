@@ -69,6 +69,7 @@ import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.MlKitTranslator
+import reikai.translate.page.MangaPagesExportWorker
 import reikai.translate.page.model.PageModels
 import reikai.util.LauncherIconState
 import tachiyomi.core.common.preference.PreferenceStore
@@ -88,6 +89,8 @@ interface ReikaiGraph {
     fun inject(novelUpdateWorker: NovelUpdateWorker)
     fun inject(trackerRefreshWorker: TrackerRefreshWorker)
     fun inject(novelEpubExportWorker: NovelEpubExportWorker)
+
+    fun inject(mangaPagesExportWorker: MangaPagesExportWorker)
     fun inject(eHentaiUpdateWorker: EHentaiUpdateWorker)
     fun inject(ehFavoritesBackupWorker: EhFavoritesBackupWorker)
     fun inject(mangaDexSyncWorker: MangaDexSyncWorker)

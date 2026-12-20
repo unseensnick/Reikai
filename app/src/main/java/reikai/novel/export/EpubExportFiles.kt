@@ -62,8 +62,8 @@ internal suspend fun UniFile.writeBookNamed(context: Context, name: String, writ
  * The file name a book titled [title] is written as, its [number]th of that title from 2 on, cut so the
  * extension and number always fit the name limit: cutting the whole name dropped `.epub` from a long title.
  */
-internal fun epubFileName(title: String, number: Int = 1): String {
-    val tail = (if (number > 1) " ($number)" else "") + EPUB
+internal fun epubFileName(title: String, number: Int = 1, extension: String = EPUB): String {
+    val tail = (if (number > 1) " ($number)" else "") + extension
     return validFileName(title, tail)
 }
 
@@ -71,11 +71,11 @@ internal fun epubFileName(title: String, number: Int = 1): String {
  * The names one folder export gives its books, numbered once a title's name is taken, so two novels of one
  * title do not replace each other. Matched ignoring case, as a storage provider's folder does.
  */
-internal class EpubFileNames {
+internal class EpubFileNames(private val extension: String = EPUB) {
     private val taken = HashSet<String>()
 
     fun next(title: String): String =
-        generateSequence(1) { it + 1 }.map { epubFileName(title, it) }.first { taken.add(it.lowercase()) }
+        generateSequence(1) { it + 1 }.map { epubFileName(title, it, extension) }.first { taken.add(it.lowercase()) }
 }
 
 /**

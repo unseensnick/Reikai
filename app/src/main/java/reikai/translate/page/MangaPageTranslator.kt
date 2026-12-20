@@ -163,8 +163,12 @@ class MangaPageTranslator(
         }
     }
 
-    /** What translating [chapter] of [manga] would do, or why it is not translated. */
-    suspend fun plan(manga: Manga, chapter: Chapter): Plan {
+    /**
+     * What translating [chapter] of [manga] would do, or why it is not translated. [keptOnly] for a reader of kept pages
+     * (an export): it records nothing, since a plan recorded is its pages' newest and a run planned earlier then keeps
+     * nothing, and it needs no engine ready to translate, so it starts no model download.
+     */
+    suspend fun plan(manga: Manga, chapter: Chapter, keptOnly: Boolean = false): Plan {
         // Before the settings are read, so a plan begun later than another wins whichever records first
         val stamp = storage.planStamp()
         val global = planning.global()
@@ -198,7 +202,11 @@ class MangaPageTranslator(
             return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
-        if (!readsWhole) TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
+        if (!readsWhole &&
+            !keptOnly
+        ) {
+            TranslationPlanning.notReady(selected.engine, engineFrom, to)?.let { return Plan.Skip(it) }
+        }
         val translated = translatedChapter(manga, chapter)
         // Its units are stamped as the epochs are read; [stamp], taken before any setting, orders its pages
         val matched =
@@ -228,7 +236,11 @@ class MangaPageTranslator(
         val rewriteSpec = rewrite?.let {
             planning.spec(global, selected, translated, emptyList(), to, to, own, it, true).stamped(matched.stamp)
         }
-        if (rewriteSpec != null) TranslationPlanning.notReady(selected.engine, to, to)?.let { return Plan.Skip(it) }
+        if (rewriteSpec != null &&
+            !keptOnly
+        ) {
+            TranslationPlanning.notReady(selected.engine, to, to)?.let { return Plan.Skip(it) }
+        }
         val rewrittenBy = rewriteSpec
             ?.let { listOf(IMPROVED, it.engineKey, Hash.sha256(it.prompt.orEmpty()), Hash.sha256(termsKey(it))) }
             .orEmpty()
@@ -252,7 +264,7 @@ class MangaPageTranslator(
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
         val checks = byEngine?.checks == PageReaderSetup.Checks.ON && !cleans
         val roles = global.mangaRoles(cleans, rewrites = rewriteSpec != null)
-        storage.planPages(translated, to, decision, stamp)
+        if (!keptOnly) storage.planPages(translated, to, decision, stamp)
         return Plan.Run(
             translated,
             engineFrom,
