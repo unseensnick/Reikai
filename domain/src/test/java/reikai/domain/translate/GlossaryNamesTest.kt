@@ -141,21 +141,23 @@ class GlossaryNamesTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "learned name kept as it was, 김민수, Kim Minsu, '', true",
-        "learned name respelled, 김민수, Kim Min-su, '', false",
-        "learned name given another source, 민수, Kim Minsu, '', false",
-        "learned name given a kind, 김민수, Kim Minsu, character, false",
+        "learned name kept as it was, 김민수, Kim Minsu, '', '', true",
+        "learned name respelled, 김민수, Kim Min-su, '', '', false",
+        "learned name given another source, 민수, Kim Minsu, '', '', false",
+        "learned name given a kind, 김민수, Kim Minsu, character, '', false",
+        "learned name given uses, 김민수, Kim Minsu, '', 1, false",
     )
     fun `a learned name stays learned only while the user changed nothing of it`(
         case: String,
         source: String,
         target: String,
         kind: String,
+        uses: String,
         learned: Boolean,
     ) {
         val old = GlossaryTerm("김민수", "Kim Minsu", learned = true)
 
-        GlossaryTerm(source, target, kind).savedOver(old).learned shouldBe learned
+        GlossaryTerm(source, target, kind, uses = uses.toIntOrNull()).savedOver(old).learned shouldBe learned
     }
 
     @Test

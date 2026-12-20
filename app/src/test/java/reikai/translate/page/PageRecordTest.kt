@@ -9,7 +9,14 @@ import org.junit.jupiter.params.provider.CsvSource
 class PageRecordTest {
 
     private val regions = listOf(
-        PageRegion(PageBox(0.1f, 0.2f, 0.33333334f, 0.4f), "ダメだ", "No way", PageBox(0.09f, 0.19f, 0.34f, 0.41f)),
+        // Read whole, as a drawing's whole reading is, so a draw from the record keeps its whole box
+        PageRegion(
+            PageBox(0.1f, 0.2f, 0.33333334f, 0.4f),
+            "ダメだ",
+            "No way",
+            PageBox(0.09f, 0.19f, 0.34f, 0.41f),
+            whole = true,
+        ),
         PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "", "THUD", letterBox = null, kind = RegionKind.SFX),
     )
 

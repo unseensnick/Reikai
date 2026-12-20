@@ -106,6 +106,28 @@ class TranslationPlanningTest {
         built shouldBe 0
     }
 
+    // Browsing is never a tap asking to spend, so a picked engine that charges translates no title
+    @ParameterizedTest(name = "engine charges {0}: titles translated {1}")
+    @CsvSource("false, true", "true, false")
+    fun `titles are translated only by a picked engine that charges nothing`(charges: Boolean, translated: Boolean) {
+        val engine = mockk<TranslationEngine>(relaxed = true) { every { chargesPerUse } returns charges }
+        val global = TranslationPlanning.Global(
+            isOn = true,
+            translateNovels = true,
+            engine = TranslationPlanning.SelectedEngine(engine, "key"),
+            backup = null,
+            target = "en",
+            prompts = emptyList(),
+            promptId = "",
+            chunkSize = 20,
+            contextUnits = 0,
+            sourceLanguage = "auto",
+            translateTitles = true,
+        )
+
+        (global.titles != null) shouldBe translated
+    }
+
     @Test
     fun `a key typed into the picked engine is a change in what charges, though no plan setting changed`() = runTest {
         // The setup is built on IO, here the test's own scheduler
@@ -124,11 +146,13 @@ class TranslationPlanningTest {
             val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
             val changed = backgroundScope.async { planning.chargeChanges.first() }
             runCurrent()
+            // Collecting is no change, or every listener would plan its chapters again on subscribing
+            val onSubscribe = changed.isCompleted
 
             preferences.customHttpApiKey().set("key")
             runCurrent()
 
-            changed.isCompleted shouldBe true
+            (onSubscribe to changed.isCompleted) shouldBe (false to true)
         } finally {
             unmockkStatic(Dispatchers::class)
         }

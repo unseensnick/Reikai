@@ -46,12 +46,26 @@ class TranslationPreferencesResetTest {
         settings.filterValues { it.get() != it.defaultValue() }.keys.shouldBeEmpty()
     }
 
+    @Test
+    fun `reset keeps every setting it keeps on purpose, each named one a setting that exists`() {
+        val kept = TranslationPreferences::class.java.methods
+            .filter { it.parameterCount == 0 && Preference::class.java.isAssignableFrom(it.returnType) }
+            .filter { it.name in KEPT }
+            .associate { it.name to it.invoke(prefs) as Preference<Any> }
+        kept.values.forEach { it.set(changed(it.defaultValue())) }
+
+        prefs.resetToDefaults()
+
+        (kept.keys to kept.filterValues { it.get() == it.defaultValue() }.keys) shouldBe (KEPT to emptySet())
+    }
+
     private fun changed(value: Any): Any = when (value) {
         is Boolean -> !value
         is String -> value + "x"
         is Int -> value + 1
         is Long -> value + 1
-        is Set<*> -> value.drop(1).toSet()
+        is Set<*> -> if (value.isEmpty()) setOf("x") else value.drop(1).toSet()
+        is List<*> -> value.drop(1)
         else -> error("No changed value for ${value::class}")
     }
 

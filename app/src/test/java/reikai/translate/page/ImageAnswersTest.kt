@@ -40,6 +40,29 @@ class ImageAnswersTest {
         (replayed to asked) shouldBe ("answer 0" to listOf("whole page"))
     }
 
+    // A kept answer belongs to one picture under one reader's settings, or another page would be answered this one's
+    @ParameterizedTest(name = "{0}: asked {3}")
+    @CsvSource(
+        "the same picture and reader, 1, reader, 1",
+        "another picture, 2, reader, 2",
+        "another reader's settings, 1, other reader, 2",
+    )
+    fun `a kept answer is replayed only for the same picture under the same reader`(
+        case: String,
+        image: Byte,
+        readKey: String,
+        times: Int,
+    ) = runTest {
+        val answers = { key: String -> ImageAnswers(storage.session(), key, { true }) { true } }
+        val _ = answers("reader").of(byteArrayOf(1), "whole page", { true }) { "first".also { asked += "1" } }
+
+        val _ = answers(readKey).of(byteArrayOf(image), "whole page", { true }) {
+            "second".also { asked += "2" }
+        }
+
+        asked.size shouldBe times
+    }
+
     // The reader's model switched while a question was out: its answer is the other model's, so a later run asks again
     @ParameterizedTest(name = "settings unchanged {0}: asked {1}")
     @CsvSource("true, 1", "false, 2")

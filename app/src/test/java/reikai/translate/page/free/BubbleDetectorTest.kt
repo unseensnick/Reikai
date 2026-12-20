@@ -40,6 +40,15 @@ class BubbleDetectorTest {
     }
 
     @Test
+    fun `each answer's box is read from its own four values, the second answer after the first`() {
+        val boxes = floatArrayOf(10f, 20f, 50f, 60f, 30f, 5f, 70f, 40f)
+
+        val taken = BubbleDetector.ofKind(0, longArrayOf(1, 0), boxes, floatArrayOf(0.9f, 0.9f), 100, 80)
+
+        taken.joinToString { "${it.left} ${it.top} ${it.right} ${it.bottom}" } shouldBe "30 5 71 41"
+    }
+
+    @Test
     fun `a page goes to the model red first, each value 0 to 1`() {
         val page = Raster(2, 2, IntArray(4) { 0xFFFF8000.toInt() })
         val area = BubbleDetector.SIDE * BubbleDetector.SIDE
