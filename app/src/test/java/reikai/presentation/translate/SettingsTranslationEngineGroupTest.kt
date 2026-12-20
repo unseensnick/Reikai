@@ -109,7 +109,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 listOf(
                     "Server address",
                     "API key",
-                    "This service charges",
+                    "Charges per use",
                     "Method",
                     "Headers",
                     "Request",
@@ -125,7 +125,7 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
                 "ML Kit",
                 listOf(
                     "Language models",
-                    "ML Kit translates on your device. Google receives usage data about it.",
+                    "Translates on this device and sends Google usage data",
                     CHUNK,
                     TEST,
                 ),

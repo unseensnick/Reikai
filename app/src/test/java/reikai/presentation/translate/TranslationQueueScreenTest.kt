@@ -148,7 +148,7 @@ class TranslationQueueScreenTest {
 
         compose.onAllNodesWithContentDescription("Retry")[0].performClick()
 
-        compose.onNodeWithText("Some pages were not translated").assertExists()
+        compose.onNodeWithText("Part of this chapter wasn't translated").assertExists()
         retried shouldBe failed
     }
 
@@ -166,7 +166,7 @@ class TranslationQueueScreenTest {
             }
         }
 
-        compose.onNodeWithText("Translation models could not be downloaded").assertExists()
+        compose.onNodeWithText("Page models could not be downloaded").assertExists()
         compose.onNodeWithText("Retry").performClick()
 
         verify { models.download() }

@@ -390,6 +390,6 @@ private fun PageModelsRow(failed: Boolean) {
 
 @Composable
 private fun failureText(failure: QueueState.Failed): String = when (val code = failure.code) {
-    null -> stringResource(MR.strings.translation_queue_pages_missing)
+    null -> stringResource(MR.strings.translation_incomplete)
     else -> stringResource(MR.strings.translation_queue_failed_because, engineErrorText(code))
 }

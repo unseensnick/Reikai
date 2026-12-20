@@ -95,8 +95,8 @@ class ReaderTranslationModelsTest(private val case: Case) {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases() = listOf(
-            Case(Reason.MODELS_MISSING, "Translation models aren't on this phone", "Download", asks = true),
-            Case(Reason.MODELS_FAILED, "Translation models could not be downloaded", "Retry", asks = false),
+            Case(Reason.MODELS_MISSING, "Page models aren't on this device", "Download", asks = true),
+            Case(Reason.MODELS_FAILED, "Page models could not be downloaded", "Retry", asks = false),
         ).map { arrayOf<Any>(it) }
     }
 }

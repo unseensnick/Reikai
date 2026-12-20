@@ -101,7 +101,7 @@ class SettingsMangaPagesTest {
         compose.waitForIdle()
 
         item!!.subtitle shouldBe
-            "Checks the reader's text on this phone. Each bubble read again is one more paid request"
+            "Checks each bubble on this device, each one read again a paid request"
     }
 
     @Test
@@ -121,7 +121,7 @@ class SettingsMangaPagesTest {
 
         compose.waitUntil { item?.subtitle?.startsWith("Its models") == true }
         item!!.subtitle shouldBe
-            "Its models aren't on this phone, so pages go unchecked. Turn it off and on to download them"
+            "Its models aren't on this device, so pages go unchecked. Turn it off and on to download them"
     }
 
     @Test
