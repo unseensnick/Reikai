@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -48,6 +49,14 @@ class ModelPickerDialogTest {
         // Fast Model in view twice, under Recommended and All models, each a radio button in use
         val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         compose.onAllNodes(radio and isSelected() and hasText("Fast Model")).assertCountEquals(2)
+    }
+
+    @Test
+    fun `how many models the server listed is shown, whatever the search narrows`() {
+        showPicker()
+        compose.onNode(hasSetTextAction()).performTextInput("Strong")
+
+        compose.onNodeWithText("All models (2)").assertExists()
     }
 
     @Test

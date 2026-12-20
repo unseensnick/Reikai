@@ -53,6 +53,8 @@ fun ModelPickerDialog(
     }
     // Only a recommendation the server still lists, so a retired model is never offered
     val top = recommended.mapNotNull { id -> matching.firstOrNull { it.id == id } }
+    // How many the server listed, whatever the search shows of them
+    val listed = models.orEmpty().distinctBy { it.id }.size
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.strings.pref_translation_model)) },
@@ -91,8 +93,8 @@ fun ModelPickerDialog(
                         items(top, key = {
                             "top:${it.id}"
                         }) { ModelRow(it.name, it.id, it.id == current) { onPick(it.id) } }
-                        item { Header(stringResource(MR.strings.translation_models_all)) }
                     }
+                    if (listed > 0) item { Header(stringResource(MR.strings.translation_models_all, listed)) }
                     items(matching, key = { it.id }) { ModelRow(it.name, it.id, it.id == current) { onPick(it.id) } }
                 }
             }
