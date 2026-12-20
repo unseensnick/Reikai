@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
@@ -61,6 +63,8 @@ class TranslationPlanning(
         val manga: MangaGlobal = MangaGlobal(),
         /** Translate titles, for browse and details pages. */
         val translateTitles: Boolean = false,
+        /** The tone, content and style choices a translate prompt carries. */
+        val style: PromptStyle = PromptStyle(),
     ) {
         /**
          * The engine titles are translated by: the picked one, with Translate titles on, while it charges nothing,
@@ -155,6 +159,11 @@ class TranslationPlanning(
             target = preferences.targetLanguage().get(),
             prompts = preferences.prompts().get(),
             promptId = preferences.promptId().get(),
+            style = PromptStyle(
+                preferences.promptTone().get(),
+                preferences.promptContent().get(),
+                preferences.promptPreserveStyle().get(),
+            ),
             chunkSize = preferences.chunkSize().get().coerceAtLeast(1),
             contextUnits = preferences.contextParagraphs().get().coerceIn(0, MAX_CONTEXT),
             sourceLanguage = preferences.sourceLanguage().get(),
@@ -254,7 +263,7 @@ class TranslationPlanning(
             } else {
                 terms
             },
-            prompt = prompt.text.takeIf { takesPrompt },
+            prompt = styled(global, prompt, rewrite, chapter).takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
             chunkSize = global.chunkSize,
             contextUnits = global.contextUnits,
@@ -281,10 +290,22 @@ class TranslationPlanning(
         return spec.copy(
             engine = backup.engine,
             engineKey = backup.key,
-            prompt = prompt.text.takeIf { takesPrompt },
+            prompt = styled(global, prompt, rewrite, spec.chapter).takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
         )
     }
+
+    // A rewrite keeps its own wording: Improve English is no translation to set a tone for
+    private fun styled(global: Global, prompt: TranslationPrompt, rewrite: Boolean, chapter: TranslatedChapter) =
+        if (rewrite) {
+            prompt.text
+        } else {
+            global.style.on(
+                prompt.text,
+                prose =
+                chapter.series.storedType == StoredType.NOVELS,
+            )
+        }
 
     companion object {
         const val MAX_CONTEXT = 10

@@ -772,6 +772,26 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `a translation carries the tone picked, and a rewrite keeps its own wording`() = runTest {
+        preferences.promptTone().set("formal")
+        sourceLanguage = "en"
+        val grouped = chapter.copy(scanlator = "Group")
+        settings.setGroupFix(StoredType.NOVELS, novel.id, "Group", true)
+        settings.setImprovePrompt(StoredType.NOVELS, novel.id, TranslationPrompt.POLISH)
+
+        sourceLanguage = "ko"
+        val _ = translate()
+        sourceLanguage = "en"
+        val _ = service().translate(grouped, html("<p>He go home.</p>"), consent = Consent.FREE) { true }
+
+        engine.prompts shouldBe
+            listOf(
+                TranslationPrompt.TRANSLATE_TEXT + "\n- Write in formal language, even where the original is casual",
+                TranslationPrompt.POLISH_TEXT,
+            )
+    }
+
+    @Test
     fun `a chapter in the target language whose group is improved is rewritten with the novel's wording`() = runTest {
         sourceLanguage = "en"
         val grouped = chapter.copy(scanlator = "Group")

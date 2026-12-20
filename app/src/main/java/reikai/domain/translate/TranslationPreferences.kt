@@ -213,6 +213,13 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The prompt a novel with none of its own uses; never a rewrite prompt. */
     fun promptId() = preferenceStore.getString("translation_prompt_id", TranslationPrompt.TRANSLATE)
 
+    /** What a translate prompt is told of tone, of what is being read and of the original's style ([PromptStyle]). */
+    fun promptTone() = preferenceStore.getString("translation_prompt_tone", PromptStyle.NEUTRAL)
+
+    fun promptContent() = preferenceStore.getString("translation_prompt_content", PromptStyle.GENERAL)
+
+    fun promptPreserveStyle() = preferenceStore.getBoolean("translation_prompt_preserve_style", false)
+
     /** The rewrite prompt Improve English uses where a series picks none, blank for off ([ImproveEnglish]). */
     fun improveEnglish() = preferenceStore.getString("translation_improve_english", "")
 
@@ -234,7 +241,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
             promptId(), improveEnglish(), letteringFont(), drawnFont(), pageKinds(), pageReader(), pageBubbles(),
-            pageCheckReadings(), askAboveChapters(),
+            pageCheckReadings(), askAboveChapters(), promptTone(), promptContent(), promptPreserveStyle(),
         ).forEach { it.delete() }
     }
 

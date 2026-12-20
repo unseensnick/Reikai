@@ -47,6 +47,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.RestartAlt
 import reikai.domain.library.ContentType
+import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
 import reikai.presentation.reader.builtInReaderFonts
@@ -591,6 +592,31 @@ data object SettingsTranslationScreen : SearchableSettings {
                 // A rewrite prompt only ever rewrites, through Improve below
                 entries = prompts.filterNot { it.rewrite }.associate { it.id to it.name },
                 title = stringResource(MR.strings.pref_translation_prompt),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.promptTone(),
+                entries = mapOf(
+                    PromptStyle.NEUTRAL to stringResource(MR.strings.translation_style_default),
+                    "formal" to stringResource(MR.strings.translation_tone_formal),
+                    "casual" to stringResource(MR.strings.translation_tone_casual),
+                    "humorous" to stringResource(MR.strings.translation_tone_humorous),
+                ),
+                title = stringResource(MR.strings.pref_translation_tone),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.promptContent(),
+                entries = mapOf(
+                    PromptStyle.GENERAL to stringResource(MR.strings.translation_style_default),
+                    "literary" to stringResource(MR.strings.translation_content_literary),
+                    "conversational" to stringResource(MR.strings.translation_content_conversational),
+                    "poetic" to stringResource(MR.strings.translation_content_poetic),
+                ),
+                title = stringResource(MR.strings.pref_translation_content),
+            ),
+            Preference.PreferenceItem.SwitchPreference(
+                preference = prefs.promptPreserveStyle(),
+                title = stringResource(MR.strings.pref_translation_preserve_style),
+                subtitle = stringResource(MR.strings.pref_translation_preserve_style_summary),
             ),
             Preference.PreferenceItem.ListPreference(
                 preference = prefs.improveEnglish(),

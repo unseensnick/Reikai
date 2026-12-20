@@ -70,7 +70,15 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
 
     companion object {
         private val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
-        private val prompts = listOf("Prompt", "Improve English", "Saved prompts", "Earlier paragraphs sent along")
+        private val prompts = listOf(
+            "Prompt",
+            "Tone",
+            "Kind of text",
+            "Preserve the original style",
+            "Improve English",
+            "Saved prompts",
+            "Earlier paragraphs sent along",
+        )
         private const val TEST = "Test engine"
 
         @JvmStatic
@@ -231,6 +239,9 @@ class SettingsTranslationProviderSwitchTest {
             "Model",
             "Thinking",
             "Prompt",
+            "Tone",
+            "Kind of text",
+            "Preserve the original style",
             "Improve English",
             "Saved prompts",
             "Earlier paragraphs sent along",

@@ -2439,6 +2439,17 @@
     <string name="pref_translation_chunk_size">Paragraphs per request</string>
     <string name="pref_translation_request_delay">Delay between requests</string>
     <string name="pref_translation_request_timeout">Wait for an answer</string>
+    <string name="pref_translation_tone">Tone</string>
+    <string name="pref_translation_content">Kind of text</string>
+    <string name="translation_style_default">As the prompt says</string>
+    <string name="translation_tone_formal">Formal</string>
+    <string name="translation_tone_casual">Casual</string>
+    <string name="translation_tone_humorous">Keep the humor</string>
+    <string name="translation_content_literary">Literary prose</string>
+    <string name="translation_content_conversational">Mostly dialogue</string>
+    <string name="translation_content_poetic">Poetry</string>
+    <string name="pref_translation_preserve_style">Preserve the original style</string>
+    <string name="pref_translation_preserve_style_summary">For your own prompts; the built-in one asks for it already</string>
     <string name="pref_translation_ask_above">Ask before translating more chapters than</string>
     <string name="translation_ask_many">A long batch takes a while, and some services limit how many requests they take</string>
     <string name="pref_translation_parallel">Chapters translated at once</string>
