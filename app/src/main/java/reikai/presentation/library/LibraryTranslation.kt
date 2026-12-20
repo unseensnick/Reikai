@@ -8,7 +8,7 @@ import reikai.translate.Payees
 data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)
 
 /**
- * Translating the chapters of the selected series from the library, for a content type whose chapters are text.
+ * Translating the chapters of the selected series from the library, for either content type.
  * Each verb takes the entries to act on and expands a merged series to its members itself.
  */
 interface LibraryTranslation {

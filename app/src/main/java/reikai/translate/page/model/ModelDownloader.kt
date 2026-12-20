@@ -77,7 +77,7 @@ class ModelDownloader(
                         currentCoroutineContext().ensureActive()
                         kept = matches && part.renameTo(fileOf(model))
                     } finally {
-                        // A cancelled download too, or a part file of up to a hundred megabytes stays behind
+                        // A cancelled download too, or a part file as large as its model stays behind
                         if (!kept) part.delete()
                     }
                 }

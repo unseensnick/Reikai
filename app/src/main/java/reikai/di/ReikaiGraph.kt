@@ -64,7 +64,6 @@ import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
-import reikai.translate.TitleTranslator
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStorage
@@ -118,7 +117,6 @@ interface ReikaiGraph {
     val translationPlanning: TranslationPlanning
     val translationStorage: TranslationStorage
     val mlKitTranslator: MlKitTranslator
-    val titleTranslator: TitleTranslator
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by
