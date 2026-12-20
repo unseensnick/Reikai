@@ -1,5 +1,6 @@
 package reikai.presentation.reader.settings
 
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,5 +55,6 @@ class ReaderTranslationPageTest {
 
         compose.onNodeWithText("Translate every series into").assertExists()
         own.value shouldBe false
+        compose.onNodeWithText("Show original").assertIsSelected()
     }
 }

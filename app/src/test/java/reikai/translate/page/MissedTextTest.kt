@@ -44,7 +44,9 @@ class MissedTextTest {
 
         val blocks = MissedText.findBeside(lines, listOf(region), 720, 1500).blocks
 
-        blocks.any { 280 in it.top until it.bottom && 400 in it.left until it.right } shouldBe true
+        // Cut at the region's right edge (x 360, the block grown a glyph past it), not run back to x 200 under the bubble
+        val note = blocks.single { 280 in it.top until it.bottom && 400 in it.left until it.right }
+        (note.left > 300) shouldBe true
     }
 
     // Japanese and Chinese lines run together; a Korean line is a word on, so a space goes before it

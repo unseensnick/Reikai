@@ -29,6 +29,7 @@ class CarryTranslationTest {
             promptId = "polish",
             learnNames = false,
             epoch = "old",
+            chapterEpochs = mapOf("/c" to "old"),
             groupFix = mapOf("g" to true),
             chapterFix = mapOf("/c" to true),
             pageKinds = "SPEECH",

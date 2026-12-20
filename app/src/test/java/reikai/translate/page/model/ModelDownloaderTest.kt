@@ -51,7 +51,8 @@ class ModelDownloaderTest {
 
         val fetched = downloader.fetch(listOf(model))
 
-        (fetched to downloader.fileOf(model).readBytes().contentEquals(content)) shouldBe (true to true)
+        fetched shouldBe true
+        downloader.fileOf(model).readBytes().contentEquals(content) shouldBe true
     }
 
     @Test
@@ -61,7 +62,8 @@ class ModelDownloaderTest {
 
         val fetched = downloader.fetch(listOf(model))
 
-        (fetched to dir.listFiles().orEmpty().map { it.name }) shouldBe (false to emptyList<String>())
+        fetched shouldBe false
+        dir.listFiles().orEmpty().map { it.name } shouldBe emptyList<String>()
     }
 
     @Test
@@ -129,7 +131,8 @@ class ModelDownloaderTest {
 
         val fetched = downloader.fetch(listOf(model))
 
-        (fetched to (consumed < served.size)) shouldBe (false to true)
+        fetched shouldBe false
+        (consumed < served.size) shouldBe true
     }
 
     @Test

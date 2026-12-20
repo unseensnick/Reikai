@@ -100,8 +100,13 @@ class TranslationQueueTest {
             loading?.await()
             return tasks
         }
+
+        /** Awaited by the save that starts while it is set, as a slow disk would hold it. */
+        var held: CompletableDeferred<Unit>? = null
+
         override suspend fun save(entries: List<QueueEntry>) {
             saves++
+            held?.await()
             this.tasks = entries
         }
     }
@@ -247,7 +252,8 @@ class TranslationQueueTest {
 
             queue.run()
 
-            (engine.mostAtOnce to queue.queued.value) shouldBe (most to emptyList())
+            engine.mostAtOnce shouldBe most
+            queue.queued.value shouldBe emptyList()
         }
 
     @Test
@@ -458,7 +464,8 @@ class TranslationQueueTest {
 
         queue.run()
 
-        (engine.requests.size to queue.queued.value) shouldBe (2 to emptyList())
+        engine.requests.size shouldBe 2
+        queue.queued.value shouldBe emptyList()
     }
 
     @Test
@@ -486,7 +493,9 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
 
-        (engine.requests.isEmpty() to jobStarts to paused.value) shouldBe (true to 0 to true)
+        engine.requests shouldBe emptyList()
+        jobStarts shouldBe 0
+        paused.value shouldBe true
     }
 
     @Test
@@ -497,7 +506,8 @@ class TranslationQueueTest {
 
         queue.resume()
 
-        (jobStarts to paused.value) shouldBe (1 to false)
+        jobStarts shouldBe 1
+        paused.value shouldBe false
     }
 
     @Test
@@ -508,7 +518,8 @@ class TranslationQueueTest {
 
         queue.run()
 
-        (engine.requests.size to queue.queued.value.map { it.chapterId }) shouldBe (1 to listOf(10L))
+        engine.requests.size shouldBe 1
+        queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
     }
 
     @ParameterizedTest(name = "paused partway: {0}")
@@ -537,7 +548,8 @@ class TranslationQueueTest {
 
         queue.run()
 
-        (queue.queued.value.size to queue.doneInRun.value) shouldBe (0 to 0)
+        queue.queued.value.size shouldBe 0
+        queue.doneInRun.value shouldBe 0
     }
 
     @Test
@@ -791,7 +803,8 @@ class TranslationQueueTest {
 
         queue.run()
 
-        (engine.requests.size to queue.queued.value) shouldBe (3 to emptyList())
+        engine.requests.size shouldBe 3
+        queue.queued.value shouldBe emptyList()
     }
 
     @Test
@@ -805,7 +818,8 @@ class TranslationQueueTest {
         queue.wake(Replan.All)
         queue.run()
 
-        (engine.requests.size to queue.queued.value) shouldBe (2 to emptyList())
+        engine.requests.size shouldBe 2
+        queue.queued.value shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "saved {0}, paused {1}, on {2}: jobs started {3}")
@@ -830,13 +844,31 @@ class TranslationQueueTest {
     }
 
     @Test
+    fun `an edit made while a save is still writing is saved after it, never overtaken by it`() = runTest {
+        val queue = queue()
+        val slow = CompletableDeferred<Unit>()
+        saved.held = slow
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 10L))
+        runCurrent()
+        saved.held = null
+
+        queue.enqueue(EntryId.Novel(1), listOf(20L to 20L))
+        runCurrent()
+        slow.complete(Unit)
+        runCurrent()
+
+        saved.tasks.map { it.chapterId } shouldBe listOf(10L, 20L)
+    }
+
+    @Test
     fun `edits made together write the saved queue once`() = runTest {
         val queue = queue()
 
         listOf(10L, 20L, 30L).forEach { queue.enqueue(EntryId.Novel(1), listOf(it to it)) }
         runCurrent()
 
-        (saved.saves to saved.tasks.size) shouldBe (1 to 3)
+        saved.saves shouldBe 1
+        saved.tasks.size shouldBe 3
     }
 
     @Test
@@ -846,7 +878,8 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         val second = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
 
-        (second to queue.queued.value.size) shouldBe (0 to 1)
+        second shouldBe 0
+        queue.queued.value.size shouldBe 1
         engine.requests.shouldBeEmpty()
     }
 
@@ -867,7 +900,8 @@ class TranslationQueueTest {
             file.save(saved.tasks)
 
             val loaded = file.load()
-            (loaded.first() to loaded.drop(1).map { it.state }) shouldBe (failed to List(3) { QueueState.Queued })
+            loaded.first() shouldBe failed
+            loaded.drop(1).map { it.state } shouldBe List(3) { QueueState.Queued }
         }
 
     @Test
