@@ -49,7 +49,8 @@ data class PageRegion(
     val whole: Boolean = false,
     /**
      * What the numbered read answered the region as; null where no read answered it (the phone's and the led readers,
-     * text outside every block, an overlaid page, a record kept before kinds were), which a record leaves out.
+     * text outside every block given no kind, an overlaid page, a record kept before kinds were), which a record leaves
+     * out.
      */
     val kind: RegionKind? = null,
 )
@@ -293,8 +294,11 @@ class PageReader(
         val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val box = o.boxIn(sent) ?: return@mapNotNull null
             val px = box.inPixels(w, h)
+            val kind = kindOf(listOf(o))
+            // A sign outside every block is most often a title drawn into the art (a series' logo): drawn lettering
+            val drawn = kind == RegionKind.SIGN && characters(o.text("text")) >= DRAWN_CHARACTERS
             // The model lists boxed text here again at times, and a stretch of art with no text in it
-            PageRegion(box, o.text("text").trim(), o.text("translation").trim(), letterBox = null).takeIf {
+            PageRegion(box, o.text("text").trim(), o.text("translation").trim(), null, drawn, kind = kind).takeIf {
                 (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> b.box.overlaps(px) }
             }
         }
@@ -844,7 +848,8 @@ class PageReader(
             "such as a sound effect drawn into the art. ${soundEffects(target)} Reply with only JSON: {\"boxes\": " +
             "[{\"n\": 1, \"with\": [], \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\" | " +
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
-            "\"outside\": [{$shape, \"text\": original text, \"translation\": its translation}]}, each outside " +
+            "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
+            "\"text\": original text, \"translation\": its translation}]}, each outside " +
             "$unit." + AiEngine.spellings(terms) + (if (learn != null) AiEngine.NAMES else "")
     }
 

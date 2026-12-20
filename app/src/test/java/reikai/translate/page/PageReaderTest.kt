@@ -278,6 +278,39 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
+    // A series' logo the detector found no block on, listed outside them (광마 퇴치 on a murim chapter's first page)
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a sign, sign, 광마퇴치, true, SIGN",
+        "a sign of two characters, sign, 광마, false, SIGN",
+        "a sound effect, sfx, 광마퇴치, false, SFX",
+        "no kind given, '', 광마퇴치, false, ",
+    )
+    fun `a sign listed outside every block is drawn lettering, any other kind is lettered`(
+        case: String,
+        kind: String,
+        text: String,
+        drawing: Boolean,
+        expected: RegionKind?,
+    ) = runTest {
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+                if (prompt.startsWith("This manga page has numbered")) {
+                    """{"boxes": [], "outside": [{"box": [100, 300, 900, 700], "kind": "$kind", """ +
+                        """"text": "$text", "translation": "Defeat"}]}"""
+                } else {
+                    """{"text": "$text", "translation": "Defeat"}"""
+                }
+        }
+
+        val read = read(engine, PageMode.RAW, from = "ko", blocks = BLOCKS.take(1)).single()
+
+        read.drawing shouldBe drawing
+        read.kind shouldBe expected
+    }
+
     // Block A answered ア; outside it, a near copy of a block's text or a text that reads as nothing alone from its box
     @ParameterizedTest(name = "{0}")
     @CsvSource(

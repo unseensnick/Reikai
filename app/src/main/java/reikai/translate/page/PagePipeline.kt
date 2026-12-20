@@ -378,8 +378,8 @@ internal class PagePipeline(
         /**
          * Whether [region] is of a kind not among the lettered [kinds]: the read's kind, else speech when its middle
          * is in one of the draw's detected [bubbles] and a sound effect on the art. Kindless are the phone's and the
-         * led readers' regions, text outside every block, and a record kept before kinds were, so an engine's older
-         * pages are split by the bubbles too rather than all taken for sound effects.
+         * led readers' regions, text outside every block given no kind, and a record kept before kinds were, so an
+         * engine's older pages are split by the bubbles too rather than all taken for sound effects.
          */
         fun isLeftOut(
             region: PageRegion,
