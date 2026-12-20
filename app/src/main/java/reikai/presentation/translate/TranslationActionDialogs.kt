@@ -20,13 +20,13 @@ import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
-/** Asked before an engine that bills queues [count] chapters, so a large bill never starts unseen. */
+/** Asked before [count] chapters queue on an engine that bills ([billing]), or past the size the user set. */
 @Composable
-fun TranslateAskDialog(count: Int, billing: Billing, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+fun TranslateAskDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(pluralStringResource(MR.plurals.translation_ask_title, count, count)) },
-        text = { PaidNotice(billing) },
+        text = { billing?.let { PaidNotice(it) } ?: Text(stringResource(MR.strings.translation_ask_many)) },
         confirmButton = {
             TextButton(onClick = {
                 onDismissRequest()

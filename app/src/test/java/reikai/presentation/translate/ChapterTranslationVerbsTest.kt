@@ -38,6 +38,7 @@ class ChapterTranslationVerbsTest {
             mockk(relaxed = true),
             clearSelection = {},
             billing = { billing?.let { Billing(it, Payees("$it:account")) } },
+            askAbove = { 0 },
             queue = { chapters, _, agreed ->
                 queued += chapters to agreed
                 chapters.size
@@ -58,6 +59,30 @@ class ChapterTranslationVerbsTest {
         scope.cancel()
     }
 
+    @ParameterizedTest(name = "{0} chapters, ask above {1}: asks {2}")
+    @CsvSource("11, 10, true", "10, 10, false", "3, 10, false", "11, 0, false")
+    fun `a free engine asks first only above the count the user set`(count: Int, above: Int, asks: Boolean) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        var queued = 0
+        val verbs = ChapterTranslationVerbs<Long>(
+            scope,
+            scope,
+            SnackbarHostState(),
+            mockk(relaxed = true),
+            clearSelection = {},
+            billing = { null },
+            askAbove = { above },
+            queue = { chapters, _, _ -> chapters.size.also { queued += it } },
+            forget = { true },
+        )
+
+        verbs.translate(List(count) { it.toLong() }, again = false)
+        advanceUntilIdle()
+
+        ((verbs.asking.value != null) to queued) shouldBe (asks to if (asks) 0 else count)
+        scope.cancel()
+    }
+
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")
     @CsvSource("succeeds, false", "fails, true", "throws, true")
     fun `a delete that fails or throws says it failed`(outcome: String, shown: Boolean) = runTest {
@@ -74,6 +99,7 @@ class ChapterTranslationVerbsTest {
             mockk(relaxed = true),
             clearSelection = {},
             billing = { null },
+            askAbove = { 0 },
             queue = { _, _, _ -> 0 },
             forget = {
                 when (outcome) {

@@ -33,6 +33,8 @@ class ChapterTranslationVerbs<C>(
     private val clearSelection: () -> Unit,
     /** What would charge for these chapters, null when nothing does; read off Main, since it may check model files. */
     private val billing: suspend () -> Billing?,
+    /** Above how many chapters a Translate asks first even where nothing charges; 0 never. */
+    private val askAbove: () -> Int,
     /**
      * Queues the chapters, deleting their translations first when again, agreeing to pay the engine named, null when
      * none was asked about; how many were added.
@@ -42,7 +44,13 @@ class ChapterTranslationVerbs<C>(
     private val forget: suspend (chapters: List<C>) -> Boolean,
 ) {
     sealed interface Ask<C> {
-        data class Translate<C>(val chapters: List<C>, val again: Boolean, val billing: Billing, val left: Int) : Ask<C>
+        /** [billing] null where nothing charges and the ask is only for how many chapters there are. */
+        data class Translate<C>(
+            val chapters: List<C>,
+            val again: Boolean,
+            val billing: Billing?,
+            val left: Int,
+        ) : Ask<C>
         data class Delete<C>(val chapters: List<C>) : Ask<C>
     }
 
@@ -66,9 +74,11 @@ class ChapterTranslationVerbs<C>(
                 )
             }
             else -> scope.launch {
-                when (val paid = billing()) {
-                    null -> queueNow(chapters, again, agreed = null, left)
-                    else -> asking.value = Ask.Translate(chapters, again, paid, left)
+                val paid = billing()
+                if (paid != null || askAbove().let { it > 0 && chapters.size > it }) {
+                    asking.value = Ask.Translate(chapters, again, paid, left)
+                } else {
+                    queueNow(chapters, again, agreed = null, left)
                 }
             }
         }
@@ -82,7 +92,7 @@ class ChapterTranslationVerbs<C>(
     fun confirm(ask: Ask<C>) {
         asking.value = null
         when (ask) {
-            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing.payees, ask.left)
+            is Ask.Translate -> queueNow(ask.chapters, ask.again, ask.billing?.payees, ask.left)
             is Ask.Delete -> deleteNow(ask.chapters)
         }
     }
@@ -132,6 +142,7 @@ class ChapterTranslationVerbs<C>(
             context,
             clearSelection,
             billing = { withIOContext { actions.billing(type) } },
+            askAbove = { actions.askAbove },
             queue = { chapters, again, agreed ->
                 val chosen = chapters.map(picked)
                 if (again) {

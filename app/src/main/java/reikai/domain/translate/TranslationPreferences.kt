@@ -128,6 +128,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Pause between two requests to one network engine. */
     fun requestDelayMs() = preferenceStore.getInt("translation_request_delay_ms", 500)
 
+    /** Translating more chapters than this at once from a details page asks first, on a free engine too; 0 never asks. */
+    fun askAboveChapters() = preferenceStore.getInt("translation_ask_above_chapters", 10)
+
     /** How many chapters the background queue translates at once; requests to one engine stay spaced by the delay. */
     fun parallelChapters() = preferenceStore.getInt("translation_parallel_chapters", 1)
 
@@ -231,7 +234,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
             promptId(), improveEnglish(), letteringFont(), drawnFont(), pageKinds(), pageReader(), pageBubbles(),
-            pageCheckReadings(),
+            pageCheckReadings(), askAboveChapters(),
         ).forEach { it.delete() }
     }
 

@@ -287,6 +287,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                         visible = shown.paced,
                     ),
                     Preference.PreferenceItem.SliderPreference(
+                        preference = prefs.askAboveChapters(),
+                        title = stringResource(MR.strings.pref_translation_ask_above),
+                        valueText = { if (it == 0) stringResource(MR.strings.off) else it.toString() },
+                        valueRange = 0..50 step 5,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
                         preference = prefs.parallelChapters(),
                         title = stringResource(MR.strings.pref_translation_parallel),
                         valueRange = 1..MAX_PARALLEL,

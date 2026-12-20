@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
+import reikai.domain.translate.TranslationPreferences
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
 
@@ -21,9 +22,13 @@ class TranslationActions(
     private val queue: TranslationQueue,
     private val service: ChapterTranslationService,
     private val planning: TranslationPlanning,
+    private val preferences: TranslationPreferences,
     subjects: List<QueueSubject>,
 ) {
     private val subjects = subjects.associateBy { it.type }
+
+    /** Above how many chapters a tap's Translate asks first, whatever charges; 0 never. */
+    val askAbove: Int get() = preferences.askAboveChapters().get()
 
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn: Boolean get() = service.isOn
