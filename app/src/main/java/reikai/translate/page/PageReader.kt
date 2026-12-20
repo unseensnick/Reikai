@@ -609,10 +609,10 @@ class PageReader(
     /**
      * The blocks read as one region each, in the order of their first: each answered as text, joined to those it
      * lists in "with" (from 1). A listed block answered none or left out joins too (a bubble's other columns) within
-     * [reach] only, so a speck does not stretch a region across the art; past it, one left out, or answered none in a
-     * detected bubble not the listing block's, is a blank region of its own, read alone later (its text given to the
-     * block listing it). A join is refused where it spans two detected bubbles and [splitsBubbles], or where its box
-     * takes in another block answered as text; each of its blocks is then read alone.
+     * [reach] only, so a speck does not stretch a region across the art; past it, one left out is a blank region of its
+     * own, read alone later (its text given to the block listing it), as is a detected bubble no block was read in. A
+     * join is refused where it spans two detected bubbles and [splitsBubbles], or where its box takes in another block
+     * answered as text; each of its blocks is then read alone.
      */
     private fun joined(
         blocks: List<TextBlock>,
@@ -629,13 +629,13 @@ class PageReader(
                 if (j in texted || gap(blocks[i].box, blocks[j].box) <= reach) root[find(j)] = find(i)
             }
         }
-        val listed = texted.flatMap { i -> answers.getValue(i).numbers("with").map { it - 1 to i } }
-            .filter { (j, i) ->
-                j in blocks.indices && (j !in answers || blocks[j].bubble.let { it != null && it != blocks[i].bubble })
-            }
-            .mapTo(HashSet()) { it.first }
+        val listed = texted.flatMap { i -> answers.getValue(i).numbers("with").map { it - 1 } }
+            .filterTo(HashSet()) { it in blocks.indices && it !in answers }
+        // A detected bubble no block was read in holds text the answer missed (the detector gives a bubble one block)
+        val readIn = texted.mapNotNullTo(HashSet()) { blocks[it].bubble }
+        val unread = blocks.indices.filter { it !in texted && blocks[it].bubble.let { b -> b != null && b !in readIn } }
         return blocks.indices.groupBy(::find).values.filter { group ->
-            group.any { it in texted || it in listed }
+            group.any { it in texted || it in listed || it in unread }
         }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
             val bubbles = group.mapNotNull { blocks[it].bubble }.distinct()

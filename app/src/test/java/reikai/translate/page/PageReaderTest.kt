@@ -305,7 +305,15 @@ class PageReaderTest {
                 }
         }
 
-        val read = read(engine, PageMode.RAW, from = "ko", blocks = BLOCKS.take(1)).single()
+        // The block off a bubble, so the read alone a bubble no answer read takes does not add a region
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "ko",
+            blocks = BLOCKS.take(1).map {
+                it.copy(bubble = null)
+            },
+        ).single()
 
         read.drawing shouldBe drawing
         read.kind shouldBe expected
@@ -478,6 +486,52 @@ class PageReaderTest {
         ).getValue(outcome)
         read.map { it.original } shouldBe expected.first
         asked.size shouldBe expected.second
+    }
+
+    // A small bubble read as 그건, and another the model answered as no text, which no answer lists
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        in a bubble of its own       | own    | ko | 그건;이건 싸움에 거추장스러우니 | 1
+        on the art                   | none   | ko | 그건                            | 0
+        in the read bubble           | shared | ko | 그건                            | 0
+        on a page in Latin letters   | own    | en | 그건                            | 0""",
+    )
+    fun `a detected bubble no answer read is read alone`(
+        case: String,
+        bubble: String,
+        from: String,
+        originals: String,
+        asks: Int,
+    ) = runTest {
+        val small = Box(300, 300, 360, 340)
+        val large = Box(320, 500, 560, 640)
+        var asked = 0
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+                prompt.startsWith("This manga page has numbered") ->
+                    """{"boxes": [{"n": 1, "kind": "speech", "text": "그건", "translation": "That"},""" +
+                        """ {"n": 2, "kind": "none", "text": ""}]}"""
+                prompt.startsWith("This crop") -> "{}"
+                else -> {
+                    asked++
+                    """{"text": "이건 싸움에 거추장스러우니", "translation": "A nuisance in a fight"}"""
+                }
+            }
+        }
+        val shared = Box(290, 290, 570, 650)
+        val blocks = listOf(
+            TextBlock(small, listOf(Box(310, 305, 350, 335)), if (bubble == "shared") shared else small),
+            TextBlock(large, listOf(Box(340, 510, 540, 630)), mapOf("own" to large, "shared" to shared)[bubble]),
+        )
+
+        val read = read(engine, PageMode.RAW, from = from, blocks = blocks)
+
+        read.map { it.original } shouldBe originals.split(";")
+        asked shouldBe asks
     }
 
     // A balloon's two columns in a detected bubble (unless said), answered アレアレオヒメサマガデマシタヨ, and a block of
@@ -672,7 +726,11 @@ class PageReaderTest {
             read(
                 engine,
                 PageMode.RAW,
-                blocks = listOf(TextBlock(glyph, listOf(glyph)), TextBlock(other, listOf(other), bubble = other)),
+                // Off a bubble where it is answered as no text, which a bubble no answer read would be read alone for
+                blocks = listOf(
+                    TextBlock(glyph, listOf(glyph)),
+                    TextBlock(other, listOf(other), bubble = other.takeIf { otherKind != "none" }),
+                ),
             )
 
         read.first().whole shouldBe whole
