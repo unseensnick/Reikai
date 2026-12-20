@@ -55,7 +55,8 @@ class Lettering(private val measure: Measure) {
     /**
      * [lay]'s lines, and the regions ([Letter.from]) whose own English letters under [CRAMPED] of the page's width and
      * [ROOM] of the size it is capped at, which a shorter English could letter larger. A letter joined from several
-     * regions, or a name plate's line, is never one: its English is not one region's answer.
+     * regions, a name plate's line, or a line of [SHORT_WORDS] words or fewer is never one: the first two are not one
+     * region's answer, and the last has nothing to cut, small for its box rather than for its length.
      */
     fun laid(
         letters: List<Letter>,
@@ -87,7 +88,7 @@ class Lettering(private val measure: Measure) {
             val floor = minOf(CRAMPED * width, ROOM * limit(l, typical))
             fun under(lines: List<LetterLine>) = (lines.minOfOrNull { it.size } ?: SIZE_MIN) < floor
             // Small only for sharing an alike neighbour's size is that neighbour's to shorten, not this one's
-            l.from.size == 1 && !l.ownSize && under(placed[i]) &&
+            l.from.size == 1 && !l.ownSize && words(l.lettering).size > SHORT_WORDS && under(placed[i]) &&
                 (shared[i] == plans[i].fit || under(place(plans[i], plans[i].fit, typical, letters, page)))
         }
         return Laid(placed.flatMap { onGround(it, page) }, cramped.map { plans[it].letter.from.single() })

@@ -492,11 +492,12 @@ class LetteringTest {
         delimiter = '|',
         textBlock = """
         english that fits                                   | Hi                      | 80 | 30 | 5   | false |
-        english that fits at no size                        | Hippopotamus Rhinoceros | 20 | 30 | 5   | false | 5
-        small, but the original was as small: no room to grow | Hippopotamus Rhinoceros | 20 | 10 | 5   | false |
-        small for its original, still readable on the page  | Where did everyone go so suddenly tonight | 90 | 60 | 5 | false |
-        one bubble's columns joined from two regions        | Hippopotamus Rhinoceros | 20 | 30 | 1;2 | false |
-        a name plate's line, split from its region          | Hippopotamus Rhinoceros | 20 | 30 | 5   | true  |""",
+        english that fits at no size                        | Hippo rhino hippo rhino hippo | 20 | 30 | 5   | false | 5
+        three words or fewer, small for its box             | Hippopotamus Rhinoceros | 20 | 30 | 5   | false |
+        as small as its original: no room to grow | Hippo rhino hippo rhino hippo | 20 | 10 | 5   | false |
+        small for its original, still readable | Where did everyone go so suddenly tonight | 90 | 60 | 5 | false |
+        one bubble's columns joined from two regions        | Hippo rhino hippo rhino hippo | 20 | 30 | 1;2 | false |
+        a name plate's line, split from its region | Hippo rhino hippo rhino hippo | 20 | 30 | 5   | true  |""",
     )
     fun `a region whose own english letters under the floor is reported cramped`(
         case: String,
