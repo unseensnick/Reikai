@@ -397,7 +397,8 @@ class ChapterTranslationService(
                 AUTO
         }
 
-    override val isOn get() = preferences.enabled().get()
+    /** Whether translation is switched on at all; while off nothing offers it. */
+    val isOn get() = preferences.enabled().get()
 
     override fun translates(viewerFlags: Long): Boolean =
         isOn && translates(viewerFlags, preferences.translateNovels().get())

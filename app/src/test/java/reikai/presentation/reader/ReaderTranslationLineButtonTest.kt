@@ -49,7 +49,7 @@ class ReaderTranslationLineButtonTest(
     }
 
     companion object {
-        private val translated = TranslationStatus.Translated("Engine", "ja")
+        private val translated = TranslationStatus.Translated("Engine", "ja", "en")
 
         @JvmStatic
         @Parameters(name = "{0}")

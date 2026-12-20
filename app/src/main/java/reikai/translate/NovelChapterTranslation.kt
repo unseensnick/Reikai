@@ -18,7 +18,7 @@ sealed interface TranslationStatus {
     data object AsWritten : TranslationStatus
 
     /** Translated by [engine] from [from] into [to], the language read aloud speaks it in. */
-    data class Translated(val engine: String, val from: String, val to: String = "") : TranslationStatus
+    data class Translated(val engine: String, val from: String, val to: String) : TranslationStatus
 
     /** Rewritten in its own language by Improve English, or a scanlation cleaned of its leftover original text. */
     data class Polished(val engine: String) : TranslationStatus
@@ -89,9 +89,6 @@ private val REPLACEABLE = setOf(
  * for the reader, read aloud and the background queue alike.
  */
 interface NovelChapterTranslation {
-    /** Whether translation is switched on at all; while off a reader offers none of it. */
-    val isOn: Boolean
-
     /** Emits each change that may alter what [translate] gives, and the series it reaches. */
     val replans: Flow<Replan>
 
@@ -148,7 +145,6 @@ interface NovelChapterTranslation {
 
     /** Translation that never translates, for a reader built without it. */
     object Off : NovelChapterTranslation {
-        override val isOn = false
         override val replans: Flow<Replan> = emptyFlow()
         override val readAheadIsFree = true
 

@@ -886,7 +886,6 @@ class ReadAloudSessionTest {
 
     /** A translation that charges, recording what each chapter it is asked for may spend. */
     private class Charging : NovelChapterTranslation {
-        override val isOn = true
         override val readAheadIsFree = false
         override val payees = Payees("Paid")
         override val replans = MutableSharedFlow<Replan>()

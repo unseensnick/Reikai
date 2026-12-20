@@ -49,8 +49,6 @@ class NovelReaderTranslationTest {
         override var payees: Payees? = null,
         val answer: suspend (chapterId: Long, mayTranslate: Boolean, asked: Int) -> TranslationStatus,
     ) : NovelChapterTranslation {
-        override val isOn = true
-
         override fun translates(viewerFlags: Long) = true
 
         override fun progress(chapterId: Long): Flow<TranslationProgress?> = emptyFlow()
@@ -81,7 +79,7 @@ class NovelReaderTranslationTest {
         fun asked(chapterId: Long) = calls.filter { it.first == chapterId }.map { it.second }
     }
 
-    private val translated = TranslationStatus.Translated("Engine", "ko")
+    private val translated = TranslationStatus.Translated("Engine", "ko", "en")
     private val failed = TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED)
     private val notAsked = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
 
