@@ -50,7 +50,21 @@ class Lettering(private val measure: Measure) {
         gray: IntArray,
         width: Int,
         height: Int,
-    ): List<LetterLine> {
+    ): List<LetterLine> = laid(letters, labels, drawings, gray, width, height).lines
+
+    /**
+     * [lay]'s lines, and the regions ([Letter.from]) whose own English letters under [CRAMPED] of the page's width and
+     * [ROOM] of the size it is capped at, which a shorter English could letter larger. A letter joined from several
+     * regions, or a name plate's line, is never one: its English is not one region's answer.
+     */
+    fun laid(
+        letters: List<Letter>,
+        labels: IntArray,
+        drawings: BooleanArray,
+        gray: IntArray,
+        width: Int,
+        height: Int,
+    ): Laid {
         val page = Page(labels, drawings, gray, width, height)
         // A blank answer has nothing to letter, and as a plan it would pull a matching plate's size down to the floor
         val plans = letters.indices.mapNotNull { i ->
@@ -66,8 +80,20 @@ class Lettering(private val measure: Measure) {
                 75.0,
             )
         }
-        return plans.indices.flatMap { i -> onGround(place(plans[i], shared[i], typical, letters, page), page) }
+        val placed = plans.indices.map { i -> place(plans[i], shared[i], typical, letters, page) }
+        // Under a readable size, and under half the size this letter is capped at, past which no shorter English letters
+        val cramped = plans.indices.filter { i ->
+            val l = plans[i].letter
+            val floor = minOf(CRAMPED * width, ROOM * limit(l, typical))
+            fun under(lines: List<LetterLine>) = (lines.minOfOrNull { it.size } ?: SIZE_MIN) < floor
+            // Small only for sharing an alike neighbour's size is that neighbour's to shorten, not this one's
+            l.from.size == 1 && !l.ownSize && under(placed[i]) &&
+                (shared[i] == plans[i].fit || under(place(plans[i], plans[i].fit, typical, letters, page)))
+        }
+        return Laid(placed.flatMap { onGround(it, page) }, cramped.map { plans[it].letter.from.single() })
     }
+
+    class Laid(val lines: List<LetterLine>, val cramped: List<Int>)
 
     /**
      * A region's [lines], all [LetterLine.light] when the filled ground under them is dark: the median grey of their
@@ -271,13 +297,17 @@ class Lettering(private val measure: Measure) {
     private fun strands(lines: List<LetterLine>?): Boolean =
         lines != null && lines.size > 1 && words(lines[0].text).size == 1 && words(lines[1].text).size >= 3
 
+    // The size a letter is capped at: near the page's typical bubble, never under most of the original's own glyph size
+    private fun limit(l: Letter, typical: Double) = if (l.ownSize) {
+        OWN_SHARE * l.glyph
+    } else {
+        maxOf(if (l.bubble != 0) 1.15 * typical else 0.75 * typical, OWN_SHARE * l.glyph)
+    }
+
     private fun place(plan: Plan, fit: Int, typical: Double, letters: List<Letter>, page: Page): List<LetterLine> {
         val l = plan.letter
         val cap = if (plan.oneLine) 1 else null
-        // Near the page's typical bubble, never under most of the original's own glyph size
-        var limit = maxOf(if (l.bubble != 0) 1.15 * typical else 0.75 * typical, OWN_SHARE * l.glyph)
-        if (l.ownSize) limit = OWN_SHARE * l.glyph
-        var size = (minOf(fit.toDouble(), limit).toInt() downTo SIZE_MIN)
+        var size = (minOf(fit.toDouble(), limit(l, typical)).toInt() downTo SIZE_MIN)
             .firstOrNull { layout(l.lettering, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
         var lines = layout(l.lettering, size, plan.area, plan.centreY, cap)!!
         // Smaller while the lines would land on another region's text (a caption across this bubble's edge)
@@ -619,6 +649,14 @@ class Lettering(private val measure: Measure) {
         const val SIZE_MIN = 8
         const val HIT_MIN = 10
         const val HIT_MARGIN = 6
+
+        // Lettering under this share of the page's width reads poorly on a phone: on a murim strip the body lettered
+        // from 21 to 35 px of 690, and below a gap only crammed bubbles, glosses and credits at 11 to 17
+        const val CRAMPED = 0.026
+
+        // A wide page's body letters far under that share (15 to 25 px of 1050), so a line counts as cramped only under
+        // this share of the size it is capped at too: on the test pages only crammed bubbles fell under it
+        const val ROOM = 0.5
 
         /** A bubble's lettering below this share of the original's glyph size looks for more paper. */
         const val WIDEN_BELOW = 0.6

@@ -419,6 +419,29 @@ class PageEraseTest {
         borderTaken shouldBe 0
     }
 
+    @ParameterizedTest(name = "in a bubble: {0}")
+    @CsvSource("true", "false")
+    fun `a letter names the region it came from by its place in what the erase was given`(inBubble: Boolean) {
+        val gray = IntArray(width * height) {
+            val x = it % width
+            val y = it / width
+            when {
+                text(x, y) || (inBubble && ring(x, y)) -> 20
+                inBubble -> 245
+                else -> 150 + (x * 7 + y * 13) % 40
+            }
+        }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ ->
+            if (inBubble) shape(::disk) else Mask.empty(width, height)
+        }
+        val box = if (inBubble) Box(462, 450, 538, 550) else Box(425, 400, 575, 600)
+
+        // The first has no size on the page, so the erase drops it before any letter is made
+        val result = erase.run(listOf(EraseRegion(Box(0, 0, 0, 0), "あ", "Ah"), EraseRegion(box, "看板", "Sign")))
+
+        result.letters.single().from shouldBe listOf(1)
+    }
+
     @ParameterizedTest(name = "{0} as {1}: erased {2}")
     @CsvSource("EXIT, Exit!, false", "Выход, Вход, true")
     fun `lettering already in the reader's language is left, whatever its script`(

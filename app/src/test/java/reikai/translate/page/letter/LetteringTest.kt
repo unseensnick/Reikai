@@ -486,4 +486,79 @@ class LetteringTest {
         lines.count { it.mid + it.text.length * it.size * 0.25 > right } shouldBe 0
         lines.count { it.top < top } shouldBe 0
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        english that fits                                   | Hi                      | 80 | 30 | 5   | false |
+        english that fits at no size                        | Hippopotamus Rhinoceros | 20 | 30 | 5   | false | 5
+        small, but the original was as small: no room to grow | Hippopotamus Rhinoceros | 20 | 10 | 5   | false |
+        small for its original, still readable on the page  | Where did everyone go so suddenly tonight | 90 | 60 | 5 | false |
+        one bubble's columns joined from two regions        | Hippopotamus Rhinoceros | 20 | 30 | 1;2 | false |
+        a name plate's line, split from its region          | Hippopotamus Rhinoceros | 20 | 30 | 5   | true  |""",
+    )
+    fun `a region whose own english letters under the floor is reported cramped`(
+        case: String,
+        text: String,
+        radius: Double,
+        glyph: Double,
+        from: String,
+        ownSize: Boolean,
+        cramped: String?,
+    ) {
+        val labels = IntArray(size * size) { if (hypot(it % size - 200.0, it / size - 200.0) < radius) 1 else 0 }
+        val letter = Letter(
+            text,
+            Box(190, 190, 210, 210),
+            200.0,
+            200.0,
+            1,
+            0,
+            glyph,
+            ownSize = ownSize,
+            from = from.split(';').map(String::toInt),
+        )
+
+        val laid = lettering.laid(
+            listOf(letter),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) { if (labels[it] == 0) 20 else 255 },
+            size,
+            size,
+        )
+
+        laid.cramped shouldBe listOfNotNull(cramped?.toInt())
+    }
+
+    @Test
+    fun `a bubble small only for sharing an alike neighbour's size is left to that neighbour`() {
+        val labels = IntArray(size * size) {
+            val x = it % size
+            val y = it / size
+            when {
+                hypot(x - 150.0, y - 200.0) < 45 -> 1
+                hypot(x - 250.0, y - 200.0) < 45 -> 2
+                else -> 0
+            }
+        }
+        val long = "Where did everyone go so suddenly tonight, and why did nobody tell me a single thing before " +
+            "they all left the village and the hall and the old road behind them without a word or a letter, " +
+            "not even a note on the door of the inn where we had all agreed to meet when the bell rang at dusk"
+        val crammed = Letter(long, Box(110, 185, 190, 215), 150.0, 200.0, 1, 0, 30.0, from = listOf(0))
+        val short = Letter("Hi", Box(210, 185, 290, 215), 250.0, 200.0, 2, 0, 30.0, from = listOf(1))
+
+        val laid = lettering.laid(
+            listOf(crammed, short),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) { if (labels[it] == 0) 20 else 255 },
+            size,
+            size,
+        )
+
+        laid.lines.last().size shouldBeLessThanOrEqual 10
+        laid.cramped shouldBe listOf(0)
+    }
 }

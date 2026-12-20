@@ -141,7 +141,7 @@ class PageErase(
     private val letters = mutableListOf<Letter>()
 
     /** A region as the erase works on it: its boxes change as its text is found. */
-    private class Region(source: EraseRegion) {
+    private class Region(source: EraseRegion, val at: Int) {
         var box = source.box
         var letterBox = source.letterBox
         val original = source.original
@@ -158,7 +158,7 @@ class PageErase(
     }
 
     fun run(input: List<EraseRegion>): Erased {
-        val all = filtered(input).map(::Region)
+        val all = filtered(input).map { (at, r) -> Region(r, at) }
         // Lettering drawn into the scene, or of a kind left as drawn, stays. Drawn lettering takes any region mostly
         // inside it with it, the same text read again; a kind left out does not, since a sound effect's box may hold a
         // bubble that is translated
@@ -710,7 +710,7 @@ class PageErase(
         val cx = if (n > 0) sx / n else (t.left + t.right) / 2.0
         val cy = if (n > 0) sy / n else (t.top + t.bottom) / 2.0
         val lobe = lobes?.nearest(minOf(height - 1, cy.toInt()) * width + minOf(width - 1, cx.toInt())) ?: 0
-        letters += Letter(r.lettering, t, cx, cy, bubble, lobe, glyph)
+        letters += Letter(r.lettering, t, cx, cy, bubble, lobe, glyph, from = listOf(r.at))
     }
 
     /** A joined bubble's round parts over [win]: each pixel's nearest core, and the seam where two parts meet. */
@@ -880,7 +880,8 @@ class PageErase(
         } else {
             glyph
         }
-        letters += Letter(r.lettering, t, (t.left + t.right) / 2.0, (t.top + t.bottom) / 2.0, 0, 0, size)
+        val middle = (t.left + t.right) / 2.0
+        letters += Letter(r.lettering, t, middle, (t.top + t.bottom) / 2.0, 0, 0, size, from = listOf(r.at))
     }
 
     // A vertical column's last character often runs past both boxes: past its ends, within its own width, what
@@ -1031,20 +1032,22 @@ class PageErase(
 
     // Long straight ink, a panel's border: segments of the dark ink's edges, drawn back at the ink's width
 
-    private fun filtered(input: List<EraseRegion>): List<EraseRegion> {
+    // Each region kept, with its place in [input], by which the lettering reports a cramped one
+    private fun filtered(input: List<EraseRegion>): List<Pair<Int, EraseRegion>> {
         // A reader's box held to the page; one of no size in pixels, or wholly off it, has no text to erase
-        val regions = input.map { it.copy(box = onPage(it.box), letterBox = it.letterBox?.let(::onPage)) }
-            .filter { px(it.box).let { p -> p.right > p.left && p.bottom > p.top } }
+        val regions = input.withIndex()
+            .map { (at, it) -> at to it.copy(box = onPage(it.box), letterBox = it.letterBox?.let(::onPage)) }
+            .filter { (_, it) -> px(it.box).let { p -> p.right > p.left && p.bottom > p.top } }
         // No original script and only its English again: lettering already in the reader's language (a sign, a "!")
-        val kept = regions.filter {
+        val kept = regions.filter { (_, it) ->
             ORIGINAL.containsMatchIn(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
-        val once = kept.filterIndexed { k, r ->
-            kept.take(k).none { o -> o.lettering.trim() == r.lettering.trim() && overlap(o.box, r.box) > 0.5 }
+        val once = kept.filterIndexed { k, (_, r) ->
+            kept.take(k).none { (_, o) -> o.lettering.trim() == r.lettering.trim() && overlap(o.box, r.box) > 0.5 }
         }
         // A model sometimes repeats a neighbouring region's line at the end of another
-        val lettering = once.map { it.lettering }.toMutableList()
+        val lettering = once.map { it.second.lettering }.toMutableList()
         for (k in once.indices) {
             for (j in once.indices) {
                 val e = lettering[k].trim()
@@ -1054,7 +1057,7 @@ class PageErase(
                 }
             }
         }
-        return once.mapIndexed { k, r -> r.copy(lettering = lettering[k]) }
+        return once.mapIndexed { k, (at, r) -> at to r.copy(lettering = lettering[k]) }
     }
 
     private fun onPage(b: Box) = Box(

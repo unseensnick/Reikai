@@ -6,7 +6,8 @@ import reikai.translate.page.image.Components
 /**
  * Where a region's lettering goes: [textBox] around its original text in page pixels, [centre] of the text erased,
  * the [bubble] it is in (0 for a caption on art) and, in a joined bubble, its [lobe]. [glyph] is the original's glyph
- * size, which the lettering is sized toward; [ownSize] for a line that keeps its own size (a name plate's line).
+ * size, which the lettering is sized toward; [ownSize] for a line that keeps its own size (a name plate's line). [from]
+ * holds the places, in what the erase was given, of the regions whose English this is.
  */
 data class Letter(
     val lettering: String,
@@ -17,6 +18,7 @@ data class Letter(
     val lobe: Int,
     val glyph: Double,
     val ownSize: Boolean = false,
+    val from: List<Int> = emptyList(),
 )
 
 internal object Letters {
@@ -50,6 +52,7 @@ internal object Letters {
                 gr[0].bubble,
                 gr[0].lobe,
                 gr.maxOf { it.glyph },
+                from = sorted.flatMap { it.from },
             )
         }
     }

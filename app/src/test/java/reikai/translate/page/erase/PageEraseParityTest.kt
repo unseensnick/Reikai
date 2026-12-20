@@ -169,7 +169,9 @@ class PageEraseParityTest {
             if (same) " same" else ""
     }
 
-    private fun rounded(l: Letter) = l.copy(centreX = r6(l.centreX), centreY = r6(l.centreY), glyph = r6(l.glyph))
+    // The spike recorded no region a letter came from
+    private fun rounded(l: Letter) =
+        l.copy(centreX = r6(l.centreX), centreY = r6(l.centreY), glyph = r6(l.glyph), from = emptyList())
 
     private fun r6(v: Double) = Math.round(v * 1e6) / 1e6
 
