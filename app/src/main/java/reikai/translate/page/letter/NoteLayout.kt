@@ -28,8 +28,9 @@ data class Note(
  * Sets the English of lettering left as drawn (a sign, a logo, a move's name) beside its own original, as a scanlator
  * would: along a column the original runs down, on its right, else its left, in one line no longer than [ALONG] times
  * the column; otherwise below it, else above, right or left. Never across a panel's border, over a bubble or another
- * note or lettering, nor off the page. A note that fits nowhere, or would need more than [MAX_LINES] lines, is left out
- * whole rather than cut, and a page takes at most [MAX_NOTES].
+ * note or lettering, nor off the page. A note that fits nowhere beside it, or would need more than [MAX_LINES] lines
+ * there, is set over the drawing itself, its English being read and paid for; only one that cannot keep off other
+ * lettering there either is left out.
  */
 class NoteLayout(private val measure: Measure) {
 
@@ -51,7 +52,6 @@ class NoteLayout(private val measure: Measure) {
         val ink = BooleanArray(width * height).also { mask -> drawn.forEach { d -> d.ink.forEach { mask[it] = true } } }
         val notes = mutableListOf<Note>()
         for (d in drawn) {
-            if (notes.size == MAX_NOTES) break
             val text = d.lettering.replace('\n', ' ').trim()
             val axis = TextAxis.of(d.ink, width)
             val ground = Ground(
@@ -62,6 +62,7 @@ class NoteLayout(private val measure: Measure) {
             )
             val note = axis?.takeIf { it.down }?.let { along(text, d.style, it, size, ground, page) }
                 ?: across(text, d, size, ground, width, height)
+                ?: over(text, d, size, ground.taken, width, height)
                 ?: continue
             notes += note
         }
@@ -137,11 +138,7 @@ class NoteLayout(private val measure: Measure) {
     ): Note? {
         val rows = wrap(text, size, maxOf(d.box.width.toDouble(), width * MAX_WIDTH_OF_PAGE))
         if (rows.isEmpty() || rows.size > MAX_LINES) return null
-        // The glow's reach, and room for the glyphs past their line's band, top and bottom
-        val glow = GLOW * maxOf(2, size / 8)
-        val pad = glow + ceil(size * (HALF_HEIGHT - LINE_HEIGHT / 2)).toInt()
-        val w = ceil(rows.maxOf { measure.width(it, size) }).toInt() + 2 * glow
-        val h = ceil(rows.size * size * LINE_HEIGHT).toInt() + 2 * pad
+        val (w, h) = extent(rows, size)
         val gap = maxOf(2, size / 3)
         val cx = (d.box.left + d.box.right) / 2
         val cy = (d.box.top + d.box.bottom) / 2
@@ -155,14 +152,42 @@ class NoteLayout(private val measure: Measure) {
             b.left >= 0 && b.top >= 0 && b.right <= width && b.bottom <= height &&
                 ground.taken.none { it.overlaps(b) } && ground.clear(b, width) { _, _ -> true }
         } ?: return null
-        return Note(
-            box,
-            rows.mapIndexed { i, row ->
-                LetterLine(row, (box.left + box.right) / 2.0, box.top + pad + i * size * LINE_HEIGHT, size, true)
-            },
-            d.style,
-        )
+        return note(rows, box, size, d.style)
     }
+
+    // Last, over the drawing itself: wrapped to its width, centred on it and kept on the page, shrinking until it keeps
+    // off [taken], since covering a bubble's English to show a sign's would only trade one loss for another
+    private fun over(text: String, d: Drawn, size: Int, taken: List<Box>, width: Int, height: Int): Note? {
+        for (s in generateSequence(size) { (it * STEP).toInt().takeIf { n -> n >= MIN_SIZE } }) {
+            val rows = wrap(text, s, d.box.width.toDouble())
+            if (rows.isEmpty()) return null
+            val (w, h) = extent(rows, s)
+            if (w > width || h > height) continue
+            val left = ((d.box.left + d.box.right) / 2 - w / 2).coerceIn(0, width - w)
+            val top = ((d.box.top + d.box.bottom) / 2 - h / 2).coerceIn(0, height - h)
+            val box = Box(left, top, left + w, top + h)
+            if (taken.none { it.overlaps(box) }) return note(rows, box, s, d.style)
+        }
+        return null
+    }
+
+    // The width and height [rows] take at [size], with the glow's reach and room for the glyphs past their line's band
+    private fun extent(rows: List<String>, size: Int): Pair<Int, Int> {
+        val pad = pad(size)
+        val glow = GLOW * maxOf(2, size / 8)
+        return (ceil(rows.maxOf { measure.width(it, size) }).toInt() + 2 * glow) to
+            (ceil(rows.size * size * LINE_HEIGHT).toInt() + 2 * pad)
+    }
+
+    private fun pad(size: Int) = GLOW * maxOf(2, size / 8) + ceil(size * (HALF_HEIGHT - LINE_HEIGHT / 2)).toInt()
+
+    private fun note(rows: List<String>, box: Box, size: Int, style: DrawnStyle) = Note(
+        box,
+        rows.mapIndexed { i, row ->
+            LetterLine(row, (box.left + box.right) / 2.0, box.top + pad(size) + i * size * LINE_HEIGHT, size, true)
+        },
+        style,
+    )
 
     // What a note keeps off: panel borders, bubbles' paper, drawn lettering's ink and the boxes already taken
     private class Ground(
@@ -202,7 +227,6 @@ class NoteLayout(private val measure: Measure) {
     }
 
     companion object {
-        const val MAX_NOTES = 3
         const val MAX_LINES = 3
 
         /** How far a note along a column may run past the column's own length. */

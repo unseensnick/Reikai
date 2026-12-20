@@ -34,10 +34,12 @@ class NoteLayoutTest {
         a panel border just below                | border below   | above
         bubbles below and above                  | bubbles        | right
         lettering below, above and to the right  | lettering      | left
-        no side free                             | everywhere     | none
-        a note longer than three lines           | long           | none""",
+        no side free                             | everywhere     | over
+        a note longer than three lines           | long           | over
+        lettering over the sign itself too       | covered        | none
+        a word wider than the page               | wide           | none""",
     )
-    fun `a note sits beside its own sign, on the first side free of borders, bubbles and lettering`(
+    fun `a note sits beside its own sign, on the first side free of borders, bubbles and lettering, else over it`(
         case: String,
         blocked: String,
         side: String,
@@ -57,6 +59,7 @@ class NoteLayoutTest {
             "lettering" ->
                 lettered +=
                     listOf(Box(0, 141, width, 200), Box(0, 40, width, 99), Box(251, 0, width, height))
+            "covered" -> lettered += Box(0, 0, width, height)
             "everywhere" -> lettered += listOf(
                 Box(0, 141, width, height),
                 Box(0, 0, width, 99),
@@ -64,11 +67,16 @@ class NoteLayoutTest {
                 Box(251, 0, width, height),
             )
         }
-        val text = if (blocked == "long") "word ".repeat(16) else sign.lettering
+        val text = when (blocked) {
+            "long" -> "word ".repeat(16)
+            "wide" -> "x".repeat(80)
+            else -> sign.lettering
+        }
 
         val notes = layout.place(listOf(Drawn(text, sign.box)), borders, labels, lettered, width, height)
 
         (notes.map { where(it, sign.box) }.singleOrNull() ?: "none") shouldBe side
+        notes.singleOrNull()?.let { note -> note.lines.joinToString(" ") { it.text } shouldBe text.trim() }
     }
 
     // A column 200 px down, from 100 to 300, whose reader boxed only its top
@@ -166,7 +174,26 @@ class NoteLayoutTest {
     }
 
     @Test
-    fun `a page takes at most three notes, each whole`() {
+    fun `a note over a sign in the page's corner stays on the page`() {
+        val corner = Drawn("Demon Hall of the Northern Sect", Box(0, 0, 40, 20))
+        // Bubbles' paper on every side keeps the note from beside it, not from over its own sign
+        val labels = IntArray(width * height) { 1 }
+
+        val note = layout.place(
+            listOf(corner),
+            BooleanArray(width * height),
+            labels,
+            emptyList(),
+            width,
+            height,
+        ).single()
+
+        listOf(note.box.left >= 0, note.box.top >= 0, note.box.right <= width, note.box.bottom <= height) shouldBe
+            listOf(true, true, true, true)
+    }
+
+    @Test
+    fun `every sign on a page takes its note, each whole`() {
         // Notes wider than the signs are apart, so each must keep clear of the one before it
         val drawn = (0 until 4).map { Drawn("Sign $it", Box(20 + 60 * it, 100, 70 + 60 * it, 120)) }
 
@@ -179,9 +206,7 @@ class NoteLayoutTest {
             height,
         )
 
-        notes.size shouldBe NoteLayout.MAX_NOTES
-        notes.map { it.lines.joinToString(" ") { line -> line.text } } shouldBe
-            listOf("Sign 0", "Sign 1", "Sign 2")
+        notes.map { it.lines.joinToString(" ") { line -> line.text } } shouldBe drawn.map { it.lettering }
         val overlapping = notes.flatMap { a ->
             notes.filter { b ->
                 b !== a && a.box.left < b.box.right &&
