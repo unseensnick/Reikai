@@ -13,11 +13,12 @@ internal object MissedText {
     /** The page's uncovered blocks in pixels, and its glyph size, which the crops around them are padded by. */
     class Found(val blocks: List<Box>, val glyph: Int)
 
-    // Lines a glyph apart join into a block: a bubble's columns, a caption's lines; a stray mark is no block
+    // Lines up to a glyph apart join into a block: a bubble's columns, a caption's lines; a stray mark is no block. A
+    // k-wide kernel joins gaps under k, so a glyph's gap takes one past it
     private fun blocks(lines: List<Box>, width: Int, height: Int): List<Box> {
         val glyph = TextBlocks.glyphOf(lines)
         val core = TextBlocks.coreOf(lines, width, height)
-        val joined = MaskOps.components(MaskOps.dilate(core, glyph), eight = true)
+        val joined = MaskOps.components(MaskOps.dilate(core, glyph + 1), eight = true)
         return joined.parts.filter { it.pixels >= STRAY * glyph * glyph }.map { it.box }
     }
 

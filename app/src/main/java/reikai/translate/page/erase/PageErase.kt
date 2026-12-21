@@ -105,7 +105,7 @@ class PageErase(
     private val lines = MaskOps.components(coreMask, eight = true)
     private val pageGlyph = lines.parts.map { minOf(it.box.width, it.box.height) }.median()?.toInt() ?: 15
 
-    // Lines within two glyphs of each other: a bubble's columns, a caption's lines
+    // Lines under two glyphs apart: a bubble's columns, a caption's lines (as the spike grouped them, which parity holds)
     private val blocks = MaskOps.components(MaskOps.dilate(coreMask, 2 * pageGlyph), eight = true)
 
     // The map marks line cores; grown to the strokes

@@ -103,7 +103,8 @@ class TextBlocksTest {
     }
 
     @ParameterizedTest(name = "second line at {0}: {1} block(s)")
-    @CsvSource("44, 1", "150, 2")
+    // Lines 8 wide, so two glyphs is a 16 px gap: 54 is exactly two glyphs past the first line's right edge, 55 one more
+    @CsvSource("44, 1", "54, 1", "55, 2", "150, 2")
     fun `text more than two glyphs apart in one bubble is two blocks`(second: Int, blocks: Int) {
         val page = Page().apply {
             bubble(10, 10, 190, 90)
@@ -136,12 +137,18 @@ class TextBlocksTest {
         block.crops(width = 100, height = 100) shouldBe boxes(crops)
     }
 
-    @ParameterizedTest(name = "wall between: {0}")
-    @CsvSource("false, 1", "true, 2")
-    fun `text on art joins close lines, never across dark ink between them`(walled: Boolean, blocks: Int) {
+    // Lines 8 wide: a column at 122 is under two glyphs from the first, at 124 exactly two (a 1926 caption's columns), at
+    // 125 past two
+    @ParameterizedTest(name = "second column at {1}, wall between: {0}")
+    @CsvSource("false, 122, 1", "true, 122, 2", "false, 124, 1", "false, 125, 2")
+    fun `text on art joins lines up to two glyphs apart, never across dark ink between them`(
+        walled: Boolean,
+        second: Int,
+        blocks: Int,
+    ) {
         val page = Page(background = 150).apply {
             line(100, 30, 108, 70)
-            line(122, 30, 130, 70)
+            line(second, 30, second + 8, 70)
             if (walled) wall(112, 0, 118, 200)
         }
 

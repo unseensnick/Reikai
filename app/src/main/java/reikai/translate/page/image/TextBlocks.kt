@@ -123,7 +123,7 @@ object TextBlocks {
         for (bubble in order) {
             val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
             val mine = Mask.of(width, height, box) { owner[it] == bubble }
-            val apart = MaskOps.components(MaskOps.dilate(mine, 2 * glyph), eight = true)
+            val apart = MaskOps.components(MaskOps.dilate(mine, TWO_GLYPHS * glyph + 1), eight = true)
             for (label in 1..apart.parts.size) {
                 groups += Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
             }
@@ -136,7 +136,7 @@ object TextBlocks {
         val height = core.height
         val rest = Mask.of(width, height, core.win) { core[it] && owner[it] == 0 }
         val nearText = MaskOps.dilate(core, 9)
-        val grown = MaskOps.dilate(rest, 2 * glyph)
+        val grown = MaskOps.dilate(rest, TWO_GLYPHS * glyph + 1)
         val joined = Mask.of(width, height, grown.win) { grown[it] && !(gray[it] < WALL && !nearText[it]) }
         val parts = MaskOps.components(joined, eight = false)
         return (1..parts.parts.size).map { label ->
@@ -157,5 +157,9 @@ object TextBlocks {
     private const val ROW_BANDS = 8
     private const val PAPER = 200
     private const val WALL = 100
+
+    // A k-wide kernel joins gaps under k, so text up to two glyphs apart takes one past twice the glyph: at exactly twice
+    // it, a gap of two glyphs (an old page's widely spaced columns) stayed one pixel short
+    private const val TWO_GLYPHS = 2
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

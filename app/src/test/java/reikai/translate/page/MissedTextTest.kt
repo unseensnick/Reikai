@@ -62,4 +62,13 @@ class MissedTextTest {
     fun `lines read apart are joined as their script is written`(lines: String, joined: String) {
         MissedText.oneLine(lines.replace('/', '\n')) shouldBe joined
     }
+
+    // Lines 8 wide, so a glyph is 8: a line 8 px past the first's right edge is a glyph apart and joins, 9 px past does not
+    @ParameterizedTest(name = "second line at {0}: {1} block(s)")
+    @CsvSource("116, 1", "117, 2")
+    fun `uncovered lines up to a glyph apart are one block`(second: Int, blocks: Int) {
+        val lines = listOf(Box(100, 30, 108, 70), Box(second, 30, second + 8, 70))
+
+        MissedText.findBeside(lines, emptyList(), 400, 200).blocks.size shouldBe blocks
+    }
 }

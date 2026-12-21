@@ -119,6 +119,27 @@ class LetteringTest {
         }
     }
 
+    /**
+     * A vertical caption's two columns the read gave apart, side by side on the art: read right to left, the right one
+     * first though it starts lower (Japanese indents a first column), so its English leads the block.
+     */
+    @Test
+    fun `a vertical caption's columns lettered onto each other are joined right to left`() {
+        val right = Letter("Far away in the hills", Box(200, 120, 230, 320), 215.0, 220.0, 0, 0, 30.0)
+        val left = Letter("an old man lived alone", Box(176, 100, 206, 300), 191.0, 200.0, 0, 0, 30.0)
+
+        val lines = lettering.lay(
+            listOf(left, right),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        lines.sortedBy { it.top }.joinToString(" ") { it.text } shouldBe "Far away in the hills an old man lived alone"
+    }
+
     @Test
     fun `a caption's lines stay within a tenth of its box above and below`() {
         val caption = Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 20.0)
