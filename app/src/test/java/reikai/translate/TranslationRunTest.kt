@@ -146,8 +146,15 @@ class TranslationRunTest {
             group.size < batch && part !in alone && group.none { it in alone }
         override suspend fun kept(part: String) = PartResult.Whole(emptyMap(), plan.engine)
             .takeIf { part in keptIds || part in stored }?.also { shown += part }
+
+        // Each gate a read was handed, whether open then, kept only, and whether it would pay the engine
+        val gates = mutableListOf<Triple<Boolean, Boolean, Boolean>>()
+
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
+            gates += Triple(gate.isOpen(), gate.keptOnly, gate.mayPay(engine))
             gate.check()
+            // As a page with nothing kept, which is never read anew for a caller who agreed to pay nothing
+            if (gate.keptOnly) return parts.map { PartRead.NotAsked }
             readFails?.let { throw it }
             reads += parts
             return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
@@ -423,6 +430,8 @@ class TranslationRunTest {
                 "a" to PartResult.Partial(emptyMap(), Reason.NOT_ASKED),
             )
             )
+        // Open while wanted, so what was read before can be drawn again, but paying nothing
+        subject.gates shouldBe listOf(Triple(true, true, false))
     }
 
     @Test

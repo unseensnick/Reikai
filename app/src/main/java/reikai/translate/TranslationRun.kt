@@ -88,6 +88,9 @@ sealed interface PartRead<out R> {
     data class Ok<R>(val read: R) : PartRead<R>
 
     data class Failed(val code: ErrorCode?) : PartRead<Nothing>
+
+    /** Not read, as it would have to be read anew for a caller who agreed to pay nothing ([SpendGate.keptOnly]). */
+    data object NotAsked : PartRead<Nothing>
 }
 
 /** One part's answers by unit text, and whether it was answered whole. */
@@ -155,6 +158,11 @@ data class RunProgress(val partsDone: Int, val parts: Int, val unitsDone: Int, v
  */
 class SpendGate(
     val isOpen: () -> Boolean,
+    /**
+     * Whether only what is kept may be used: a caller who agreed to pay nothing, for whom a part is drawn from what it
+     * read before but nothing is read anew, even for free.
+     */
+    val keptOnly: Boolean = false,
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -165,7 +173,8 @@ class SpendGate(
     /** As [check], and refused unless [engine] is free or a caller agreed to pay it. */
     fun check(engine: TranslationEngine) {
         check()
-        if (engine.chargesPerUse && !mayPay(engine)) throw Stopped(notAgreed = true)
+        // Kept only asks no engine at all, a free one included: what was answered before is all it uses
+        if (keptOnly || (engine.chargesPerUse && !mayPay(engine))) throw Stopped(notAgreed = true)
     }
 
     companion object Key : CoroutineContext.Key<SpendGate>
@@ -174,8 +183,8 @@ class SpendGate(
 /**
  * Translates a chapter of either type as its parts, the one place a chapter is recorded translated whole. A part in
  * flight is joined, with its callers, by any run answering alike, so two callers never pay for one part; it stops at
- * its next paid call once none of them wants it. A caller that may not pay starts nothing: it gets the parts kept and
- * what the text jobs stored. A rate limit or a key the engine refuses ends the rest of its own run. A group of parts
+ * its next paid call once none of them wants it. A caller that may not pay reads nothing anew: it gets the parts kept,
+ * what the text jobs stored, and parts drawn again from what they read before. A rate limit or a key the engine refuses ends the rest of its own run. A group of parts
  * is read and answered while the group before it is applied, so a manga page's model requests are out while the
  * page before is drawn.
  */
@@ -364,7 +373,16 @@ class TranslationRun(
         read: (ending: Boolean) -> Unit,
     ): List<PartResult> {
         if (!caller.canTranslate) {
-            return work(subject, group, SpendGate({ false }) { false }, caller, previous) { ending ->
+            // Open while wanted, so a page read before is drawn again after a draw change, which costs nothing
+            return work(
+                subject,
+                group,
+                SpendGate({ caller.wanted() && synchronized(jobs) { subject.plan.key !in stopped } }, keptOnly = true) {
+                    false
+                },
+                caller,
+                previous,
+            ) { ending ->
                 read(ending)
                 turn()
             }
@@ -462,6 +480,7 @@ class TranslationRun(
         return reads.map { read ->
             when (read) {
                 is PartRead.Failed -> PartResult.Failed(read.code)
+                PartRead.NotAsked -> PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
                 is PartRead.Ok -> applied.next()
             }
         }

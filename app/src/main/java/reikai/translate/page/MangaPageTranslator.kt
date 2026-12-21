@@ -405,7 +405,7 @@ class MangaPageTranslator(
         // Due from the start, so a draw beginning beside it, as the group before this one is drawn, lets it ask first
         val due = phone.due()
         try {
-            // Before any model loads, so a chapter nobody may pay for or wants costs the phone nothing either
+            // Before any model loads, so a chapter nobody wants costs the phone nothing either
             gate.check()
             // A page read before under what decides its read is drawn from its record, asking nothing and loading
             // no model
@@ -426,8 +426,11 @@ class MangaPageTranslator(
                     }
             }
             val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
+            // A page with nothing kept is read anew, which a caller who agreed to pay nothing never has done
             val reads = if (unread.isEmpty()) {
                 emptyList()
+            } else if (gate.keptOnly) {
+                unread.map { PartRead.NotAsked }
             } else {
                 withSeams(run, unread, readPages(run, unread, session, gate, due, failed), session, gate, failed)
             }
@@ -730,8 +733,11 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
         gate: SpendGate,
         shown: (Int, ByteArray) -> Unit,
-        failed: (ErrorCode?) -> Unit,
+        reported: (ErrorCode?) -> Unit,
     ): List<PartResult> = withIOContext {
+        // A free redraw for a caller who agreed to pay nothing that fails leaves the chapter offering Translate, which
+        // tries again, rather than showing a failure nobody asked to see
+        val failed: (ErrorCode?) -> Unit = if (gate.keptOnly) { _ -> } else reported
         val results = arrayOfNulls<PartResult>(pages.size)
         val lettered = pages.mapIndexedNotNull { i, page ->
             val result = page.result
@@ -802,7 +808,13 @@ class MangaPageTranslator(
                     val i = drawn[k].first
                     results[i] = page.fold(
                         { keep(i, encode(laid(it, patches.getValue(i).getOrThrow()))) },
-                        { PartResult.Failed(failure(it, failed)) },
+                        {
+                            if (it is ShorterLines.KeptOnly) {
+                                PartResult.Partial(pages[i].result.answers, ChapterTranslationResult.Reason.NOT_ASKED)
+                            } else {
+                                PartResult.Failed(failure(it, failed))
+                            }
+                        },
                     )
                 }
             }

@@ -292,9 +292,12 @@ internal class PagePipeline(
     private fun letter(tile: Laid, shorter: Result<Map<String, String>>): Bitmap {
         val raster = tile.raster
         val marks = tile.marks
-        val cramped = Letters.crampedEnglish(marks.letters, tile.laid.cramped).isNotEmpty()
+        val own = Letters.crampedEnglish(marks.letters, tile.laid.cramped)
+        val cramped = own.isNotEmpty()
         val letters = if (cramped) {
-            Letters.shortened(marks.letters, tile.laid.cramped, shorter.getOrThrow())
+            val shorts = shorter.getOrThrow()
+            if (own.any { shorts[it] == ShorterLines.REFUSED }) throw ShorterLines.KeptOnly()
+            Letters.shortened(marks.letters, tile.laid.cramped, shorts)
         } else {
             marks.letters
         }

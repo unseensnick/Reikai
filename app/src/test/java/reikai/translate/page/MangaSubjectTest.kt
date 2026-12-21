@@ -370,6 +370,28 @@ class MangaSubjectTest {
             imageReads shouldBe 0
         }
 
+    /**
+     * A draw change redraws a paid chapter nobody agreed to pay for, which costs nothing, but reads no page anew: a page
+     * with nothing kept beside one with a record leaves the recorded one to be drawn.
+     */
+    @Test
+    fun `a chapter nobody agreed to pay for is drawn from its records and never read anew`() = runTest {
+        records["r"] = PageRecord.encode(PageRead(listOf(region("ダメ", "No")), BooleanArray(6)), 2, 3)
+        var imageReads = 0
+        val parts = listOf("r", "none").mapIndexed { i, record ->
+            MangaPart(i, "k$i", record, 2, 3) {
+                imageReads++
+                ByteArray(0)
+            }
+        }
+
+        val reads = subject("engine").read(parts, SpendGate({ true }, keptOnly = true) { false })
+
+        ((reads[0] as? PartRead.Ok)?.read?.recorded == true) shouldBe true
+        reads[1] shouldBe PartRead.NotAsked
+        imageReads shouldBe 0
+    }
+
     // Kept before the draw, so a page whose draw fails is drawn again from its read rather than read again
     @ParameterizedTest(name = "{0}: kept {1}")
     @CsvSource(

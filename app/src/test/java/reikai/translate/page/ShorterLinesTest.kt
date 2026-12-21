@@ -50,8 +50,13 @@ class ShorterLinesTest {
 
     private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
 
-    private fun lines(engine: TranslationEngine, agreed: Boolean = true, open: Boolean = true) =
-        ShorterLines(engine, "en", storage.session(), SpendGate({ open }) { agreed })
+    private fun lines(
+        engine: TranslationEngine,
+        agreed: Boolean = true,
+        open: Boolean = true,
+        keptOnly: Boolean = false,
+    ) =
+        ShorterLines(engine, "en", storage.session(), SpendGate({ open }, keptOnly) { agreed })
 
     @Test
     fun `the lines go in one request, each answered shorter`() = runTest {
@@ -89,6 +94,22 @@ class ShorterLinesTest {
 
         asked shouldBe emptyList()
         shorter shouldBe listOf(null)
+    }
+
+    /** A page redrawn from what is kept fails here, so it stays as it was rather than be kept with the line cramped. */
+    @ParameterizedTest(name = "engine charges {0}")
+    @CsvSource("true", "false")
+    fun `drawing only from what is kept, no engine is asked and a line kept shorter is still used`(
+        charges: Boolean,
+    ) = runTest {
+        lines(engine(charges = charges)).of(listOf("Where did everyone go"))
+        asked.clear()
+
+        val shorter = lines(engine(charges = charges), agreed = false, keptOnly = true)
+            .of(listOf("Where did everyone go", "Nobody is here at all"))
+
+        shorter shouldBe listOf("Where", ShorterLines.REFUSED)
+        asked shouldBe emptyList()
     }
 
     @Test
