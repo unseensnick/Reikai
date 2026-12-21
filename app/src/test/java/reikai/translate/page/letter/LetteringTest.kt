@@ -67,6 +67,58 @@ class LetteringTest {
         lines.map { it.caption }.distinct() shouldBe listOf(caption)
     }
 
+    /**
+     * Two regions on the art, the lower with its box at [lowerTop] and glyph [lowerGlyph]: a caption's two lines the read
+     * gave apart land on each other and are lettered as one, the upper first. Far apart, or of another size, they are
+     * lettered apart. Regions in bubbles are never joined, which the lettering parity pages pin.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a caption's lines, boxes overlapping  | 0 | 106 | 14 | true
+        a caption's lines, far apart          | 0 | 260 | 14 | false
+        another size, boxes overlapping       | 0 | 106 | 30 | false""",
+    )
+    fun `two regions on the art lettered onto each other are lettered as one, the upper first`(
+        case: String,
+        bubble: Int,
+        lowerTop: Int,
+        lowerGlyph: Double,
+        joined: Boolean,
+    ) {
+        val upper = Letter("Three people unseen", Box(100, 100, 300, 114), 200.0, 107.0, bubble, 0, 14.0)
+        val lower = Letter(
+            "drawn along by the song",
+            Box(100, lowerTop, 300, lowerTop + 14),
+            200.0,
+            lowerTop + 7.0,
+            if (bubble == 0) 0 else 2,
+            0,
+            lowerGlyph,
+        )
+
+        val lines = lettering.lay(
+            listOf(lower, upper),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        // One block's lines share its size, each a line's height under the one before; two blocks break that
+        val byTop = lines.sortedBy { it.top }
+        val oneBlock = byTop.zipWithNext().all { (a, b) ->
+            a.size == b.size && abs(b.top - a.top - a.size * 1.12) < 0.5
+        }
+        oneBlock shouldBe joined
+        if (joined) {
+            lines.sortedBy { it.top }.joinToString(" ") { it.text } shouldBe
+                "Three people unseen drawn along by the song"
+        }
+    }
+
     @Test
     fun `a caption's lines stay within a tenth of its box above and below`() {
         val caption = Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 20.0)

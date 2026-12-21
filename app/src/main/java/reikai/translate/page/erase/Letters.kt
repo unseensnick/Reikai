@@ -51,27 +51,33 @@ internal object Letters {
             }
             if (hit.isNotEmpty()) hit[0] += l else groups += mutableListOf(l)
         }
-        return groups.map { gr ->
-            if (gr.size == 1) return@map gr[0]
-            val sorted = gr.sortedBy { -it.textBox.left }
-            val box = Box.around(gr.map { it.textBox })
-            Letter(
-                sorted.joinToString(" ") { it.lettering.trim() },
-                box,
-                (box.left + box.right) / 2.0,
-                (box.top + box.bottom) / 2.0,
-                gr[0].bubble,
-                gr[0].lobe,
-                gr.maxOf { it.glyph },
-                from = sorted.flatMap { it.from },
-                caption = gr[0].caption,
-            )
-        }
+        return groups.map { gr -> if (gr.size == 1) gr[0] else merged(gr.sortedBy { -it.textBox.left }, gr[0].caption) }
     }
 
+    /**
+     * [parts] lettered as one, their English in the order given over a box round all of them: one bubble's columns, or
+     * on the art a caption's lines the read gave apart.
+     */
+    fun merged(parts: List<Letter>, caption: Boolean): Letter {
+        val box = Box.around(parts.map { it.textBox })
+        return Letter(
+            parts.joinToString(" ") { it.lettering.trim() },
+            box,
+            (box.left + box.right) / 2.0,
+            (box.top + box.bottom) / 2.0,
+            parts[0].bubble,
+            parts[0].lobe,
+            parts.maxOf { it.glyph },
+            from = parts.flatMap { it.from },
+            caption = caption,
+        )
+    }
+
+    /** Whether [t] is a column of vertical text, read right to left beside its neighbours. */
+    fun isTall(t: Box) = t.height > 1.5 * t.width
+
     private fun near(a: Letter, b: Letter): Boolean {
-        fun tall(t: Box) = t.height > 1.5 * t.width
-        if (!(tall(a.textBox) && tall(b.textBox)) || a.lobe != b.lobe) return false
+        if (!(isTall(a.textBox) && isTall(b.textBox)) || a.lobe != b.lobe) return false
         val gapX = maxOf(0, maxOf(a.textBox.left, b.textBox.left) - minOf(a.textBox.right, b.textBox.right))
         val overlapY = minOf(a.textBox.bottom, b.textBox.bottom) - maxOf(a.textBox.top, b.textBox.top)
         return gapX <= 0.6 * minOf(a.textBox.width, b.textBox.width) + 8 &&

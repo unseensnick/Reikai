@@ -1,6 +1,7 @@
 package reikai.translate.page.letter
 
 import reikai.translate.page.erase.Letter
+import reikai.translate.page.erase.Letters
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
@@ -84,6 +85,11 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
             )
         }
         val placed = plans.indices.map { i -> place(plans[i], shared[i], typical, letters, page) }
+        // Two regions on the art laid onto each other are one caption's lines the read gave apart: lettered as one
+        collision(plans.map { it.letter }, placed)?.let { (a, b) ->
+            val one = Letters.merged(inReadingOrder(a, b), a.caption || b.caption)
+            return laid(letters.filter { it !== a && it !== b } + one, labels, drawings, gray, width, height)
+        }
         // Under a readable size, and under half the size this letter is capped at, past which no shorter English letters
         val cramped = plans.indices.filter { i ->
             val l = plans[i].letter
@@ -97,6 +103,41 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
     }
 
     class Laid(val lines: List<LetterLine>, val cramped: List<Int>)
+
+    // The first two letters on the art alike enough to be one caption's parts whose laid lines land on each other; any
+    // other two that collide are left as they are, as a sound effect and a caption joined would read as one sentence
+    private fun collision(letters: List<Letter>, placed: List<List<LetterLine>>): Pair<Letter, Letter>? {
+        fun box(line: LetterLine): Box {
+            val half = width(line) / 2
+            return Box(
+                (line.mid - half).toInt(),
+                line.top.toInt(),
+                (line.mid + half).toInt(),
+                (line.top + line.size * LINE_HEIGHT).toInt(),
+            )
+        }
+        val art = letters.indices.filter { letters[it].bubble == 0 && placed[it].isNotEmpty() }
+        for (i in art) {
+            for (j in art) {
+                if (j <= i) continue
+                if (!oneCaption(letters[i], letters[j])) continue
+                val hit = placed[i].any { a -> placed[j].any { b -> box(a).overlaps(box(b)) } }
+                if (hit) return letters[i] to letters[j]
+            }
+        }
+        return null
+    }
+
+    // A caption's lines top first; its columns, as a bubble's, right to left
+    private fun inReadingOrder(a: Letter, b: Letter) = if (Letters.isTall(a.textBox) && Letters.isTall(b.textBox)) {
+        listOf(a, b).sortedBy { -it.textBox.left }
+    } else {
+        listOf(a, b).sortedBy { it.textBox.top }
+    }
+
+    // Of one size and neither a name plate's own row, which the plate keeps apart on purpose
+    private fun oneCaption(a: Letter, b: Letter) = !a.ownSize && !b.ownSize &&
+        maxOf(a.glyph, b.glyph) <= SAME_GLYPH * minOf(a.glyph, b.glyph)
 
     /**
      * A region's [lines], all [LetterLine.light] when the filled ground under them is dark: the median grey of their
@@ -668,6 +709,9 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         const val SIZE_MIN = 8
         const val HIT_MIN = 10
         const val HIT_MARGIN = 6
+
+        // Glyphs this close are one caption's lines
+        const val SAME_GLYPH = 1.3
 
         // Lettering under this share of the page's width reads poorly on a phone: on a murim strip the body lettered
         // from 21 to 35 px of 690, and below a gap only crammed bubbles, glosses and credits at 11 to 17
