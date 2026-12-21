@@ -2,7 +2,7 @@
 
 The work list from step 27 of [translation.md](translation.md): a read-only deep audit of the translation feature (372 files: the engines, the run and queue, page reading, erase, fill and lettering, storage, settings and strings, and the wiring into the readers, library, details and backup), run on `feat/0.6.0` at `72320c3ea3`. 331 agents in full mode: 195 finder tasks over 56 slices, 12 write/read pairs traced from both ends, 478 raw findings, 143 put to skeptics, 110 confirmed, 33 refuted (in the ledger, `bbe6bdee78`), 246 low findings listed unverified. Every task finished; the critic named five gaps (queue locking and a stop escaping a run, security on the settings screens and the custom engine's template, performance of the cache and the EPUB export, the page model files, and translation data across migrate, merge, removal and combine), each audited once more.
 
-Each finding is fixed by the usual bar: attacked again before any edit, a test that fails without the fix, a sweep for siblings, one skeptic. Tick it here with the commit.
+Each finding is fixed by the usual bar: attacked again before any edit, a test that fails without the fix, a sweep for siblings, one skeptic. Tick it here with the commit. The order below is replaced by one built on the root causes once their spikes report.
 
 ## Fix order
 
@@ -21,388 +21,442 @@ On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
 - **Frames:** a library scroll was about 99% janky both during and after a chapter, with a library update running both times, so translation is not the cause; a separate item for a trace.
 - **Interruptions:** a force-stop mid-chapter, a cut connection to the engine (the chapter failed with "couldn't reach the engine" and a Retry), and the model unloaded mid-request (LM Studio reloads it on the next request) each finished without reading a page twice, apart from the one request in flight at a force-stop.
 - **Still to run:** a phone restart mid-chapter, a minified nightly build, a novel chapter in Chinese, Japanese or Korean (a source to install), and a sample of tests by mutation.
-## Security and privacy
+## Root causes
 
-- [ ] **ONNX Runtime's telemetry ContentProvider runs on every cold start, in every build including FOSS, before any translation is asked for.** `app/src/main/AndroidManifest.xml:877` (high, wiring, executed)
-- [ ] **An API key with one stray character is written to logcat, and from there into shared crash logs, when a page fails.** `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:867` (medium, security, executed)
-- [ ] **Model-learned glossary names are stored unvalidated and replayed into every later system prompt for the series.** `app/src/main/java/reikai/translate/engine/AiEngine.kt:389` (low, security, traced)
-- [ ] **A model-written learned name can inject extra lines into the names list of every later prompt for the series.** `app/src/main/java/reikai/translate/engine/AiEngine.kt:399` (low, twoends, executed)
+The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows that a second round of skeptics could not refute; 112 refuted, in the ledger) grouped by the mechanism that produces them, merged from three independent analyses (data and storage, money and the run, shape of the code). 138 findings fall under 21 causes; 106 are one-off defects, listed after. A fix removes the mechanism; patching each finding while the mechanism stays is what this list exists to prevent. Causes 1 to 18 and 20 are spiked one at a time in their own worktrees (branch `spike/rc-<n>`): every finding gets a test that fails first, then the structural fix, and the spike counts only if all go green with no per-finding special cases.
 
-## Speed and memory
+### 1. Translations are keyed by address, and nothing that changes a row's owner or address carries them
 
-- [ ] **Each strip seam's patch is its own draw, so LaMa (208 MB) and the bubble detector are loaded again for every seam with crossing text.** `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:509` (medium, performance, traced)
-- [ ] **Each strip seam's band is read in its own phone step, reopening the detectors (and manga-ocr on the phone reader) per seam.** `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:575` (medium, performance, traced)
-- [ ] **Every page, record and seam write lists the whole pages folder while holding the process-wide write lock.** `app/src/main/java/reikai/translate/TranslationFolder.kt:485` (low, core, traced)
-- [ ] **NoteLayout writes LetterLine.outline's formula out three times instead of reading it.** `app/src/main/java/reikai/translate/page/letter/NoteLayout.kt:94` (low, dry, executed)
-- [ ] **Check readings reopens its ~155 MB recogniser models (4 ONNX sessions) for every page, and for every tile of a strip.** `app/src/main/java/reikai/translate/page/PagePipeline.kt:178` (low, performance, traced)
-- [ ] **Each caption region labels the whole page's connected parts twice, so erase cost grows with captions times page area.** `app/src/main/java/reikai/translate/page/erase/PageErase.kt:941` (low, performance, traced)
-- [ ] **The reader reads each on-device strip page three times, the archive walk the queue fix removed.** `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:312` (low, sibling, traced)
+**Mechanism.** Where a chapter's translation lives is computed from the owning row: the folder is type/source/hash(series url) and each file is hash(chapter url), deliberately so a reinstall finds them. The local move kernel (combine's regroup, Organize files, Relink) carries history, overrides, copy marks and tombstones with the rows but has no translation step, so the paid translations stay under the old address and Translate pays again. The same per-verb resolution means a verb that skips QueueSubject.translatedAs (export) addresses the row's own chapter instead of the merged copy the translation is kept under.
 
-## Paid requests and consent
+**Fix.** 1. One resolver from a row to the chapter its translation is kept as (translatedAs), used by every verb: queue, delete, both exports. 2. Give the move kernel a translation carry: moveChapter and renameRows call one app-layer callback that moves the translation_chapter rows in the same transaction and the folder files under the folder lock after commit, recorded so a crash replays it (the folder_behind shape). 3. One conformance test runs combine, organize, rename and relink and checks a translated chapter is still found without a request.
 
-- [ ] **Queue screen's paid-chapter Translate confirm does nothing: the dialog clears the ask before confirm reads it.** `app/src/main/java/reikai/presentation/translate/TranslationQueueScreen.kt:177` (high, core, traced)
-- [ ] **Read aloud shows the payee digest, not the engine name, in its notification and lock-screen ask.** `app/src/main/java/reikai/presentation/reader/ReadAloudSession.kt:564` (medium, twoends, executed)
-- [ ] **EntryLibraryTranslation.translate, the library's paid queue verb, has no test.** `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:38` (medium, core, executed)
-- [ ] **Read aloud's 90-second next-chapter timeout cuts off translations by free engines and queued paid chapters.** `app/src/main/java/reikai/presentation/reader/ReadAloudController.kt:421` (medium, core, traced)
-- [ ] **Two runs on one chapter for the same main engine each pay for the same missing units when their plans differ only in the backup.** `app/src/main/java/reikai/translate/ChapterTranslator.kt:350` (medium, dry, traced)
-- [ ] **Manga CBZ export writes originals for paid pages after any draw change, the fallback b7efbae594 removed from the reader.** `app/src/main/java/reikai/translate/page/TranslatedPagesExport.kt:38` (medium, sibling, traced)
-- [ ] **Combine strands every paid translation of the series combined in, so Translate on the kept series pays for them again.** `app/src/main/java/reikai/data/local/CombineLocalVolumes.kt:213` (medium, core, traced)
-- [ ] **ShorterLines throws away paid shorter lines when the engine returns a Partial, and reports a user stop as a bad answer.** `app/src/main/java/reikai/translate/page/ShorterLines.kt:71` (low, core, traced)
-- [ ] **exportMayPay is a one-caller alias of TranslationPlanning.covers, and its test reruns the kernel's cases.** `app/src/main/java/reikai/novel/export/EpubTextMode.kt:17` (low, dead, executed)
-- [ ] **A manga page's read record that the storage folder could not read is taken as no record, so the page is read and paid for again.** `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:423` (low, sibling, traced)
-- [ ] **GlossarySwap.keyPart restates the swap rule of GlossarySwap.of and has drifted from it, so editing a term that is never swapped re-asks (and re-pays) the units.** `app/src/main/java/reikai/translate/GlossarySwap.kt:373` (low, dry, executed)
-- [ ] **The planPages wiring test checks only the call count, so a wrong decision argument that discards every paid page stays green.** `app/src/test/java/reikai/translate/page/MangaPageTranslatorTest.kt:173` (low, tests, executed)
-- [ ] **A whole-series Translate again keeps paying for the old run that a chapter's Translate again now stops.** `app/src/main/java/reikai/translate/ChapterTranslationService.kt:134` (low, sibling, traced)
-- [ ] **A restored 'this server charges' flag lands without its private address, switching off the paid-engine ask on this device.** `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt:170` (low, twoends, traced)
+**Band-aid to avoid.** Mapping export ids through onDeviceCopies inline in exportSelectedPages, or a one-off folder rename inside Organize files, leaving Relink, Combine and the next move path stranding paid translations.
 
-## Data and storage
+- [ ] Combine strands every paid translation of the series combined in, so Translate on the kept series pays for them again `app/src/main/java/reikai/data/local/CombineLocalVolumes.kt:213`
+- [ ] Organize files and Relink change a local series' address and chapter urls without moving its translations `data/src/main/java/reikai/data/local/LocalChapterMoveRepositoryImpl.kt:148`
+- [ ] Relink KDoc claims everything keyed by the address moves, but translations do not `app/src/main/java/reikai/data/local/LocalSeriesRelink.kt:93`
+- [ ] Export translated pages skips a merged series' row whose on-device copy is another source's chapter `app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt:1856`
 
-- [ ] **A rerun of a long chapter drops page-redraw signals, so the reader keeps drawing stale translated pages.** `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:227` (medium, core, traced)
-- [ ] **Clear translations reports success and leaves every storage-folder copy when the storage root is unavailable.** `app/src/main/java/reikai/translate/TranslationFolder.kt:242` (medium, parity, traced)
-- [ ] **A manga page drawn while Delete translation runs is written back after the delete, so a deleted chapter keeps (and an open reader shows) a translated page.** `app/src/main/java/reikai/translate/TranslationStorage.kt:193` (medium, core, traced)
-- [ ] **A manga CBZ export the system stops is rerun with its chapter list already deleted, and then reports success with nothing written.** `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:117` (medium, core, executed)
-- [ ] **A blank region's re-read keeps a garbled reply, so Retry replays it and the block's text is lost.** `app/src/main/java/reikai/translate/page/PageReader.kt:755` (medium, sibling, traced)
-- [ ] **No test pins that Delete translation asks before deleting.** `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:89` (medium, tests, executed)
-- [ ] **The delete test stubs PageModelWorker.stop but never checks it ran, so Delete can lose the stop with no test going red.** `app/src/test/java/reikai/translate/page/model/PageModelsTest.kt:116` (medium, tests, traced)
-- [ ] **A series is marked synced before its transaction commits, so a rolled-back sync skips the folder's epochs for the rest of the process.** `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:148` (medium, twoends, traced)
-- [ ] **Organize files and Relink change a local series' address and chapter urls without moving its translations.** `data/src/main/java/reikai/data/local/LocalChapterMoveRepositoryImpl.kt:148` (medium, core, traced)
-- [ ] **Dropping an idle translator (Delete model) is never tested: only the in-use drop path is.** `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:54` (low, tests, traced)
-- [ ] **The 'never replaces one the user locked' carry test passes with the lock rule deleted.** `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:25` (low, tests, executed)
-- [ ] **No test checks that a novel delete clears its translation rows on an upgraded database, and the manga half is pinned only through the glossary.** `data/src/test/java/reikai/data/migration/TranslationTablesMigrationTest.kt:63` (low, tests, executed)
-- [ ] **The record-or-read test's negative cases pass on any exception, and its 'image never read' check holds only because the mocked translator crashes.** `app/src/test/java/reikai/translate/page/MangaSubjectTest.kt:349` (low, tests, traced)
-- [ ] **No test pins that a draw which throws or is stopped gives the phone back, so a lost unlock would freeze every later page read.** `app/src/main/java/reikai/translate/page/PhoneLock.kt:50` (low, tests, traced)
-- [ ] **GlossaryModelEditTest counts announcements only, so what delete, keepApart and merge store is unpinned.** `app/src/test/java/reikai/presentation/translate/GlossaryModelEditTest.kt:68` (low, tests, executed)
-- [ ] **EntryLibraryTranslationTest cannot catch a lost content-type filter or a lost merged-member expansion on Delete translations.** `app/src/test/java/reikai/presentation/library/EntryLibraryTranslationTest.kt:28` (low, tests, executed)
-- [ ] **The real folder_behind SQL (setFolderBehind, isFolderBehind, foldersBehind) is pinned by no test, so the guard against an older epoch winning back can break with the suite green.** `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:253` (low, dry, executed)
-- [ ] **No test pins that a manga backup carrying only a glossary gets it restored; the restore gate's glossary clause can be deleted with every test green.** `app/src/main/java/reikai/data/backup/TranslationBackup.kt:37` (low, tests, executed)
-- [ ] **Details page Translate and Delete translation run work expected to fail on the app scope with no handler, so a failure crashes a debug build.** `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:117` (low, rules, traced)
-- [ ] **A user-written prompt or a whole glossary name is deleted by one tap, with no confirm and no undo.** `app/src/main/java/reikai/presentation/translate/PromptListScreen.kt:135` (low, hygiene, traced)
-- [ ] **Page models size row is never re-read when a download lands, so it stays hidden or stale after agreeing to the download on the same screen.** `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:990` (low, sibling, traced)
-- [ ] **No test pins that a finished model download or a Delete refreshes the cached Check-readings readiness.** `app/src/main/java/reikai/translate/page/model/PageModels.kt:108` (low, core, executed)
-- [ ] **Delete translation on chapters never translated creates storage folders and stores a new epoch for every chapter.** `app/src/main/java/reikai/translate/TranslationActions.kt:97` (low, core, traced)
-- [ ] **No test checks that the library's Delete with 'Translated chapters' ticked reaches the translation delete, or that it stays limited to entries still selected.** `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:876` (low, tests, executed)
-- [ ] **Delete translation reports success while the chapter's finished mark and translated name stay shown.** `app/src/main/java/reikai/translate/TranslationFolder.kt:266` (low, twoends, traced)
+### 2. The Partial contract ('what was answered was paid for, so it is kept') is a KDoc, not shared code
 
-## Wrong behaviour
+**Mechanism.** Only NetworkTranslationEngine implements the batch-and-keep loop that produces a Partial. Gemini Nano wraps every paragraph in one try and turns the first failure into Error, discarding what it already answered. Caching happens in the consumer after the call returns, and ShorterLines treats a Partial with any null as total failure and throws before its session.put, so paid answers are lost.
 
-- [ ] **Export translated pages skips a merged series' row whose on-device copy is another source's chapter.** `app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt:1856` (medium, core, traced)
-- [ ] **In bilingual view, a stretch that is a single link nests the original's <a> inside the kept <a>, and the sanitiser breaks it apart.** `app/src/main/java/reikai/translate/TranslationSegments.kt:56` (medium, twoends, executed)
-- [ ] **The original dialog cannot scroll, so a long original or a multi-stretch selection is cut off.** `app/src/main/java/reikai/presentation/reader/ReaderTranslationLine.kt:199` (medium, twoends, executed)
-- [ ] **A series' Improve English has two writers with different rules, so the reader's Default keeps the series' own rewrite prompt.** `app/src/main/java/reikai/translate/ChapterTranslationService.kt:219` (medium, rules, traced)
-- [ ] **The queue reports a partly blank chapter as an unreadable answer, while the reader says part of it wasn't translated.** `app/src/main/java/reikai/translate/QueueSubject.kt:138` (medium, sibling, traced)
-- [ ] **A manga bubble of long vowel marks left as written blocks its page for good, the defect fde847ff49 fixed for novels only.** `app/src/main/java/reikai/translate/page/RegionAnswer.kt:37` (medium, sibling, executed)
-- [ ] **isDrawn still measures text against a page glyph that furigana pulls down, the same flaw f8854c8c7e fixed only in TextBlocks.** `app/src/main/java/reikai/translate/page/PageReader.kt:703` (medium, sibling, executed)
-- [ ] **Erase input filter cuts any region's English that ends with another region's English, so lettered lines lose words.** `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1073` (medium, core, executed)
-- [ ] **Gemini Nano drops every paragraph it already answered when one paragraph in the request fails.** `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:78` (medium, core, traced)
-- [ ] **Browse title batches stop after one capped batch, so rows past the first 60, or every row after a settings change, stay untranslated.** `app/src/main/java/reikai/presentation/translate/BrowseTitlesModel.kt:82` (medium, core, traced)
-- [ ] **A translated EPUB export throws away the chapter names it translated, so the contents and headings stay in the original language.** `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:252` (medium, core, traced)
-- [ ] **The check-readings re-read replaces a region's answer without the one judge, so an echo or foreign-script answer overwrites a good one.** `app/src/main/java/reikai/translate/page/ReadingCheck.kt:149` (medium, sibling, traced)
-- [ ] **A short mark read alone in kanji is dropped from a Japanese page whose read has no kanji.** `app/src/main/java/reikai/translate/page/PageReader.kt:565` (low, sibling, traced)
-- [ ] **The 'announce after writing the translate switch' rule is restated at six writer sites, and a seventh writer skips it.** `app/src/main/java/reikai/domain/merge/GatherGroupViewerFlags.kt:49` (low, core, executed)
-- [ ] **Export Both and the reader's bilingual view decide which results get originals by two different inline rules.** `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:307` (low, core, traced)
-- [ ] **A translated export whose translation was switched off before the worker ran ships untranslated text silently.** `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:317` (low, core, traced)
-- [ ] **Running the queue on appScope is unpinned: every test passes the same scope twice.** `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:107` (low, core, traced)
-- [ ] **Toggling a setting that decides no chapter's answer (Translate titles, Translate novels, any prompt edit) restarts every chapter the queue is running.** `app/src/main/java/reikai/translate/ChapterTranslationService.kt:93` (low, wiring, traced)
-- [ ] **TranslationActionsTest pins its outcomes by checking which mocks of Reikai's own final classes were called.** `app/src/test/java/reikai/translate/TranslationActionsTest.kt:171` (low, rules, traced)
-- [ ] **A blank line inside one engine answer splits its translated stretch, so half of it has no original.** `app/src/main/java/reikai/novel/content/NovelHtmlUtils.kt:249` (low, twoends, executed)
+**Fix.** Move the batch-and-keep loop into one helper every engine's translate uses (Nano's ask is a batch of one paragraph), and one consumer helper that caches each answered text and returns the gaps, used by ChapterTranslator, ShorterLines and the page readers, so no consumer can receive an answer that was not already stored.
 
-## Manga and novel gaps
+**Band-aid to avoid.** A per-paragraph try inside GeminiNanoEngine and a Partial branch in ShorterLines, leaving the next engine or consumer to relearn the contract.
 
-- [ ] **A manga CBZ export of translated pages carries no machine-translated mark, engine credit or Translated name, which the novel EPUB export has.** `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:94` (medium, rules, traced)
-- [ ] **Manga's Export translated pages (CBZ) has no Translated file name, no engine credit and no machine-translated mark, all of which the novel EPUB export carries.** `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:90` (medium, parity, traced)
-- [ ] **A manga series' Translation page hides Prompt and Learn names whenever the text engine takes no prompt, though an AI page reader still learns names and reads the series' prompt.** `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:166` (medium, parity, traced)
-- [ ] **Cleaning a scanlation on the default phone reader is a silent no-op: the series is switched on but the reader shows nothing and gives no reason.** `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:208` (low, parity, traced)
+- [ ] Gemini Nano drops every paragraph it already answered when one paragraph in the request fails `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:78`
+- [ ] ShorterLines throws away paid shorter lines when the engine returns a Partial, and reports a user stop as a bad answer `app/src/main/java/reikai/translate/page/ShorterLines.kt:71`
 
-## Duplicated, dead or overbuilt code
+### 3. In-flight work is invalidated by several separate tokens, and each write path and each invalidator picks its own subset
 
-- [ ] **The passage and details 'from' language (TitleTranslator.languageOf) restates the novel chapter plan's language rule but drops the local novel's own language and the text identification.** `app/src/main/java/reikai/translate/ChapterTranslationService.kt:325` (medium, dry, traced)
-- [ ] **A series' source language is resolved by two rules: the manga page plan skips a local entry's own language, the novel plan reads it.** `app/src/main/java/reikai/translate/TitleTranslator.kt:64` (medium, dry, traced)
-- [ ] **ReadingCheck.retranslate reads the model's JSON with raw .content, so a null translation is lettered as the word "null".** `app/src/main/java/reikai/translate/page/ReadingCheck.kt:185` (medium, dry, executed)
-- [ ] **Opening and chaining the text and bubble detectors is written twice, and TextDetector.detect only passes bubbles through.** `app/src/main/java/reikai/translate/page/free/TextDetector.kt:28` (low, dry, executed)
-- [ ] **Manga line reading order and the 'upright line' rule are written twice; the vote compares the two outputs.** `app/src/main/java/reikai/translate/page/free/TextRecogniser.kt:32` (low, dry, executed)
-- [ ] **Splitting a Raster into colour planes is written four times, and PageFill's SHIFTS repeats ModelInput's RED/GREEN/BLUE.** `app/src/main/java/reikai/translate/page/free/BubbleDetector.kt:44` (low, dry, traced)
-- [ ] **BubbleShapes keeps its own private flood fill, and its 'outside' pass repeats ShapeOps.fillHoles.** `app/src/main/java/reikai/translate/page/erase/BubbleShapes.kt:132` (low, dry, executed)
-- [ ] **Strip tiling is written twice, once in StripTiles and once in TextDetector, so one strip tile can run the text detector twice.** `app/src/main/java/reikai/translate/page/StripTiles.kt:38` (low, dry, executed)
-- [ ] **EngineSelection.engine(role) has one production caller and the page-reader choice is decoded in two files.** `app/src/main/java/reikai/translate/engine/TranslationEngines.kt:43` (low, dry, executed)
-- [ ] **The numbered-tag grammar is defined twice: TranslationSegments writes and checks tags by its own regex, TagMarkup.NAME restates it.** `app/src/main/java/reikai/translate/TranslationSegments.kt:78` (low, dry, executed)
-- [ ] **TranslationPlanning.backupOf restates spec's per-engine derivation field by field.** `app/src/main/java/reikai/translate/TranslationPlanning.kt:297` (low, dry, traced)
-- [ ] **The two novel selection menus are unpinned twins and already differ on when Show original is offered.** `app/src/main/java/reikai/presentation/reader/web/ChapterWebView.kt:35` (low, dry, traced)
-- [ ] **Both details screens restate the translation gating, and two flags carry the same value.** `app/src/main/java/reikai/presentation/details/EntryDetailsContent.kt:124` (low, dry, executed)
-- [ ] **The manga reader's page-translation switch write is neither serialized nor last-wins, unlike its sibling flag writers and its novel twin.** `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt:275` (low, dry, traced)
-- [ ] **The typed Model row and the listsModels flag are dead: every engine with a model setting lists models.** `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:569` (low, dead, executed)
-- [ ] **LibraryProvider.translation is nullable for a case that no longer exists; null branches in LibraryEngine are dead.** `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:762` (low, dry, executed)
-- [ ] **LibraryProvider.translation is typed nullable but both providers always build one, so the engine's null checks and the test that pins them guard a state production cannot reach.** `app/src/main/java/reikai/presentation/library/LibraryProvider.kt:29` (low, dead, executed)
-- [ ] **The column reading-order rule is written twice, and Check readings depends on both copies agreeing.** `app/src/main/java/reikai/translate/page/image/TextBlocks.kt:28` (low, dry, executed)
-- [ ] **Translation cache restates the shared SQL IN-list chunking kernel with its own 10,000 limit.** `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:32` (low, dry, executed)
+**Mechanism.** Whether a run may still write or keep paying is decided by the Clear generation, the renewal stamp (isCurrent), the plannedPages decision, and an explicit translator.stop/runs.stop. Unit writes and finish check generation plus renewal stamp; page and record writes check generation plus plannedPages but never the renewal stamp, so a page drawn during Delete translation lands after it. Chapter renew stops jobs and runs; series retranslate renews and deletes units with no stop, so the old run keeps paying. Delete is written as renew-then-delete over every chapter passed, so chapters never translated get new epochs and a folder.
 
-## Tests that cannot fail or are missing
+**Fix.** 1. One isCurrent(run) predicate covering generation, renewal stamp and page decision, called under the writing lock by every write (units, finish, page, record). 2. One invalidate(chapters | series) primitive that renews, stops text jobs and page runs, deletes and unfinishes, called by renew, retranslate(series), forgetTranslated and Clear. 3. Delete renews only chapters that have something stored.
 
-- [ ] **No test covers the line's Retry for a failed language model, though the button test claims every status.** `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineButtonTest.kt:17` (medium, tests, executed)
-- [ ] **Claude's request test claims 'system prompt, context and units in one turn' but checks only substrings, and never the units.** `app/src/test/java/reikai/translate/engine/TranslationEnginesTest.kt:153` (medium, tests, traced)
-- [ ] **DrawnStyleTest cannot tell the sampled rim from the page's ground, so sampling the wrong ring stays green.** `app/src/test/java/reikai/translate/page/letter/DrawnStyleTest.kt:46` (low, tests, executed)
-- [ ] **The Find text test cannot tell Less from Normal, so a broken Less setting stays green.** `app/src/test/java/reikai/translate/page/free/TextDetectorTest.kt:12` (low, tests, executed)
-- [ ] **The resize filter each phone model was trained with is pinned for the recogniser only; the bubble detector, manga-ocr and text detector inputs are tested on flat images.** `app/src/test/java/reikai/translate/page/free/BubbleDetectorTest.kt:52` (low, tests, executed)
-- [ ] **The Erase around text test cannot fail on its Normal row and does not pin Less.** `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:200` (low, tests, traced)
-- [ ] **Gemini Nano's 'fetch ended' signal, and its merge into the engine set, have no test, though ML Kit's twin rule is pinned.** `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:122` (low, tests, executed)
-- [ ] **No test pins that a chapter translated whole counts as Done even when its caller no longer wants it.** `app/src/main/java/reikai/translate/QueueSubject.kt:133` (low, tests, traced)
-- [ ] **The secrets test claims a key never shows on screen, but nothing pins how the settings row displays a saved key or hidden header.** `app/src/test/java/reikai/presentation/translate/SettingsTranslationSecretsTest.kt:33` (low, tests, executed)
-- [ ] **The page-models ask tests never check the size or wording the dialog shows, so a swapped byte count or text stays green.** `app/src/test/java/reikai/presentation/translate/SettingsMangaPagesTest.kt:233` (low, tests, executed)
-- [ ] **Translate again's `again` flag reaches the queue untested.** `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:95` (low, tests, executed)
-- [ ] **The settings-sheet conformance test still treats manga as untranslated, so the manga Translation tab is pinned nowhere.** `app/src/test/java/reikai/presentation/reader/settings/ReaderSettingsSheetTest.kt:172` (low, tests, traced)
-- [ ] **The engine's translation-progress tests cannot tell which chapter's progress is shown.** `app/src/test/java/reikai/presentation/reader/ReaderEngineTest.kt:344` (low, tests, traced)
-- [ ] **The translator test hands the writer a constant list, so it cannot catch translatedBy being read before the chapters are written.** `app/src/test/java/reikai/novel/export/EpubWriterTest.kt:192` (low, tests, traced)
-- [ ] **No test pins that combining local series carries the glossary and translation settings, so deleting that carry stays green.** `app/src/test/java/reikai/data/local/CombineWorlds.kt:247` (low, tests, executed)
-- [ ] **No test changes a name's kind, so editName's kindChanged branch is unpinned.** `domain/src/test/java/reikai/domain/translate/GlossaryNamesTest.kt:65` (low, tests, traced)
-- [ ] **No test pins that an idle-closed translator leaves the map, so a later use could get a closed translator.** `translate-mlkit/src/main/kotlin/reikai/translate/mlkit/SharedHandles.kt:62` (low, tests, traced)
+**Band-aid to avoid.** Adding an isCurrent check to keepPage and copying translator.stop/runs.stop into retranslate(series), so the next write path or verb again has to remember both.
 
+- [ ] A manga page drawn while Delete translation runs is written back after the delete, so a deleted chapter keeps (and an open reader shows) a translated page `app/src/main/java/reikai/translate/TranslationStorage.kt:193`
+- [ ] A whole-series Translate again keeps paying for the old run that a chapter's Translate again now stops `app/src/main/java/reikai/translate/ChapterTranslationService.kt:134`
+- [ ] Delete translation on chapters never translated creates storage folders and stores a new epoch for every chapter `app/src/main/java/reikai/translate/TranslationActions.kt:97`
 
-## Unverified low findings
+### 4. 'Never pay twice' is enforced by joining a whole job, not by unit
 
-Leads, not results: no skeptic checked them. Each is attacked first if a fix is ever planned on it.
+**Mechanism.** In-flight dedup is a map from a whole job key to a Job. Two callers whose plans differ in anything in the key (only the backup engine, for instance) start two jobs that each send the same missing units to the same main engine. A job is removed from the map in a finally after its result completes, so a caller that joins in between receives a STOPPED result it did not cause.
 
-- Two RK comments still say library Translate and Delete translations are for novels only, but both now cover manga. `app/src/main/java/eu/kanade/presentation/manga/components/MangaBottomActionMenu.kt:250` ()
-- LibraryTab's Translate dialog comment says novels only, but the dialog queues manga too. `app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt:795` ()
-- byRow collects each details adapter's whole-list chapter mapping twice per state emission. `app/src/main/java/reikai/presentation/details/DetailsChapterTranslation.kt:32` ()
-- An open's Idle write lands after the lane is released, so a reload that slips in between is dropped. `app/src/main/java/reikai/presentation/reader/NovelReaderViewModel.kt:1372` ()
-- Translated manga page bytes are held for every page of up to three chapters, outside the heap accounting. `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:95` ()
-- Concurrent glossary writes can reload out of order and leave a stale names list. `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:213` ()
-- Opening Settings, Translation with translation off still builds every engine and restores the queue. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:135` ()
-- A chapter-name job counts as whole with its only unit unanswered, so the backup engine never fills a blank or echoed name. `app/src/main/java/reikai/translate/ChapterTranslator.kt:543` ()
-- A caller that joins a job after it decided STOPPED, but before the job leaves the map, gets STOPPED back. `app/src/main/java/reikai/translate/ChapterTranslator.kt:370` ()
-- renew's translator.stop also stops jobs planned under the new epoch, throwing away a chunk already paid for. `app/src/main/java/reikai/translate/ChapterTranslationService.kt:167` ()
-- Delete removes a units file before its .old sibling, so a failed sibling delete brings the old copy back. `app/src/main/java/reikai/translate/TranslationFolder.kt:258` ()
-- Custom HTTP fills placeholders one after another, so chapter text containing {text}, {source} or {target} is rewritten and can break the JSON body. `app/src/main/java/reikai/translate/engine/CustomHttpEngine.kt:94` ()
-- Google free engine sends every text in a batch separately when only one of them contains a line break. `app/src/main/java/reikai/translate/engine/GoogleFreeEngine.kt:28` ()
-- Lettered page bitmaps are encoded but never recycled, unlike the seam patch path. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:820` ()
-- The numbered read's 'outside' list has no size cap, unlike the overlaid read's, and every entry is a paid request. `app/src/main/java/reikai/translate/page/PageReader.kt:305` ()
-- ReadingCheck restates the Hangul rule MissedText already owns. `app/src/main/java/reikai/translate/page/ReadingCheck.kt:54` ()
-- Orphan comment with no code under it in PageErase. `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1051` ()
-- onGround boxes and sorts every pixel under each laid line only to take a median. `app/src/main/java/reikai/translate/page/letter/Lettering.kt:153` ()
-- DrawnStyle.of sorts ink by luminance with a selector recomputed per comparison (three pow calls each). `app/src/main/java/reikai/translate/page/letter/DrawnStyle.kt:80` ()
-- A name whose spellings differ in uses shows as 'all uses' and cannot be saved as all uses. `domain/src/main/java/reikai/domain/translate/GlossaryNames.kt:42` ()
-- The FOSS stand-in sources compile only in the release workflow, so a mismatch with the ML Kit API first breaks the build at release time. `translate-mlkit/build.gradle.kts:17` ()
-- One build fact is spelled three ways: MlKitBuild.INCLUDED, MlKitTranslator.included and GeminiNano.included. `translate-mlkit/src/mlkit/kotlin/reikai/translate/mlkit/MlKitBuild.kt:5` ()
-- isDownloaded queries ML Kit's whole downloaded-model list once per language, so each readiness check makes two calls. `translate-mlkit/src/mlkit/kotlin/reikai/translate/mlkit/MlKitTranslator.kt:54` ()
-- Delete dialog's offersTranslations comment still says the option is for selections holding novels; manga selections get it too. `app/src/main/java/eu/kanade/presentation/library/DeleteLibraryMangaDialog.kt:26` ()
-- bannerTask copies three of its four BannerShown flags into local vals that add nothing. `app/src/main/java/reikai/data/task/AppTaskProgress.kt:71` ()
-- Retired single-provider AI key, address and model are never cleared, so nightly users keep an orphaned private API key in storage and in Private-settings backups. `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt:209` ()
-- translated() switches on the same status twice: answeredBy is computed by one when and only used inside a branch of the next. `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:301` ()
-- decodeDataAddress searches a hard-coded ";base64," literal beside the BASE64_MARKER constant it then uses for the offset. `app/src/main/java/reikai/novel/export/EpubWriter.kt:349` ()
-- LibraryTranslation is an interface with a single implementation, EntryLibraryTranslation, which both content types construct. `app/src/main/java/reikai/presentation/library/LibraryTranslation.kt:14` ()
-- LibraryDialog.Delete.offersTranslations has a default of false that no construction uses. `app/src/main/java/reikai/presentation/library/LibraryDialog.kt:37` ()
-- ReadAloudNavigation's translation defaults (languageOf, asksFor, agree) are bodies no implementation ever runs. `app/src/main/java/reikai/presentation/reader/ReadAloudController.kt:49` ()
-- Manga's ReaderTranslation.setBilingual is an unreachable no-op behind a nullable bilingual flow. `app/src/main/java/reikai/presentation/reader/MangaReaderProvider.kt:369` ()
-- ChapterWebView's default values for onSpell and translationOn are never used. `app/src/main/java/reikai/presentation/reader/web/ChapterWebView.kt:25` ()
-- TranslationQueueSection's modifier parameter is never passed by any caller. `app/src/main/java/reikai/presentation/translate/TranslationQueueSection.kt:109` ()
-- TranslationQueueContent's onAgree and onOpenSettings defaults serve only a test. `app/src/main/java/reikai/presentation/translate/TranslationQueueScreen.kt:281` ()
-- Billing.rereads and TranslationFiles.updateEpochs(written) carry defaults that only tests use. `app/src/main/java/reikai/translate/TranslationActions.kt:127` ()
-- TranslationActions.billing's payees null-check can never fire. `app/src/main/java/reikai/translate/TranslationActions.kt:44` ()
-- TranslationJob combines queue.running into the progress notification and then discards it. `app/src/main/java/reikai/translate/TranslationJob.kt:48` ()
-- ML Kit stores each failed model download's error message, and nothing ever reads it. `app/src/main/java/reikai/translate/engine/MlKitEngine.kt:102` ()
-- EngineSelection's default bodies run only for test fakes, and its IMAGE_READER -> null branch never runs in production. `app/src/main/java/reikai/translate/engine/TranslationEngines.kt:28` ()
-- LedPageReader passes `checks` to ReadingCheck.openIf where it is always true. `app/src/main/java/reikai/translate/page/LedPageReader.kt:158` ()
-- MangaPageTranslator.part's `neighbour` default `{ null }` is never used. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:356` ()
-- RegionAnswer.GARBLED and judge's nullable answer are unreachable in production, and readable's KDoc claims a link that does not exist. `app/src/main/java/reikai/translate/page/RegionAnswer.kt:24` ()
-- The sound-effect wording comment above PageReader.regionList belongs to soundEffects and is orphaned. `app/src/main/java/reikai/translate/page/PageReader.kt:975` ()
-- ReadingCheck.openIf's checks flag is always true at both of its production callers. `app/src/main/java/reikai/translate/page/VisionPageReader.kt:53` ()
-- VisionPageReader's instructions default of empty string is never used. `app/src/main/java/reikai/translate/page/VisionPageReader.kt:34` ()
-- Onnx.outputs(count) is a leftover generalisation: its only caller asks for one output since SAM was deleted. `app/src/main/java/reikai/translate/page/free/Onnx.kt:37` ()
-- Field.toPage() is used only by a test. `app/src/main/java/reikai/translate/page/image/Mask.kt:126` ()
-- Parameter flexibility nobody uses: MaskOps.dilate kh, TextDetector threshold default, Inpaint.telea radius default. `app/src/main/java/reikai/translate/page/image/Raster.kt:146` ()
-- MODELS_2 release constant is dead since SAM was removed. `app/src/main/java/reikai/translate/page/model/PageModel.kt:4` ()
-- LetterPainter KDoc says it holds one Paint but it holds three. `app/src/main/java/reikai/translate/page/letter/LetterPainter.kt:13` ()
-- GlossaryRepository.delete has no production caller; only its own repository test reaches it. `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:109` ()
-- renewEpoch returns the new epoch string, but every production caller throws it away. `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:132` ()
-- GlossaryRepository.delete(type, entryId, source) has no production caller since glossary edits moved to edit(). `domain/src/main/java/reikai/domain/translate/TranslationStores.kt:51` ()
-- getTranslationsDirectory KDoc and the RK constant note still say the folder holds novel translations only. `domain/src/main/java/tachiyomi/domain/storage/service/StorageManager.kt:210` ()
-- The whole translation string block sits under the character-sheet RK header, with no header of its own. `i18n/src/commonMain/moko-resources/base/strings.xml:2260` ()
-- The module's doc rows describe it as novel-only ML Kit translation and leave out GeminiNano and SharedHandles. `docs/dev/development.md:54` ()
-- The included override on both on-device engines can never return false. `app/src/main/java/reikai/translate/engine/MlKitEngine.kt:55` ()
-- Two separate flags record whether the build ships ML Kit. `translate-mlkit/src/noop/kotlin/reikai/translate/mlkit/MlKitBuild.kt:5` ()
-- Retry-translations PendingIntent goes through a helper named for the novel downloader, and the next island copies that helper's body. `app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt:625` ()
-- The manga reader's Improve English menu reloads on every replan anywhere, while the novel twin filters to its own members. `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt:290` ()
-- The reader translation capability restates the same global-setting members in both providers, through two routes to TranslationPreferences. `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt:230` ()
-- The queue's on/off switch restates the service's isOn instead of calling it. `app/src/main/java/mihon/app/di/ReikaiBindings.kt:109` ()
-- The legacy Improve English split rule is written twice, once in SQL and once in Kotlin, with nothing pinning them together. `app/src/main/java/reikai/data/backup/TranslationBackup.kt:54` ()
-- The read aloud Translate prompt text is built twice in NovelTtsService. `app/src/main/java/reikai/data/novel/tts/NovelTtsService.kt:398` ()
-- Two translation workers restate Context.appGraph as context.metroGraph<AppGraph>(). `app/src/main/java/reikai/translate/TranslationJob.kt:37` ()
-- Translation workers reach the graph two different ways: one member-injected, two through accessors. `app/src/main/java/reikai/di/ReikaiGraph.kt:93` ()
-- Prompt tone and content keys are repeated as string literals in Settings, separate from the PromptStyle maps. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:628` ()
-- decode puts Translate back with BUILT_IN.take(1), which depends on list order even though REQUIRED already names the prompt. `app/src/main/java/reikai/domain/translate/TranslationPrompt.kt:67` ()
-- The KDoc of GroupViewerFlags and SetNovelViewerFlags lists the flags they carry but leaves out the translate switch. `app/src/main/java/reikai/domain/merge/GroupViewerFlags.kt:4` ()
-- The loader restates LocalNovelSource.isLocal inline. `app/src/main/java/reikai/novel/source/NovelChapterTextLoader.kt:165` ()
-- Library Translate gate checks isOn && hasEngine, and reads the switch a second way through LibraryTranslation.isOn. `app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt:534` ()
-- The rule that filters a selection to one type's raw ids is written three times. `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:25` ()
-- The rule "a delete that throws reports failed" is written in two different shapes. `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:46` ()
-- Global translation settings are a per-type capability that both providers implement identically. `app/src/main/java/reikai/presentation/reader/ReaderTranslation.kt:41` ()
-- MangaReaderPages.statusOf restates the 'overlaid means Polished, else Translated' rule that TranslationPlanning.statusOf owns. `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:155` ()
-- Selection Translate/Spell carry two hide mechanisms, a nullable callback and a translationOn gate, with opposite defaults. `app/src/main/java/reikai/presentation/reader/NovelViewportCallbacks.kt:58` ()
-- ReaderProvider.translation is nullable for 'a type that is not translated', but no such type exists. `app/src/main/java/reikai/presentation/reader/ReaderProvider.kt:190` ()
-- The 'engine's reason, else a generic failure' wording rule is written three times. `app/src/main/java/reikai/presentation/reader/ReaderTranslationLine.kt:94` ()
-- The bilingual original's dimming (0.6) is restated in reader.css with no twin-values pin. `app/src/main/java/reikai/presentation/reader/text/NovelChapterTags.kt:268` ()
-- Details/passage translation restates the 'display translation never spends' rule instead of reading the planning kernel. `app/src/main/java/reikai/presentation/translate/DetailsTranslationDialog.kt:82` ()
-- The page-kinds summary formula is written twice, in the glossary row and in Settings. `app/src/main/java/reikai/presentation/translate/GlossaryScreen.kt:701` ()
-- The 'engine's reason, else a generic failure line' fallback is private in one file and restated inline in two others. `app/src/main/java/reikai/presentation/translate/DetailsTranslationDialog.kt:243` ()
-- The queue screen's Translate on a held chapter repeats ChapterTranslationVerbs' ask-then-pay flow and goes around TranslationActions. `app/src/main/java/reikai/presentation/translate/TranslationQueueScreen.kt:169` ()
-- queueRowStatus takes a separate running set and de-duplicates by key, though each queue entry already records both. `app/src/main/java/reikai/presentation/translate/TranslationQueueScreen.kt:86` ()
-- Check page readings writes its own 'paid re-read' rule instead of using the one billing already has. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:836` ()
-- The 'chapter name translated' rule is written inline at three sites. `app/src/main/java/reikai/translate/ChapterTranslationService.kt:300` ()
-- NovelQueueSubject computes a group's on-disk flags twice inline; its manga twin factors it into one helper. `app/src/main/java/reikai/translate/NovelQueueSubject.kt:238` ()
-- TranslationFolder re-spells the set-aside and in-flight file name shapes that LocalFiles owns. `app/src/main/java/reikai/translate/TranslationFolder.kt:563` ()
-- The folder's lock key and its path spell the source two ways, against the comment on TranslatedSeries. `app/src/main/java/reikai/translate/TranslationFolder.kt:334` ()
-- chapterResultOf restates creditedEngines' split, filter-empty, distinct, join rule for a joined engine list. `app/src/main/java/reikai/translate/TranslationRun.kt:133` ()
-- The rule for which answer counts as a context unit is written in two places. `app/src/main/java/reikai/translate/TranslationRun.kt:491` ()
-- The LLM contract kernel lives in AiEngine's companion, so Claude, Gemini Nano and the page reader depend on the OpenAI engine class. `app/src/main/java/reikai/translate/engine/AiEngine.kt:254` ()
-- The loop that changes only the text between numbered tags is written three times. `app/src/main/java/reikai/translate/engine/TagMarkup.kt:40` ()
-- EngineSetting.Charges carries a `finds` lambda whose only value is Spending.findsCredential(this). `app/src/main/java/reikai/translate/engine/EngineSetting.kt:50` ()
-- runCatchingUnlessStopped restates reikai.util.runCatchingCancellable and its Stopped branch never runs. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:546` ()
-- The manga queue subject queries chapters once per series, while its own chapterNames and the novel twin each make one batched call. `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:117` ()
-- The page heap budget (max heap minus RESERVE, unbounded when that is zero or less) is restated at four sites. `app/src/main/java/reikai/translate/page/HeapShares.kt:22` ()
-- withSideNotes builds its crop by hand instead of calling Box.around(...).grown(margin, within = page.bounds). `app/src/main/java/reikai/translate/page/PageReader.kt:726` ()
-- PhoneLock.Held.handOver is away {} written out again. `app/src/main/java/reikai/translate/page/PhoneLock.kt:58` ()
-- The test for "a found box holds the region's box within HOLD" is restated in wholeText and wholeDrawings. `app/src/main/java/reikai/translate/page/PageReader.kt:413` ()
-- The 'column of vertical text' rule (height > 1.5 x width) and its reading-order sort are restated instead of calling Letters.isTall. `app/src/main/java/reikai/translate/page/erase/Letters.kt:77` ()
-- PageErase defines private median and overlap helpers that repeat ShapeOps.percentile and Box.intersectionArea. `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1228` ()
-- Box.shareIn restates Box.intersectionArea, and PageErase.overlap restates it a third time. `app/src/main/java/reikai/translate/page/image/Raster.kt:77` ()
-- ShapeOps.window is MaskOps.dilateWhole's row pass under another name. `app/src/main/java/reikai/translate/page/image/ShapeOps.kt:216` ()
-- The rule for growing a line to the whole glyph is written twice in TextBlocks. `app/src/main/java/reikai/translate/page/image/TextBlocks.kt:252` ()
-- DrawnStyle hand-writes a 30-line chessboard distance transform where two existing dilations would do. `app/src/main/java/reikai/translate/page/letter/DrawnStyle.kt:112` ()
-- PageModelWorker repeats the network-constraint rule that libraryUpdateConstraints already holds. `app/src/main/java/reikai/translate/page/model/PageModelWorker.kt:122` ()
-- translation_series row creation is written two ways: an upsert for folder_behind, an ensureSeries-plus-UPDATE pair for the seven other columns. `data/src/main/sqldelight/tachiyomi/data/translation.sq:189` ()
-- The novel half of the translation cascade trigger has no pin, while its manga twin and the sibling merged_pending triggers do. `data/src/main/sqldelight/tachiyomi/migrations/99.sqm:83` ()
-- GlossarySwap.of and keyPart restate the same usable-term filter. `app/src/main/java/reikai/translate/GlossarySwap.kt:103` ()
-- importNames restates GlossaryUses' all-uses-is-null normalisation instead of calling it. `domain/src/main/java/reikai/domain/translate/GlossaryNames.kt:188` ()
-- The gallery-hiding rule for StorageManager's child folders lives in two places, and the translations folder's copy sits in TranslationFolder with its own cache. `app/src/main/java/reikai/translate/TranslationFolder.kt:401` ()
-- The set of StorageManager child folders is written out twice, and translations has already dropped out of the init list. `domain/src/main/java/tachiyomi/domain/storage/service/StorageManager.kt:63` ()
-- ML Kit's on-device and usage-data fact is written twice, in two wordings. `i18n/src/commonMain/moko-resources/base/strings.xml:2447` ()
-- Three translation keys plus a Mihon-era key all hold the same "Default (%1$s)" text. `i18n/src/commonMain/moko-resources/base/strings.xml:2305` ()
-- One build fact, whether ML Kit is compiled in, is stated three times per flavor and checked twice per engine. `translate-mlkit/src/noop/kotlin/reikai/translate/mlkit/MlKitTranslator.kt:9` ()
-- Paid Translate action can be tapped from the lock screen without unlocking. `app/src/main/java/reikai/data/novel/tts/NovelTtsService.kt:369` ()
-- EPUB export's remote-address scrub misses CSS image-set() and escaped url(), so an exported book can still contact the source when opened. `app/src/main/java/reikai/novel/export/EpubWriter.kt:416` ()
-- WebView mode's Translate and Spell as read the selection through page-overridable window.getSelection(). `app/src/main/java/reikai/presentation/reader/web/ChapterWebView.kt:63` ()
-- A learned name's target spelling from model output is saved with no length or content bound and then sent in every later prompt for the series. `app/src/main/java/reikai/translate/ChapterTranslator.kt:726` ()
-- Restored target language goes unchecked into translation file and folder names. `app/src/main/java/reikai/translate/TranslationFolder.kt:365` ()
-- An engine's cache key, which can hold a typed secret, is stored unhashed as the title translation cache key. `app/src/main/java/reikai/translate/TitleTranslator.kt:91` ()
-- Engine API keys go to any http:// address the user enters, with no cleartext warning. `app/src/main/java/reikai/translate/engine/LibreTranslateEngine.kt:53` ()
-- Credentials is a data class whose generated toString prints the API key and header values. `app/src/main/java/reikai/translate/engine/Spending.kt:10` ()
-- Translation engine requests share the source client's cookie jar and Cloudflare/FlareSolverr bypass. `app/src/main/java/reikai/translate/engine/TranslationHttp.kt:170` ()
-- Engine response bodies are read whole into memory with no size cap. `app/src/main/java/reikai/translate/engine/TranslationHttp.kt:84` ()
-- Model files stream through the shared cached OkHttp client and may be copied into its 5 MiB HTTP cache. `app/src/main/java/reikai/translate/page/model/PageModels.kt:30` ()
-- Library Translate runs a per-series chapter-group pass, and runs it twice per use (once for the dialog's counts, once to queue). `app/src/main/java/reikai/translate/NovelQueueSubject.kt:75` ()
-- Export ask and export start read translation billing on the main thread, which may build engines. `app/src/main/java/reikai/translate/TranslationActions.kt:40` ()
-- namesIn holds one app-wide monitor across a whole SAF folder listing and set-aside recovery. `app/src/main/java/reikai/translate/TranslationFolder.kt:505` ()
-- Backup restore lists a source folder again for every restored series that has no translation folder. `app/src/main/java/reikai/translate/TranslationFolder.kt:495` ()
-- A seam band decodes both neighbouring pages whole to cut a band two widths tall, and does it again for the patch. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:619` ()
-- chapterNames loads every chapter of each queued series on each queue state change, just to name the queued ones. `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:101` ()
-- manga-ocr reruns the uncached decoder over the whole sequence for each token, up to 300 tokens per crop. `app/src/main/java/reikai/translate/page/free/MangaOcr.kt:28` ()
-- Ellipse dilate/close re-scans the whole window once per kernel row (O(k x area)), run per region with k=41. `app/src/main/java/reikai/translate/page/image/ShapeOps.kt:110` ()
-- PageTextLines and PageTextBlocks are suspend interfaces taking a page that their only production caller ignores. `app/src/main/java/reikai/translate/page/PageReader.kt:113` ()
-- Shared TranslationPlanning forks on content type to decide whether Kind of text applies. `app/src/main/java/reikai/translate/TranslationPlanning.kt:326` ()
-- The manga page read and draw (ONNX, erase, inpaint, encode) run CPU-bound work on Dispatchers.IO. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:747` ()
-- Passage and details translation dialogs reuse a page-scoped model, so a reopened dialog first shows the previous answer and a rotation asks the engine again. `app/src/main/java/reikai/presentation/translate/DetailsTranslationDialog.kt:185` ()
-- ImprovePromptColumnMigrationTest waits in real time on Migrator's Dispatchers.IO scope. `app/src/test/java/mihon/core/migration/migrations/ImprovePromptColumnMigrationTest.kt:60` ()
-- TranslationPreferencesResetTest re-asserts defaults that its own reflection tests already cover. `app/src/test/java/reikai/domain/translate/TranslationPreferencesResetTest.kt:27` ()
-- Dead duplicate stub and a branching global logger install in translation tests. `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:110` ()
-- Decision points to an open question in translation.md that does not exist. `docs/dev/subsystems/manga-page-translation.md:107` ()
-- The address-moves-only-with-credentials test exercises one AI preset of eleven. `app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorerTest.kt:411` ()
-- "An ungrouped entry keeps its own flags" cannot fail under any mutation of the gather. `app/src/test/java/mihon/core/migration/migrations/MergedViewerFlagsMigrationTest.kt:106` ()
-- Per-type failure isolation in MergedViewerFlagsMigration is unpinned. `app/src/main/java/mihon/core/migration/migrations/MergedViewerFlagsMigration.kt:55` ()
-- The test named 'translation shows last' runs translation alone, so the banner's priority order below restore is unpinned. `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:39` ()
-- The manga+novel 'one percent' test cannot tell summed counts from averaged fractions. `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:27` ()
-- TranslationBackupTest re-runs SeriesTranslationSettings' epoch rules and parameterizes one shared class over both types. `app/src/test/java/reikai/data/backup/TranslationBackupTest.kt:111` ()
-- Nothing pins that the translation carry runs inside the migration swap's transaction. `app/src/test/java/reikai/domain/migration/MigrateEngineConformanceTest.kt:245` ()
-- The shared translate-switch bits are pinned only through a novel-named test of a one-line delegation. `app/src/test/java/reikai/domain/novel/NovelTranslationTest.kt:13` ()
-- The canTranslateSelection test name says 'every selected type', but its body selects only one type. `app/src/test/java/reikai/presentation/library/LibraryEngineTest.kt:733` ()
-- The Scripted fake in NovelReaderTranslationTest is looser than production about paying. `app/src/test/java/reikai/presentation/reader/NovelReaderTranslationTest.kt:65` ()
-- No test checks that the manga reader ignores a queue finish for a novel chapter or for another chapter. `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:204` ()
-- The menu tests check that Spell as hands over the selected word, but not that it follows the translation switch. `app/src/test/java/reikai/presentation/reader/text/ChapterTextSelectionTest.kt:74` ()
-- ReaderLoadingDialogTest runs three tests that ignore canWithdraw once for each canWithdraw value. `app/src/test/java/reikai/presentation/reader/ReaderLoadingDialogTest.kt:62` ()
-- The Improve English button on a polished chapter has no test. `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineTest.kt:136` ()
-- The search test's name credits the wrong clause for keeping hidden names out of a merge. `app/src/test/java/reikai/presentation/translate/GlossaryContentTest.kt:120` ()
-- Two verbs tests pack separate facts into one pair assertion. `app/src/test/java/reikai/presentation/translate/ChapterTranslationVerbsTest.kt:57` ()
-- The model's handling of character offers is untested: sheet insert and per-series dismissal. `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:193` ()
-- The model picker radio test cannot catch every row being marked as in use. `app/src/test/java/reikai/presentation/translate/ModelPickerDialogTest.kt:51` ()
-- The kernel-rows test name claims pacing follows a network engine, but only the network side is pinned. `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:191` ()
-- No row of TranslationRowsShownTest reaches the type guards on the downloads note and the page-bubbles row. `app/src/test/java/reikai/presentation/translate/TranslationRowsShownTest.kt:16` ()
-- 'each chapter is removed by its own button' taps only the first Remove button. `app/src/test/java/reikai/presentation/translate/TranslationQueueScreenTest.kt:103` ()
-- The ranking of shortfall reasons when parts end differently is never tested. `app/src/main/java/reikai/translate/TranslationRun.kt:151` ()
-- ChapterTranslationServiceTest re-runs ChapterTranslator's own cases at the caller. `app/src/test/java/reikai/translate/ChapterTranslationServiceTest.kt:629` ()
-- FinishedChaptersTest packs four separate facts into one listOf assertion. `app/src/test/java/reikai/translate/FinishedChaptersTest.kt:56` ()
-- Title translation tests claim both content types but never take the manga source-language branch. `app/src/test/java/reikai/translate/TitleTranslatorTest.kt:351` ()
-- Queue test for a running chapter dequeued then requeued passes even if the chapter is left untranslated. `app/src/test/java/reikai/translate/TranslationQueueTest.kt:332` ()
-- SAF delete-cost test is satisfied by a delete that does nothing. `app/src/test/java/reikai/translate/TranslationFolderSafTest.kt:257` ()
-- DeviceChapter.recycle, which frees the run's own archive loader, is unpinned. `app/src/main/java/reikai/translate/page/DevicePages.kt:102` ()
-- Custom HTTP's charging tests re-run the Spending kernel's credential cases instead of one wiring test. `app/src/test/java/reikai/translate/engine/TranslationEnginesTest.kt:210` ()
-- 'A translation request is never logged' sends a model listing, and cannot see the network-interceptor logger it names. `app/src/test/java/reikai/translate/engine/TranslationHttpTest.kt:52` ()
-- Nothing pins eachWithNeighbours' promise to read each page only once. `app/src/test/java/reikai/translate/page/TranslatedPagesExportTest.kt:37` ()
-- Erase and bubble-shape tests break testing.md's rules on ifs and on packed assertions. `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:874` ()
-- Reading order for a stretch that mixes columns and rows is unpinned. `app/src/test/java/reikai/translate/page/free/TextRecogniserTest.kt:57` ()
-- Merging a tall strip's tile cores back onto the page is pinned by no test. `app/src/main/java/reikai/translate/page/free/TextDetector.kt:32` ()
-- The plain-paper fill test name says the hole is 'filled from that paper' but checks only how often the model was asked. `app/src/test/java/reikai/translate/page/fill/PageFillTest.kt:96` ()
-- ModelDownloader's network-failure and partial-success paths are unpinned. `app/src/main/java/reikai/translate/page/model/ModelDownloader.kt:73` ()
-- LetteringTest's join case has a bubble column that is always 0, so the in-bubble branch is dead. `app/src/test/java/reikai/translate/page/letter/LetteringTest.kt:96` ()
-- Several facts packed into one listOf assertion, against testing.md. `app/src/test/java/reikai/translate/page/model/ModelDownloaderTest.kt:87` ()
-- Two repository tests pack separate facts into one pair `shouldBe`, against testing.md's one-fact-per-assertion rule. `data/src/test/java/reikai/data/translate/TranslationRepositoriesTest.kt:100` ()
-- Learned-over-learned carry rule (`&& term.isUsers`) is pinned by no test. `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:17` ()
-- importNames' first-wins dedupe of a repeated spelling is untested. `domain/src/test/java/reikai/domain/translate/GlossaryNamesTest.kt:108` ()
-- Two tests pack several facts into one Pair shouldBe, so a failure does not say which fact broke. `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:45` ()
-- Translation's additions to two Mihon build files are not fenced with RK markers. `gradle/libs.versions.toml:47` ()
-- Translation snackbar joins two localized strings with a hardcoded ". ". `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:192` ()
-- Library Translate's paid warning tells a manga selection that "a whole novel can cost a lot". `i18n/src/commonMain/moko-resources/base/strings.xml:2317` ()
-- A reader's Translate tap on a paying engine is not saved, so process death drops the consent mid-chapter. `app/src/main/java/reikai/translate/AskedChapters.kt:22` ()
-- Glossary and settings picker dialogs are held in plain remember, so a rotation closes them. `app/src/main/java/reikai/presentation/translate/GlossaryScreen.kt:587` ()
-- Default slider labels and snackbar joins build user-visible text with hardcoded punctuation instead of string resources. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:503` ()
-- Clear empties the whole translation queue in one tap, from a top-level button beside Pause. `app/src/main/java/reikai/presentation/translate/TranslationQueueSection.kt:303` ()
-- An online manga chapter is not translated ahead, though the user guide says chapters ahead are translated in advance. `app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt:73` ()
-- In the library, a manga and novel selection's 'Include chapters not downloaded' box counts only novel chapters, and manga online chapters are left out silently. `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:107` ()
-- Decision's stated premise that no manga export writes translated pages no longer holds. `docs/dev/subsystems/translation.md:152` ()
-- User docs' Exporting section covers only the novel EPUB, not Export translated pages for manga. `docs/translation.md:104` ()
-- A page lettered in a user font is keyed by the font's file name, not by the face actually drawn. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:880` ()
-- A failed free redraw on a chapter nobody agreed to pay for still shows 'Translation failed', despite b7efbae594. `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:370` ()
-- A sign the read lists outside every block is marked drawn with no bubble check, the rule 3c81cf801d made bubble-aware elsewhere. `app/src/main/java/reikai/translate/page/PageReader.kt:310` ()
-- Page-model credits are still titled 'Translation models' after 548c8a4fe2 renamed them 'page models' everywhere. `app/src/main/java/reikai/presentation/translate/TranslationCredits.kt:39` ()
-- The 'This device' page reader is Japanese only, but Settings no longer says so and the failure blames the engine. `i18n/src/commonMain/moko-resources/base/strings.xml:2391` ()
-- Retry-After is honoured by the one request that got the 429, not by the engine's shared pacing gate. `app/src/main/java/reikai/translate/engine/TranslationHttp.kt:97` ()
-- Join box guard still treats every block answered no-text as never read alone, though bad0fd36fe now reads such a block in an unread bubble. `app/src/main/java/reikai/translate/page/PageReader.kt:228` ()
-- A manga chapter that opens with no pages still counts as translated. `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:134` ()
-- Language models row ignores the ML Kit model landing signal, so a model fetched while the screen is open never shows. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:702` ()
-- An Improve English choice orphaned before d74c38f83f is never corrected, and its settings row reads "null". `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:650` ()
-- ShorterLines stores a paid answer under the engine key read before a gate wait, with no answeredUnder check. `app/src/main/java/reikai/translate/page/ShorterLines.kt:52` ()
-- Translate again for a series missing from the database writes nothing now that orphan writes are ignored. `app/src/main/java/reikai/translate/ChapterTranslationService.kt:142` ()
-- copiesRead re-asks a region already read alone, so a free engine answers the same question twice. `app/src/main/java/reikai/translate/page/PageReader.kt:369` ()
-- Copy checks on raw pages compare small kana as different characters again. `app/src/main/java/reikai/translate/page/ReadingVote.kt:50` ()
-- The finished-chapter and page-arrival signals still drop past their buffer, the pattern 299471b2c2 fixed for the change hub. `app/src/main/java/reikai/translate/TranslationRun.kt:346` ()
-- A novel chapter saved from an in-app page never reaches the pre-translation hook. `app/src/main/java/reikai/novel/source/NovelPageFetcher.kt:105` ()
-- Page model download, state and missing bytes still decide the reader from the raw preference, not PageReaderSetup. `app/src/main/java/reikai/translate/page/model/PageModels.kt:114` ()
-- Custom engine address and request template are shown and edited unmasked, though the app expects keys in them. `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:564` ()
-- On-phone page reads do not check the stop gate between pages of a group. `app/src/main/java/reikai/translate/page/PagePipeline.kt:134` ()
-- A chapter name with stray spaces is sent and paid for twice, because the name-unit check skips the whitespace normalisation 2ea4a8c060 added. `app/src/main/java/reikai/translate/ChapterTranslationService.kt:369` ()
-- Read aloud speaks a mostly translated INCOMPLETE chapter in the chosen voice, not the translation's language. `app/src/main/java/reikai/translate/NovelChapterTranslation.kt:74` ()
-- A bubble region the lettering cannot plan is still erased and then dropped without a word, and the page is kept as whole. `app/src/main/java/reikai/translate/page/letter/Lettering.kt:74` ()
-- A corrupt series.json is read as no epochs, silently, not as unknown. `app/src/main/java/reikai/translate/TranslationFolder.kt:234` ()
-- A renewal whose folder write landed but whose transaction rolled back takes effect at the next sync, with its finished marks still standing. `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:95` ()
-- A renewal on an already-synced series while the folder is unreadable leaves folder_behind set with no re-sync until restart. `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:47` ()
-- Backup reads a series' settings, chapter epochs, fixes and folder-behind flag in separate untransacted queries. `app/src/main/java/reikai/data/backup/TranslationBackup.kt:27` ()
-- translation.md says a restore sets no folder-behind mark, but it does. `docs/dev/subsystems/translation.md:33` ()
-- The 'filed' mark is recorded for a units write that silently stored nothing, so a later renewal keeps the stale file. `app/src/main/java/reikai/translate/TranslationStorage.kt:144` ()
-- A draw already in flight during Delete translation recreates the pages folder with old-epoch files. `app/src/main/java/reikai/translate/TranslationStorage.kt:189` ()
-- A record's size and its page's seams depend on the device heap, so a restored folder re-reads after any draw change. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:378` ()
-- An unreadable queue file is read as an empty queue, and the next change overwrites or deletes it. `app/src/main/java/reikai/translate/TranslationQueueFile.kt:31` ()
-- The atomic queue write never fsyncs the .part file before the rename, despite its doc comparing it to AtomicFile. `app/src/main/java/reikai/util/WholeFileWrite.kt:13` ()
-- Readers build AskedChapters before the saved queue loads, so paid-engine asks saved in the file are empty when a chapter opens. `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt:264` ()
-- EPUB export consent is taken when the file picker returns, not from the Billing the ask dialog showed. `app/src/main/java/reikai/presentation/novel/details/NovelDetailsViewModel.kt:1760` ()
-- Library tap writes one type's payees to every type, replacing a wider earlier ask on queued chapters. `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:775` ()
-- Translate again drops the finished-record cache even when the record file was not deleted, so the marks come straight back. `app/src/main/java/reikai/translate/TranslationFolder.kt:82` ()
-- A record read as Unknown shows no chapter finished and nothing re-reads it. `app/src/main/java/reikai/translate/TranslationFolder.kt:74` ()
-- A corrupt finished record is overwritten with one entry, losing every other chapter's mark in that language. `app/src/main/java/reikai/translate/TranslationFolder.kt:346` ()
-- Export mode is persisted as an enum ordinal in WorkManager's database. `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:380` ()
-- A nightly backup from before the template went private blocks the Custom HTTP address but still writes its key and headers. `app/src/main/java/reikai/data/backup/AppPreferenceCarry.kt:182` ()
-- Paragraphs left as written get a mark and an original identical to the shown text, so bilingual view shows them twice. `app/src/main/java/reikai/translate/ChapterTranslationService.kt:276` ()
-- The original lookup uses the current window's originals list, not the list the DOM was drawn from. `app/src/main/java/reikai/presentation/reader/NovelReaderProvider.kt:420` ()
-- A charging engine's re-ask after an engine-side IllegalArgumentException never goes out and the page fails as BAD_ANSWER, a path the writer trace called unreachable. `app/src/main/java/reikai/translate/page/ImageAnswers.kt:36` ()
-- A paid image answer can be lost when the run is cancelled while session.put waits on the storage-wide writing mutex. `app/src/main/java/reikai/translate/TranslationStorage.kt:197` ()
-- Writer and reader disagree on page cache replays: a replayed numbered answer learns again and brings back a learned name the user deleted. `app/src/main/java/reikai/translate/page/PageReader.kt:210` ()
-- Which learned names survive the 100-name page cap depends on an unordered glossary read. `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:934` ()
-- Every system stop of the translation job pauses the queue, not only the daily time limit. `app/src/main/java/reikai/translate/TranslationJob.kt:74` ()
-- PageModels.state is not re-read after Delete, so it can keep reporting READY. `app/src/main/java/reikai/translate/page/model/PageModels.kt:39` ()
-- Relink KDoc claims everything keyed by the address moves, but translations do not. `app/src/main/java/reikai/data/local/LocalSeriesRelink.kt:93` ()
+**Fix.** Keep the run-level job for sequencing but dedupe the paid request per unit key: an in-flight map from unit answer key to a Deferred, so a job needing a unit already out waits for that answer. Complete and remove a job under one lock so a finished job cannot be joined; build the key through one spec.keyWith(other) that runKey also uses.
+
+**Band-aid to avoid.** Dropping the backup from the key (which reintroduces the visibility problem the comment at :349 names) or special-casing STOPPED for late joiners.
+
+- [ ] Two runs on one chapter for the same main engine each pay for the same missing units when their plans differ only in the backup `app/src/main/java/reikai/translate/ChapterTranslator.kt:350`
+- [ ] A caller that joins a job after it decided STOPPED, but before the job leaves the map, gets STOPPED back `app/src/main/java/reikai/translate/ChapterTranslator.kt:370`
+
+### 5. What decides a unit's answer is restated per key instead of derived from what is actually sent
+
+**Mechanism.** The unit cache key, job key and backup spec each restate the inputs of an answer. keyPart re-filters glossary terms one by one while GlossarySwap.of swaps longest-first in one pass, so editing a term that is never swapped re-asks units. The chapter-name unit check compares the raw name while the heading is the normalised line, so a name with stray spaces is sent and paid for twice. backupOf re-derives spec's per-engine fields field by field, so a field added to one is missed in the other.
+
+**Fix.** Build one answer-inputs value per unit from what is really sent (the swapped text from GlossarySwap.of, the exact prompt, engine cacheKey, from, to, epoch); the unit key, job key and run key are functions of it. One jobFor(engine) builder serves both the main and backup spec. The name unit goes through the same lineOf normalisation as the heading.
+
+**Band-aid to avoid.** Normalising the name at line 369 only and adding a comment that keyPart must match of.
+
+- [ ] GlossarySwap.keyPart restates the swap rule of GlossarySwap.of and has drifted from it, so editing a term that is never swapped re-asks (and re-pays) the units `app/src/main/java/reikai/translate/GlossarySwap.kt:373`
+- [ ] GlossarySwap.of and keyPart restate the same usable-term filter `app/src/main/java/reikai/translate/GlossarySwap.kt:103`
+- [ ] A chapter name with stray spaces is sent and paid for twice, because the name-unit check skips the whitespace normalisation 2ea4a8c060 added `app/src/main/java/reikai/translate/ChapterTranslationService.kt:369`
+- [ ] TranslationPlanning.backupOf restates spec's per-engine derivation field by field `app/src/main/java/reikai/translate/TranslationPlanning.kt:297`
+
+### 6. Storage answers are three-way inside the folder layer but collapse to two-way at its callers
+
+**Mechanism.** The folder layer models found, missing and unknown so an unreadable folder is never paid for again or reported as cleared. Nothing forces callers to handle unknown: an as? KeptPage.Bytes cast, an .orEmpty(), a root == null || shortcut, a Unit-returning unfinish, or a catch that loads an empty list turns 'cannot tell' into 'nothing there' or 'done'. The result is a page read and paid again, a clear or delete reported as success, or a queue file overwritten.
+
+**Fix.** Remove the collapsing accessors: reads return a sealed result callers must match exhaustively (no public bytes cast), and an unknown page read fails as STORAGE_FAILED by default as MangaSubject already does. clearAll, delete and unfinish return the same three-way outcome and the verbs report it. The queue file tells missing from unreadable and moves an unreadable file aside instead of letting the next save overwrite it.
+
+**Band-aid to avoid.** Adding an Unknown branch at the three MangaPageTranslator sites and root == null -> false in clearAll, while the accessors that produced them stay.
+
+- [ ] A manga page's read record that the storage folder could not read is taken as no record, so the page is read and paid for again `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:423`
+- [ ] Clear translations reports success and leaves every storage-folder copy when the storage root is unavailable `app/src/main/java/reikai/translate/TranslationFolder.kt:242`
+- [ ] Delete translation reports success while the chapter's finished mark and translated name stay shown `app/src/main/java/reikai/translate/TranslationFolder.kt:266`
+- [ ] A record read as Unknown shows no chapter finished and nothing re-reads it `app/src/main/java/reikai/translate/TranslationFolder.kt:74`
+- [ ] An unreadable queue file is read as an empty queue, and the next change overwrites or deletes it `app/src/main/java/reikai/translate/TranslationQueueFile.kt:31`
+
+### 7. Export is a separate consumer that re-derives what a translated chapter is, in two unpinned twin workers
+
+**Mechanism.** The reader decides what a translated chapter is through shared paths: pages redrawn free from read records under the current draw key, the translated title kept, originals only for Translated, Off told apart from already-in-target. The EPUB and CBZ workers read storage directly with their own rules and their own run lifecycle. The EPUB worker drops the paid title, adds originals to Polished and treats Off as needing none; the CBZ worker looks up only exact page files (originals after any draw change), deletes its id file on a system stop so the rerun reports success with nothing written, and carries none of the EPUB's machine-translated name, credit or mark.
+
+**Fix.** Exports consume the same per-type read model the reader uses: for manga a kept-only run that redraws from records; for novels the reader's NovelChapterTranslation result with title and one originals rule. One shared export kernel owns the id-file lifecycle (runIsOver), naming and the translated-book marks for both types, with the EPUB writer and a CBZ writer (ComicInfo carrying the mark) only serialising it.
+
+**Band-aid to avoid.** Reading result.title in translated(), copying the redraw-from-record branch into TranslatedPagesExport and runIsOver into the manga worker, each by hand, so the twins and the reader drift again.
+
+- [ ] A translated EPUB export throws away the chapter names it translated, so the contents and headings stay in the original language `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:252`
+- [ ] Manga CBZ export writes originals for paid pages after any draw change, the fallback b7efbae594 removed from the reader `app/src/main/java/reikai/translate/page/TranslatedPagesExport.kt:38`
+- [ ] A manga CBZ export the system stops is rerun with its chapter list already deleted, and then reports success with nothing written `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:117`
+- [ ] Export Both and the reader's bilingual view decide which results get originals by two different inline rules `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:307`
+- [ ] A translated export whose translation was switched off before the worker ran ships untranslated text silently `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:317`
+- [ ] A manga CBZ export of translated pages carries no machine-translated mark, engine credit or Translated name, which the novel EPUB export has `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:94`
+- [ ] Manga's Export translated pages (CBZ) has no Translated file name, no engine credit and no machine-translated mark, all of which the novel EPUB export carries `app/src/main/java/reikai/translate/page/MangaPagesExportWorker.kt:90`
+
+### 8. A series' epochs have two durable owners kept in step by a non-atomic protocol and a process cache
+
+**Mechanism.** Epochs live in the database and in the folder's series.json, reconciled by a folder_behind flag, a folder write made from inside the database transaction, and an in-memory synced set meaning 'reconciled this process'. synced is added before commit and never removed on rollback, a folder write can land while the transaction rolls back, and a renewal that marks the folder behind on an already-synced series is never re-synced while synced holds it.
+
+**Fix.** Pick one authoritative owner: the folder's series.json (the only copy that outlives Clear database, and a plan already stops with FOLDER_UNREADABLE when it cannot read it, ChapterTranslationService.kt:331-333) with a per-process read cache, dropping the database epoch columns, folder_behind and synced. If both copies stay, the folder write and synced update run only after commit, and synced is invalidated whenever folder_behind is set.
+
+**Band-aid to avoid.** Wrapping synced += series in a try/catch that removes it on rollback, keeping the two-copy protocol whose other interleavings produce U221 and U222.
+
+- [ ] A series is marked synced before its transaction commits, so a rolled-back sync skips the folder's epochs for the rest of the process `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:148`
+- [ ] A renewal whose folder write landed but whose transaction rolled back takes effect at the next sync, with its finished marks still standing `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:95`
+- [ ] A renewal on an already-synced series while the folder is unreadable leaves folder_behind set with no re-sync until restart `app/src/main/java/reikai/translate/SeriesTranslationSettings.kt:47`
+- [ ] translation.md says a restore sets no folder-behind mark, but it does `docs/dev/subsystems/translation.md:33`
+
+### 9. The consent token and the display name are two parallel derivations, and the token is public
+
+**Mechanism.** billing (names) and payees (digests of engine id plus key material) are two passes over the same charging engines. Payees is a value class meant to keep the token apart from names, but its joined string is public, and read aloud, which receives only payees, shows it as the engine name in its notification and media session, exposing a key-derived digest. The duplicate derivation is also why TranslationActions carries a null-check that cannot fire.
+
+**Fix.** One pass builds a Charge value (display name, opaque payee) and Billing is made only from it; Payees keeps its token private, compared only through covers and serialised through one codec for the queue file; every ask, read aloud included, is handed Billing.
+
+**Band-aid to avoid.** Looking up a display name from the engine id inside ReadAloudSession, leaving the token public for the next consumer to show.
+
+- [ ] Read aloud shows the payee digest, not the engine name, in its notification and lock-screen ask `app/src/main/java/reikai/presentation/reader/ReadAloudSession.kt:564`
+- [ ] TranslationActions.billing's payees null-check can never fire `app/src/main/java/reikai/translate/TranslationActions.kt:44`
+
+### 10. Model-written learned names enter the glossary with no check on the target
+
+**Mechanism.** learnedNames validates the source (length, present in the sent text) but stores the model's target and kind with only a non-empty check. spellings then prints each as 'source = target' raw into the system instruction of every later batch that lists it, so one bad answer can add lines to, and lengthen, every later paid prompt for the series.
+
+**Fix.** Validate at the store boundary with the same GlossaryTerm rule user terms go through: single line, no control characters, a target length bound tied to the source, so storage never holds a target that breaks the prompt format.
+
+**Band-aid to avoid.** Stripping newlines inside spellings only, leaving the stored glossary holding the bad target for every other reader.
+
+- [ ] Model-learned glossary names are stored unvalidated and replayed into every later system prompt for the series `app/src/main/java/reikai/translate/engine/AiEngine.kt:389`
+- [ ] A model-written learned name can inject extra lines into the names list of every later prompt for the series `app/src/main/java/reikai/translate/engine/AiEngine.kt:399`
+
+### 11. Each surface writes its own ask, confirm and report, and a queue or delete result is a bare value passed back through appScope.launch.join
+
+**Mechanism.** The shared ask dialog runs onDismissRequest before onConfirm and hands confirm no payload, which is harmless only when the caller captured its ask; the queue screen's confirm re-reads state that dismiss just nulled, so a paid-chapter Translate does nothing. The verbs return a bare Int or Boolean through appScope.launch { ... }.join(), which does not rethrow, so 'nothing picked', 'already queued' and 'it threw' all read as 0 and show as already queued, and the throw reaches the app scope's handler, crashing a debug build.
+
+**Fix.** One ask-and-queue kernel (generalise ChapterTranslationVerbs) that the queue screen and library use too: the dialog's onConfirm receives the ask value, and queue and delete return a sealed outcome (Queued(n), AlreadyQueued, NothingPicked, Failed) produced inside a handled launch on the app scope, so no screen maps zero or an exception itself.
+
+**Band-aid to avoid.** Swapping the two calls in TranslateAskDialog, or capturing asking.value before dismiss in the queue screen only.
+
+- [ ] Queue screen's paid-chapter Translate confirm does nothing: the dialog clears the ask before confirm reads it `app/src/main/java/reikai/presentation/translate/TranslationQueueScreen.kt:177`
+- [ ] EntryLibraryTranslation.translate, the library's paid queue verb, has no test `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:38`
+- [ ] Running the queue on appScope is unpinned: every test passes the same scope twice `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:107`
+- [ ] Details page Translate and Delete translation run work expected to fail on the app scope with no handler, so a failure crashes a debug build `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:117`
+
+### 12. Whether a paid image answer is acceptable is a per-call lambda, not one judge at the cache boundary
+
+**Mechanism.** Each image ask passes its own usable predicate that decides what is cached and replayed, and each caller parses and adopts the reply itself. RegionAnswer.judge is meant to be the one rule, but the re-read keeps any reply for a region with no original, the check-readings swap adopts on better(original) alone, and retranslate parses with raw .content, so JSON null becomes the text 'null'. A garbled or echoed answer is cached (Retry replays it) or overwrites a good one.
+
+**Fix.** One region-ask primitive that parses through answerObject plus stringOrNull, runs RegionAnswer.judge, caches only a judged answer and returns a typed result; reread, retranslate, markChecked, close-up and side notes all go through it, and a region can be replaced only by an accepted answer.
+
+**Band-aid to avoid.** Fixing reread's predicate, adding a judge call in checkedRegions and swapping .content for stringOrNull one site at a time.
+
+- [ ] A blank region's re-read keeps a garbled reply, so Retry replays it and the block's text is lost `app/src/main/java/reikai/translate/page/PageReader.kt:755`
+- [ ] The check-readings re-read replaces a region's answer without the one judge, so an echo or foreign-script answer overwrites a good one `app/src/main/java/reikai/translate/page/ReadingCheck.kt:149`
+- [ ] ReadingCheck.retranslate reads the model's JSON with raw .content, so a null translation is lettered as the word "null" `app/src/main/java/reikai/translate/page/ReadingCheck.kt:185`
+
+### 13. Which characters count as an original script is defined several times
+
+**Mechanism.** MissedText decides with a code-point regex whose kana range includes the long vowel mark U+30FC and middle dot U+30FB; the novel side's scriptsOf drops COMMON and INHERITED; PageReader has its own scriptsOf built on the regex, and only isForeignMark exempts Han; ReadingCheck keeps its own HANGUL regex. A fix to one copy (fde847ff49 for novels) never reaches the others, so a bubble of long-vowel marks counts as missing and blocks its page, and a kanji-only mark is dropped.
+
+**Fix.** One original-scripts kernel (UnicodeScript per code point, COMMON/INHERITED dropped, kana folded, Han treated as shared by ja/zh/ko) that MissedText, the novel echo check, PageReader's scriptsOf, isForeignMark, markChecked and ReadingCheck all call.
+
+**Band-aid to avoid.** Excluding U+30FC in MissedText's regex and adding a Han check inside markChecked.
+
+- [ ] A manga bubble of long vowel marks left as written blocks its page for good, the defect fde847ff49 fixed for novels only `app/src/main/java/reikai/translate/page/RegionAnswer.kt:37`
+- [ ] A short mark read alone in kanji is dropped from a Japanese page whose read has no kanji `app/src/main/java/reikai/translate/page/PageReader.kt:565`
+- [ ] ReadingCheck restates the Hangul rule MissedText already owns `app/src/main/java/reikai/translate/page/ReadingCheck.kt:54`
+
+### 14. A series' effective translation settings are resolved and written in more than one place
+
+**Mechanism.** There is no single resolver for a series' source language and no single writer per setting. TitleTranslator.languageOf restates the novel plan's chain but skips the local entry's own language and text identification, and the manga page plan and passage dialogs use that copy. A series' Improve English has two writers, and only setImprove clears the series' rewrite prompt when following the global one.
+
+**Fix.** One series-language resolver used by the novel plan, the manga page plan and title and passage translation; setImproveEnglish's Series scope calls setImprove so the clearing rule has one writer.
+
+**Band-aid to avoid.** Adding localLanguages to TitleTranslator by hand and copying the prompt clear into setImproveEnglish.
+
+- [ ] The passage and details 'from' language (TitleTranslator.languageOf) restates the novel chapter plan's language rule but drops the local novel's own language and the text identification `app/src/main/java/reikai/translate/ChapterTranslationService.kt:325`
+- [ ] A series' source language is resolved by two rules: the manga page plan skips a local entry's own language, the novel plan reads it `app/src/main/java/reikai/translate/TitleTranslator.kt:64`
+- [ ] A series' Improve English has two writers with different rules, so the reader's Default keeps the series' own rewrite prompt `app/src/main/java/reikai/translate/ChapterTranslationService.kt:219`
+
+### 15. Change signals are per-item events on a fixed buffer, dropped on overflow
+
+**Mechanism.** Page arrivals and chapter-finished signals are sent with tryEmit into SharedFlows with no replay and a fixed extra buffer, ignoring the result. A burst larger than the buffer (a rerun of a long chapter emits once per shown page in a synchronous loop on Main) loses signals, so the reader keeps stale translated pages or a chapter shown short of finished. 299471b2c2 fixed this pattern for the change hub only.
+
+**Fix.** Publish state, not events: a conflated per-chapter version or set of ready page keys as a StateFlow that the reader diffs on collection, so a burst conflates and nothing depends on the buffer size.
+
+**Band-aid to avoid.** Raising ARRIVALS and FINISHED_BUFFER, which only moves the chapter length at which pages go stale.
+
+- [ ] A rerun of a long chapter drops page-redraw signals, so the reader keeps drawing stale translated pages `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:227`
+- [ ] The finished-chapter and page-arrival signals still drop past their buffer, the pattern 299471b2c2 fixed for the change hub `app/src/main/java/reikai/translate/TranslationRun.kt:346`
+
+### 16. On-disk model state is mirrored into snapshots refreshed only on some paths
+
+**Mechanism.** Settings rows read on-disk facts (page model size, ML Kit languages) with produceState keyed on a local delete counter, so a download that lands elsewhere is never seen; PageModels' checkFiles cache is refreshed only when fetch returns normally, so a cancelled download leaves it stale. 84311c5c1f fixed one row by keying it on pageModels.state.
+
+**Fix.** PageModels and the ML Kit translator each publish a StateFlow of what is on disk (bytes, files, languages), refreshed in a finally after fetch or delete, and every row collects it.
+
+**Band-aid to avoid.** Adding pageModels.state as a produceState key on each row one at a time.
+
+- [ ] No test pins that a finished model download or a Delete refreshes the cached Check-readings readiness `app/src/main/java/reikai/translate/page/model/PageModels.kt:108`
+- [ ] Page models size row is never re-read when a download lands, so it stays hidden or stale after agreeing to the download on the same screen `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:990`
+- [ ] Language models row ignores the ML Kit model landing signal, so a model fetched while the screen is open never shows `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:702`
+
+### 17. Restarts are driven by writer announcements and a whole-snapshot version, not by the chapter's own plan key
+
+**Mechanism.** Whether a running chapter restarts is decided by version counters bumped by any difference in the Global snapshot (which includes display-only fields such as Translate titles and the whole prompt list) and by TranslationSwitch.announce calls that writers must remember. The gather writer announces after every write whether or not the bits changed or the write succeeded, and the reader's switch fires an unserialised appScope launch per tap, unlike its sibling flag writers and its novel twin. So the queue stops and replans work on noise, and concurrent switch writes can land out of order.
+
+**Fix.** Restart a running chapter only when its recomputed run key (spec.runKey or the page decision) differs from the one it runs under. Switch writes go through one serialised, latest-wins owner per series that writes every member and announces once only when a bit changed.
+
+**Band-aid to avoid.** Blanking more fields out of the snapshot compare and adding an if-changed guard at the gather site.
+
+- [ ] Toggling a setting that decides no chapter's answer (Translate titles, Translate novels, any prompt edit) restarts every chapter the queue is running `app/src/main/java/reikai/translate/ChapterTranslationService.kt:93`
+- [ ] The 'announce after writing the translate switch' rule is restated at six writer sites, and a seventh writer skips it `app/src/main/java/reikai/domain/merge/GatherGroupViewerFlags.kt:49`
+- [ ] The manga reader's page-translation switch write is neither serialized nor last-wins, unlike its sibling flag writers and its novel twin `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt:275`
+
+### 18. Phone model sessions are scoped to one pipeline call, and seams and votes each make their own call
+
+**Mechanism.** PagePipeline opens ONNX sessions inside a sessions{} block closed when the call ends, which is right per batch. But a strip's seam bands are read and patched one seam at a time, each a separate read or draw call, and the reading check opens its four recognisers per page and per tile vote. So the bubble detector, the 208 MB LaMa and the readers reload per seam and per tile, and each seam band decodes its neighbouring pages again for the patch.
+
+**Fix.** Keep sessions batch-scoped but make the batch the unit of work: seam bands read inside the pages' read step and seam patches drawn as extra Drawings in the batch's draw, and ReadingCheck opened once per batch vote step, so heap accounting stays per batch and model loads drop to one per batch.
+
+**Band-aid to avoid.** A process-wide cache of open OrtSessions, which escapes the heap-share accounting and close-on-error guarantees sessions{} gives.
+
+- [ ] Each strip seam's patch is its own draw, so LaMa (208 MB) and the bubble detector are loaded again for every seam with crossing text `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:509`
+- [ ] Each strip seam's band is read in its own phone step, reopening the detectors (and manga-ocr on the phone reader) per seam `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:575`
+- [ ] Check readings reopens its ~155 MB recogniser models (4 ONNX sessions) for every page, and for every tile of a strip `app/src/main/java/reikai/translate/page/PagePipeline.kt:178`
+- [ ] A seam band decodes both neighbouring pages whole to cut a band two widths tall, and does it again for the patch `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:619`
+
+### 19. Novel-only premises left in place after manga translation landed
+
+**Mechanism.** Translation was built novel-first, with nullable slots and comments for 'a type whose chapters are images'. Manga page translation filled those slots, but the nullable types, the single-implementation interface, KDoc, RK comments, strings, docs and a conformance test still describe the novel-only world, leaving dead null branches, a user-facing warning telling manga users about novels, and a test that pins manga as untranslated.
+
+**Fix.** Make the slots non-null and inline the single-implementation LibraryTranslation, which deletes the null branches; in the same change retire the novel-only wording in KDoc, RK comments, strings and docs, and correct the sheet conformance test's manga probe.
+
+**Band-aid to avoid.** Updating the stale comments one by one while the nullable types keep implying the old world.
+
+- [ ] LibraryProvider.translation is typed nullable but both providers always build one, so the engine's null checks and the test that pins them guard a state production cannot reach `app/src/main/java/reikai/presentation/library/LibraryProvider.kt:29`
+- [ ] LibraryProvider.translation is nullable for a case that no longer exists; null branches in LibraryEngine are dead `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:762`
+- [ ] ReaderProvider.translation is nullable for 'a type that is not translated', but no such type exists `app/src/main/java/reikai/presentation/reader/ReaderProvider.kt:190`
+- [ ] LibraryTranslation is an interface with a single implementation, EntryLibraryTranslation, which both content types construct `app/src/main/java/reikai/presentation/library/LibraryTranslation.kt:14`
+- [ ] LibraryDialog.Delete.offersTranslations has a default of false that no construction uses `app/src/main/java/reikai/presentation/library/LibraryDialog.kt:37`
+- [ ] Two RK comments still say library Translate and Delete translations are for novels only, but both now cover manga `app/src/main/java/eu/kanade/presentation/manga/components/MangaBottomActionMenu.kt:250`
+- [ ] LibraryTab's Translate dialog comment says novels only, but the dialog queues manga too `app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt:795`
+- [ ] Delete dialog's offersTranslations comment still says the option is for selections holding novels; manga selections get it too `app/src/main/java/eu/kanade/presentation/library/DeleteLibraryMangaDialog.kt:26`
+- [ ] getTranslationsDirectory KDoc and the RK constant note still say the folder holds novel translations only `domain/src/main/java/tachiyomi/domain/storage/service/StorageManager.kt:210`
+- [ ] The module's doc rows describe it as novel-only ML Kit translation and leave out GeminiNano and SharedHandles `docs/dev/development.md:54`
+- [ ] The settings-sheet conformance test still treats manga as untranslated, so the manga Translation tab is pinned nowhere `app/src/test/java/reikai/presentation/reader/settings/ReaderSettingsSheetTest.kt:172`
+- [ ] Library Translate's paid warning tells a manga selection that "a whole novel can cost a lot" `i18n/src/commonMain/moko-resources/base/strings.xml:2317`
+- [ ] Decision's stated premise that no manga export writes translated pages no longer holds `docs/dev/subsystems/translation.md:152`
+- [ ] User docs' Exporting section covers only the novel EPUB, not Export translated pages for manga `docs/translation.md:104`
+
+### 20. Image-pipeline rules that stages must agree on are restated per stage
+
+**Mechanism.** The reading order and its 1.5 upright ratio, strip tiling constants, colour-plane splitting and the text-plus-bubble detector composition each have their own copy per stage, with no kernel and no test tying them. Check readings votes against block crops, so the two reading-order copies must agree and nothing makes them.
+
+**Fix.** One kernel per primitive in reikai/translate/page/image (Box.isUpright and inReadingOrder, StripTiles as the only tiler, normalisedPlanes(order, antialias, scale), one detector factory), with one test pinning reading order.
+
+**Band-aid to avoid.** Comments saying the copies must match.
+
+- [ ] Strip tiling is written twice, once in StripTiles and once in TextDetector, so one strip tile can run the text detector twice `app/src/main/java/reikai/translate/page/StripTiles.kt:38`
+- [ ] Splitting a Raster into colour planes is written four times, and PageFill's SHIFTS repeats ModelInput's RED/GREEN/BLUE `app/src/main/java/reikai/translate/page/free/BubbleDetector.kt:44`
+- [ ] Manga line reading order and the 'upright line' rule are written twice; the vote compares the two outputs `app/src/main/java/reikai/translate/page/free/TextRecogniser.kt:32`
+- [ ] Opening and chaining the text and bubble detectors is written twice, and TextDetector.detect only passes bubbles through `app/src/main/java/reikai/translate/page/free/TextDetector.kt:28`
+- [ ] The column reading-order rule is written twice, and Check readings depends on both copies agreeing `app/src/main/java/reikai/translate/page/image/TextBlocks.kt:28`
+
+### 21. Translation tests pin interactions or cannot fail, instead of pinning outcomes
+
+**Mechanism.** Many translation tests use relaxed mocks of Reikai's own final classes and check call records, verify with all-wildcard arguments, use fakes that ignore their argument, pass through a ?.let when nothing happened, or have rows that are false whatever the code does. No mutation check was run on them, so a deleted or swapped production clause stays green, against testing.md.
+
+**Fix.** Replace relaxed mocks of Reikai classes with the existing fakes that record what was stored; assert stored and returned outcomes with arguments; make fakes use the id they take; for each kept test name the clause it pins and confirm by mutation that it goes red.
+
+**Band-aid to avoid.** Adding one test per finding in the same mock-and-verify style.
+
+- [ ] No test covers the line's Retry for a failed language model, though the button test claims every status `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineButtonTest.kt:17`
+- [ ] No test pins that Delete translation asks before deleting `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:89`
+- [ ] Claude's request test claims 'system prompt, context and units in one turn' but checks only substrings, and never the units `app/src/test/java/reikai/translate/engine/TranslationEnginesTest.kt:153`
+- [ ] The delete test stubs PageModelWorker.stop but never checks it ran, so Delete can lose the stop with no test going red `app/src/test/java/reikai/translate/page/model/PageModelsTest.kt:116`
+- [ ] The real folder_behind SQL (setFolderBehind, isFolderBehind, foldersBehind) is pinned by no test, so the guard against an older epoch winning back can break with the suite green `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:253`
+- [ ] TranslationActionsTest pins its outcomes by checking which mocks of Reikai's own final classes were called `app/src/test/java/reikai/translate/TranslationActionsTest.kt:171`
+- [ ] No test pins that a manga backup carrying only a glossary gets it restored; the restore gate's glossary clause can be deleted with every test green `app/src/main/java/reikai/data/backup/TranslationBackup.kt:37`
+- [ ] No test pins that combining local series carries the glossary and translation settings, so deleting that carry stays green `app/src/test/java/reikai/data/local/CombineWorlds.kt:247`
+- [ ] The translator test hands the writer a constant list, so it cannot catch translatedBy being read before the chapters are written `app/src/test/java/reikai/novel/export/EpubWriterTest.kt:192`
+- [ ] No test checks that the library's Delete with 'Translated chapters' ticked reaches the translation delete, or that it stays limited to entries still selected `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:876`
+- [ ] EntryLibraryTranslationTest cannot catch a lost content-type filter or a lost merged-member expansion on Delete translations `app/src/test/java/reikai/presentation/library/EntryLibraryTranslationTest.kt:28`
+- [ ] The engine's translation-progress tests cannot tell which chapter's progress is shown `app/src/test/java/reikai/presentation/reader/ReaderEngineTest.kt:344`
+- [ ] Translate again's `again` flag reaches the queue untested `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:95`
+- [ ] GlossaryModelEditTest counts announcements only, so what delete, keepApart and merge store is unpinned `app/src/test/java/reikai/presentation/translate/GlossaryModelEditTest.kt:68`
+- [ ] The page-models ask tests never check the size or wording the dialog shows, so a swapped byte count or text stays green `app/src/test/java/reikai/presentation/translate/SettingsMangaPagesTest.kt:233`
+- [ ] The secrets test claims a key never shows on screen, but nothing pins how the settings row displays a saved key or hidden header `app/src/test/java/reikai/presentation/translate/SettingsTranslationSecretsTest.kt:33`
+- [ ] No test pins that a chapter translated whole counts as Done even when its caller no longer wants it `app/src/main/java/reikai/translate/QueueSubject.kt:133`
+- [ ] Gemini Nano's 'fetch ended' signal, and its merge into the engine set, have no test, though ML Kit's twin rule is pinned `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:122`
+- [ ] The planPages wiring test checks only the call count, so a wrong decision argument that discards every paid page stays green `app/src/test/java/reikai/translate/page/MangaPageTranslatorTest.kt:173`
+- [ ] No test pins that a draw which throws or is stopped gives the phone back, so a lost unlock would freeze every later page read `app/src/main/java/reikai/translate/page/PhoneLock.kt:50`
+- [ ] The record-or-read test's negative cases pass on any exception, and its 'image never read' check holds only because the mocked translator crashes `app/src/test/java/reikai/translate/page/MangaSubjectTest.kt:349`
+- [ ] The Erase around text test cannot fail on its Normal row and does not pin Less `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:200`
+- [ ] The resize filter each phone model was trained with is pinned for the recogniser only; the bubble detector, manga-ocr and text detector inputs are tested on flat images `app/src/test/java/reikai/translate/page/free/BubbleDetectorTest.kt:52`
+- [ ] The Find text test cannot tell Less from Normal, so a broken Less setting stays green `app/src/test/java/reikai/translate/page/free/TextDetectorTest.kt:12`
+- [ ] DrawnStyleTest cannot tell the sampled rim from the page's ground, so sampling the wrong ring stays green `app/src/test/java/reikai/translate/page/letter/DrawnStyleTest.kt:46`
+- [ ] No test checks that a novel delete clears its translation rows on an upgraded database, and the manga half is pinned only through the glossary `data/src/test/java/reikai/data/migration/TranslationTablesMigrationTest.kt:63`
+- [ ] The 'never replaces one the user locked' carry test passes with the lock rule deleted `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:25`
+- [ ] No test changes a name's kind, so editName's kindChanged branch is unpinned `domain/src/test/java/reikai/domain/translate/GlossaryNamesTest.kt:65`
+- [ ] No test pins that an idle-closed translator leaves the map, so a later use could get a closed translator `translate-mlkit/src/main/kotlin/reikai/translate/mlkit/SharedHandles.kt:62`
+- [ ] Dropping an idle translator (Delete model) is never tested: only the in-use drop path is `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:54`
+- [ ] TranslationPreferencesResetTest re-asserts defaults that its own reflection tests already cover `app/src/test/java/reikai/domain/translate/TranslationPreferencesResetTest.kt:27`
+- [ ] Dead duplicate stub and a branching global logger install in translation tests `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:110`
+- [ ] "An ungrouped entry keeps its own flags" cannot fail under any mutation of the gather `app/src/test/java/mihon/core/migration/migrations/MergedViewerFlagsMigrationTest.kt:106`
+- [ ] The test named 'translation shows last' runs translation alone, so the banner's priority order below restore is unpinned `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:39`
+- [ ] The manga+novel 'one percent' test cannot tell summed counts from averaged fractions `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:27`
+- [ ] Nothing pins that the translation carry runs inside the migration swap's transaction `app/src/test/java/reikai/domain/migration/MigrateEngineConformanceTest.kt:245`
+- [ ] The canTranslateSelection test name says 'every selected type', but its body selects only one type `app/src/test/java/reikai/presentation/library/LibraryEngineTest.kt:733`
+- [ ] The menu tests check that Spell as hands over the selected word, but not that it follows the translation switch `app/src/test/java/reikai/presentation/reader/text/ChapterTextSelectionTest.kt:74`
+- [ ] ReaderLoadingDialogTest runs three tests that ignore canWithdraw once for each canWithdraw value `app/src/test/java/reikai/presentation/reader/ReaderLoadingDialogTest.kt:62`
+- [ ] The Improve English button on a polished chapter has no test `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineTest.kt:136`
+- [ ] The search test's name credits the wrong clause for keeping hidden names out of a merge `app/src/test/java/reikai/presentation/translate/GlossaryContentTest.kt:120`
+- [ ] The model's handling of character offers is untested: sheet insert and per-series dismissal `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:193`
+- [ ] The model picker radio test cannot catch every row being marked as in use `app/src/test/java/reikai/presentation/translate/ModelPickerDialogTest.kt:51`
+- [ ] The kernel-rows test name claims pacing follows a network engine, but only the network side is pinned `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:191`
+- [ ] No row of TranslationRowsShownTest reaches the type guards on the downloads note and the page-bubbles row `app/src/test/java/reikai/presentation/translate/TranslationRowsShownTest.kt:16`
+- [ ] 'each chapter is removed by its own button' taps only the first Remove button `app/src/test/java/reikai/presentation/translate/TranslationQueueScreenTest.kt:103`
+- [ ] The ranking of shortfall reasons when parts end differently is never tested `app/src/main/java/reikai/translate/TranslationRun.kt:151`
+- [ ] FinishedChaptersTest packs four separate facts into one listOf assertion `app/src/test/java/reikai/translate/FinishedChaptersTest.kt:56`
+- [ ] Queue test for a running chapter dequeued then requeued passes even if the chapter is left untranslated `app/src/test/java/reikai/translate/TranslationQueueTest.kt:332`
+- [ ] Erase and bubble-shape tests break testing.md's rules on ifs and on packed assertions `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:874`
+- [ ] Reading order for a stretch that mixes columns and rows is unpinned `app/src/test/java/reikai/translate/page/free/TextRecogniserTest.kt:57`
+- [ ] Merging a tall strip's tile cores back onto the page is pinned by no test `app/src/main/java/reikai/translate/page/free/TextDetector.kt:32`
+- [ ] The plain-paper fill test name says the hole is 'filled from that paper' but checks only how often the model was asked `app/src/test/java/reikai/translate/page/fill/PageFillTest.kt:96`
+- [ ] ModelDownloader's network-failure and partial-success paths are unpinned `app/src/main/java/reikai/translate/page/model/ModelDownloader.kt:73`
+- [ ] LetteringTest's join case has a bubble column that is always 0, so the in-bubble branch is dead `app/src/test/java/reikai/translate/page/letter/LetteringTest.kt:96`
+- [ ] Several facts packed into one listOf assertion, against testing.md `app/src/test/java/reikai/translate/page/model/ModelDownloaderTest.kt:87`
+- [ ] Two repository tests pack separate facts into one pair `shouldBe`, against testing.md's one-fact-per-assertion rule `data/src/test/java/reikai/data/translate/TranslationRepositoriesTest.kt:100`
+- [ ] Learned-over-learned carry rule (`&& term.isUsers`) is pinned by no test `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:17`
+- [ ] Two tests pack several facts into one Pair shouldBe, so a failure does not say which fact broke `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:45`
+
+### One-off defects
+
+- [ ] ONNX Runtime's telemetry ContentProvider runs on every cold start, in every build including FOSS, before any translation is asked for `app/src/main/AndroidManifest.xml:877`
+- [ ] Read aloud's 90-second next-chapter timeout cuts off translations by free engines and queued paid chapters `app/src/main/java/reikai/presentation/reader/ReadAloudController.kt:421`
+- [ ] Browse title batches stop after one capped batch, so rows past the first 60, or every row after a settings change, stay untranslated `app/src/main/java/reikai/presentation/translate/BrowseTitlesModel.kt:82`
+- [ ] Erase input filter cuts any region's English that ends with another region's English, so lettered lines lose words `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1073`
+- [ ] The queue reports a partly blank chapter as an unreadable answer, while the reader says part of it wasn't translated `app/src/main/java/reikai/translate/QueueSubject.kt:138`
+- [ ] An API key with one stray character is written to logcat, and from there into shared crash logs, when a page fails `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:867`
+- [ ] A manga series' Translation page hides Prompt and Learn names whenever the text engine takes no prompt, though an AI page reader still learns names and reads the series' prompt `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:166`
+- [ ] isDrawn still measures text against a page glyph that furigana pulls down, the same flaw f8854c8c7e fixed only in TextBlocks `app/src/main/java/reikai/translate/page/PageReader.kt:703`
+- [ ] The original dialog cannot scroll, so a long original or a multi-stretch selection is cut off `app/src/main/java/reikai/presentation/reader/ReaderTranslationLine.kt:199`
+- [ ] In bilingual view, a stretch that is a single link nests the original's <a> inside the kept <a>, and the sanitiser breaks it apart `app/src/main/java/reikai/translate/TranslationSegments.kt:56`
+- [ ] Every page, record and seam write lists the whole pages folder while holding the process-wide write lock `app/src/main/java/reikai/translate/TranslationFolder.kt:485`
+- [ ] exportMayPay is a one-caller alias of TranslationPlanning.covers, and its test reruns the kernel's cases `app/src/main/java/reikai/novel/export/EpubTextMode.kt:17`
+- [ ] The typed Model row and the listsModels flag are dead: every engine with a model setting lists models `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:569`
+- [ ] Both details screens restate the translation gating, and two flags carry the same value `app/src/main/java/reikai/presentation/details/EntryDetailsContent.kt:124`
+- [ ] The two novel selection menus are unpinned twins and already differ on when Show original is offered `app/src/main/java/reikai/presentation/reader/web/ChapterWebView.kt:35`
+- [ ] The numbered-tag grammar is defined twice: TranslationSegments writes and checks tags by its own regex, TagMarkup.NAME restates it `app/src/main/java/reikai/translate/TranslationSegments.kt:78`
+- [ ] EngineSelection.engine(role) has one production caller and the page-reader choice is decoded in two files `app/src/main/java/reikai/translate/engine/TranslationEngines.kt:43`
+- [ ] BubbleShapes keeps its own private flood fill, and its 'outside' pass repeats ShapeOps.fillHoles `app/src/main/java/reikai/translate/page/erase/BubbleShapes.kt:132`
+- [ ] NoteLayout writes LetterLine.outline's formula out three times instead of reading it `app/src/main/java/reikai/translate/page/letter/NoteLayout.kt:94`
+- [ ] Translation cache restates the shared SQL IN-list chunking kernel with its own 10,000 limit `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:32`
+- [ ] Each caption region labels the whole page's connected parts twice, so erase cost grows with captions times page area `app/src/main/java/reikai/translate/page/erase/PageErase.kt:941`
+- [ ] A user-written prompt or a whole glossary name is deleted by one tap, with no confirm and no undo `app/src/main/java/reikai/presentation/translate/PromptListScreen.kt:135`
+- [ ] Cleaning a scanlation on the default phone reader is a silent no-op: the series is switched on but the reader shows nothing and gives no reason `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:208`
+- [ ] The reader reads each on-device strip page three times, the archive walk the queue fix removed `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:312`
+- [ ] A restored 'this server charges' flag lands without its private address, switching off the paid-engine ask on this device `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt:170`
+- [ ] A blank line inside one engine answer splits its translated stretch, so half of it has no original `app/src/main/java/reikai/novel/content/NovelHtmlUtils.kt:249`
+- [ ] An open's Idle write lands after the lane is released, so a reload that slips in between is dropped `app/src/main/java/reikai/presentation/reader/NovelReaderViewModel.kt:1372`
+- [ ] Translated manga page bytes are held for every page of up to three chapters, outside the heap accounting `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:95`
+- [ ] Concurrent glossary writes can reload out of order and leave a stale names list `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:213`
+- [ ] Opening Settings, Translation with translation off still builds every engine and restores the queue `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:135`
+- [ ] A chapter-name job counts as whole with its only unit unanswered, so the backup engine never fills a blank or echoed name `app/src/main/java/reikai/translate/ChapterTranslator.kt:543`
+- [ ] Delete removes a units file before its .old sibling, so a failed sibling delete brings the old copy back `app/src/main/java/reikai/translate/TranslationFolder.kt:258`
+- [ ] Custom HTTP fills placeholders one after another, so chapter text containing {text}, {source} or {target} is rewritten and can break the JSON body `app/src/main/java/reikai/translate/engine/CustomHttpEngine.kt:94`
+- [ ] Google free engine sends every text in a batch separately when only one of them contains a line break `app/src/main/java/reikai/translate/engine/GoogleFreeEngine.kt:28`
+- [ ] Lettered page bitmaps are encoded but never recycled, unlike the seam patch path `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:820`
+- [ ] The numbered read's 'outside' list has no size cap, unlike the overlaid read's, and every entry is a paid request `app/src/main/java/reikai/translate/page/PageReader.kt:305`
+- [ ] Orphan comment with no code under it in PageErase `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1051`
+- [ ] A name whose spellings differ in uses shows as 'all uses' and cannot be saved as all uses `domain/src/main/java/reikai/domain/translate/GlossaryNames.kt:42`
+- [ ] The FOSS stand-in sources compile only in the release workflow, so a mismatch with the ML Kit API first breaks the build at release time `translate-mlkit/build.gradle.kts:17`
+- [ ] translated() switches on the same status twice: answeredBy is computed by one when and only used inside a branch of the next `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:301`
+- [ ] decodeDataAddress searches a hard-coded ";base64," literal beside the BASE64_MARKER constant it then uses for the offset `app/src/main/java/reikai/novel/export/EpubWriter.kt:349`
+- [ ] Billing.rereads and TranslationFiles.updateEpochs(written) carry defaults that only tests use `app/src/main/java/reikai/translate/TranslationActions.kt:127`
+- [ ] TranslationJob combines queue.running into the progress notification and then discards it `app/src/main/java/reikai/translate/TranslationJob.kt:48`
+- [ ] ML Kit stores each failed model download's error message, and nothing ever reads it `app/src/main/java/reikai/translate/engine/MlKitEngine.kt:102`
+- [ ] LedPageReader passes `checks` to ReadingCheck.openIf where it is always true `app/src/main/java/reikai/translate/page/LedPageReader.kt:158`
+- [ ] MangaPageTranslator.part's `neighbour` default `{ null }` is never used `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:356`
+- [ ] RegionAnswer.GARBLED and judge's nullable answer are unreachable in production, and readable's KDoc claims a link that does not exist `app/src/main/java/reikai/translate/page/RegionAnswer.kt:24`
+- [ ] The sound-effect wording comment above PageReader.regionList belongs to soundEffects and is orphaned `app/src/main/java/reikai/translate/page/PageReader.kt:975`
+- [ ] ReadingCheck.openIf's checks flag is always true at both of its production callers `app/src/main/java/reikai/translate/page/VisionPageReader.kt:53`
+- [ ] VisionPageReader's instructions default of empty string is never used `app/src/main/java/reikai/translate/page/VisionPageReader.kt:34`
+- [ ] Onnx.outputs(count) is a leftover generalisation: its only caller asks for one output since SAM was deleted `app/src/main/java/reikai/translate/page/free/Onnx.kt:37`
+- [ ] Field.toPage() is used only by a test `app/src/main/java/reikai/translate/page/image/Mask.kt:126`
+- [ ] Parameter flexibility nobody uses: MaskOps.dilate kh, TextDetector threshold default, Inpaint.telea radius default `app/src/main/java/reikai/translate/page/image/Raster.kt:146`
+- [ ] MODELS_2 release constant is dead since SAM was removed `app/src/main/java/reikai/translate/page/model/PageModel.kt:4`
+- [ ] LetterPainter KDoc says it holds one Paint but it holds three `app/src/main/java/reikai/translate/page/letter/LetterPainter.kt:13`
+- [ ] GlossaryRepository.delete has no production caller; only its own repository test reaches it `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:109`
+- [ ] GlossaryRepository.delete(type, entryId, source) has no production caller since glossary edits moved to edit() `domain/src/main/java/reikai/domain/translate/TranslationStores.kt:51`
+- [ ] Two translation workers restate Context.appGraph as context.metroGraph<AppGraph>() `app/src/main/java/reikai/translate/TranslationJob.kt:37`
+- [ ] Prompt tone and content keys are repeated as string literals in Settings, separate from the PromptStyle maps `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:628`
+- [ ] The KDoc of GroupViewerFlags and SetNovelViewerFlags lists the flags they carry but leaves out the translate switch `app/src/main/java/reikai/domain/merge/GroupViewerFlags.kt:4`
+- [ ] The rule that filters a selection to one type's raw ids is written three times `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:25`
+- [ ] The rule "a delete that throws reports failed" is written in two different shapes `app/src/main/java/reikai/presentation/library/EntryLibraryTranslation.kt:46`
+- [ ] Selection Translate/Spell carry two hide mechanisms, a nullable callback and a translationOn gate, with opposite defaults `app/src/main/java/reikai/presentation/reader/NovelViewportCallbacks.kt:58`
+- [ ] The bilingual original's dimming (0.6) is restated in reader.css with no twin-values pin `app/src/main/java/reikai/presentation/reader/text/NovelChapterTags.kt:268`
+- [ ] The 'chapter name translated' rule is written inline at three sites `app/src/main/java/reikai/translate/ChapterTranslationService.kt:300`
+- [ ] NovelQueueSubject computes a group's on-disk flags twice inline; its manga twin factors it into one helper `app/src/main/java/reikai/translate/NovelQueueSubject.kt:238`
+- [ ] The rule for which answer counts as a context unit is written in two places `app/src/main/java/reikai/translate/TranslationRun.kt:491`
+- [ ] The LLM contract kernel lives in AiEngine's companion, so Claude, Gemini Nano and the page reader depend on the OpenAI engine class `app/src/main/java/reikai/translate/engine/AiEngine.kt:254`
+- [ ] The loop that changes only the text between numbered tags is written three times `app/src/main/java/reikai/translate/engine/TagMarkup.kt:40`
+- [ ] EngineSetting.Charges carries a `finds` lambda whose only value is Spending.findsCredential(this) `app/src/main/java/reikai/translate/engine/EngineSetting.kt:50`
+- [ ] The manga queue subject queries chapters once per series, while its own chapterNames and the novel twin each make one batched call `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:117`
+- [ ] withSideNotes builds its crop by hand instead of calling Box.around(...).grown(margin, within = page.bounds) `app/src/main/java/reikai/translate/page/PageReader.kt:726`
+- [ ] The test for "a found box holds the region's box within HOLD" is restated in wholeText and wholeDrawings `app/src/main/java/reikai/translate/page/PageReader.kt:413`
+- [ ] PageErase defines private median and overlap helpers that repeat ShapeOps.percentile and Box.intersectionArea `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1228`
+- [ ] Box.shareIn restates Box.intersectionArea, and PageErase.overlap restates it a third time `app/src/main/java/reikai/translate/page/image/Raster.kt:77`
+- [ ] ShapeOps.window is MaskOps.dilateWhole's row pass under another name `app/src/main/java/reikai/translate/page/image/ShapeOps.kt:216`
+- [ ] The rule for growing a line to the whole glyph is written twice in TextBlocks `app/src/main/java/reikai/translate/page/image/TextBlocks.kt:252`
+- [ ] DrawnStyle hand-writes a 30-line chessboard distance transform where two existing dilations would do `app/src/main/java/reikai/translate/page/letter/DrawnStyle.kt:112`
+- [ ] One build fact, whether ML Kit is compiled in, is stated three times per flavor and checked twice per engine `translate-mlkit/src/noop/kotlin/reikai/translate/mlkit/MlKitTranslator.kt:9`
+- [ ] EPUB export's remote-address scrub misses CSS image-set() and escaped url(), so an exported book can still contact the source when opened `app/src/main/java/reikai/novel/export/EpubWriter.kt:416`
+- [ ] Model files stream through the shared cached OkHttp client and may be copied into its 5 MiB HTTP cache `app/src/main/java/reikai/translate/page/model/PageModels.kt:30`
+- [ ] chapterNames loads every chapter of each queued series on each queue state change, just to name the queued ones `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:101`
+- [ ] PageTextLines and PageTextBlocks are suspend interfaces taking a page that their only production caller ignores `app/src/main/java/reikai/translate/page/PageReader.kt:113`
+- [ ] Passage and details translation dialogs reuse a page-scoped model, so a reopened dialog first shows the previous answer and a rotation asks the engine again `app/src/main/java/reikai/presentation/translate/DetailsTranslationDialog.kt:185`
+- [ ] Decision points to an open question in translation.md that does not exist `docs/dev/subsystems/manga-page-translation.md:107`
+- [ ] Translation's additions to two Mihon build files are not fenced with RK markers `gradle/libs.versions.toml:47`
+- [ ] Clear empties the whole translation queue in one tap, from a top-level button beside Pause `app/src/main/java/reikai/presentation/translate/TranslationQueueSection.kt:303`
+- [ ] An online manga chapter is not translated ahead, though the user guide says chapters ahead are translated in advance `app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt:73`
+- [ ] A page lettered in a user font is keyed by the font's file name, not by the face actually drawn `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:880`
+- [ ] A failed free redraw on a chapter nobody agreed to pay for still shows 'Translation failed', despite b7efbae594 `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:370`
+- [ ] A sign the read lists outside every block is marked drawn with no bubble check, the rule 3c81cf801d made bubble-aware elsewhere `app/src/main/java/reikai/translate/page/PageReader.kt:310`
+- [ ] Page-model credits are still titled 'Translation models' after 548c8a4fe2 renamed them 'page models' everywhere `app/src/main/java/reikai/presentation/translate/TranslationCredits.kt:39`
+- [ ] The 'This device' page reader is Japanese only, but Settings no longer says so and the failure blames the engine `i18n/src/commonMain/moko-resources/base/strings.xml:2391`
+- [ ] Join box guard still treats every block answered no-text as never read alone, though bad0fd36fe now reads such a block in an unread bubble `app/src/main/java/reikai/translate/page/PageReader.kt:228`
+- [ ] A manga chapter that opens with no pages still counts as translated `app/src/main/java/reikai/translate/page/MangaQueueSubject.kt:134`
+- [ ] copiesRead re-asks a region already read alone, so a free engine answers the same question twice `app/src/main/java/reikai/translate/page/PageReader.kt:369`
+- [ ] A novel chapter saved from an in-app page never reaches the pre-translation hook `app/src/main/java/reikai/novel/source/NovelPageFetcher.kt:105`
+- [ ] Custom engine address and request template are shown and edited unmasked, though the app expects keys in them `app/src/main/java/reikai/presentation/translate/SettingsTranslationScreen.kt:564`
+- [ ] On-phone page reads do not check the stop gate between pages of a group `app/src/main/java/reikai/translate/page/PagePipeline.kt:134`
+- [ ] Read aloud speaks a mostly translated INCOMPLETE chapter in the chosen voice, not the translation's language `app/src/main/java/reikai/translate/NovelChapterTranslation.kt:74`
+- [ ] A bubble region the lettering cannot plan is still erased and then dropped without a word, and the page is kept as whole `app/src/main/java/reikai/translate/page/letter/Lettering.kt:74`
+- [ ] A record's size and its page's seams depend on the device heap, so a restored folder re-reads after any draw change `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:378`
+- [ ] The atomic queue write never fsyncs the .part file before the rename, despite its doc comparing it to AtomicFile `app/src/main/java/reikai/util/WholeFileWrite.kt:13`
+- [ ] Paragraphs left as written get a mark and an original identical to the shown text, so bilingual view shows them twice `app/src/main/java/reikai/translate/ChapterTranslationService.kt:276`
+- [ ] Which learned names survive the 100-name page cap depends on an unordered glossary read `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:934`
+- [ ] Every system stop of the translation job pauses the queue, not only the daily time limit `app/src/main/java/reikai/translate/TranslationJob.kt:74`
