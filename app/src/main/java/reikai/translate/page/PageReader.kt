@@ -233,9 +233,14 @@ class PageReader(
                 val kind = kindOf(join.blocks.mapNotNull { answers[it] })
                 return@map Read(PageRegion(box, "", "", letterBox = null, kind = kind), glyph, others, onArt)
             }
-            val parts = join.blocks.mapNotNull { answers[it] }.filter { it.text("text").isNotBlank() }
+            val parts = join.blocks.mapNotNull { answers[it] }.filter {
+                it.text("text").isNotBlank() ||
+                    soundUntranscribed(it)
+            }
             // A partner can repeat its own part of the text the first box answered whole
-            val whole = parts.firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
+            // A part with no text written out holds every other's blank text, so it cannot stand for them all
+            val whole = parts.filter { it.text("text").isNotBlank() }
+                .firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
             val used = whole?.let(::listOf) ?: parts
             val original = used.joinToString("") { it.text("text").trim() }
             val region = PageRegion(
@@ -325,14 +330,18 @@ class PageReader(
         val regions = (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
+            // A detected block's sound effect given English with no text is read alone once, as a blank one is, so a
+            // mark labelled one meets the same checks; one the read alone writes nothing for keeps its English. Not a
+            // box the model gave outside every block, which can sit on bare art
+            val untranscribed = soundUntranscribed(region) && numbered.any { it === region }
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
-            val asked = ((blank && written) || unanswered(region)) && region !in askedAlone
+            val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
             read.takeUnless {
                 (asked && isForeignMark(it.original, pageScripts)) ||
                     (it.original.isBlank() && it.lettering.isBlank()) ||
-                    (written && !MissedText.hasOriginal(it.original))
-            }?.let { it to blank }
+                    (written && !MissedText.hasOriginal(it.original) && !(untranscribed && soundUntranscribed(it)))
+            }?.let { it to (blank || untranscribed) }
         }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
         // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
@@ -663,6 +672,14 @@ class PageReader(
         answers.mapNotNull { a -> RegionKind.entries.firstOrNull { it.name.lowercase() == a.text("kind") } }
             .distinct()
             .singleOrNull()
+
+    // A sound effect the read translated without writing it out (ゴシゴシ as "Splash!"): English for detected text, not a
+    // mark's junk, which comes back with no English or no kind
+    private fun soundUntranscribed(region: PageRegion) =
+        region.kind == RegionKind.SFX && region.original.isBlank() && region.lettering.isNotBlank()
+
+    private fun soundUntranscribed(answer: JsonObject) = answer.text("kind") == RegionKind.SFX.name.lowercase() &&
+        answer.text("text").isBlank() && answer.text("translation").isNotBlank()
 
     private fun bare(text: String) = text.filterNot(Char::isWhitespace)
 

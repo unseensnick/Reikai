@@ -649,6 +649,74 @@ class PageReaderTest {
         engine.keepsGarbled shouldNotContain true
     }
 
+    // A detected block's sound effect translated without being written out keeps its English once read alone; with no
+    // kind it is a mark's junk, and a box the model gave outside every block is not detected text
+    @ParameterizedTest(name = "{0} {1}: kept {2}")
+    @CsvSource("block, sfx, true", "block, none, false", "block, speech, false", "outside, sfx, false")
+    fun `a sound effect translated without its text written out keeps its English`(
+        where: String,
+        kind: String,
+        kept: Boolean,
+    ) = runTest {
+        val speech =
+            TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val effect = Box(400, 600, 460, 700)
+        val sound = """{"kind": "$kind", "text": "", "translation": "Splash!"}"""
+        val engine = Numbered(
+            if (where == "block") {
+                """{"boxes": [{"n": 1, "text": "起きて", "translation": "Wake up"}, """ +
+                    """{"n": 2, ${sound.drop(1)}]}"""
+            } else {
+                """{"boxes": [{"n": 1, "text": "起きて", "translation": "Wake up"}], "outside": [""" +
+                    """{"box": [700, 100, 800, 150], ${sound.drop(1)}]}"""
+            },
+            """{"text": "", "translation": ""}""",
+        )
+
+        val read =
+            read(engine, PageMode.RAW, from = "ja", blocks = listOf(speech, TextBlock(effect, listOf(effect))))
+
+        ("Splash!" in read.map { it.lettering }) shouldBe kept
+    }
+
+    // Read alone once, as a blank block is, so it meets the checks any read text does
+    @Test
+    fun `a sound effect given English with no text is read alone and takes what that read writes out`() = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val effect = Box(400, 600, 460, 700)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "起きて", "translation": "Wake up"}, """ +
+                """{"n": 2, "kind": "sfx", "text": "", "translation": "Splash!"}]}""",
+            """{"text": "ゴシゴシ", "translation": "Scrub scrub"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, from = "ja", blocks = listOf(speech, TextBlock(effect, listOf(effect))))
+
+        read.map { it.original to it.lettering } shouldBe listOf("起きて" to "Wake up", "ゴシゴシ" to "Scrub scrub")
+    }
+
+    @Test
+    fun `two joined blocks of a sound effect given English alone keep both parts of it`() = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val first = Box(400, 600, 460, 700)
+        val second = Box(470, 600, 530, 700)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "起きて", "translation": "Wake up"}, """ +
+                """{"n": 2, "with": [3], "kind": "sfx", "text": "", "translation": "Scrub"}, """ +
+                """{"n": 3, "with": [2], "kind": "sfx", "text": "", "translation": "scrub"}]}""",
+            """{"text": "", "translation": ""}""",
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "ja",
+            blocks = listOf(speech, TextBlock(first, listOf(first)), TextBlock(second, listOf(second))),
+        )
+
+        read.map { it.lettering } shouldBe listOf("Wake up", "Scrub scrub")
+    }
+
     // The mark read asks whether it is a mark at all; read as the same untranslated text, the sound effect is then
     // asked the read alone's own question once, and takes that answer
     @Test
