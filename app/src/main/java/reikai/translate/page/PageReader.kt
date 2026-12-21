@@ -248,10 +248,11 @@ class PageReader(
                 original,
                 used.map { it.text("translation").trim() }.filter { it.isNotEmpty() }.joinToString(" "),
                 letterBox = null,
-                // A logo or a title drawn large on the art reads as a caption as often as a sign
-                drawing = used.any {
-                    it.text("kind") == SIGN || (it.text("kind") == CAPTION && own.none { b -> b.bubble != null })
-                } && isDrawn(original, own.flatMap { it.lines }, pageGlyph),
+                // A logo or a title drawn large on the art reads as a caption as often as a sign; text in a bubble, one
+                // the detector found or one walled in by light paper, is a balloon's however it is answered
+                drawing = used.any { it.text("kind") == SIGN || it.text("kind") == CAPTION } &&
+                    own.none { b -> b.bubble != null || b.walled } &&
+                    isDrawn(original, own.flatMap { it.lines }, pageGlyph),
                 // The kind of the answers whose text it keeps; for a join answered blank, its blocks' own
                 kind = kindOf(used.ifEmpty { join.blocks.mapNotNull { answers[it] } }),
             )
@@ -381,7 +382,7 @@ class PageReader(
                 val px = r.box.inPixels(w, h)
                 val own = blocks.indices.filter { blocks[it].box.shareIn(px) > SMALL_INSIDE }
                 val small = own.isNotEmpty() &&
-                    own.all { answers[it]?.text("kind") == SIGN && blocks[it].bubble == null } &&
+                    own.all { answers[it]?.text("kind") == SIGN && blocks[it].bubble == null && !blocks[it].walled } &&
                     characters(r.original) >= DRAWN_CHARACTERS &&
                     px.area < SMALL_AREA * characters(r.original) * pageGlyph * pageGlyph
                 if (small) r.copy(drawing = true) else r

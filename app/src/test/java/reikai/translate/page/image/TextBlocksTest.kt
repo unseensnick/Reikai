@@ -19,6 +19,14 @@ class TextBlocksTest {
             }
         }
 
+        // White paper inside an ink outline
+        fun paper(left: Int, top: Int, right: Int, bottom: Int) {
+            for (y in top until bottom) {
+                for (x in left until right) gray[y * width + x] = 255
+            }
+            bubble(left, top, right, bottom)
+        }
+
         fun bubble(left: Int, top: Int, right: Int, bottom: Int) {
             for (y in top until bottom) {
                 for (x in left until right) {
@@ -153,5 +161,28 @@ class TextBlocksTest {
         }
 
         page.blocks().size shouldBe blocks
+    }
+
+    // On mid-grey art, two columns of text on white paper ringed in ink: a balloon cut close round them is one the bubble
+    // detector missed; a white panel under them, far larger than their box, is no balloon
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a balloon cut close round the text, 58, 90, true",
+        "a white panel, 160, 150, false",
+        "the art, 0, 0, false",
+    )
+    fun `text on light paper cut close round it is marked as a balloon's`(
+        case: String,
+        right: Int,
+        bottom: Int,
+        walled: Boolean,
+    ) {
+        val page = Page(background = 150).apply {
+            if (right > 0) paper(10, 10, right, bottom)
+            line(20, 20, 28, 80)
+            line(40, 20, 48, 80)
+        }
+
+        page.blocks().single().walled shouldBe walled
     }
 }

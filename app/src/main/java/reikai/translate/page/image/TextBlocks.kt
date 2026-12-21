@@ -2,9 +2,10 @@ package reikai.translate.page.image
 
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
- * null for text the bubble detector found no bubble round.
+ * null for text the bubble detector found no bubble round. [walled] is text on a patch of light paper cut close round
+ * it, a balloon the detector missed (an aged page's rectangular ones), not a white panel or sky a title sits on.
  */
-data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null) {
+data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val walled: Boolean = false) {
 
     /**
      * The crops manga-ocr reads, in reading order, each line grown past the detector's core to the whole glyph. Lines
@@ -74,9 +75,10 @@ object TextBlocks {
         }
         val core = coreOf(owned[null].orEmpty(), width, height)
         val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
-        val groups = inBubbles + artGroups(gray, core, owner, glyph)
+        val groups = inBubbles.mapNotNull { (group, walled) -> blockOf(group, glyph)?.copy(walled = walled) } +
+            artGroups(gray, core, owner, glyph).mapNotNull { blockOf(it, glyph) }
         val band = height / ROW_BANDS.toFloat()
-        return (detected + groups.mapNotNull { blockOf(it, glyph) })
+        return (detected + groups)
             .sortedWith(
                 compareBy({
                     ((it.box.top + it.box.bottom) / 2 / band).toInt()
@@ -84,8 +86,11 @@ object TextBlocks {
             )
     }
 
-    /** Each group as a mask of its own text pixels on their own box, and each text pixel's bubble (0 on art). */
-    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Mask>, IntArray> {
+    /**
+     * Each group as a mask of its own text pixels on their own box, with whether its paper is a balloon's, and each text
+     * pixel's bubble (0 on art).
+     */
+    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Boolean>>, IntArray> {
         val width = core.width
         val height = core.height
         // A bubble is a patch of light paper, walled in, of up to a big caption's size: the page's margins are larger
@@ -119,16 +124,29 @@ object TextBlocks {
             right[bubble] = maxOf(right[bubble], x + 1)
             bottom[bubble] = maxOf(bottom[bubble], y + 1)
         }
-        val groups = mutableListOf<Mask>()
+        val groups = mutableListOf<Pair<Mask, Boolean>>()
         for (bubble in order) {
             val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
             val mine = Mask.of(width, height, box) { owner[it] == bubble }
             val apart = MaskOps.components(MaskOps.dilate(mine, TWO_GLYPHS * glyph + 1), eight = true)
+            val paperOf = parts.parts[bubble - 1]
             for (label in 1..apart.parts.size) {
-                groups += Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
+                val group = Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
+                groups += group to (group.extent()?.let { isBalloon(paperOf.box, paperOf.pixels, it, glyph) } ?: false)
             }
         }
         return groups to owner
+    }
+
+    /**
+     * Whether paper of [pixels] in [paper] is a balloon round [text]: round it within a glyph each way, and no more than
+     * [TIGHT_PAPER] times its box. A white panel or sky under a title is far larger than the title; a balloon is cut to
+     * its text.
+     */
+    private fun isBalloon(paper: Box, pixels: Int, text: Box, glyph: Int): Boolean {
+        val round = Box(paper.left - glyph, paper.top - glyph, paper.right + glyph, paper.bottom + glyph)
+        return round.left <= text.left && round.top <= text.top && round.right >= text.right &&
+            round.bottom >= text.bottom && pixels <= TIGHT_PAPER * text.area
     }
 
     private fun artGroups(gray: IntArray, core: Mask, owner: IntArray, glyph: Int): List<Mask> {
@@ -161,5 +179,8 @@ object TextBlocks {
     // A k-wide kernel joins gaps under k, so text up to two glyphs apart takes one past twice the glyph: at exactly twice
     // it, a gap of two glyphs (an old page's widely spaced columns) stayed one pixel short
     private const val TWO_GLYPHS = 2
+
+    // A balloon's paper against its text's box: room round the text, never a panel's worth
+    private const val TIGHT_PAPER = 4
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

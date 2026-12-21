@@ -1106,18 +1106,19 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        small print on the art  | 24 | 8  | sign   | false | ''                            | ROC, note | 1
-        small print in a bubble | 24 | 8  | sign   | true  | ''                            | ROC       | 0
-        read as speech          | 24 | 8  | speech | false | ''                            | ROC       | 0
-        a sign its box holds    | 60 | 20 | sign   | false | ''                            | ROC       | 0
-        a title's stroke        | 8  | 8  | sign   | false | {"box": [100, 100, 900, 900]} | ROC       | 1""",
+        small print on the art  | 24 | 8  | sign   | art    | ''                            | ROC, note | 1
+        small print in a bubble | 24 | 8  | sign   | bubble | ''                            | ROC       | 0
+        small print in a walled balloon | 24 | 8 | sign | walled | ''                        | ROC       | 0
+        read as speech          | 24 | 8  | speech | art    | ''                            | ROC       | 0
+        a sign its box holds    | 60 | 20 | sign   | art    | ''                            | ROC       | 0
+        a title's stroke        | 8  | 8  | sign   | art    | {"box": [100, 100, 900, 900]} | ROC       | 1""",
     )
     fun `small print on the art is left as drawn`(
         case: String,
         long: Int,
         thick: Int,
         kind: String,
-        inBubble: Boolean,
+        place: String,
         whole: String,
         lettered: String,
         asked: Int,
@@ -1126,7 +1127,12 @@ class PageReaderTest {
         // is asked to be boxed whole first, and one left as drawn is asked to be read whole
         val speech = TextBlock(Box(100, 100, 140, 300), listOf(Box(100, 100, 120, 300), Box(120, 100, 140, 300)))
         val line = Box(400, 600, 400 + long, 600 + thick)
-        val small = TextBlock(line, listOf(line), bubble = Box(380, 580, 480, 660).takeIf { inBubble })
+        val small = TextBlock(
+            line,
+            listOf(line),
+            bubble = Box(380, 580, 480, 660).takeIf { place == "bubble" },
+            walled = place == "walled",
+        )
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
                 """{"n": 2, "kind": "$kind", "text": "中華民國", "translation": "ROC"}]}""",
@@ -1298,26 +1304,30 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        big sign of three characters    | sign    | 天魔殿 | 40 | false | true
-        big caption on the art, a logo  | caption | 天魔殿 | 40 | false | true
-        big caption in a bubble         | caption | 天魔殿 | 40 | true  | false
-        answered as speech              | speech  | 天魔殿 | 40 | false | false
-        two characters, a sound more often | sign | 魔殿   | 40 | false | false
-        glyphs near the page's own      | sign    | 天魔殿 | 12 | false | false""",
+        big sign of three characters    | sign    | 天魔殿 | 40 | art    | true
+        big caption on the art, a logo  | caption | 天魔殿 | 40 | art    | true
+        big caption in a bubble         | caption | 天魔殿 | 40 | bubble | false
+        big sign in a bubble            | sign    | 天魔殿 | 40 | bubble | false
+        big sign in a walled balloon    | sign    | 天魔殿 | 40 | walled | false
+        big caption in a walled box     | caption | 天魔殿 | 40 | walled | false
+        answered as speech              | speech  | 天魔殿 | 40 | art    | false
+        two characters, a sound more often | sign | 魔殿   | 40 | art    | false
+        glyphs near the page's own      | sign    | 天魔殿 | 12 | art    | false""",
     )
     fun `big lettering answered as a sign or a caption on the art is left as drawn into the scene`(
         case: String,
         kind: String,
         sign: String,
         glyph: Int,
-        inBubble: Boolean,
+        place: String,
         drawing: Boolean,
     ) = runTest {
         val blocks = listOf(
             TextBlock(
                 Box(80, 160, 80 + glyph, 290),
                 listOf(Box(80, 160, 80 + glyph, 290)),
-                bubble = Box(60, 140, 140, 310).takeIf { inBubble },
+                bubble = Box(60, 140, 140, 310).takeIf { place == "bubble" },
+                walled = place == "walled",
             ),
             TextBlock(
                 Box(440, 910, 602, 1150),
