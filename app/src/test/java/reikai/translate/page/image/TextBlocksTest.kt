@@ -183,6 +183,20 @@ class TextBlocksTest {
             line(40, 20, 48, 80)
         }
 
-        page.blocks().single().walled shouldBe walled
+        (page.blocks().single().balloon != null) shouldBe walled
+    }
+
+    // A line whose middle falls outside the detected bubble round the rest, on that bubble's own paper, is its bubble's
+    @Test
+    fun `a balloon's paper over a detected bubble is that bubble`() {
+        val page = Page(background = 150).apply {
+            paper(10, 10, 62, 90)
+            bubbles += Box(12, 12, 30, 88)
+            line(20, 20, 28, 80)
+            line(32, 20, 38, 80)
+            line(42, 20, 48, 80)
+        }
+
+        page.blocks().map { it.bubble to it.balloon }.distinct() shouldBe listOf(Box(12, 12, 30, 88) to null)
     }
 }

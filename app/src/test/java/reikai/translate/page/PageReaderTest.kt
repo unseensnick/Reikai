@@ -778,6 +778,23 @@ class PageReaderTest {
         engine.readAgain shouldBe asked
     }
 
+    // As a short line in a detected bubble: a balloon the detector missed is speech too, never put to the mark question
+    @Test
+    fun `a short line in a balloon the detector missed is not read alone as a mark`() = runTest {
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val short = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
+            """{"text": "", "translation": ""}""",
+        )
+        val blocks = listOf(speech, TextBlock(short, listOf(short), balloon = Box(390, 590, 440, 670)))
+
+        val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
+
+        (read.joinToString { it.lettering } to engine.readAgain) shouldBe ("Hello, Chirp" to 0)
+    }
+
     // A block of one glyph, 20 px, read as eight characters: its box holds far less than they need, so the crop round it
     // (out 160 px each way, from 0 to 280 across and down) is asked for a box round all of the text, and a box running
     // to the crop's right or bottom edge (280, short of the page's) is asked again from a crop three times as wide (out
@@ -966,20 +983,27 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        in one detected bubble                   | ja | 100 | Hola hey@AB
-        in two detected bubbles                  | ja | 300 | Hola@A, Hey@B
-        in no detected bubble                    | ja |  -1 | Hola hey@AB
-        in two bubbles, a page in Latin letters  | fr | 300 | Hola hey@AB""",
+        in one detected bubble                   | ja | 100 | detected | Hola hey@AB
+        in two detected bubbles                  | ja | 300 | detected | Hola@A, Hey@B
+        in two balloons the detector missed      | ja | 300 | balloon  | Hola@A, Hey@B
+        in one balloon the detector missed       | ja | 100 | balloon  | Hola hey@AB
+        in no detected bubble                    | ja |  -1 | detected | Hola hey@AB
+        in two bubbles, a page in Latin letters  | fr | 300 | detected | Hola hey@AB""",
     )
-    fun `a join across two detected bubbles is refused, so each bubble is read and lettered as its own`(
+    fun `a join across two bubbles is refused, so each bubble is read and lettered as its own`(
         case: String,
         from: String,
         secondBubbleTop: Int,
+        found: String,
         regions: String,
     ) = runTest {
         val first = Box(50, 50, 250, 310).takeIf { secondBubbleTop >= 0 }
         val second = first?.let { if (secondBubbleTop == 100) it else Box(50, 300, 250, 600) }
-        val blocks = listOf(TextBlock(A, listOf(A), first), TextBlock(B, listOf(B), second))
+        val blocks = if (found == "balloon") {
+            listOf(TextBlock(A, listOf(A), balloon = first), TextBlock(B, listOf(B), balloon = second))
+        } else {
+            listOf(TextBlock(A, listOf(A), first), TextBlock(B, listOf(B), second))
+        }
         val engine = Numbered(
             """{"boxes": [{"n": 1, "with": [2], "text": "アイ", "translation": "Hola hey"}, """ +
                 """{"n": 2, "with": [1], "text": "", "translation": ""}]}""",
@@ -1131,7 +1155,7 @@ class PageReaderTest {
             line,
             listOf(line),
             bubble = Box(380, 580, 480, 660).takeIf { place == "bubble" },
-            walled = place == "walled",
+            balloon = Box(60, 140, 140, 310).takeIf { place == "walled" },
         )
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
@@ -1327,7 +1351,7 @@ class PageReaderTest {
                 Box(80, 160, 80 + glyph, 290),
                 listOf(Box(80, 160, 80 + glyph, 290)),
                 bubble = Box(60, 140, 140, 310).takeIf { place == "bubble" },
-                walled = place == "walled",
+                balloon = Box(60, 140, 140, 310).takeIf { place == "walled" },
             ),
             TextBlock(
                 Box(440, 910, 602, 1150),

@@ -2,10 +2,10 @@ package reikai.translate.page.image
 
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
- * null for text the bubble detector found no bubble round. [walled] is text on a patch of light paper cut close round
- * it, a balloon the detector missed (an aged page's rectangular ones), not a white panel or sky a title sits on.
+ * null for text the bubble detector found no bubble round. [balloon] is the paper of a balloon the detector missed (an aged
+ * page's rectangular ones), light paper cut close round the text, not a white panel or sky a title sits on.
  */
-data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val walled: Boolean = false) {
+data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val balloon: Box? = null) {
 
     /**
      * The crops manga-ocr reads, in reading order, each line grown past the detector's core to the whole glyph. Lines
@@ -75,7 +75,11 @@ object TextBlocks {
         }
         val core = coreOf(owned[null].orEmpty(), width, height)
         val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
-        val groups = inBubbles.mapNotNull { (group, walled) -> blockOf(group, glyph)?.copy(walled = walled) } +
+        // A balloon's paper over a bubble the detector found is that bubble: a line whose middle fell outside its box
+        val groups = inBubbles.mapNotNull { (group, balloon) ->
+            val found = balloon?.let { paper -> bubbles.firstOrNull { it.overlaps(paper) } }
+            blockOf(group, glyph)?.let { if (found != null) it.copy(bubble = found) else it.copy(balloon = balloon) }
+        } +
             artGroups(gray, core, owner, glyph).mapNotNull { blockOf(it, glyph) }
         val band = height / ROW_BANDS.toFloat()
         return (detected + groups)
@@ -87,10 +91,10 @@ object TextBlocks {
     }
 
     /**
-     * Each group as a mask of its own text pixels on their own box, with whether its paper is a balloon's, and each text
-     * pixel's bubble (0 on art).
+     * Each group as a mask of its own text pixels on their own box, with its paper's box where that is a balloon's, and
+     * each text pixel's bubble (0 on art).
      */
-    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Boolean>>, IntArray> {
+    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Box?>>, IntArray> {
         val width = core.width
         val height = core.height
         // A bubble is a patch of light paper, walled in, of up to a big caption's size: the page's margins are larger
@@ -124,7 +128,7 @@ object TextBlocks {
             right[bubble] = maxOf(right[bubble], x + 1)
             bottom[bubble] = maxOf(bottom[bubble], y + 1)
         }
-        val groups = mutableListOf<Pair<Mask, Boolean>>()
+        val groups = mutableListOf<Pair<Mask, Box?>>()
         for (bubble in order) {
             val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
             val mine = Mask.of(width, height, box) { owner[it] == bubble }
@@ -132,7 +136,8 @@ object TextBlocks {
             val paperOf = parts.parts[bubble - 1]
             for (label in 1..apart.parts.size) {
                 val group = Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
-                groups += group to (group.extent()?.let { isBalloon(paperOf.box, paperOf.pixels, it, glyph) } ?: false)
+                val balloon = group.extent()?.let { isBalloon(paperOf.box, paperOf.pixels, it, glyph) } == true
+                groups += group to paperOf.box.takeIf { balloon }
             }
         }
         return groups to owner
