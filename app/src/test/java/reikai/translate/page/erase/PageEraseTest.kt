@@ -167,6 +167,27 @@ class PageEraseTest {
         result.letters.map { it.lettering }.toSet() shouldBe setOf("Hi", "Hello", "Bye")
     }
 
+    /** The caption font reaches a caption whichever way its text is lettered: in its bubble's shape or on the art. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("in a bubble", "on the art")
+    fun `a region answered as a caption is lettered as a caption`(where: String) {
+        val inBubble = where == "in a bubble"
+        val gray = IntArray(width * height) {
+            if (ring(it % width, it / width) || text(it % width, it / width)) 20 else 245
+        }
+        val erase = if (inBubble) {
+            PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
+        } else {
+            PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+        }
+
+        val result = erase.run(
+            listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello", whole = !inBubble, caption = true)),
+        )
+
+        result.letters.single().caption shouldBe true
+    }
+
     @ParameterizedTest(name = "box read round all its text: {0}")
     @CsvSource("true", "false")
     fun `a box read round all of its text is erased whole, not shrunk to the glyph the detector found`(whole: Boolean) {

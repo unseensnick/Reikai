@@ -48,6 +48,8 @@ internal class PagePipeline(
     private val kinds: Set<RegionKind>,
     private val phone: PhoneLock,
     private val shares: HeapShares,
+    /** Letters a caption's English; [painter] itself until a caption font is picked. */
+    private val captionPainter: LetterPainter = painter,
 ) : PhoneStep {
 
     /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
@@ -268,6 +270,7 @@ internal class PagePipeline(
         marks,
         Lettering(
             painter,
+            captionPainter,
         ).laid(marks.letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height),
     )
 
@@ -299,16 +302,26 @@ internal class PagePipeline(
         val lines = if (letters == marks.letters) {
             tile.laid.lines
         } else {
-            Lettering(painter).lay(letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
+            Lettering(
+                painter,
+                captionPainter,
+            ).lay(letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
         }
         // Made mutable at once rather than copied from an immutable one, which would be a second full page left to GC
         val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888).apply {
             setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
         }
-        painter.draw(bitmap, lines)
+        // In one pass while captions share the font, so a page draws as it did before there was a caption font
+        if (captionPainter === painter) {
+            painter.draw(bitmap, lines)
+        } else {
+            painter.draw(bitmap, lines.filterNot { it.caption })
+            captionPainter.draw(bitmap, lines.filter { it.caption })
+        }
         if (marks.drawn.isNotEmpty()) {
             val set = lines.map { line ->
-                val half = painter.width(line.text, line.size) / 2 + line.outline
+                val half =
+                    (if (line.caption) captionPainter else painter).width(line.text, line.size) / 2 + line.outline
                 Box(
                     (line.mid - half).toInt(),
                     line.top.toInt() - line.outline,
@@ -373,6 +386,7 @@ internal class PagePipeline(
             drawing = region.drawing,
             whole = region.whole,
             leftOut = leftOut,
+            caption = region.kind == RegionKind.CAPTION,
         )
 
         /**

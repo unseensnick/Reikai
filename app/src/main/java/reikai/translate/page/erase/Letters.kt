@@ -19,6 +19,7 @@ data class Letter(
     val glyph: Double,
     val ownSize: Boolean = false,
     val from: List<Int> = emptyList(),
+    val caption: Boolean = false,
 )
 
 internal object Letters {
@@ -63,6 +64,7 @@ internal object Letters {
                 gr[0].lobe,
                 gr.maxOf { it.glyph },
                 from = sorted.flatMap { it.from },
+                caption = gr[0].caption,
             )
         }
     }

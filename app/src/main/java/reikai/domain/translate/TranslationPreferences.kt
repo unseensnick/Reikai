@@ -72,6 +72,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The font drawn lettering's English is set in: any the novel reader offers, or blank for Kaushan Script. */
     fun drawnFont() = preferenceStore.getString("translation_drawn_font", "")
 
+    /** The font a page's captions are lettered in; blank for the lettering font. */
+    fun captionFont() = preferenceStore.getString("translation_caption_font", "")
+
     /** The kinds of text a raw manga page has lettered, by [RegionKind] name; the rest is left as drawn. */
     fun pageKinds() = preferenceStore.getStringSet(
         "translation_page_kinds",
@@ -246,8 +249,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), improveEnglish(), letteringFont(), drawnFont(), pageKinds(), pageReader(), pageBubbles(),
-            pageCheckReadings(), askAboveChapters(), promptTone(), promptContent(), promptPreserveStyle(),
+            promptId(), improveEnglish(), letteringFont(), drawnFont(), captionFont(), pageKinds(), pageReader(),
+            pageBubbles(), pageCheckReadings(), askAboveChapters(), promptTone(), promptContent(),
+            promptPreserveStyle(),
         ).forEach { it.delete() }
         // Every engine's own, by the engine's id
         for (key in preferenceStore.getAll().keys) {

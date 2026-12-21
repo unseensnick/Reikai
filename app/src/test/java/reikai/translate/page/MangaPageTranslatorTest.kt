@@ -499,6 +499,7 @@ class MangaPageTranslatorTest {
         "draw version raised, true, false",
         "font changed, true, false",
         "drawn text font changed, true, false",
+        "caption font changed, true, false",
         "sound effects left as drawn, true, false",
         "read version raised, true, true",
         "new epoch, true, true",
@@ -515,6 +516,7 @@ class MangaPageTranslatorTest {
             epoch: String,
             kinds: Set<RegionKind> = ALL_KINDS,
             drawnFont: String = "",
+            captionFont: String = "",
         ) =
             MangaPageTranslator.decisions(
                 readVersion,
@@ -523,6 +525,7 @@ class MangaPageTranslatorTest {
                 drawnFont,
                 kinds,
                 listOf("engine", "en", epoch),
+                captionFont,
             ).let {
                 MangaPageTranslator.keyOf(IMAGE, it.second) to MangaPageTranslator.keyOf(IMAGE, it.first)
             }
@@ -532,6 +535,7 @@ class MangaPageTranslatorTest {
             "draw version raised" -> keys(1, 2, "", "1")
             "font changed" -> keys(1, 1, "Serif", "1")
             "drawn text font changed" -> keys(1, 1, "", "1", drawnFont = "OpenDyslexic3-Regular")
+            "caption font changed" -> keys(1, 1, "", "1", captionFont = "serif")
             "sound effects left as drawn" -> keys(1, 1, "", "1", ALL_KINDS - RegionKind.SFX)
             "read version raised" -> keys(2, 1, "", "1")
             "new epoch" -> keys(1, 1, "", "2")

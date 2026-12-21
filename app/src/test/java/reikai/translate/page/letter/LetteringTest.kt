@@ -21,7 +21,7 @@ import kotlin.math.hypot
 class LetteringTest {
 
     private val size = 400
-    private val lettering = Lettering { text, px -> text.length * px * 0.5 }
+    private val lettering = Lettering({ text, px -> text.length * px * 0.5 })
 
     @Test
     fun `a bubble's lettering shrinks off a caption that crosses into the bubble`() {
@@ -43,6 +43,28 @@ class LetteringTest {
 
         lines.shouldNotBeEmpty()
         lines.count { it.top + it.size * 1.12 > caption.textBox.top - 6 } shouldBe 0
+    }
+
+    /** A caption font twice as wide fits a caption smaller, and only a caption: speech keeps the lettering font. */
+    @ParameterizedTest(name = "caption {0}")
+    @CsvSource("true", "false")
+    fun `a caption is fitted and drawn in the caption font, other text in the lettering font`(caption: Boolean) {
+        val wideCaptions = Lettering({ text, px -> text.length * px * 0.5 }, { text, px -> text.length * px * 1.0 })
+        val letter =
+            Letter("one two three four five six", Box(100, 100, 300, 140), 200.0, 120.0, 0, 0, 20.0, caption = caption)
+        fun sizes(by: Lettering) = by.lay(
+            listOf(letter),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        val lines = sizes(wideCaptions)
+
+        (lines.map { it.size } != sizes(lettering).map { it.size }) shouldBe caption
+        lines.map { it.caption }.distinct() shouldBe listOf(caption)
     }
 
     @Test

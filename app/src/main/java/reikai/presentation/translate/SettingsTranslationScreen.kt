@@ -909,6 +909,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_lettering_font),
             ),
             Preference.PreferenceItem.ListPreference(
+                preference = prefs.captionFont(),
+                entries = mapOf("" to stringResource(MR.strings.caption_font_same)) + added,
+                title = stringResource(MR.strings.pref_caption_font),
+                subtitle = stringResource(MR.strings.pref_caption_font_summary),
+            ),
+            Preference.PreferenceItem.ListPreference(
                 preference = prefs.drawnFont(),
                 entries = mapOf("" to DRAWN_DEFAULT) + added,
                 title = stringResource(MR.strings.pref_drawn_font),

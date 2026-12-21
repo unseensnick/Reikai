@@ -412,4 +412,18 @@ class PagePipelineTest {
 
         PagePipeline.isLeftOut(region, kinds, listOf(Box(0, 0, 400, 400)), 1000, 1000) shouldBe leftOut
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("CAPTION, true", "SPEECH, false", "NONE, false")
+    fun `only a region the read answered as a caption is lettered in the caption font`(kind: String, caption: Boolean) {
+        val region = PageRegion(
+            PageBox(0.1f, 0.1f, 0.2f, 0.2f),
+            "その夜",
+            "That night",
+            letterBox = null,
+            kind = RegionKind.entries.firstOrNull { it.name == kind },
+        )
+
+        PagePipeline.eraseRegion(region, leftOut = false).caption shouldBe caption
+    }
 }

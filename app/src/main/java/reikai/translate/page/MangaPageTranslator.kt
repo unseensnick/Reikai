@@ -157,6 +157,8 @@ class MangaPageTranslator(
             val drawnFont: String = "",
             /** The user's own instructions a whole-page reader is told with its questions; blank for none. */
             val instructions: String = "",
+            /** The font captions are lettered in, blank for [font]; in [decision]. */
+            val captionFont: String = "",
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -263,7 +265,15 @@ class MangaPageTranslator(
         // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned; a raw
         // page letters the series' own kinds where it has them
         val kinds = if (cleans) RegionKind.entries.toSet() else own?.pageKinds?.let(RegionKind::ofStored) ?: pages.kinds
-        val (readDecision, decision) = decisions(READ_VERSION, DRAW_VERSION, font, pages.drawnFont, kinds, translatedBy)
+        val (readDecision, decision) = decisions(
+            READ_VERSION,
+            DRAW_VERSION,
+            font,
+            pages.drawnFont,
+            kinds,
+            translatedBy,
+            pages.captionFont,
+        )
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -296,6 +306,7 @@ class MangaPageTranslator(
             kinds,
             pages.drawnFont,
             instructions(global, userPrompt, from, to),
+            pages.captionFont,
         )
     }
 
@@ -813,16 +824,19 @@ class MangaPageTranslator(
     private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
         run.shortens?.let { ShorterLines(it, run.to, session, gate)::of }
 
-    private suspend fun pipeline(run: Plan.Run) =
-        PagePipeline(
+    private suspend fun pipeline(run: Plan.Run): PagePipeline {
+        val lettering = painter(run.font) { LetterPainter.bundled(context.assets) }
+        return PagePipeline(
             models::fileOf,
-            painter(run.font) { LetterPainter.bundled(context.assets) },
+            lettering,
             painter(run.drawnFont) { LetterPainter.bundledDrawn(context.assets) },
             raw = run.mode == PageMode.RAW,
             run.kinds,
             phone,
             shares,
+            run.captionFont.takeIf { it.isNotBlank() }?.let { painter(it) { lettering } } ?: lettering,
         )
+    }
 
     private fun codeOf(e: Throwable) = (e as? TranslationFailure)?.code
 
@@ -907,8 +921,9 @@ class MangaPageTranslator(
 
         /**
          * What decides a page's read under [readVersion] and [translatedBy], and what decides its pixels: that, the
-         * [drawVersion], the [font], the [drawnFont] drawn lettering's English is set in and the [kinds] lettered. Every kind lettered and the bundled drawn font add
-         * nothing, so a page's key reads as it did before either could be chosen.
+         * [drawVersion], the [font], the [drawnFont] drawn lettering's English is set in, the [kinds] lettered and the
+         * [captionFont]. Every kind lettered, the bundled drawn font and no caption font add nothing, so a page's key
+         * reads as it did before any of them could be chosen.
          */
         internal fun decisions(
             readVersion: Int,
@@ -917,11 +932,13 @@ class MangaPageTranslator(
             drawnFont: String,
             kinds: Set<RegionKind>,
             translatedBy: List<String>,
+            captionFont: String = "",
         ) = (listOf(READ_VERSION_MARK + readVersion) + translatedBy).joinToString("\u0000").let { read ->
             val left = RegionKind.entries.filter { it !in kinds }
             val drawn = listOf(read, DRAW_VERSION_MARK + drawVersion, font) +
                 listOfNotNull(
                     drawnFont.takeIf { it.isNotBlank() }?.let { DRAWN_FONT_MARK + it },
+                    captionFont.takeIf { it.isNotBlank() }?.let { CAPTION_FONT_MARK + it },
                     left.takeIf { it.isNotEmpty() }?.joinToString(",", prefix = LEFT_OUT_MARK),
                 )
             read to drawn.joinToString("\u0000")
@@ -982,6 +999,7 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
         private const val DRAW_VERSION_MARK = "draw "
         private const val LEFT_OUT_MARK = "left "
         private const val DRAWN_FONT_MARK = "drawn font "
+        private const val CAPTION_FONT_MARK = "caption font "
 
         /** Every role a manga chapter may use; which of them one does is known only once its series is planned. */
         val ROLES = EngineRole.entries.toSet()

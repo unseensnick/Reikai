@@ -117,6 +117,8 @@ class TranslationPlanning(
         val font: String = "",
         /** The font drawn lettering's English is set in; blank for the bundled one. */
         val drawnFont: String = "",
+        /** The font captions are lettered in; blank for [font]. */
+        val captionFont: String = "",
         /** The kinds of text a raw page has lettered; one of any other is left as drawn. */
         val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
     )
@@ -174,6 +176,7 @@ class TranslationPlanning(
                 reader = if (isOn) pageReader() else PageReaderSetup.Phone,
                 font = preferences.letteringFont().get(),
                 drawnFont = preferences.drawnFont().get(),
+                captionFont = preferences.captionFont().get(),
                 kinds = RegionKind.named(preferences.pageKinds().get()),
             ),
             translateTitles = preferences.translateTitles().get(),

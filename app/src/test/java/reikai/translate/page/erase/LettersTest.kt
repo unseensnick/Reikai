@@ -57,4 +57,13 @@ class LettersTest {
 
         Letters.crampedEnglish(letters, listOf(1, 3)) shouldBe listOf("cramped")
     }
+
+    @Test
+    fun `a caption's columns joined into one letter stay a caption`() {
+        val parts = MaskOps.components(TextBlocks.coreOf(emptyList(), 400, 400), eight = true)
+        val right = Letter("first", Box(200, 100, 220, 200), 210.0, 150.0, 1, 0, 20.0, caption = true)
+        val left = Letter("second", Box(170, 100, 190, 200), 180.0, 150.0, 1, 0, 20.0, caption = true)
+
+        Letters.arranged(listOf(right, left), parts).single().caption shouldBe true
+    }
 }

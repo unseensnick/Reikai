@@ -31,6 +31,8 @@ data class EraseRegion(
     val drawing: Boolean = false,
     val whole: Boolean = false,
     val leftOut: Boolean = false,
+    /** Answered as a caption, which is lettered in the caption font. */
+    val caption: Boolean = false,
 )
 
 /**
@@ -149,6 +151,7 @@ class PageErase(
         val drawing = source.drawing
         val whole = source.whole
         val leftOut = source.leftOut
+        val caption = source.caption
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
         var dropped: Set<Int> = emptySet()
@@ -710,7 +713,7 @@ class PageErase(
         val cx = if (n > 0) sx / n else (t.left + t.right) / 2.0
         val cy = if (n > 0) sy / n else (t.top + t.bottom) / 2.0
         val lobe = lobes?.nearest(minOf(height - 1, cy.toInt()) * width + minOf(width - 1, cx.toInt())) ?: 0
-        letters += Letter(r.lettering, t, cx, cy, bubble, lobe, glyph, from = listOf(r.at))
+        letters += Letter(r.lettering, t, cx, cy, bubble, lobe, glyph, from = listOf(r.at), caption = r.caption)
     }
 
     /** A joined bubble's round parts over [win]: each pixel's nearest core, and the seam where two parts meet. */
@@ -881,7 +884,17 @@ class PageErase(
             glyph
         }
         val middle = (t.left + t.right) / 2.0
-        letters += Letter(r.lettering, t, middle, (t.top + t.bottom) / 2.0, 0, 0, size, from = listOf(r.at))
+        letters += Letter(
+            r.lettering,
+            t,
+            middle,
+            (t.top + t.bottom) / 2.0,
+            0,
+            0,
+            size,
+            from = listOf(r.at),
+            caption = r.caption,
+        )
     }
 
     // A vertical column's last character often runs past both boxes: past its ends, within its own width, what

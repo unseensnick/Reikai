@@ -25,6 +25,8 @@ data class LetterLine(
     val size: Int,
     val outlined: Boolean,
     val light: Boolean = false,
+    /** Set in the caption font, which the lettering font stands for until one is picked. */
+    val caption: Boolean = false,
 ) {
     /** The outline's width, a little under an eighth of the size, as the spike drew it. */
     val outline: Int get() = if (outlined || light) maxOf(2, size / 8) else 0
@@ -37,7 +39,7 @@ data class LetterLine(
  * capped near the page's typical bubble so bubbles look alike, and lines of the same role share one size. The rules
  * and their reasons: `docs/dev/subsystems/manga-page-translation.md`.
  */
-class Lettering(private val measure: Measure) {
+class Lettering(private val measure: Measure, private val captionMeasure: Measure = measure) {
 
     /**
      * The lettering for [letters] on a [width] by [height] page whose bubbles [labels] marks, with the [drawings] the
@@ -102,7 +104,7 @@ class Lettering(private val measure: Measure) {
      */
     private fun onGround(lines: List<LetterLine>, page: Page): List<LetterLine> {
         val under = lines.flatMap { line ->
-            val half = measure.width(line.text, line.size) / 2
+            val half = width(line) / 2
             val x0 = maxOf(0, (line.mid - half).toInt())
             val x1 = minOf(page.width, (line.mid + half).toInt() + 1)
             val y0 = maxOf(0, line.top.toInt())
@@ -162,7 +164,7 @@ class Lettering(private val measure: Measure) {
         // of the original's size, or opening on a lone word over a far wider line, goes where it letters best
         val starved = (fit ?: FIT_MIN) < OWN_SHARE * l.glyph
         if (shape != null && one == null &&
-            (starved || fit?.let { strands(layout(l.lettering, it, area, centreY, null)) } == true)
+            (starved || fit?.let { strands(layout(l, it, area, centreY, null)) } == true)
         ) {
             placed(l, area, centreY, fit, starved)?.let { (y, f) ->
                 centreY = y
@@ -201,7 +203,7 @@ class Lettering(private val measure: Measure) {
                 centreY = if (shape == null && wideFit != null) {
                     toward(l.centreY, wideY) {
                         layout(
-                            l.lettering,
+                            l,
                             wideFit,
                             wideArea,
                             it,
@@ -234,11 +236,11 @@ class Lettering(private val measure: Measure) {
         val top = maxOf(MAX_START, l.glyph.toInt())
         // A short line written across (a name, an age) stays on one line unless that makes it tiny
         val one = if (runs(l.lettering).size <= SHORT_WORDS && box.width > box.height) {
-            (top downTo ONE_LINE_MIN).firstOrNull { layout(l.lettering, it, area, centreY, 1) != null }
+            (top downTo ONE_LINE_MIN).firstOrNull { layout(l, it, area, centreY, 1) != null }
         } else {
             null
         }
-        val fit = one ?: (top downTo FIT_MIN).firstOrNull { layout(l.lettering, it, area, centreY, null) != null }
+        val fit = one ?: (top downTo FIT_MIN).firstOrNull { layout(l, it, area, centreY, null) != null }
         return one to fit
     }
 
@@ -266,7 +268,7 @@ class Lettering(private val measure: Measure) {
                     continue
                 }
                 val f = (top downTo need).firstOrNull { size ->
-                    layout(l.lettering, size, area, y, null)?.let { (starved || !strands(it)) && over(it, l) } == true
+                    layout(l, size, area, y, null)?.let { (starved || !strands(it)) && over(it, l) } == true
                 }
                 if (f != null && (
                         best == null || f > best.second ||
@@ -288,7 +290,7 @@ class Lettering(private val measure: Measure) {
         val reach = maxOf(l.glyph, PLACE_STEP)
         val bottom = lines.last().top + lines.last().size * LINE_HEIGHT
         return lines.all {
-            val half = measure.width(it.text, it.size) / 2
+            val half = width(it) / 2
             it.mid - half >= b.left - reach && it.mid + half <= b.right + reach
         } &&
             bottom > b.top - reach && lines.first().top < b.bottom + reach
@@ -309,11 +311,11 @@ class Lettering(private val measure: Measure) {
         val l = plan.letter
         val cap = if (plan.oneLine) 1 else null
         var size = (minOf(fit.toDouble(), limit(l, typical)).toInt() downTo SIZE_MIN)
-            .firstOrNull { layout(l.lettering, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
-        var lines = layout(l.lettering, size, plan.area, plan.centreY, cap)!!
+            .firstOrNull { layout(l, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
+        var lines = layout(l, size, plan.area, plan.centreY, cap)!!
         // Smaller while the lines would land on another region's text (a caption across this bubble's edge)
         while (l.bubble != 0 && hits(lines, l, letters) && size > HIT_MIN) {
-            layout(l.lettering, size - 1, plan.area, plan.centreY, cap)?.let { lines = it }
+            layout(l, size - 1, plan.area, plan.centreY, cap)?.let { lines = it }
             size--
         }
         return lines
@@ -325,7 +327,7 @@ class Lettering(private val measure: Measure) {
      */
     private fun floor(plan: Plan, page: Page): List<LetterLine> {
         // No line is wider than the area's widest row let out by k each side, so the widest word sets where to start
-        val widestWord = words(plan.letter.lettering).maxOf { measure.width(it, SIZE_MIN) }
+        val widestWord = words(plan.letter.lettering).maxOf { widthOf(it, SIZE_MIN, plan.letter.caption) }
         val start = ceil(maxOf(0.0, (widestWord - plan.area.widest) / 2)).toInt().let { it + it % 2 }
         for (k in start until page.width step 2) {
             val loose = object : Area {
@@ -339,7 +341,7 @@ class Lettering(private val measure: Measure) {
                     return null
                 }
             }
-            layout(plan.letter.lettering, SIZE_MIN, loose, plan.centreY, null)?.let { return it }
+            layout(plan.letter, SIZE_MIN, loose, plan.centreY, null)?.let { return it }
         }
         return emptyList()
     }
@@ -368,9 +370,9 @@ class Lettering(private val measure: Measure) {
      * The lines [text] takes at [size] centred on [centreY], or null where it does not fit in [maxLines] or fewer. On
      * art, as many sentences as lines go one to a line where each fits, as a sound effect's rows were lettered.
      */
-    private fun layout(text: String, size: Int, area: Area, centreY: Double, maxLines: Int?): List<LetterLine>? {
+    private fun layout(l: Letter, size: Int, area: Area, centreY: Double, maxLines: Int?): List<LetterLine>? {
         val lineHeight = size * LINE_HEIGHT
-        val words = words(text)
+        val words = words(l.lettering)
         for (n in 1..minOf(words.size, maxLines ?: words.size)) {
             val top = centreY - n * lineHeight / 2
             val spans = ArrayList<Pair<Double, Double>>(n)
@@ -386,8 +388,8 @@ class Lettering(private val measure: Measure) {
                 sentences(words).takeIf { it.size == n }?.let { rows ->
                     val lines = rows.mapIndexed { k, row ->
                         val (left, right) = reach(spans[k], axis) ?: return@let
-                        if (measure.width(row, size) > right - left) return@let
-                        LetterLine(row, (left + right) / 2, top + k * lineHeight, size, area.onArt)
+                        if (widthOf(row, size, l.caption) > right - left) return@let
+                        LetterLine(row, (left + right) / 2, top + k * lineHeight, size, area.onArt, caption = l.caption)
                     }
                     return lines
                 }
@@ -397,17 +399,33 @@ class Lettering(private val measure: Measure) {
             for (k in 0 until n) {
                 val (left, right) = reach(spans[k], axis) ?: break
                 val line = mutableListOf<String>()
-                while (i < words.size && measure.width(join(line + words[i]), size) <= right - left) line += words[i++]
+                while (i < words.size &&
+                    widthOf(join(line + words[i]), size, l.caption) <= right - left
+                ) {
+                    line += words[i++]
+                }
                 if (line.isEmpty()) break
-                lines += LetterLine(join(line), (left + right) / 2, top + k * lineHeight, size, area.onArt)
+                lines += LetterLine(
+                    join(line),
+                    (left + right) / 2,
+                    top + k * lineHeight,
+                    size,
+                    area.onArt,
+                    caption = l.caption,
+                )
             }
             if (i == words.size && lines.size == n) return lines
         }
         return null
     }
 
+    private fun widthOf(text: String, size: Int, caption: Boolean) =
+        (if (caption) captionMeasure else measure).width(text, size)
+
+    private fun width(line: LetterLine) = widthOf(line.text, line.size, line.caption)
+
     private fun hits(lines: List<LetterLine>, l: Letter, letters: List<Letter>): Boolean = lines.any { line ->
-        val w = measure.width(line.text, line.size)
+        val w = width(line)
         val left = line.mid - w / 2
         val right = line.mid + w / 2
         val bottom = line.top + line.size * LINE_HEIGHT
