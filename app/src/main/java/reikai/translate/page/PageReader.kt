@@ -657,10 +657,12 @@ class PageReader(
         }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
             // Two bubbles, detected or balloons the detector missed, are two speakers; so are a balloon's text and text
-            // on other paper, as its walls bound its speech. Two loose papers (sky a speed line cuts) may still be one
+            // on other paper, as its walls bound its speech, and two papers walled apart (two loose balloons). Sky a speed
+            // line cuts may still be one
             val bubbles = group.mapNotNull { blocks[it].bubble ?: blocks[it].balloon }.distinct()
             val papers = group.mapNotNull { blocks[it].paper?.box }.distinct()
-            val apart = bubbles.size > 1 || (papers.size > 1 && group.any { blocks[it].balloon != null })
+            val walled = group.any { a -> group.any { blocks[it].box in blocks[a].apartFrom } }
+            val apart = bubbles.size > 1 || (papers.size > 1 && (walled || group.any { blocks[it].balloon != null }))
             if (group.size > 1 &&
                 ((splitsBubbles && apart) || texted.any { it !in group && blocks[it].box.overlaps(around) })
             ) {

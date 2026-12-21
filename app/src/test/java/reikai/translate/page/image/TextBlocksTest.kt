@@ -252,4 +252,96 @@ class TextBlocksTest {
 
         page.blocks().map { it.balloon } shouldBe listOf(null, null)
     }
+
+    // Two short lines on white paper: in two balloons ringed in ink on a white panel (the panel between them), in two on
+    // grey art (ink with no light in it), in sky a 2 px speed line cuts in two (with a speck of dirt and a dark mark
+    // inside the first paper), or in sky a bundle of three speed lines cuts (slivers of sky between, too thin to be a
+    // paper of their own, nor a fan of them a glyph and more apart, as no sliver is round both), or where the first text's glyph ink runs past its box up to the line (text, not ink). Only
+    // the balloons are two speakers whatever a read says
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "two balloons on a panel, panel, true",
+        "two balloons on art, art, true",
+        "sky a speed line cuts, sky, false",
+        "sky a bundle of speed lines cuts, bundle, false",
+        "sky a fan of speed lines a glyph and more apart cuts, fan, false",
+        "sky a line cuts that glyph ink past the text's box runs up to, stroke, false",
+    )
+    fun `two papers with two walls or art between are apart, with one thin line not`(
+        case: String,
+        scene: String,
+        apart: Boolean,
+    ) {
+        val page = Page(background = 150).apply {
+            when (scene) {
+                "panel" -> {
+                    paper(5, 5, 395, 195)
+                    bubble(20, 20, 120, 180)
+                    bubble(140, 20, 240, 180)
+                }
+                "art" -> {
+                    paper(20, 20, 120, 180)
+                    paper(140, 20, 240, 180)
+                }
+                "sky" -> {
+                    paper(10, 10, 250, 190)
+                    wall(129, 10, 131, 190)
+                    gray[100 * width + 100] = 0
+                    wall(80, 95, 90, 105)
+                }
+                "bundle" -> {
+                    paper(10, 10, 250, 190)
+                    for (x in listOf(124, 128, 132)) wall(x, 10, x + 2, 190)
+                }
+                "fan" -> {
+                    paper(10, 10, 250, 190)
+                    for (x in listOf(108, 124, 140, 156)) wall(x, 10, x + 2, 190)
+                }
+                else -> {
+                    paper(10, 10, 250, 190)
+                    wall(126, 10, 128, 190)
+                }
+            }
+            if (scene == "stroke") {
+                line(90, 96, 120, 104)
+                wall(120, 96, 126, 104)
+            } else {
+                line(60, 90, 68, 110)
+            }
+            line(180, 90, 188, 110)
+        }
+
+        page.blocks().map { it.apartFrom.isNotEmpty() } shouldBe listOf(apart, apart)
+    }
+
+    // A sound effect of two big strokes ringed in white a few pixels wide, on a page whose speech is small: the ring is
+    // paper cut close round its text, but round lettering over twice and a half the page's glyph, an outline and no balloon
+    @Test
+    fun `a sound effect's white outline is no balloon`() {
+        val page = Page(background = 150).apply {
+            for (y in 36 until 144) for (x in 36 until 96) gray[y * width + x] = 255
+            line(40, 40, 64, 140)
+            line(68, 40, 92, 140)
+            for (x in listOf(300, 320, 340)) {
+                line(x, 40, x + 8, 60)
+                line(x, 100, x + 8, 120)
+            }
+        }
+
+        page.blocks().single { it.box.left == 40 }.paper shouldBe Paper(Box(36, 36, 96, 144), isBalloon = false)
+    }
+
+    // A ruby-heavy page: furigana half the size of its text drags the median of all lines down, so a balloon of shouting
+    // twice the size of speech would read as display lettering against it; against the page's speech it is a balloon
+    @Test
+    fun `a shout balloon on a ruby-heavy page is still a balloon`() {
+        val page = Page(background = 150).apply {
+            paper(10, 10, 58, 90)
+            line(26, 20, 42, 80)
+            for (x in listOf(300, 320, 340)) line(x, 20, x + 8, 60)
+            for (x in listOf(290, 310, 330, 350)) line(x, 20, x + 4, 40)
+        }
+
+        page.blocks().single { it.box.left == 26 }.balloon shouldBe Box(12, 12, 56, 88)
+    }
 }

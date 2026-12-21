@@ -1,10 +1,19 @@
 package reikai.translate.page.image
 
+import kotlin.math.abs
+
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
- * null for text the bubble detector found no bubble round. [paper] is the walled light paper the rest sits on, if any.
+ * null for text the bubble detector found no bubble round. [paper] is the walled light paper the rest sits on, if any,
+ * and [apartFrom] the boxes of blocks on other paper with two walls or art between: two speakers, whatever a read says.
  */
-data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val paper: Paper? = null) {
+data class TextBlock(
+    val box: Box,
+    val lines: List<Box>,
+    val bubble: Box? = null,
+    val paper: Paper? = null,
+    val apartFrom: Set<Box> = emptySet(),
+) {
 
     /** The paper's box where it is a balloon the detector missed. */
     val balloon: Box? get() = paper?.takeIf { it.isBalloon }?.box
@@ -53,6 +62,17 @@ object TextBlocks {
         return if (sizes.isEmpty()) DEFAULT_GLYPH else (sizes[(sizes.size - 1) / 2] + sizes[sizes.size / 2]) / 2
     }
 
+    /**
+     * The page's speech glyph: [glyphOf] the lines left once those under [RUBY] of the larger lines' size are dropped, so
+     * furigana on a ruby-heavy page does not drag it down.
+     */
+    private fun speechGlyphOf(lines: List<Box>): Int {
+        val sizes = lines.map { minOf(it.width, it.height) }.sorted()
+        if (sizes.isEmpty()) return DEFAULT_GLYPH
+        val large = sizes[3 * (sizes.size - 1) / 4]
+        return glyphOf(lines.filter { minOf(it.width, it.height) >= RUBY * large })
+    }
+
     /** A mask of [lines], each filled to its box. */
     fun coreOf(lines: List<Box>, width: Int, height: Int): Mask {
         if (lines.isEmpty()) return Mask.empty(width, height)
@@ -70,6 +90,7 @@ object TextBlocks {
     /** The blocks of a page whose grey levels are [gray], whose detected text [lines] and detected [bubbles] are. */
     fun of(gray: IntArray, lines: List<Box>, bubbles: List<Box>, width: Int, height: Int): List<TextBlock> {
         val glyph = glyphOf(lines)
+        val speech = speechGlyphOf(lines)
         val owned = lines.groupBy { line ->
             val x = (line.left + line.right) / 2
             val y = (line.top + line.bottom) / 2
@@ -82,28 +103,91 @@ object TextBlocks {
             }?.let { TextBlock(Box.around(own), own, it) }
         }
         val core = coreOf(owned[null].orEmpty(), width, height)
-        val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
+        val papers = bubbleGroups(gray, core, owned[null].orEmpty(), lines, glyph, speech)
+        val owner = papers.owner
         // Paper mostly inside a detected bubble's box is that bubble's: a line whose middle fell outside its box. Half is
         // too little: a box round one of a joined bubble's two lobes holds half its paper
-        val groups = inBubbles.mapNotNull { (group, paper) ->
-            val found = bubbles.firstOrNull { paper.box.shareIn(it) >= MOST }
-            blockOf(group, glyph)?.let { if (found != null) it.copy(bubble = found) else it.copy(paper = paper) }
+        val groups = papers.blocks.map { block ->
+            val found = bubbles.firstOrNull { block.paper!!.box.shareIn(it) >= MOST }
+            if (found != null) block.copy(bubble = found, paper = null) else block
         } +
             artGroups(gray, core, owner, glyph).mapNotNull { blockOf(it, glyph) }
         val band = height / ROW_BANDS.toFloat()
-        return (detected + groups)
+        val sorted = (detected + groups)
             .sortedWith(
                 compareBy({
                     ((it.box.top + it.box.bottom) / 2 / band).toInt()
                 }, { -(it.box.left + it.box.right) }),
             )
+        val onPaper = sorted.filter { it.paper != null }
+        val apart = HashMap<Box, MutableSet<Box>>()
+        for (i in onPaper.indices) {
+            for (j in i + 1 until onPaper.size) {
+                val (a, b) = onPaper[i] to onPaper[j]
+                if (a.paper!!.box == b.paper!!.box || !papers.walled(gray, a, b, speech)) continue
+                apart.getOrPut(a.box, ::HashSet) += b.box
+                apart.getOrPut(b.box, ::HashSet) += a.box
+            }
+        }
+        return sorted.map { a -> apart[a.box]?.let { a.copy(apartFrom = it) } ?: a }
     }
 
     /**
-     * Each group as a mask of its own text pixels on their own box, with its paper, and each text pixel's bubble (0 on
-     * art).
+     * The page's papers: the [blocks] on them, each text pixel's [owner] (0 on art), and each light pixel's enclosure,
+     * kept or not, as [root] of its [parts] label, with each enclosure's box ([boxes]).
      */
-    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Paper>>, IntArray> {
+    private class Papers(
+        val blocks: List<TextBlock>,
+        val owner: IntArray,
+        val parts: Components,
+        val root: IntArray,
+        val boxes: Array<Box?>,
+        val labelOf: Map<Box, Int>,
+        val width: Int,
+        val ink: Mask,
+    ) {
+
+        /**
+         * Whether a walk from [a]'s middle to [b]'s crosses, between leaving [a]'s paper for the last time and reaching
+         * [b]'s, a third paper with body (the panel between two balloons) or ink with no light in it for over half a
+         * [glyph] (art). A bundle of speed lines has slivers of sky between, too thin for body; a mark inside a paper lies
+         * before the walk leaves it.
+         */
+        fun walled(gray: IntArray, a: TextBlock, b: TextBlock, glyph: Int): Boolean {
+            val (la, lb) = labelOf.getValue(a.paper!!.box) to labelOf.getValue(b.paper!!.box)
+            val x0 = (a.box.left + a.box.right) / 2
+            val y0 = (a.box.top + a.box.bottom) / 2
+            val dx = (b.box.left + b.box.right) / 2 - x0
+            val dy = (b.box.top + b.box.bottom) / 2 - y0
+            val steps = maxOf(abs(dx), abs(dy), 1)
+            val at = IntArray(steps + 1) { s -> (y0 + dy * s / steps) * width + x0 + dx * s / steps }
+            val label = { p: Int -> root[parts.label(p)] }
+            val from = at.indexOfLast { label(it) == la }.coerceAtLeast(0)
+            val to = at.indexOfFirst { label(it) == lb }.let { if (it < 0) steps else it }
+            // A panel round both papers walls them; a sliver of sky between two speed lines is round neither
+            val both = a.paper!!.box union b.paper!!.box
+            var run = 0
+            for (s in from..to) {
+                val l = label(at[s])
+                if (l != 0 && l != la && l != lb && both.shareIn(boxes[l]!!) >= MOST) return true
+                // Glyph strokes, which a walk along one would read as solid ink, are stepped over
+                if (ink[at[s]]) continue
+                run = if (gray[at[s]] > PAPER) 0 else run + 1
+                if (2 * run > glyph) return true
+            }
+            return false
+        }
+    }
+
+    /** Each paper's text as blocks on it, with the page's papers. */
+    private fun bubbleGroups(
+        gray: IntArray,
+        core: Mask,
+        lines: List<Box>,
+        allLines: List<Box>,
+        glyph: Int,
+        speech: Int,
+    ): Papers {
         val width = core.width
         val height = core.height
         // A bubble is a patch of light paper, walled in, of up to a big caption's size: the page's margins are larger
@@ -139,7 +223,7 @@ object TextBlocks {
             right[bubble] = maxOf(right[bubble], x + 1)
             bottom[bubble] = maxOf(bottom[bubble], y + 1)
         }
-        val groups = mutableListOf<Pair<Mask, Paper>>()
+        val groups = mutableListOf<TextBlock>()
         for (bubble in order) {
             val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
             val mine = Mask.of(width, height, box) { owner[it] == bubble }
@@ -150,11 +234,27 @@ object TextBlocks {
             // A balloon is judged once, against the text inside it itself: the box round two titles far apart on a white
             // panel would take in most of the panel, and text just outside it (nearest to it all the same) is not its
             val paperBox = boxes[bubble]!!
-            val inside = own.map { g -> g.extent()?.takeIf { isRound(paperBox, it, glyph) } }
+            val blocks = own.map { blockOf(it, glyph) }
+            val inside = blocks.map { b -> b?.box?.takeIf { isRound(paperBox, it, glyph) } }
             val tight = pixels[bubble] <= TIGHT_PAPER * inside.sumOf { it?.area ?: 0 }
-            own.forEachIndexed { i, g -> groups += g to Paper(paperBox, tight && inside[i] != null) }
+            // A balloon holds speech, set near the page's glyph; a title, a logo or a sound effect is set far larger, and white
+            // round it is an outline, however close it is cut
+            val spoken =
+                glyphOf(lines.filter { l -> inside.any { it != null && l.shareIn(it) > 0.5 } }) <= DISPLAY * speech
+            blocks.forEachIndexed { i, b ->
+                if (b != null) groups += b.copy(paper = Paper(paperBox, tight && spoken && inside[i] != null))
+            }
         }
-        return groups to owner
+        val labelOf = order.associateBy { boxes[it]!! }
+        val ink =
+            coreOf(
+                allLines.map {
+                    it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
+                },
+                width,
+                height,
+            )
+        return Papers(groups, owner, parts, root, boxes, labelOf, width, ink)
     }
 
     /**
@@ -248,5 +348,11 @@ object TextBlocks {
     // A balloon's paper against its text's box: room round the text, never a panel's worth
     private const val TIGHT_PAPER = 4
     private const val MOST = 0.8
+
+    // Text set over this many times the page's glyph is display lettering, not speech
+    private const val DISPLAY = 2.5f
+
+    // Furigana is about half its text's size
+    private const val RUBY = 0.6f
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

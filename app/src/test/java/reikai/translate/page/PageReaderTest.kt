@@ -981,7 +981,8 @@ class PageReaderTest {
     }
 
     // A and B joined by the model; each read again alone answers its own part. Found: the bubble detector's, balloons
-    // the detector missed, a balloon and loose paper (a white panel) beside it, or two loose papers (sky a line cuts)
+    // the detector missed, a balloon and loose paper (a white panel) beside it, two loose papers (sky a line cuts), or
+    // two loose papers with two walls between (loose balloons)
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -992,6 +993,7 @@ class PageReaderTest {
         in one balloon the detector missed       | ja | 100 | balloon  | Hola hey@AB
         in a balloon and on paper beside it      | ja | 300 | mixed    | Hola@A, Hey@B
         on two loose papers                      | ja | 300 | loose    | Hola hey@AB
+        on two loose papers walled apart         | ja | 300 | walled   | Hola@A, Hey@B
         in no detected bubble                    | ja |  -1 | detected | Hola hey@AB
         in two bubbles, a page in Latin letters  | fr | 300 | detected | Hola hey@AB""",
     )
@@ -1008,7 +1010,12 @@ class PageReaderTest {
             listOf(TextBlock(A, listOf(A), first), TextBlock(B, listOf(B), second))
         } else {
             listOf(
-                TextBlock(A, listOf(A), paper = first?.let { Paper(it, isBalloon = found != "loose") }),
+                TextBlock(
+                    A,
+                    listOf(A),
+                    paper = first?.let { Paper(it, isBalloon = found == "balloon" || found == "mixed") },
+                    apartFrom = if (found == "walled") setOf(B) else emptySet(),
+                ),
                 TextBlock(B, listOf(B), paper = second?.let { Paper(it, isBalloon = found == "balloon") }),
             )
         }
