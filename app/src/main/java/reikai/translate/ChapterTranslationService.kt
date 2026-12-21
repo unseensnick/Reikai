@@ -40,6 +40,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.page.MissedText
 import reikai.translate.page.RegionKind
+import reikai.translate.page.free.TextDetector
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
@@ -482,9 +483,12 @@ fun translatedChapter(novel: Novel, chapter: NovelChapter) =
     TranslatedSeries.novel(novel.id, novel.source, novel.url).chapter(chapter.id, chapter.name, chapter.url)
 
 // Check readings' models landing writes no setting, so on and waiting for them compare alike: otherwise the next
-// unrelated write would read as a page setting changing and restart every manga chapter the queue is running
+// unrelated write would read as a page setting changing and restart every manga chapter the queue is running. Find text
+// decides no key, only pages read later, so it restarts nothing: a chapter stopped and run again would ask a reader of
+// the phone's crops anew for pages answered but not yet kept, as its new crops miss the answers paid for
 private fun TranslationPlanning.MangaGlobal.settingsOnly(): TranslationPlanning.MangaGlobal {
-    val engine = reader as? PageReaderSetup.Engine ?: return this
-    if (engine.checks != PageReaderSetup.Checks.WAITING) return this
-    return copy(reader = engine.copy(checks = PageReaderSetup.Checks.ON))
+    val own = copy(findText = TextDetector.THRESHOLD)
+    val engine = own.reader as? PageReaderSetup.Engine ?: return own
+    if (engine.checks != PageReaderSetup.Checks.WAITING) return own
+    return own.copy(reader = engine.copy(checks = PageReaderSetup.Checks.ON))
 }

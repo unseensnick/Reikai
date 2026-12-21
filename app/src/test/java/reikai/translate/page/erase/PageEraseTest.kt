@@ -188,6 +188,18 @@ class PageEraseTest {
         result.letters.single().caption shouldBe true
     }
 
+    /** Erase around text reaches further past a caption on More, and Normal erases exactly as it always has. */
+    @ParameterizedTest(name = "grow {0}: erases more than normal {1}")
+    @CsvSource("1.5, true", "1.0, false", "0.75, false")
+    fun `erase around text decides how far the erase reaches past a caption`(grow: Double, more: Boolean) {
+        val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
+        fun erased(by: Double) = PageErase(gray, core, width, height, raw = true, grow = by) { _, _ ->
+            shape { _, _ -> false }
+        }.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello", whole = true))).erase.count { it }
+
+        (erased(grow) > erased(1.0)) shouldBe more
+    }
+
     @ParameterizedTest(name = "box read round all its text: {0}")
     @CsvSource("true", "false")
     fun `a box read round all of its text is erased whole, not shrunk to the glyph the detector found`(whole: Boolean) {

@@ -15,8 +15,11 @@ import reikai.translate.page.image.TextBlocks
  */
 class Detection(val core: BooleanArray, val lines: List<Box>, val bubbles: List<Box>)
 
-/** PaddleOCR's PP-OCRv5 text detector: where the lettering on a page is. */
-internal class TextDetector(private val session: OrtSession) {
+/**
+ * PaddleOCR's PP-OCRv5 text detector: where the lettering on a page is. [threshold] is how sure the model must be that
+ * a pixel is lettering; lower finds fainter text, and more art with it.
+ */
+internal class TextDetector(private val session: OrtSession, private val threshold: Float = THRESHOLD) {
 
     /**
      * The page's lettering, with the [bubbles] found on it; a tall strip is read in page-sized tiles, as the model
@@ -36,13 +39,13 @@ internal class TextDetector(private val session: OrtSession) {
         val (prob, shape) = Onnx.floats(input(page, w, h), 1, 3, h.toLong(), w.toLong()).use {
             session.firstOutput(mapOf("x" to it))
         }
-        return core(prob, shape[3].toInt(), shape[2].toInt(), page.width, page.height)
+        return core(prob, shape[3].toInt(), shape[2].toInt(), page.width, page.height, threshold)
     }
 
     companion object {
         private const val MAX_SIDE = 1536
         private const val STEP = 32
-        private const val THRESHOLD = 0.3f
+        const val THRESHOLD = 0.3f
 
         // A strip goes in tiles of a page's shape, overlapping by a quarter width so a line a seam cuts is whole in
         // one of them
@@ -62,9 +65,16 @@ internal class TextDetector(private val session: OrtSession) {
         /** The page at [w] by [h] as three normalised planes, blue first. */
         fun input(page: Raster, w: Int, h: Int): FloatArray = normalisedPlanes(page, w, h, ORDER)
 
-        /** The model's [prob] map of [w] by [h] cut at its threshold and brought to a page of [width] by [height]. */
-        fun core(prob: FloatArray, w: Int, h: Int, width: Int, height: Int): BooleanArray =
-            MaskOps.resizeNearest(BooleanArray(prob.size) { prob[it] > THRESHOLD }, w, h, width, height)
+        /** The model's [prob] map of [w] by [h] cut at [threshold] and brought to a page of [width] by [height]. */
+        fun core(
+            prob: FloatArray,
+            w: Int,
+            h: Int,
+            width: Int,
+            height: Int,
+            threshold: Float = THRESHOLD,
+        ): BooleanArray =
+            MaskOps.resizeNearest(BooleanArray(prob.size) { prob[it] > threshold }, w, h, width, height)
 
         /** A box round each line of [core], specks dropped. */
         fun lines(core: BooleanArray, width: Int, height: Int): List<Box> =

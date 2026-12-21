@@ -28,6 +28,7 @@ import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult
 import reikai.translate.page.RegionKind
+import reikai.translate.page.free.TextDetector
 import reikai.translate.page.model.PageModels
 
 /**
@@ -119,6 +120,10 @@ class TranslationPlanning(
         val drawnFont: String = "",
         /** The font captions are lettered in; blank for [font]. */
         val captionFont: String = "",
+        /** The page detector's threshold, which decides only pages read after it changes. */
+        val findText: Float = TextDetector.THRESHOLD,
+        /** How far the erase grows past the text, 1 as it always has. */
+        val eraseGrow: Double = 1.0,
         /** The kinds of text a raw page has lettered; one of any other is left as drawn. */
         val kinds: Set<RegionKind> = RegionKind.entries.toSet(),
     )
@@ -177,6 +182,8 @@ class TranslationPlanning(
                 font = preferences.letteringFont().get(),
                 drawnFont = preferences.drawnFont().get(),
                 captionFont = preferences.captionFont().get(),
+                findText = FIND_TEXT[preferences.pageFindText().get()] ?: TextDetector.THRESHOLD,
+                eraseGrow = ERASE_AROUND[preferences.pageEraseAround().get()] ?: 1.0,
                 kinds = RegionKind.named(preferences.pageKinds().get()),
             ),
             translateTitles = preferences.translateTitles().get(),
@@ -321,6 +328,20 @@ class TranslationPlanning(
         }
 
     companion object {
+        // The page detector's threshold for each Find text choice: lower takes fainter marks for text
+        internal val FIND_TEXT = mapOf(
+            TranslationPreferences.LESS to 0.4f,
+            TranslationPreferences.NORMAL to TextDetector.THRESHOLD,
+            TranslationPreferences.MORE to 0.2f,
+        )
+
+        // How far the erase grows past the text for each Erase around text choice, against how it always has
+        internal val ERASE_AROUND = mapOf(
+            TranslationPreferences.LESS to 0.75,
+            TranslationPreferences.NORMAL to 1.0,
+            TranslationPreferences.MORE to 1.5,
+        )
+
         const val MAX_CONTEXT = 10
 
         /** Between the names of engines that charge for one translation, as the ask and a translated line show them. */

@@ -2394,6 +2394,13 @@
     <string name="pref_caption_font_summary">%s. For narration boxes, when an AI engine finds the bubbles</string>
     <string name="caption_font_same">Same as lettering font</string>
     <string name="pref_drawn_font">Drawn text font</string>
+    <string name="pref_page_find_text">Find text</string>
+    <string name="pref_page_find_text_summary">%s. Applies to pages read from now on; Translate again reads a chapter anew</string>
+    <string name="pref_page_erase_around">Erase around text</string>
+    <string name="pref_page_erase_around_summary">%s. Translated pages are drawn again, with no new request</string>
+    <string name="page_level_less">Less</string>
+    <string name="page_level_normal">Normal</string>
+    <string name="page_level_more">More</string>
     <string name="pref_page_kinds">Text to translate</string>
     <string name="page_kind_speech">Speech bubbles</string>
     <string name="page_kind_captions">Captions</string>

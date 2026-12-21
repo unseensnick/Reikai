@@ -75,6 +75,12 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The font a page's captions are lettered in; blank for the lettering font. */
     fun captionFont() = preferenceStore.getString("translation_caption_font", "")
 
+    /** How readily the page detector takes something for text: [LESS], [NORMAL] or [MORE]. */
+    fun pageFindText() = preferenceStore.getString("translation_page_find_text", NORMAL)
+
+    /** How far a page's erase reaches past its text: [LESS], [NORMAL] or [MORE]. */
+    fun pageEraseAround() = preferenceStore.getString("translation_page_erase_around", NORMAL)
+
     /** The kinds of text a raw manga page has lettered, by [RegionKind] name; the rest is left as drawn. */
     fun pageKinds() = preferenceStore.getStringSet(
         "translation_page_kinds",
@@ -249,7 +255,8 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
             translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
-            promptId(), improveEnglish(), letteringFont(), drawnFont(), captionFont(), pageKinds(), pageReader(),
+            promptId(), improveEnglish(), letteringFont(), drawnFont(), captionFont(), pageFindText(),
+            pageEraseAround(), pageKinds(), pageReader(),
             pageBubbles(), pageCheckReadings(), askAboveChapters(), promptTone(), promptContent(),
             promptPreserveStyle(),
         ).forEach { it.delete() }
@@ -263,6 +270,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     companion object {
         /** The request body's key; before it was private, a plain one (`CustomHttpTemplatePrivateMigration`). */
         const val CUSTOM_HTTP_TEMPLATE_KEY = "translation_custom_http_template"
+
+        const val LESS = "less"
+        const val NORMAL = "normal"
+        const val MORE = "more"
 
         const val NO_ENGINE = -1L
 

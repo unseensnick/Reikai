@@ -1053,6 +1053,8 @@ class ChapterTranslationServiceTest {
             },
             Change("a setting that decides no answer", 0, emptySet()) { preferences.requestDelayMs().set(2_000) },
             Change("a page setting", 0, manga) { preferences.letteringFont().set("Serif.ttf") },
+            // It decides only pages read later; a running chapter restarted would ask for its crops anew and pay twice
+            Change("Find text", 0, emptySet()) { preferences.pageFindText().set(TranslationPreferences.MORE) },
             Change("a manga's own page kinds", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
                 service.setPageKinds(EntryId.Manga(1), setOf(RegionKind.SPEECH))
             },

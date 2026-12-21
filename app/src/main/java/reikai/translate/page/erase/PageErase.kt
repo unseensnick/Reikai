@@ -89,6 +89,11 @@ class PageErase(
     private val raw: Boolean,
     /** The page's colours, 0xAARRGGBB, which drawn lettering's English is set in; none sets it plain. */
     private val colours: IntArray? = null,
+    /**
+     * How far the erase grows past a caption's box and lines, against how it always has. Not a bubble's lines: their
+     * growth also sizes the ring that decides whether a line is the bubble's own, so scaling it moved that test.
+     */
+    private val grow: Double = 1.0,
     private val shapes: Segmenter,
 ) {
     private val size = width * height
@@ -811,8 +816,8 @@ class PageErase(
     private fun captioned(r: Region, t: Box, glyph: Double) {
         var e = t
         r.letterBox?.let { e = e union px(it) }
-        val px = maxOf(6, Math.floorDiv(e.width, 12))
-        val py = maxOf(6, Math.floorDiv(e.height, 12))
+        val px = grown(maxOf(6, Math.floorDiv(e.width, 12)))
+        val py = grown(maxOf(6, Math.floorDiv(e.height, 12)))
         var m = Mask.of(width, height, e.grown(px, py, within = page)) { true }
         // A detected line mostly in that box goes whole, grown by its own thickness; one mostly elsewhere belongs to
         // other lettering. A slanted line's box is far thicker than its strokes, so its thickness is its band's
@@ -830,7 +835,7 @@ class PageErase(
         }
         for (i in 1..lines.parts.size) {
             if (inside[i] <= 0.5 * pixels(i)) continue
-            val k = maxOf(5, grownBy(i))
+            val k = grown(maxOf(5, grownBy(i)))
             m += MaskOps.dilate(lines.maskOf(i), k)
         }
         // Lettered in light fill and dark outline, as a slanted sound effect over art is (0.43 of 分秒必爭's core),
@@ -1117,6 +1122,9 @@ class PageErase(
     }
 
     private fun side(i: Int) = minOf(line(i).width, line(i).height)
+
+    // A growth as the setting scales it; exactly [n] by default, so a page erases as the recorded pages pin
+    private fun grown(n: Int) = if (grow == 1.0) n else maxOf(1, (n * grow).roundToInt())
 
     // Twice a line's deepest pixel: its strokes' thickness, whatever its box
     private fun band(i: Int) = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()

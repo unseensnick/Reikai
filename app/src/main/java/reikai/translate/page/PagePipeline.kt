@@ -50,6 +50,8 @@ internal class PagePipeline(
     private val shares: HeapShares,
     /** Letters a caption's English; [painter] itself until a caption font is picked. */
     private val captionPainter: LetterPainter = painter,
+    /** How far the erase grows past the text, 1 as it always has. */
+    private val eraseGrow: Double = 1.0,
 ) : PhoneStep {
 
     /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
@@ -254,6 +256,7 @@ internal class PagePipeline(
             raw = raw,
             shapes = shapes,
             colours = raster.argb,
+            grow = eraseGrow,
         )
             .run(
                 tile.regions.map {

@@ -32,6 +32,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.page.free.TextDetector
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -50,6 +51,8 @@ class MangaPageTranslatorTest {
         backup: TranslationEngine?,
         kinds: Set<RegionKind>,
         style: PromptStyle = PromptStyle(),
+        findText: Float = TextDetector.THRESHOLD,
+        eraseGrow: Double = 1.0,
     ) =
         TranslationPlanning.Global(
             style = style,
@@ -77,6 +80,8 @@ class MangaPageTranslatorTest {
                     else -> PageReaderSetup.Engine(selected(vision), leads = false, checks)
                 },
                 kinds = kinds,
+                findText = findText,
+                eraseGrow = eraseGrow,
             ),
         )
 
@@ -410,9 +415,12 @@ class MangaPageTranslatorTest {
         storage: TranslationStorage = mockk(relaxed = true),
         keptOnly: Boolean = false,
         style: PromptStyle = PromptStyle(),
+        findText: Float = TextDetector.THRESHOLD,
+        eraseGrow: Double = 1.0,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
-            every { global() } returns global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds, style)
+            every { global() } returns
+                global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds, style, findText, eraseGrow)
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
@@ -567,6 +575,23 @@ class MangaPageTranslatorTest {
         (some.decision != all.decision) shouldBe follows
         some.readDecision shouldBe all.readDecision
     }
+
+    /** Find text shapes only pages read after it changes, never a kept read; erase around redraws without a read. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("find text, false", "erase around text, true")
+    fun `a detection setting redraws a kept page only where it changes the drawing`(setting: String, redraws: Boolean) =
+        runTest {
+            val before = planned(true, true, true, "ja", "engine") as MangaPageTranslator.Plan.Run
+            val after = if (setting == "find text") {
+                planned(true, true, true, "ja", "engine", findText = 0.2f)
+            } else {
+                planned(true, true, true, "ja", "engine", eraseGrow = 1.5)
+            } as MangaPageTranslator.Plan.Run
+
+            (after.decision != before.decision) shouldBe redraws
+            after.readDecision shouldBe before.readDecision
+            (after.findText to after.eraseGrow) shouldBe (if (redraws) TextDetector.THRESHOLD to 1.5 else 0.2f to 1.0)
+        }
 
     // The global choice leaves sound effects out; a stored name no kind has any more is skipped, not a crash
     @ParameterizedTest(name = "{0} page, own kinds [{1}]: {2}")

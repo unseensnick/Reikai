@@ -53,9 +53,9 @@ internal class FreePageReader(
 
     companion object {
         /** The reader over sessions [session] opens, about 120 MB held for the batch, and the files [fileOf] gives. */
-        fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File) =
+        fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File, threshold: Float) =
             FreePageReader(
-                TextDetector(session(PageModel.TEXT_DETECTOR)),
+                TextDetector(session(PageModel.TEXT_DETECTOR), threshold),
                 BubbleDetector(session(PageModel.BUBBLE_DETECTOR)),
                 MangaOcr.open(session, fileOf),
             )

@@ -213,7 +213,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                 visible = shown.pageGroup,
                 preferenceItems = pageReaderItems(prefs, facts.pageReader, aiLabel, model) +
                     fontItems(prefs) +
-                    pageKindsItem(prefs),
+                    pageKindsItem(prefs) +
+                    detectionItems(prefs),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_automatic),
@@ -918,6 +919,29 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.drawnFont(),
                 entries = mapOf("" to DRAWN_DEFAULT) + added,
                 title = stringResource(MR.strings.pref_drawn_font),
+            ),
+        )
+    }
+
+    @Composable
+    private fun detectionItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
+        val levels = mapOf(
+            TranslationPreferences.LESS to stringResource(MR.strings.page_level_less),
+            TranslationPreferences.NORMAL to stringResource(MR.strings.page_level_normal),
+            TranslationPreferences.MORE to stringResource(MR.strings.page_level_more),
+        )
+        return listOf(
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.pageFindText(),
+                entries = levels,
+                title = stringResource(MR.strings.pref_page_find_text),
+                subtitle = stringResource(MR.strings.pref_page_find_text_summary),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = prefs.pageEraseAround(),
+                entries = levels,
+                title = stringResource(MR.strings.pref_page_erase_around),
+                subtitle = stringResource(MR.strings.pref_page_erase_around_summary),
             ),
         )
     }
