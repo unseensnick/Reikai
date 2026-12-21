@@ -935,4 +935,48 @@ class ReadAloudSessionTest {
 
         translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(queued)
     }
+
+    /** Near the end the next chapter is prefetched as its original, which the load after Translate must not take. */
+    @Test
+    fun `at a chapter an engine charges for, read aloud asks and pays only once Translate is pressed`() =
+        sessionTest { harness ->
+            val translation = Charging()
+            harness.translation = translation
+            val paragraphs = (1..6).map { "Line $it" }
+            // Long enough that landing on it starts no prefetch of its own, which would replace the one holding it
+            val second = (1..6).joinToString("") { "<p>Part $it</p>" }
+            val reading = reading(harness, paragraphs = paragraphs, secondChapter = second)
+            closeReader(harness, reading)
+            val next = reading.chapters[1].id
+            repeat(paragraphs.size - 1) { finishParagraph(harness) }
+            // Short of the paused stop, which ends a session left waiting on the ask
+            harness.engines.last().finishLast(true)
+            advanceTimeBy(1.minutes)
+            harness.notification.last?.asking shouldBe "Paid"
+            translation.consents.clear()
+
+            harness.notification.onTranslate()
+            advanceTimeBy(1.minutes)
+
+            translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(true)
+        }
+
+    /** A call's pause does not count towards the paused stop, and the ask's pause must not inherit that. */
+    @Test
+    fun `an ask nobody answers stops read aloud in time, even after a call paused it`() = sessionTest { harness ->
+        harness.translation = Charging()
+        val paragraphs = (1..6).map { "Line $it" }
+        val reading = reading(harness, paragraphs = paragraphs)
+        closeReader(harness, reading)
+        harness.notification.onPause(TtsPauseReason.TransientFocusLoss)
+        runCurrent()
+        harness.notification.onPlay()
+        runCurrent()
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+
+        advanceTimeBy(31.minutes)
+
+        harness.notification.last?.playback shouldBe TtsPlayback.Stopped
+    }
 }

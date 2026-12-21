@@ -74,6 +74,7 @@ androidComponents {
                     "rounded/eyeglasses_2",
                     "rounded/refresh",
                     "rounded/share",
+                    "rounded/translate", // RK: read aloud's Translate, in its notification
                     "roundedFilled/extension",
                     "roundedFilled/folder",
                     "roundedFilled/pause",

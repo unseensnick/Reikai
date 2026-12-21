@@ -58,6 +58,7 @@ class HarnessNotification : ReadAloudNotification {
     var onPlay: () -> Unit = {}
     var onPause: (TtsPauseReason) -> Unit = {}
     var onStop: () -> Unit = {}
+    var onTranslate: () -> Unit = {}
 
     val last: NovelTtsSession.State? get() = published.lastOrNull()
 
@@ -68,11 +69,13 @@ class HarnessNotification : ReadAloudNotification {
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onSeek: (paragraph: Int) -> Unit,
+        onTranslate: () -> Unit,
     ) {
         connected = true
         this.onPlay = onPlay
         this.onPause = onPause
         this.onStop = onStop
+        this.onTranslate = onTranslate
     }
 
     override fun publish(state: NovelTtsSession.State) {

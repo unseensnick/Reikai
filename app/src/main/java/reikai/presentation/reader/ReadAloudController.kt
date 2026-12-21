@@ -48,6 +48,12 @@ interface ReadAloudNavigation {
     /** The language [chapterId] was translated into when it was loaded, null for a chapter in its original. */
     fun languageOf(chapterId: Long): String? = null
 
+    /** The engines [chapterId] waits on, loaded as its original since they charge and no tap agreed; else null. */
+    fun asksFor(chapterId: Long): String? = null
+
+    /** The user agreed, at read aloud's ask, to pay for [chapterId]'s translation. */
+    fun agree(chapterId: Long) = Unit
+
     /** Speech has moved on to [chapterId] by itself, which a reader of the series follows. */
     fun movedTo(chapterId: Long)
 
@@ -65,9 +71,13 @@ interface ReadAloudTransport {
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onSeek: (paragraph: Int) -> Unit,
+        onTranslate: () -> Unit,
     )
 
-    /** [stopReason] is set only on the Stopped a stop by itself publishes. */
+    /**
+     * [stopReason] is set only on the Stopped a stop by itself publishes; [asking] names the engines a Paused
+     * waits on, to translate the chapter it holds.
+     */
     fun publish(
         playback: TtsPlayback,
         chapterId: Long?,
@@ -75,6 +85,7 @@ interface ReadAloudTransport {
         paragraph: Int,
         paragraphCount: Int,
         stopReason: ReadAloudStop? = null,
+        asking: String? = null,
     )
 
     /** True once when the sleep timer is set to stop at this chapter's end instead of reading on. */
@@ -152,6 +163,12 @@ class ReadAloudController(
     /** The chapter being loaded to carry on in, which holds every command that would act on the last one. */
     private var pendingChapter: Long? = null
 
+    /** The engines a chapter held at its start waits on, until a start of speech or Translate answers the ask. */
+    private var asking: String? = null
+
+    /** The chapter Translate is loading again: spoken as loaded, a reader's copy of it being the original. */
+    private var translating: Long? = null
+
     /** The load of [pendingChapter], its own job so a pause does not cancel it. */
     private var loadJob: Job? = null
 
@@ -177,6 +194,7 @@ class ReadAloudController(
     private val remoteNext = { nextParagraph() }
     private val remotePrevious = { previousParagraph() }
     private val remoteSeek = { index: Int -> seekToParagraph(index) }
+    private val remoteTranslate = { translateAsked() }
 
     init {
         preferences.readerTtsRate().changes().onEach { readyEngine()?.setRate(it) }.launchIn(scope)
@@ -239,6 +257,16 @@ class ReadAloudController(
         command { playAt(index.coerceIn(0, paragraphs.lastIndex)) }
     }
 
+    /** Translate at the ask: agrees to the chapter held, then loads it again, translated, and speaks it. */
+    fun translateAsked() {
+        val id = chapterId?.takeIf { asking != null } ?: return
+        navigation.agree(id)
+        translating = id
+        pendingChapter = id
+        setPlayback(TtsPlayback.Playing)
+        loadJob = scope.launch { loadNext(id) }
+    }
+
     fun stop() = stop(reason = null)
 
     private fun stop(reason: ReadAloudStop?) {
@@ -248,6 +276,7 @@ class ReadAloudController(
         loadJob?.cancel()
         loadJob = null
         pendingChapter = null
+        translating = null
         awaitingInit = false
         engine?.stop()
         chapterId = null
@@ -258,6 +287,7 @@ class ReadAloudController(
         sentence = null
         sentences = emptyList()
         unplaced = false
+        asking = null
         playback = TtsPlayback.Stopped
         surface?.highlight(null)
         publish(reason)
@@ -336,9 +366,9 @@ class ReadAloudController(
         beginChapter(at.chapterId, shown, at.paragraph)
     }
 
-    private suspend fun beginChapter(id: Long, chapter: List<String>, index: Int) {
+    private suspend fun beginChapter(id: Long, chapter: List<String>, index: Int, asLoaded: Boolean = false) {
         chapterId = id
-        takeUp(chapter)
+        takeUp(chapter, asLoaded)
         unplaced = false
         speakableInChapter = false
         spokeInChapter = false
@@ -388,8 +418,16 @@ class ReadAloudController(
      * paragraph rather than cancelling the load. A renderer that came to hold it meanwhile is spoken from.
      */
     private suspend fun loadNext(next: Long) {
+        // A paid translation of a whole chapter can outlast the wait a fetch gets, and is paid for as it goes
+        val translated = translating == next
         val loaded = try {
-            withTimeout(LOAD_TIMEOUT) { navigation.loadParagraphs(next) }
+            if (translated) {
+                navigation.loadParagraphs(next)
+            } else {
+                withTimeout(LOAD_TIMEOUT) {
+                    navigation.loadParagraphs(next)
+                }
+            }
         } catch (e: TimeoutCancellationException) {
             return stop(ReadAloudStop.LoadTimedOut)
         } catch (e: CancellationException) {
@@ -399,20 +437,30 @@ class ReadAloudController(
             return stop(ReadAloudStop.LoadFailed)
         }
         if (pendingChapter != next) return
-        val shown = ask { paragraphs(next) } ?: loaded
+        if (translated) translating = null
+        val held = if (translated) null else ask { paragraphs(next) }
+        val shown = held ?: loaded
         navigation.movedTo(next)
+        // An engine that charges translates only a chapter agreed to, so speech waits at its start for the ask; a
+        // reader showing the chapter offers its own Translate
+        navigation.asksFor(next)?.takeIf { held == null }?.let { engines ->
+            pause()
+            pendingChapter = null
+            asking = engines
+            return holdAt(next, shown)
+        }
         if (playback == TtsPlayback.Paused) {
             pendingChapter = null
-            holdAt(next, shown)
+            holdAt(next, shown, asLoaded = translated)
         } else {
-            command { beginChapter(next, shown, 0) }
+            command { beginChapter(next, shown, 0, asLoaded = translated) }
         }
     }
 
     /** Paused across a chapter handoff: take the new chapter up without speaking it. */
-    private fun holdAt(id: Long, chapter: List<String>) {
+    private fun holdAt(id: Long, chapter: List<String>, asLoaded: Boolean = false) {
         chapterId = id
-        takeUp(chapter)
+        takeUp(chapter, asLoaded)
         unplaced = false
         speakableInChapter = false
         spokeInChapter = false
@@ -558,8 +606,18 @@ class ReadAloudController(
 
     private fun setPlayback(value: TtsPlayback) {
         if (value == TtsPlayback.Playing && playback != TtsPlayback.Playing) {
-            transport.connect(remotePlay, remotePause, remoteStop, remoteNext, remotePrevious, remoteSeek)
+            transport.connect(
+                remotePlay,
+                remotePause,
+                remoteStop,
+                remoteNext,
+                remotePrevious,
+                remoteSeek,
+                remoteTranslate,
+            )
         }
+        // Speech going again answers the ask with the original, unless Translate went first
+        if (value == TtsPlayback.Playing) asking = null
         playback = value
         publish()
     }
@@ -575,13 +633,14 @@ class ReadAloudController(
         val LOAD_TIMEOUT = 90.seconds
     }
 
-    private fun takeUp(chapter: List<String>) {
+    // [asLoaded] for paragraphs loaded while a renderer holds the chapter too, as Translate's are
+    private fun takeUp(chapter: List<String>, asLoaded: Boolean = false) {
         paragraphs = chapter
         wordsBefore = wordsBeforeOf(chapter)
         // Taken with the paragraphs, so it outlives a reader that closes while they are spoken. The renderer's own
         // answer for a chapter it holds, since its paragraphs never pass through loadParagraphs.
         val id = chapterId
-        val held = id?.let { surface?.translationOf(it) }
+        val held = id?.takeUnless { asLoaded }?.let { surface?.translationOf(it) }
         paragraphsLanguage = if (held != null) held.spokenLanguage else id?.let(navigation::languageOf)
     }
 
@@ -611,6 +670,6 @@ class ReadAloudController(
         }
         state.value = ReadAloudState(playback, progress)
         val title = chapterId?.let(navigation::titleOf).orEmpty()
-        transport.publish(playback, chapterId, title, position?.paragraph ?: 0, paragraphs.size, stopReason)
+        transport.publish(playback, chapterId, title, position?.paragraph ?: 0, paragraphs.size, stopReason, asking)
     }
 }

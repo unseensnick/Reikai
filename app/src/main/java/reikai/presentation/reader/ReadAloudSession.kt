@@ -67,6 +67,7 @@ import reikai.presentation.reader.text.chapterParagraphs
 import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationQueue
+import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import reikai.util.runCatchingCancellable
@@ -325,6 +326,9 @@ class ReadAloudSession(
         // The language each loaded chapter was translated into, which read aloud speaks it in
         val spokenLanguages = ConcurrentHashMap<Long, String>()
 
+        // The engines each loaded chapter waits on, shown as its original until the user agrees to pay
+        val asks = ConcurrentHashMap<Long, String>()
+
         var pauseReason = TtsPauseReason.User
 
         /** Set once the session has stopped, which a write still waiting on the order then sees. */
@@ -555,6 +559,10 @@ class ReadAloudSession(
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
+                val waits =
+                    (loaded.translation as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
+                val engines = chapterTranslation.payees?.joined?.takeIf { waits }
+                if (engines == null) asks.remove(chapterId) else asks[chapterId] = engines
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
                 }
@@ -562,6 +570,15 @@ class ReadAloudSession(
             }
 
             override fun languageOf(chapterId: Long): String? = spokenLanguages[chapterId]
+
+            override fun asksFor(chapterId: Long): String? = asks[chapterId]
+
+            override fun agree(chapterId: Long) {
+                asked.ask(chapterId)
+                // A prefetch may hold it as its original, which the load after this would otherwise take
+                prefetch = null
+                prefetched = null
+            }
 
             override fun movedTo(chapterId: Long) {
                 moves.value = ReadAloudMove(series, chapterId)
@@ -592,6 +609,7 @@ class ReadAloudSession(
                 onNext: () -> Unit,
                 onPrevious: () -> Unit,
                 onSeek: (paragraph: Int) -> Unit,
+                onTranslate: () -> Unit,
             ) = notification.connect(
                 onPlay = onPlay,
                 // pauseFor runs the controller's own pause, which is what onPause is.
@@ -600,6 +618,7 @@ class ReadAloudSession(
                 onNext = onNext,
                 onPrevious = onPrevious,
                 onSeek = onSeek,
+                onTranslate = onTranslate,
             )
 
             override fun publish(
@@ -609,19 +628,28 @@ class ReadAloudSession(
                 paragraph: Int,
                 paragraphCount: Int,
                 stopReason: ReadAloudStop?,
-            ) = notification.publish(
-                NovelTtsSession.State(
-                    playback = playback,
-                    title = title,
-                    paragraph = paragraph,
-                    paragraphCount = paragraphCount,
-                    isAdult = isAdult,
-                    novelId = series.openedAs(readerView).first,
-                    chapterId = chapterId,
-                    sourceScoped = series.openedAs(readerView).second,
-                    stopReason = stopReason,
-                ),
-            )
+                asking: String?,
+            ) {
+                // An ask nobody answers is a pause like a tap's, whatever paused before it, so it stops in time
+                if (asking != null) {
+                    pauseReason = TtsPauseReason.User
+                    holdPausedStop(playback)
+                }
+                notification.publish(
+                    NovelTtsSession.State(
+                        playback = playback,
+                        title = title,
+                        paragraph = paragraph,
+                        paragraphCount = paragraphCount,
+                        isAdult = isAdult,
+                        novelId = series.openedAs(readerView).first,
+                        chapterId = chapterId,
+                        sourceScoped = series.openedAs(readerView).second,
+                        stopReason = stopReason,
+                        asking = asking,
+                    ),
+                )
+            }
 
             override fun takeStopAtChapterEnd() = notification.takeStopAtChapterEnd()
 

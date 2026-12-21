@@ -16,6 +16,7 @@ interface ReadAloudNotification {
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onSeek: (paragraph: Int) -> Unit,
+        onTranslate: () -> Unit,
     )
 
     fun publish(state: NovelTtsSession.State)
@@ -42,6 +43,7 @@ class NovelTtsSessionTransport(private val context: Context) : ReadAloudNotifica
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onSeek: (paragraph: Int) -> Unit,
+        onTranslate: () -> Unit,
     ) {
         NovelTtsSession.onPlay = onPlay
         NovelTtsSession.onPause = onPause
@@ -49,6 +51,7 @@ class NovelTtsSessionTransport(private val context: Context) : ReadAloudNotifica
         NovelTtsSession.onNext = onNext
         NovelTtsSession.onPrevious = onPrevious
         NovelTtsSession.onSeek = onSeek
+        NovelTtsSession.onTranslate = onTranslate
         installed = onPlay
         NovelTtsService.start(context)
     }

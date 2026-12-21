@@ -22,7 +22,8 @@ object NovelTtsSession {
      * Read-aloud steps by paragraph, so the service shows [paragraph] of [paragraphCount] as its seek bar.
      * [isAdult] is the novel's verdict, which the notification's privacy switches read. [novelId],
      * [chapterId] and [sourceScoped] name what is read, which the notification reopens the reader on;
-     * [stopReason] is set on a Stopped that speech came to by itself.
+     * [stopReason] is set on a Stopped that speech came to by itself; [asking] names the engines a Paused waits on,
+     * asking whether to pay for the chapter's translation.
      */
     data class State(
         val playback: TtsPlayback,
@@ -34,6 +35,7 @@ object NovelTtsSession {
         val chapterId: Long? = null,
         val sourceScoped: Boolean = false,
         val stopReason: ReadAloudStop? = null,
+        val asking: String? = null,
     )
 
     val state: StateFlow<State>
@@ -47,6 +49,7 @@ object NovelTtsSession {
     var onNext: () -> Unit = {}
     var onPrevious: () -> Unit = {}
     var onSeek: (paragraph: Int) -> Unit = {}
+    var onTranslate: () -> Unit = {}
 
     /** Whether read aloud is playing or paused, which a reopen of the reader then follows. */
     fun isActive(): Boolean = state.value.playback != TtsPlayback.Stopped
@@ -71,6 +74,7 @@ object NovelTtsSession {
         onNext = {}
         onPrevious = {}
         onSeek = {}
+        onTranslate = {}
         publish(State(TtsPlayback.Stopped, ""))
     }
 }

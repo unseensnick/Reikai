@@ -832,6 +832,89 @@ class ReadAloudControllerTest {
         engine.spoken shouldBe listOf("c", "x")
     }
 
+    /** An engine that charges translates only a chapter agreed to, so speech waits there rather than reading on. */
+    @Test
+    fun `a loaded chapter an engine charges for holds speech at its start and asks`() = runTest {
+        val controller = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+
+        act { navigation.complete(2L, listOf("x", "y")) }
+
+        controller.state.value.playback shouldBe TtsPlayback.Paused
+        transport.asking shouldBe "Claude"
+        engine.spoken shouldBe listOf("c")
+    }
+
+    @Test
+    fun `Translate at the ask speaks the chapter loaded again translated`() = runTest {
+        val _ = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+        act { navigation.complete(2L, listOf("x", "y")) }
+        meanwhile { transport.onTranslate() }
+
+        act { navigation.complete(2L, listOf("X", "Y")) }
+
+        navigation.agreed shouldBe listOf(2L)
+        engine.spoken shouldBe listOf("c", "X")
+    }
+
+    /** A reader showing the chapter offers its own Translate, so read aloud carries on as it shows it. */
+    @Test
+    fun `a chapter a reader came to hold while it loaded raises no ask`() = runTest {
+        val _ = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+        surface.chapters[2L] = listOf("x", "y")
+
+        act { navigation.complete(2L, listOf("x", "y")) }
+
+        transport.asking shouldBe null
+        engine.spoken shouldBe listOf("c", "x")
+    }
+
+    /** The reader opened on the ask still shows the original, which would throw away what was just paid for. */
+    @Test
+    fun `Translate speaks the chapter as loaded even where a reader holds its original`() = runTest {
+        val _ = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+        act { navigation.complete(2L, listOf("x", "y")) }
+        surface.chapters[2L] = listOf("x", "y")
+        surface.translations[2L] = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        navigation.languages[2L] = "en"
+        meanwhile { transport.onTranslate() }
+
+        act { navigation.complete(2L, listOf("X", "Y")) }
+
+        engine.spoken shouldBe listOf("c", "X")
+        engine.spokenIn.last() shouldBe "en"
+    }
+
+    /** A whole chapter on a paid engine can take longer than a fetch is given, and is paid for as it goes. */
+    @Test
+    fun `Translate waits on the translation past the wait a fetch gets`() = runTest {
+        val _ = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+        act { navigation.complete(2L, listOf("x", "y")) }
+        meanwhile { transport.onTranslate() }
+        act { }
+
+        act { navigation.complete(2L, listOf("X", "Y")) }
+
+        engine.spoken shouldBe listOf("c", "X")
+    }
+
+    @Test
+    fun `play at the ask speaks the original without agreeing to pay`() = runTest {
+        val controller = endingOnAChapterToLoad()
+        navigation.asks[2L] = "Claude"
+        act { navigation.complete(2L, listOf("x", "y")) }
+
+        act { controller.play() }
+
+        navigation.agreed shouldBe emptyList()
+        engine.spoken shouldBe listOf("c", "x")
+        transport.asking shouldBe null
+    }
+
     /** The renderer's paragraphs are what it highlights, so a renderer holding the chapter by then is spoken from. */
     @Test
     fun `a chapter the renderer came to hold while it loaded is spoken as the renderer shows it`() = runTest {
@@ -1476,6 +1559,18 @@ class ReadAloudControllerTest {
         val languages = mutableMapOf<Long, String>()
 
         override fun languageOf(chapterId: Long) = languages[chapterId]
+
+        /** The engines each chapter waits on as loaded; agreeing to one lets its next load translate it. */
+        val asks = mutableMapOf<Long, String>()
+        val agreed = mutableListOf<Long>()
+
+        override fun asksFor(chapterId: Long) = asks[chapterId]
+
+        override fun agree(chapterId: Long) {
+            agreed += chapterId
+            asks.remove(chapterId)
+            loads.remove(chapterId)
+        }
     }
 
     private class FakeTransport : ReadAloudTransport {
@@ -1490,6 +1585,8 @@ class ReadAloudControllerTest {
         var onNext: () -> Unit = {}
         var onPrevious: () -> Unit = {}
         var onSeek: (Int) -> Unit = {}
+        var onTranslate: () -> Unit = {}
+        var asking: String? = null
 
         override fun connect(
             onPlay: () -> Unit,
@@ -1498,6 +1595,7 @@ class ReadAloudControllerTest {
             onNext: () -> Unit,
             onPrevious: () -> Unit,
             onSeek: (paragraph: Int) -> Unit,
+            onTranslate: () -> Unit,
         ) {
             connects++
             this.onPlay = onPlay
@@ -1506,6 +1604,7 @@ class ReadAloudControllerTest {
             this.onNext = onNext
             this.onPrevious = onPrevious
             this.onSeek = onSeek
+            this.onTranslate = onTranslate
         }
 
         var stopReason: ReadAloudStop? = null
@@ -1517,8 +1616,10 @@ class ReadAloudControllerTest {
             paragraph: Int,
             paragraphCount: Int,
             stopReason: ReadAloudStop?,
+            asking: String?,
         ) {
             published = playback
+            this.asking = asking
             this.paragraph = paragraph to paragraphCount
             if (stopReason != null) this.stopReason = stopReason
         }

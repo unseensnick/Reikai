@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -151,6 +152,7 @@ class NovelTtsService : Service() {
             ACTION_STOP -> NovelTtsSession.onStop()
             ACTION_NEXT -> next()
             ACTION_PREVIOUS -> previous()
+            ACTION_TRANSLATE -> NovelTtsSession.onTranslate()
             Intent.ACTION_MEDIA_BUTTON -> MediaButtonReceiver.handleIntent(mediaSession, intent)
         }
         return START_NOT_STICKY
@@ -164,6 +166,10 @@ class NovelTtsService : Service() {
         override fun onSkipToPrevious() = previous()
 
         override fun onSeekTo(pos: Long) = NovelTtsSession.onSeek((pos / PARAGRAPH_MS).toInt())
+
+        override fun onCustomAction(action: String?, extras: Bundle?) {
+            if (action == ACTION_TRANSLATE) NovelTtsSession.onTranslate()
+        }
 
         // Mapped here rather than by the default, which holds a headset tap back to watch for a double
         // tap before acting on it and reads that as skip.
@@ -300,13 +306,28 @@ class NovelTtsService : Service() {
         mediaSession.setMetadata(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, contentTitle(state))
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, stringResource(MR.strings.tts_novel_read_aloud))
+                // The system's media player shows the session's text, not the notification's, from Android 13
+                .putString(
+                    MediaMetadataCompat.METADATA_KEY_ARTIST,
+                    state.asking?.let { stringResource(MR.strings.tts_ask_translate, it) }
+                        ?: stringResource(MR.strings.tts_novel_read_aloud),
+                )
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state.paragraphCount * PARAGRAPH_MS)
                 .build(),
         )
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(MEDIA_SESSION_ACTIONS)
+                // Its buttons come from here too: the notification's own are not shown there from Android 13
+                .apply {
+                    if (state.asking != null) {
+                        addCustomAction(
+                            ACTION_TRANSLATE,
+                            stringResource(MR.strings.translation_translate),
+                            MaterialSymbolsR.drawable.rounded_translate,
+                        )
+                    }
+                }
                 .setState(
                     if (state.playback == TtsPlayback.Playing) {
                         PlaybackStateCompat.STATE_PLAYING
@@ -344,20 +365,37 @@ class NovelTtsService : Service() {
             )
         }
         val stop = action(MaterialSymbolsR.drawable.rounded_close, stringResource(MR.strings.tts_stop), ACTION_STOP)
-        val actions = listOf(
-            action(
-                R.drawable.ic_skip_previous_24dp,
-                stringResource(MR.strings.tts_previous_paragraph),
-                ACTION_PREVIOUS,
-            ),
-            playPause,
-            action(R.drawable.ic_skip_next_24dp, stringResource(MR.strings.tts_next_paragraph), ACTION_NEXT),
-            stop,
-        )
+        // Paused at a chapter an engine charges for: Translate pays for it, Read original carries on as it is
+        val actions = if (state.asking != null) {
+            listOf(
+                action(
+                    MaterialSymbolsR.drawable.rounded_translate,
+                    stringResource(MR.strings.translation_translate),
+                    ACTION_TRANSLATE,
+                ),
+                action(
+                    MaterialSymbolsR.drawable.rounded_filled_play_arrow,
+                    stringResource(MR.strings.tts_read_original),
+                    ACTION_PLAY,
+                ),
+                stop,
+            )
+        } else {
+            listOf(
+                action(
+                    R.drawable.ic_skip_previous_24dp,
+                    stringResource(MR.strings.tts_previous_paragraph),
+                    ACTION_PREVIOUS,
+                ),
+                playPause,
+                action(R.drawable.ic_skip_next_24dp, stringResource(MR.strings.tts_next_paragraph), ACTION_NEXT),
+                stop,
+            )
+        }
         return NotificationCompat.Builder(this, Notifications.CHANNEL_NOVEL_TTS)
             .setSmallIcon(notificationIcon)
             .setContentTitle(contentTitle(state))
-            .setContentText(contentText())
+            .setContentText(state.asking?.let { stringResource(MR.strings.tts_ask_translate, it) } ?: contentText())
             .apply { actions.forEach { addAction(it) } }
             .setStyle(
                 MediaStyle()
@@ -467,6 +505,7 @@ class NovelTtsService : Service() {
         private const val ACTION_STOP = "reikai.tts.STOP"
         private const val ACTION_NEXT = "reikai.tts.NEXT"
         private const val ACTION_PREVIOUS = "reikai.tts.PREVIOUS"
+        private const val ACTION_TRANSLATE = "reikai.tts.TRANSLATE"
         private const val OPEN_READER_REQUEST = 1
         private const val DISMISS_REQUEST = 2
         private const val STOPPED_NOTICE_MS = 8_000L

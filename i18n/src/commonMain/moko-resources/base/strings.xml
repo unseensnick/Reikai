@@ -2441,6 +2441,8 @@
     <string name="action_export_translated_pages">Export translated pages</string>
     <string name="translation_export_pages_running">Exporting translated pages</string>
     <string name="translation_export_none_downloaded">None of these chapters is downloaded</string>
+    <string name="tts_ask_translate">%1$s charges to translate this chapter</string>
+    <string name="tts_read_original">Read original</string>
     <string name="translation_engine_cue_device">on this device</string>
     <string name="translation_engine_cue_free">free</string>
     <string name="translation_engine_cue_key">your key, may charge</string>
