@@ -2441,6 +2441,11 @@
     <string name="action_export_translated_pages">Export translated pages</string>
     <string name="translation_export_pages_running">Exporting translated pages</string>
     <string name="translation_export_none_downloaded">None of these chapters is downloaded</string>
+    <string name="translation_engine_cue_device">on this device</string>
+    <string name="translation_engine_cue_free">free</string>
+    <string name="translation_engine_cue_key">your key, may charge</string>
+    <string name="translation_engine_cue_server">your server, or a key that may charge</string>
+    <string name="translation_engine_with_cue">%1$s · %2$s</string>
     <string name="pref_translation_engine_chunk">Paragraphs per request for this engine</string>
     <string name="pref_translation_engine_context">Earlier paragraphs for this engine</string>
     <string name="pref_translation_tone">Tone</string>

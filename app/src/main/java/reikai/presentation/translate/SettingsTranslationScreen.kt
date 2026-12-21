@@ -160,6 +160,26 @@ data object SettingsTranslationScreen : SearchableSettings {
         val titlesNote = freeOnly.takeIf { shown.titlesNote }
         val downloadsNote = freeOnly.takeIf { shown.downloadsNote }
         return listOf(
+            // The engine first: the switches below need one, and with none they do nothing
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_translation_engine),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.engineId(),
+                        entries = all.associate { it.id to engineLabel(it, aiLabel) },
+                        title = stringResource(MR.strings.pref_translation_engine),
+                        subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
+                    ),
+                ) + engine?.let { picked -> model?.let { engineItems(prefs, picked, it) } }.orEmpty() + listOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = prefs.backupEngineId(),
+                        entries = mapOf(TranslationPreferences.NO_ENGINE to stringResource(MR.strings.none)) +
+                            all.filter { it.id != engineId }.associate { it.id to engineLabel(it, aiLabel) },
+                        title = stringResource(MR.strings.pref_translation_backup_engine),
+                        subtitle = stringResource(MR.strings.pref_translation_backup_engine_summary),
+                    ),
+                ),
+            ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_translation_basics),
                 preferenceItems = listOf(
@@ -185,28 +205,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_translation_bilingual),
                         subtitle = stringResource(MR.strings.pref_translation_bilingual_summary),
                         visible = novels,
-                    ),
-                ),
-            ),
-            Preference.PreferenceGroup(
-                title = stringResource(MR.strings.pref_translation_engine),
-                preferenceItems = listOf(
-                    Preference.PreferenceItem.ListPreference(
-                        preference = prefs.engineId(),
-                        entries = all.associate { it.id to if (it is AiEngine) aiLabel else it.name },
-                        title = stringResource(MR.strings.pref_translation_engine),
-                        subtitle = if (engine == null) stringResource(MR.strings.translation_not_set) else "%s",
-                    ),
-                ) + engine?.let { picked -> model?.let { engineItems(prefs, picked, it) } }.orEmpty() + listOf(
-                    Preference.PreferenceItem.ListPreference(
-                        preference = prefs.backupEngineId(),
-                        entries = mapOf(TranslationPreferences.NO_ENGINE to stringResource(MR.strings.none)) +
-                            all.filter { it.id != engineId }.associate {
-                                it.id to
-                                    if (it is AiEngine) aiLabel else it.name
-                            },
-                        title = stringResource(MR.strings.pref_translation_backup_engine),
-                        subtitle = stringResource(MR.strings.pref_translation_backup_engine_summary),
                     ),
                 ),
             ),
@@ -775,8 +773,10 @@ data object SettingsTranslationScreen : SearchableSettings {
             entries = mapOf(
                 TranslationPreferences.PAGE_READER_PHONE to stringResource(MR.strings.page_reader_phone),
                 TranslationPreferences.PAGE_READER_SAME to stringResource(MR.strings.page_reader_same),
-                TranslationPreferences.PAGE_READER_AI to aiLabel,
-                TranslationPreferences.PAGE_READER_CLAUDE to CLAUDE,
+                TranslationPreferences.PAGE_READER_AI to
+                    (readers[TranslationPreferences.PAGE_READER_AI]?.let { engineLabel(it, aiLabel) } ?: aiLabel),
+                TranslationPreferences.PAGE_READER_CLAUDE to
+                    (readers[TranslationPreferences.PAGE_READER_CLAUDE]?.let { engineLabel(it, aiLabel) } ?: CLAUDE),
             ),
             title = stringResource(MR.strings.pref_read_pages_with),
             subtitle = when ((reader as? PageReaderSetup.Unavailable)?.reason) {
