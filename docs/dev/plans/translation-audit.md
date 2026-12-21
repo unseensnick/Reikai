@@ -356,6 +356,16 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [ ] Learned-over-learned carry rule (`&& term.isUsers`) is pinned by no test `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:17`
 - [ ] Two tests pack several facts into one Pair shouldBe, so a failure does not say which fact broke `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:45`
 
+### 22. A batch answer is an unkeyed list, so one merged sentence makes the whole answer unattributable (found on the A22)
+
+**Mechanism.** A novel chapter's units go to the engine as a bare JSON list and come back as a bare list of translations, matched by position. `NetworkTranslationEngine.translate` (`NetworkTranslationEngine.kt:53`) keeps an answer only when its count equals the count sent; otherwise `one()` (`:92`) throws the whole answer away and asks every unit again alone, and on an engine that charges it fails the batch instead, so the paid answer is discarded and the chapter left incomplete. Measured on the A22 (Syosetu, one 28-page chapter, 20 units a request): 68 requests, of which 18 were batches, two batches came back with 19 translations for 20 units (a model merging two sentences), and those two cost 40 single-unit re-asks; about 8 more were single re-asks of units whose tags broke (`ChapterTranslator.Chunk.send`, `ChapterTranslator.kt:598`), and one unit was asked three times (requests 23, 33 and 68, the last on opening the reader). Single units also lose the batch's context, so their translations read worse.
+
+**Fix.** Key the answer to the units: send each unit with an id and read the translations by id, so a merged or dropped unit is identified, every answered unit is kept, and only the missing ones are asked again (one request, with context); the count check and `one()` go. Fold the tag re-ask into the same path, so a unit is re-asked at most once per run whatever failed.
+
+**Band-aid to avoid.** Halving the batch on a wrong count, tolerating an off-by-one, or lowering units per request: each cuts the waste without making an answer attributable, and none rescues a paid answer.
+
+- [ ] A batch answered with one translation too few is thrown away and every unit asked again alone (free engines), or the whole batch failed with its paid answer discarded (engines that charge) `app/src/main/java/reikai/translate/engine/NetworkTranslationEngine.kt:53`
+- [ ] A unit can be asked several times in one chapter: the batch, the wrong-count re-ask, the broken-tag re-ask, and again on opening the reader `app/src/main/java/reikai/translate/ChapterTranslator.kt:598`
 ### One-off defects
 
 - [ ] A Check readings re-read that fails for the network is only logged, and the page is drawn and the chapter counted done without it, with no sign to the user (found on the A22 after a restart) `app/src/main/java/reikai/translate/page/ReadingCheck.kt`
