@@ -191,12 +191,65 @@ class TextBlocksTest {
     fun `a balloon's paper over a detected bubble is that bubble`() {
         val page = Page(background = 150).apply {
             paper(10, 10, 62, 90)
-            bubbles += Box(12, 12, 30, 88)
+            bubbles += Box(10, 10, 54, 90)
             line(20, 20, 28, 80)
             line(32, 20, 38, 80)
-            line(42, 20, 48, 80)
+            line(52, 20, 58, 80)
         }
 
-        page.blocks().map { it.bubble to it.balloon }.distinct() shouldBe listOf(Box(12, 12, 30, 88) to null)
+        page.blocks().map { it.bubble to it.paper }.distinct() shouldBe listOf(Box(10, 10, 54, 90) to null)
+    }
+
+    // Columns that come within the text's halo of their balloon's frame cut its paper into strips; it is still one balloon
+    @Test
+    fun `a balloon its columns come near the frame of is one balloon`() {
+        val page = Page(background = 150).apply {
+            paper(10, 10, 58, 90)
+            line(20, 14, 28, 86)
+            line(40, 14, 48, 86)
+        }
+
+        page.blocks().map { it.balloon } shouldBe listOf(Box(12, 12, 56, 88))
+    }
+
+    // A shout breaking through a gap in its balloon's frame, beside the text: the halo there opens onto the white panel
+    // round the balloon, and the balloon stays a balloon rather than one paper with the panel
+    @Test
+    fun `a gap in a balloon's frame beside its text keeps it apart from the panel`() {
+        val page = Page(background = 150).apply {
+            paper(10, 10, 200, 190)
+            bubble(20, 20, 68, 100)
+            for (y in 40 until 60) for (x in 66 until 68) gray[y * width + x] = 255
+            line(40, 28, 48, 92)
+            line(56, 30, 64, 90)
+        }
+
+        page.blocks().map { it.balloon } shouldBe listOf(Box(22, 22, 66, 98))
+    }
+
+    // A line just outside a balloon's frame is nearest its paper all the same; the balloon is still one, the line is not in it
+    @Test
+    fun `text just outside a balloon leaves it a balloon and is not in it`() {
+        val page = Page(background = 150).apply {
+            paper(10, 10, 58, 90)
+            line(20, 20, 28, 80)
+            line(40, 20, 48, 80)
+            line(66, 20, 72, 80)
+        }
+
+        page.blocks().filter { it.balloon != null }.map { it.box.left to it.balloon } shouldBe
+            listOf(20 to Box(12, 12, 56, 88))
+    }
+
+    // Two titles far apart on a white panel: the box round both takes in most of the panel, their own text does not
+    @Test
+    fun `two titles far apart on a white panel are no balloon`() {
+        val page = Page(width = 800, height = 400, background = 150).apply {
+            paper(10, 10, 390, 190)
+            line(20, 20, 28, 60)
+            line(340, 140, 348, 180)
+        }
+
+        page.blocks().map { it.balloon } shouldBe listOf(null, null)
     }
 }

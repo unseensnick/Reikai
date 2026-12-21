@@ -2,10 +2,12 @@ package reikai.translate.page.image
 
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
- * null for text the bubble detector found no bubble round. [balloon] is the paper of a balloon the detector missed (an aged
- * page's rectangular ones), light paper cut close round the text, not a white panel or sky a title sits on.
+ * null for text the bubble detector found no bubble round. [paper] is the walled light paper the rest sits on, if any.
  */
-data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val balloon: Box? = null) {
+data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null, val paper: Paper? = null) {
+
+    /** The paper's box where it is a balloon the detector missed. */
+    val balloon: Box? get() = paper?.takeIf { it.isBalloon }?.box
 
     /**
      * The crops manga-ocr reads, in reading order, each line grown past the detector's core to the whole glyph. Lines
@@ -28,6 +30,12 @@ data class TextBlock(val box: Box, val lines: List<Box>, val bubble: Box? = null
         const val MAX_LINES_TOGETHER = 4
     }
 }
+
+/**
+ * Light paper walled in round text off the detected bubbles: [isBalloon] where it is cut close round its text (an aged
+ * page's rectangular balloons), not a white panel or sky a title sits on.
+ */
+data class Paper(val box: Box, val isBalloon: Boolean)
 
 /**
  * The text detector's lines grouped into what is read as one. The lines inside one detected bubble (a line's middle in
@@ -75,10 +83,11 @@ object TextBlocks {
         }
         val core = coreOf(owned[null].orEmpty(), width, height)
         val (inBubbles, owner) = bubbleGroups(gray, core, glyph)
-        // A balloon's paper over a bubble the detector found is that bubble: a line whose middle fell outside its box
-        val groups = inBubbles.mapNotNull { (group, balloon) ->
-            val found = balloon?.let { paper -> bubbles.firstOrNull { it.overlaps(paper) } }
-            blockOf(group, glyph)?.let { if (found != null) it.copy(bubble = found) else it.copy(balloon = balloon) }
+        // Paper mostly inside a detected bubble's box is that bubble's: a line whose middle fell outside its box. Half is
+        // too little: a box round one of a joined bubble's two lobes holds half its paper
+        val groups = inBubbles.mapNotNull { (group, paper) ->
+            val found = bubbles.firstOrNull { paper.box.shareIn(it) >= MOST }
+            blockOf(group, glyph)?.let { if (found != null) it.copy(bubble = found) else it.copy(paper = paper) }
         } +
             artGroups(gray, core, owner, glyph).mapNotNull { blockOf(it, glyph) }
         val band = height / ROW_BANDS.toFloat()
@@ -91,21 +100,23 @@ object TextBlocks {
     }
 
     /**
-     * Each group as a mask of its own text pixels on their own box, with its paper's box where that is a balloon's, and
-     * each text pixel's bubble (0 on art).
+     * Each group as a mask of its own text pixels on their own box, with its paper, and each text pixel's bubble (0 on
+     * art).
      */
-    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Box?>>, IntArray> {
+    private fun bubbleGroups(gray: IntArray, core: Mask, glyph: Int): Pair<List<Pair<Mask, Paper>>, IntArray> {
         val width = core.width
         val height = core.height
         // A bubble is a patch of light paper, walled in, of up to a big caption's size: the page's margins are larger
         val nearText = MaskOps.dilate(core, 5)
         val paper = Mask.page(width, height, BooleanArray(gray.size) { gray[it] > PAPER && !nearText[it] })
         val parts = MaskOps.components(paper, eight = false)
-        val kept = BooleanArray(parts.parts.size + 1)
-        parts.parts.forEachIndexed { i, part ->
-            kept[i + 1] = part.pixels > 2 * glyph * glyph && part.pixels < MAX_BUBBLE_SHARE * width * height
+        val root = enclosures(gray, core, nearText, parts)
+        val (pixels, boxes) = sums(root, parts)
+        val kept = BooleanArray(root.size) {
+            pixels[it] > 2 * glyph * glyph &&
+                pixels[it] < MAX_BUBBLE_SHARE * width * height
         }
-        val bubbles = IntArray(gray.size) { parts.label(it).takeIf { label -> kept[label] } ?: 0 }
+        val bubbles = IntArray(gray.size) { root[parts.label(it)].takeIf { label -> kept[label] } ?: 0 }
         // Every text pixel goes to the nearest bubble paper within a glyph and a half; a line the detector ran across two
         // bubbles is cut where the outline between them falls
         val (near, distance) = MaskOps.nearestLabel(bubbles, width, height)
@@ -128,31 +139,80 @@ object TextBlocks {
             right[bubble] = maxOf(right[bubble], x + 1)
             bottom[bubble] = maxOf(bottom[bubble], y + 1)
         }
-        val groups = mutableListOf<Pair<Mask, Box?>>()
+        val groups = mutableListOf<Pair<Mask, Paper>>()
         for (bubble in order) {
             val box = Box(left[bubble], top[bubble], right[bubble], bottom[bubble])
             val mine = Mask.of(width, height, box) { owner[it] == bubble }
             val apart = MaskOps.components(MaskOps.dilate(mine, TWO_GLYPHS * glyph + 1), eight = true)
-            val paperOf = parts.parts[bubble - 1]
-            for (label in 1..apart.parts.size) {
-                val group = Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
-                val balloon = group.extent()?.let { isBalloon(paperOf.box, paperOf.pixels, it, glyph) } == true
-                groups += group to paperOf.box.takeIf { balloon }
+            val own = (1..apart.parts.size).map { label ->
+                Mask.of(width, height, apart.parts[label - 1].box) { mine[it] && apart.label(it) == label }
             }
+            // A balloon is judged once, against the text inside it itself: the box round two titles far apart on a white
+            // panel would take in most of the panel, and text just outside it (nearest to it all the same) is not its
+            val paperBox = boxes[bubble]!!
+            val inside = own.map { g -> g.extent()?.takeIf { isRound(paperBox, it, glyph) } }
+            val tight = pixels[bubble] <= TIGHT_PAPER * inside.sumOf { it?.area ?: 0 }
+            own.forEachIndexed { i, g -> groups += g to Paper(paperBox, tight && inside[i] != null) }
         }
         return groups to owner
     }
 
     /**
-     * Whether paper of [pixels] in [paper] is a balloon round [text]: round it within a glyph each way, and no more than
-     * [TIGHT_PAPER] times its box. A white panel or sky under a title is far larger than the title; a balloon is cut to
-     * its text.
+     * Each paper part's enclosure, as the label of one part in it. The text's halo cut from the paper splits a tight
+     * balloon where its lines come near its frame; light pixels in that halo, off the lines' own boxes, join the parts
+     * they touch. Walls are ink, so they never join across one; a join that leaves the paper loose round its text (a
+     * shout breaking through a gap in its frame, opening onto the panel) is undone.
      */
-    private fun isBalloon(paper: Box, pixels: Int, text: Box, glyph: Int): Boolean {
-        val round = Box(paper.left - glyph, paper.top - glyph, paper.right + glyph, paper.bottom + glyph)
-        return round.left <= text.left && round.top <= text.top && round.right >= text.right &&
-            round.bottom >= text.bottom && pixels <= TIGHT_PAPER * text.area
+    private fun enclosures(gray: IntArray, core: Mask, nearText: Mask, parts: Components): IntArray {
+        val root = IntArray(parts.parts.size + 1) { it }
+        fun find(i: Int): Int = if (root[i] == i) i else find(root[i]).also { root[i] = it }
+        val width = core.width
+        val light = Mask.of(width, core.height, nearText.win) { nearText[it] && gray[it] > PAPER && !core[it] }
+        val halo = MaskOps.components(light, eight = false)
+        val first = IntArray(halo.parts.size + 1)
+        light.forEachSet { p ->
+            val h = halo.label(p)
+            val x = p % width
+            for (q in intArrayOf(if (x > 0) p - 1 else -1, if (x < width - 1) p + 1 else -1, p - width, p + width)) {
+                val label = if (q in gray.indices) parts.label(q) else 0
+                if (label == 0) continue
+                if (first[h] == 0) first[h] = label else root[find(label)] = find(first[h])
+            }
+        }
+        val joined = IntArray(root.size) { find(it) }
+        val (pixels, boxes) = sums(joined, parts)
+        val members = IntArray(root.size).also { n -> joined.forEach { n[it]++ } }
+        val tight = BooleanArray(root.size) { r ->
+            members[r] > 1 && boxes[r]!!.let { b -> pixels[r] <= TIGHT_PAPER * textIn(core, b) }
+        }
+        return IntArray(root.size) { if (tight[joined[it]]) joined[it] else it }
     }
+
+    /** Each enclosure's paper pixels and box, at its label in [root]. */
+    private fun sums(root: IntArray, parts: Components): Pair<IntArray, Array<Box?>> {
+        val pixels = IntArray(root.size)
+        val boxes = arrayOfNulls<Box>(root.size)
+        parts.parts.forEachIndexed { i, part ->
+            val r = root[i + 1]
+            pixels[r] += part.pixels
+            boxes[r] = boxes[r]?.union(part.box) ?: part.box
+        }
+        return pixels to boxes
+    }
+
+    private fun textIn(core: Mask, box: Box): Int {
+        var n = 0
+        for (y in box.top until box.bottom) for (x in box.left until box.right) if (core[x, y]) n++
+        return n
+    }
+
+    /**
+     * Whether [paper] is round [text], within a glyph each way. A balloon is that, and no more than [TIGHT_PAPER] times
+     * its text's area besides: a white panel or sky under a title is far larger than the title; a balloon is cut to it.
+     */
+    private fun isRound(paper: Box, text: Box, glyph: Int): Boolean =
+        paper.left - glyph <= text.left && paper.top - glyph <= text.top && paper.right + glyph >= text.right &&
+            paper.bottom + glyph >= text.bottom
 
     private fun artGroups(gray: IntArray, core: Mask, owner: IntArray, glyph: Int): List<Mask> {
         val width = core.width
@@ -187,5 +247,6 @@ object TextBlocks {
 
     // A balloon's paper against its text's box: room round the text, never a panel's worth
     private const val TIGHT_PAPER = 4
+    private const val MOST = 0.8
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

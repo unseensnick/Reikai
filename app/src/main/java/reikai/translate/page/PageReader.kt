@@ -629,8 +629,8 @@ class PageReader(
      * lists in "with" (from 1). A listed block answered none or left out joins too (a bubble's other columns) within
      * [reach] only, so a speck does not stretch a region across the art; past it, one left out is a blank region of its
      * own, read alone later (its text given to the block listing it), as is a detected bubble no block was read in. A
-     * join is refused where it spans two bubbles, detected or balloons the detector missed, and [splitsBubbles], or where its box takes in another block
-     * answered as text; each of its blocks is then read alone.
+     * join apart by [splitsBubbles], or whose box takes in another block answered as text, is refused: each of its
+     * blocks is then read alone.
      */
     private fun joined(
         blocks: List<TextBlock>,
@@ -656,10 +656,13 @@ class PageReader(
             group.any { it in texted || it in listed || it in unread }
         }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
-            // A balloon the detector missed is a bubble here too: two of them joined are two speakers
+            // Two bubbles, detected or balloons the detector missed, are two speakers; so are a balloon's text and text
+            // on other paper, as its walls bound its speech. Two loose papers (sky a speed line cuts) may still be one
             val bubbles = group.mapNotNull { blocks[it].bubble ?: blocks[it].balloon }.distinct()
+            val papers = group.mapNotNull { blocks[it].paper?.box }.distinct()
+            val apart = bubbles.size > 1 || (papers.size > 1 && group.any { blocks[it].balloon != null })
             if (group.size > 1 &&
-                ((splitsBubbles && bubbles.size > 1) || texted.any { it !in group && blocks[it].box.overlaps(around) })
+                ((splitsBubbles && apart) || texted.any { it !in group && blocks[it].box.overlaps(around) })
             ) {
                 // Every block, as the model answers a joined bubble's other columns as no text
                 group.map { Join(listOf(it), refused = true) }

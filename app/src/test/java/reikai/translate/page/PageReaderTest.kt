@@ -22,6 +22,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Paper
 import reikai.translate.page.image.TextBlock
 import kotlin.math.abs
 
@@ -788,7 +789,8 @@ class PageReaderTest {
                 """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
             """{"text": "", "translation": ""}""",
         )
-        val blocks = listOf(speech, TextBlock(short, listOf(short), balloon = Box(390, 590, 440, 670)))
+        val blocks =
+            listOf(speech, TextBlock(short, listOf(short), paper = Paper(Box(390, 590, 440, 670), isBalloon = true)))
 
         val read = read(engine, PageMode.RAW, from = "ko", blocks = blocks)
 
@@ -978,7 +980,8 @@ class PageReaderTest {
             ("Hola@A, Hey@B, Bye@D" to 3)
     }
 
-    // A and B joined by the model; each read again alone answers its own part
+    // A and B joined by the model; each read again alone answers its own part. Found: the bubble detector's, balloons
+    // the detector missed, a balloon and loose paper (a white panel) beside it, or two loose papers (sky a line cuts)
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -987,10 +990,12 @@ class PageReaderTest {
         in two detected bubbles                  | ja | 300 | detected | Hola@A, Hey@B
         in two balloons the detector missed      | ja | 300 | balloon  | Hola@A, Hey@B
         in one balloon the detector missed       | ja | 100 | balloon  | Hola hey@AB
+        in a balloon and on paper beside it      | ja | 300 | mixed    | Hola@A, Hey@B
+        on two loose papers                      | ja | 300 | loose    | Hola hey@AB
         in no detected bubble                    | ja |  -1 | detected | Hola hey@AB
         in two bubbles, a page in Latin letters  | fr | 300 | detected | Hola hey@AB""",
     )
-    fun `a join across two bubbles is refused, so each bubble is read and lettered as its own`(
+    fun `a join from a bubble to text on other paper is refused, so each is read and lettered as its own`(
         case: String,
         from: String,
         secondBubbleTop: Int,
@@ -999,10 +1004,13 @@ class PageReaderTest {
     ) = runTest {
         val first = Box(50, 50, 250, 310).takeIf { secondBubbleTop >= 0 }
         val second = first?.let { if (secondBubbleTop == 100) it else Box(50, 300, 250, 600) }
-        val blocks = if (found == "balloon") {
-            listOf(TextBlock(A, listOf(A), balloon = first), TextBlock(B, listOf(B), balloon = second))
-        } else {
+        val blocks = if (found == "detected") {
             listOf(TextBlock(A, listOf(A), first), TextBlock(B, listOf(B), second))
+        } else {
+            listOf(
+                TextBlock(A, listOf(A), paper = first?.let { Paper(it, isBalloon = found != "loose") }),
+                TextBlock(B, listOf(B), paper = second?.let { Paper(it, isBalloon = found == "balloon") }),
+            )
         }
         val engine = Numbered(
             """{"boxes": [{"n": 1, "with": [2], "text": "アイ", "translation": "Hola hey"}, """ +
@@ -1155,7 +1163,7 @@ class PageReaderTest {
             line,
             listOf(line),
             bubble = Box(380, 580, 480, 660).takeIf { place == "bubble" },
-            balloon = Box(60, 140, 140, 310).takeIf { place == "walled" },
+            paper = Paper(Box(60, 140, 140, 310), isBalloon = true).takeIf { place == "walled" },
         )
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
@@ -1351,7 +1359,7 @@ class PageReaderTest {
                 Box(80, 160, 80 + glyph, 290),
                 listOf(Box(80, 160, 80 + glyph, 290)),
                 bubble = Box(60, 140, 140, 310).takeIf { place == "bubble" },
-                balloon = Box(60, 140, 140, 310).takeIf { place == "walled" },
+                paper = Paper(Box(60, 140, 140, 310), isBalloon = true).takeIf { place == "walled" },
             ),
             TextBlock(
                 Box(440, 910, 602, 1150),
