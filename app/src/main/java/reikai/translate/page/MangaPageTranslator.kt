@@ -429,7 +429,7 @@ class MangaPageTranslator(
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
-        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey)
+        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp)
 
     internal suspend fun read(
         run: Plan.Run,
@@ -446,7 +446,7 @@ class MangaPageTranslator(
             // A page read before under what decides its read is drawn from its record, asking nothing and loading
             // no model
             val recorded = parts.map { part ->
-                (session.readRecord(run.chapter, run.to, part.index, part.record, part.legacyRecord) as? KeptPage.Bytes)
+                session.keptRecord(run, part.index, part.record, part.legacyRecord)
                     ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
                     // A region left unanswered while its kind was left as drawn is asked again once that kind is
                     // ticked; the rest of the page's answers come back unpaid
@@ -463,6 +463,7 @@ class MangaPageTranslator(
                                 seam.index,
                                 seam.record,
                                 seam.legacyRecord,
+                                run.text.stamp,
                             ) is KeptPage.Bytes
                         }
                     }
@@ -643,7 +644,7 @@ class MangaPageTranslator(
         seam: PageSeam,
         session: TranslationStorage.Session,
     ): List<PageRegion>? =
-        (session.readRecord(run.chapter, run.to, seam.index, seam.record, seam.legacyRecord) as? KeptPage.Bytes)
+        session.keptRecord(run, seam.index, seam.record, seam.legacyRecord)
             ?.let { PageRecord.decode(it.bytes, part.width, bandOf(part, seam).second) }
             // Asked again by the page's own rule ([read]): a region left unanswered while its kind was left as drawn
             ?.takeUnless { read ->
@@ -697,11 +698,11 @@ class MangaPageTranslator(
     ): List<SeamPatch> = part.seams.mapNotNull { seam ->
         val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
         if (crossing.isEmpty()) return@mapNotNull null
-        (session.readPage(run.chapter, run.to, seam.index, seam.key, seam.legacyKey) as? KeptPage.Bytes)
+        (session.keptPage(run, seam.index, seam.key, seam.legacyKey))
             ?.let { return@mapNotNull SeamPatch.Kept(seam, it.bytes) }
         val (line, height) = bandOf(part, seam)
         val core =
-            (session.readRecord(run.chapter, run.to, seam.index, seam.record, seam.legacyRecord) as? KeptPage.Bytes)
+            session.keptRecord(run, seam.index, seam.record, seam.legacyRecord)
                 ?.let { PageRecord.decode(it.bytes, part.width, height) }?.core
                 // A page's record names its seams' crossing regions only while their records are kept ([read])
                 ?: throw IllegalStateException("A seam's read is no longer kept")
@@ -723,7 +724,7 @@ class MangaPageTranslator(
         val bytes = encode(bitmap)
         bitmap.recycle()
         return seamLock(seam.key).withLock {
-            val kept = session.readPage(run.chapter, run.to, seam.index, seam.key, seam.legacyKey) as? KeptPage.Bytes
+            val kept = session.keptPage(run, seam.index, seam.key, seam.legacyKey)
             kept?.bytes ?: bytes.also {
                 check(
                     session.writePage(run.chapter, run.to, seam.index, seam.key, run.text.stamp, run.decision, it) ==
@@ -753,6 +754,13 @@ class MangaPageTranslator(
         }
         return page
     }
+
+    // A page's kept file or read record under its key, else its key from before, kept anew while [run] is current
+    private suspend fun TranslationStorage.Session.keptPage(run: Plan.Run, index: Int, key: String, legacy: String?) =
+        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp) as? KeptPage.Bytes
+
+    private suspend fun TranslationStorage.Session.keptRecord(run: Plan.Run, index: Int, key: String, legacy: String?) =
+        readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp) as? KeptPage.Bytes
 
     private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 

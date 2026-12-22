@@ -150,12 +150,14 @@ class TranslationStorage(
     }
 
     inner class Session internal constructor(private val since: Int) {
-        /** [keys] as the cache holds them; only those stored for [chapter] where it is named. */
-        suspend fun get(keys: Collection<String>, chapter: TranslatedChapter? = null) = writing.withLock {
+        /**
+         * [keys] as the cache holds them; only those stored for [chapter] where it is named. Reads take no lock, so none
+         * waits on a write's folder I/O: what a read finds is only kept again through a write, which is fenced.
+         */
+        suspend fun get(keys: Collection<String>, chapter: TranslatedChapter? = null) =
             if (chapter == null) cache.get(keys) else cache.get(keys, chapter.cached)
-        }
 
-        suspend fun read(chapter: TranslatedChapter, to: String) = writing.withLock { files.read(chapter, to) }
+        suspend fun read(chapter: TranslatedChapter, to: String) = files.read(chapter, to)
 
         /** Stores [entries] no chapter owns (a title), dropped after Clear translations; false when dropped. */
         suspend fun put(entries: Map<String, String>): Boolean = writing.withLock {
@@ -181,18 +183,23 @@ class TranslationStorage(
 
         /**
          * Page [index] of [chapter] kept under [key], else under [legacy], its key from before pages were keyed by what
-         * was sent, which is then kept under [key] in its place, as it was paid for.
+         * was sent, which is then kept under [key] in its place, as it was paid for, while its run, planned at [stamp],
+         * [isCurrent]: a page read as Delete translation ran is never kept again after it.
          */
-        suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, legacy: String? = null) =
-            writing.withLock {
-                files.readPage(chapter, to, index, key).orLegacy(legacy) { old ->
-                    files.readPage(chapter, to, index, old).also {
-                        if (it is KeptPage.Bytes) {
-                            val _ = files.writePage(chapter, to, index, key, it.bytes) { true }
-                        }
-                    }
+        suspend fun readPage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            legacy: String? = null,
+            stamp: Long = Long.MIN_VALUE,
+        ) = files.readPage(chapter, to, index, key).orLegacy(legacy) { old ->
+            files.readPage(chapter, to, index, old).also {
+                if (it is KeptPage.Bytes) {
+                    refile(chapter, stamp) { current -> files.writePage(chapter, to, index, key, it.bytes, current) }
                 }
             }
+        }
 
         /** Keeps page [index] of [chapter], made under [decision], while its run [isCurrent]; else SUPERSEDED. */
         suspend fun writePage(
@@ -212,16 +219,23 @@ class TranslationStorage(
             index: Int,
             key: String,
             legacy: String? = null,
-        ) =
-            writing.withLock {
-                files.readRecord(chapter, to, index, key).orLegacy(legacy) { old ->
-                    files.readRecord(chapter, to, index, old).also {
-                        if (it is KeptPage.Bytes) {
-                            val _ = files.writeRecord(chapter, to, index, key, it.bytes) { true }
-                        }
-                    }
+            stamp: Long = Long.MIN_VALUE,
+        ) = files.readRecord(chapter, to, index, key).orLegacy(legacy) { old ->
+            files.readRecord(chapter, to, index, old).also {
+                if (it is KeptPage.Bytes) {
+                    refile(chapter, stamp) { current -> files.writeRecord(chapter, to, index, key, it.bytes, current) }
                 }
             }
+        }
+
+        // A legacy file found is kept under its new key like any write, so a forget since its run was planned refuses it
+        private suspend fun refile(
+            chapter: TranslatedChapter,
+            stamp: Long,
+            write: suspend (isCurrent: () -> Boolean) -> PageWrite,
+        ) {
+            val _ = writing.withLock { write { isCurrent(chapter, stamp) } }
+        }
 
         /** Keeps page [index]'s read record by [writePage]'s rules, so a superseded run keeps none. */
         suspend fun writeRecord(
