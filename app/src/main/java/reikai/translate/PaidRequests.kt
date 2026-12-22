@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Meter
+import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationHttp
@@ -90,18 +91,13 @@ class PaidRequests {
 
     /**
      * [texts] for a caller that keeps nothing (Settings' test of an engine): each text claimed under the engine's own
-     * key, any answer taken, and the result read as an engine's whole answer would be.
+     * key, any answer taken, a failure as the engine's error, and a call cut short with what it got.
      */
     suspend fun translate(engine: TranslationEngine, request: TranslationRequest): TranslationResult {
         val asks = request.texts.mapIndexed { i, text -> Ask(text, "${engine.cacheKey}\u0000$i\u0000$text") }
         val asked = texts(engine, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
         val texts = asks.map { asked.answers[it] }
-        return when (val end = asked.end) {
-            null -> TranslationResult.Success(texts, asked.names)
-            is Asked.End.Failed -> TranslationResult.Partial(texts, end.error).takeIf { texts.any { it != null } }
-                ?: end.error
-            else -> TranslationResult.Partial(texts, null, asked.names)
-        }
+        return (asked.end as? Asked.End.Failed)?.error ?: TranslationResult.Success(texts, asked.names)
     }
 
     /**
@@ -143,6 +139,15 @@ class PaidRequests {
             if (theirs.getValue(key).await()) return cached()
         }
     }
+
+    /**
+     * Settings' test of an image engine: [prompt] about [jpeg] asked once under the engine's [key], kept nowhere, so a
+     * tap always asks; null where a tap of the same engine already had it out.
+     */
+    suspend fun testImage(engine: ReadsImages, key: String, jpeg: ByteArray, prompt: String): String? =
+        question("$key\u0000$prompt", cached = { null }, takes = { false }, keep = {}, chapter = null) {
+            engine.askAboutImage(jpeg, prompt)
+        }
 
     /** Counts [count] units a caller found kept before it asked, as a chapter's cache hits. */
     fun found(chapter: ChapterKey, count: Int) {
@@ -278,7 +283,7 @@ class PaidRequests {
             }
         }
 
-        private suspend fun read(batch: List<Ask>, result: TranslationResult.Sent, reask: Boolean) {
+        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
             val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error

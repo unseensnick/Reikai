@@ -12,8 +12,8 @@ import java.io.File
  */
 class PaidRequestsGuardTest {
 
-    // The service, its image questions, and Settings' test taps, which ask the engine itself once and keep nothing
-    private val allowed = setOf("PaidRequests.kt", "GatedImages.kt", "SettingsTranslationScreen.kt")
+    // The service and its image questions
+    private val allowed = setOf("PaidRequests.kt", "GatedImages.kt")
 
     @Test
     fun `only the paid request path opts in to an engine's own request`() {

@@ -23,7 +23,7 @@ interface TranslationEngine {
      * [reikai.translate.PaidRequests]', the only caller.
      */
     @EngineTransport
-    suspend fun translate(request: TranslationRequest): TranslationResult.Sent
+    suspend fun translate(request: TranslationRequest): TranslationResult
 
     /**
      * The most texts, and characters, one request may carry; [reikai.translate.PaidRequests] batches by them. Unbounded
@@ -114,27 +114,15 @@ data class TranslationRequest(
 /** A proper name an AI engine met, as [source] spelling, its [target] spelling and its kind. */
 data class LearnedName(val source: String, val target: String, val kind: String)
 
+/** One request's answer, whole or failed; keeping what landed across several is [reikai.translate.PaidRequests]'. */
 sealed interface TranslationResult {
-    /** One request's answer as an engine gives it, whole or failed: never [Partial], which only a call of several makes. */
-    sealed interface Sent : TranslationResult
-
     /** Every text asked, null for one the engine left unanswered (a model merging two sentences into one). */
     data class Success(
         val texts: List<String?>,
         val names: List<LearnedName> = emptyList(),
-    ) : Sent
-
-    data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : Sent
-
-    /**
-     * Of a call of several requests ([reikai.translate.PaidRequests.translate]), some texts answered, null for the rest:
-     * those left unanswered (as in [Success]) and those [error] left, or nobody wanting them any more when it is null.
-     */
-    data class Partial(
-        val texts: List<String?>,
-        val error: Error?,
-        val names: List<LearnedName> = emptyList(),
     ) : TranslationResult
+
+    data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
 
     enum class ErrorCode {
         UNKNOWN,

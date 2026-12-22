@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.reader.ChapterRetryCooldown.RETRY_COOLDOWN_MS
+import reikai.translate.Ask
+import reikai.translate.Asked
 import reikai.translate.ModelsState
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -145,12 +147,9 @@ class GeminiNanoEngineTest {
         }
         val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
 
-        val result = engine.asked(TranslationRequest(listOf("가", "나", "다", "라"), "ko", "en"))
+        val kept = engine.kept(TranslationRequest(listOf("가", "나", "다", "라"), "ko", "en"))
 
-        result shouldBe TranslationResult.Partial(
-            listOf("가", "나", null, null),
-            TranslationResult.Error("AICore is busy"),
-        )
+        kept shouldBe (listOf("가", "나", null, null) to Asked.End.Failed(TranslationResult.Error("AICore is busy")))
     }
 
     @Test
@@ -164,13 +163,17 @@ class GeminiNanoEngineTest {
         }
         val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
 
-        val result = withContext(SpendGate({ open }) { true }) {
-            engine.asked(TranslationRequest(listOf("가", "나"), "ko", "en"))
+        val kept = withContext(SpendGate({ open }) { true }) {
+            engine.kept(TranslationRequest(listOf("가", "나"), "ko", "en"))
         }
 
-        result shouldBe TranslationResult.Partial(listOf("가", null), null)
+        kept shouldBe (listOf("가", null) to Asked.End.Stopped(notAgreed = false))
     }
 
-    // Asked as a caller asks, a paragraph a request
-    private suspend fun TranslationEngine.asked(request: TranslationRequest) = PaidRequests().translate(this, request)
+    // Asked as a caller asks, a paragraph a request: each text as kept, and how the call ended
+    private suspend fun TranslationEngine.kept(request: TranslationRequest): Pair<List<String?>, Asked.End?> {
+        val asks = request.texts.map { Ask(it, it) }
+        val asked = PaidRequests().texts(this, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        return asks.map { asked.answers[it] } to asked.end
+    }
 }

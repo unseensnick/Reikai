@@ -36,6 +36,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.Ask
+import reikai.translate.Asked
 import reikai.translate.ChapterKey
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -72,6 +73,13 @@ class TranslationEnginesTest {
 
     // Asked as a caller asks, its batches and re-asks included
     private suspend fun TranslationEngine.asked(request: TranslationRequest) = PaidRequests().translate(this, request)
+
+    // As a chapter asks: each text as kept, and how the call ended
+    private suspend fun TranslationEngine.kept(request: TranslationRequest): Pair<List<String?>, Asked.End?> {
+        val asks = request.texts.map { Ask(it, it) }
+        val asked = PaidRequests().texts(this, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        return asks.map { asked.answers[it] } to asked.end
+    }
 
     // A Messages answer as Claude sends it, an empty thinking block before the text
     private fun claude(text: String) = buildJsonObject {
@@ -801,8 +809,7 @@ class TranslationEnginesTest {
 
         val result = AiEngine(http(), preferences).asked(request("가", "나", "다"))
 
-        val texts = (result as? TranslationResult.Success)?.texts ?: (result as? TranslationResult.Partial)?.texts
-        texts shouldBe listOf("A B", second.ifEmpty { null }, "C")
+        (result as TranslationResult.Success).texts shouldBe listOf("A B", second.ifEmpty { null }, "C")
         sent.size shouldBe requests
     }
 
@@ -891,9 +898,9 @@ class TranslationEnginesTest {
         answers += 200 to chat("""{"translations":["A"]}""")
         answers += 401 to "{}"
 
-        val result = AiEngine(http(), preferences).asked(twoBatches) as TranslationResult.Partial
+        val (texts, end) = AiEngine(http(), preferences).kept(twoBatches)
 
-        (result.texts to result.error?.code) shouldBe
+        (texts to (end as Asked.End.Failed).error.code) shouldBe
             (listOf("A", null) to TranslationResult.ErrorCode.API_KEY_INVALID)
     }
 
@@ -903,9 +910,9 @@ class TranslationEnginesTest {
         answers += 200 to chat("""{"translations":["A"]}""")
         val engine = AiEngine(http(), preferences)
 
-        val result = withContext(SpendGate({ sent.isEmpty() }) { true }) { engine.asked(twoBatches) }
+        val kept = withContext(SpendGate({ sent.isEmpty() }) { true }) { engine.kept(twoBatches) }
 
-        (result to sent.size) shouldBe (TranslationResult.Partial(listOf("A", null), null) to 1)
+        (kept to sent.size) shouldBe ((listOf("A", null) to Asked.End.Stopped(notAgreed = false)) to 1)
     }
 
     @Test

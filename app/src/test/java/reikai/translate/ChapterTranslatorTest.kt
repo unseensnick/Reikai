@@ -74,7 +74,7 @@ class ChapterTranslatorTest {
         val askedNames = mutableListOf<Boolean>()
         val contexts = mutableListOf<List<ContextUnit>>()
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             listed += request.terms
             askedNames += request.learnNames

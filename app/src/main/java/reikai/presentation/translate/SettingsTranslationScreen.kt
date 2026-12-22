@@ -57,7 +57,6 @@ import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
-import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -402,9 +401,6 @@ data object SettingsTranslationScreen : SearchableSettings {
                 ) {
                     is TranslationResult.Success -> r.texts.singleOrNull() ?: reasons.getValue(ErrorCode.BAD_ANSWER)
                     is TranslationResult.Error -> "${reasons.getValue(r.code)}\n${r.message}"
-                    // One sample sent once, so it lands whole or not at all
-                    is TranslationResult.Partial ->
-                        "${reasons.getValue(r.error?.code ?: ErrorCode.UNKNOWN)}\n${r.error?.message.orEmpty()}"
                 }
             }
         }
@@ -859,6 +855,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         engine: TranslationEngine,
         watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
         val passed = stringResource(MR.strings.image_test_passed)
         val noImages = stringResource(MR.strings.image_test_no_images)
         val missed = stringResource(MR.strings.image_test_missed)
@@ -875,9 +872,9 @@ data object SettingsTranslationScreen : SearchableSettings {
             } else {
                 // A tap's test of the engine itself, sent once and kept nowhere
                 val said = withContext(TESTED) {
-                    @OptIn(EngineTransport::class)
-                    reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT)
-                }
+                    val paid = context.appGraph.paidRequests
+                    paid.testImage(reads, engine.cacheKey, ImageCheck.image(), ImageCheck.PROMPT)
+                }.orEmpty()
                 if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
             }
         }

@@ -63,7 +63,7 @@ class TitleTranslatorTest {
 
         override suspend fun readiness(from: String, to: String) = readiness
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             gate?.await()
             switchedTo?.let { cacheKey = it }

@@ -39,9 +39,9 @@ class PaidRequestsTest {
         var gaps = emptySet<String>()
 
         // Each request's answer in turn; past the script, every text answered but [gaps]
-        val script = ArrayDeque<suspend (List<String>) -> TranslationResult.Sent>()
+        val script = ArrayDeque<suspend (List<String>) -> TranslationResult>()
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             // As an AI server reports a request's tokens
             metered(10, 5)

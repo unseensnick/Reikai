@@ -68,7 +68,7 @@ class TranslationQueueTest {
         var mostAtOnce = 0
         var gate: CompletableDeferred<Unit>? = null
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             onRequest(requests.size)
             inFlight++

@@ -205,7 +205,7 @@ class SettingsTranslationTestRowTest(private val charges: Boolean, private val a
         override fun settings() = listOf(EngineSetting.Key(key))
         override val isOffline = false
         override fun isConfigured() = true
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests++
             return TranslationResult.Success(request.texts)
         }

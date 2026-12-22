@@ -88,7 +88,7 @@ class ChapterTranslationServiceTest {
         var ready = Readiness.READY
         override suspend fun readiness(from: String, to: String) = ready
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             contexts += request.context.size
             learning += request.learnNames
