@@ -31,6 +31,7 @@ import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
 import reikai.translate.KeptPage
+import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
@@ -38,6 +39,7 @@ import reikai.translate.TranslationFolder
 import reikai.translate.TranslationMoveCarry
 import reikai.translate.TranslationStorage
 import reikai.translate.keptBytes
+import reikai.translate.writeOldEpochs
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.data.Database
@@ -84,12 +86,15 @@ class LocalMoveTranslationCarryTest {
 
     private val cache by lazy { TranslationCacheRepositoryImpl(database) }
     private val storage by lazy { TranslationStorage(cache, folder, PendingCarriesImpl(database)) }
+    private val translationSettings by lazy {
+        SeriesTranslationSettings(EntryTranslationSettingsRepositoryImpl(database), folder, PassThroughTransactions)
+    }
 
     private fun repository() =
         LocalChapterMoveRepositoryImpl(
             database,
             ChapterTombstoneRepositoryImpl(database),
-            TranslationMoveCarry(storage),
+            TranslationMoveCarry(storage, translationSettings),
         )
 
     @ParameterizedTest(name = "{0}, {1}")
@@ -156,7 +161,7 @@ class LocalMoveTranslationCarryTest {
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
         val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage)
+        val carry = TranslationMoveCarry(storage, translationSettings)
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             when {
                 !cutOff -> carry.carry(kind, moved)
@@ -183,7 +188,7 @@ class LocalMoveTranslationCarryTest {
         type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
         val _ = folder.writePage(chapterAt(type.storedType, 2, "B", "B/c1"), TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage)
+        val carry = TranslationMoveCarry(storage, translationSettings)
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             !cutOff && carry.carry(kind, moved)
         }
@@ -207,7 +212,7 @@ class LocalMoveTranslationCarryTest {
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
         val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage)
+        val carry = TranslationMoveCarry(storage, translationSettings)
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             !cutOff && carry.carry(kind, moved)
         }
@@ -316,6 +321,28 @@ class LocalMoveTranslationCarryTest {
 
             folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
         }
+
+    // After Clear database the folder alone holds the epochs its files are keyed by, as a lookup reads them
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a chapter moved after the database lost its epochs is keyed by the folder's`(type: Type) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val old = ChapterTranslator.legacyKey(spec(before).copy(legacyEpoch = "folder's"), TEXT)!!
+        // Before the folder lists it, as a build that wrote it left it
+        writeOldEpochs(root, before.owner, SeriesEpochs("folder's"))
+        folder.write(before, TO, mapOf(old to "Paid for"))
+
+        Verb.REGROUPED.run(repository(), type.storedType)
+        val after = Verb.REGROUPED.landed(type.storedType)
+        val legacy = translationSettings.legacyEpochs(after.owner)!!
+        val planned = spec(after).copy(
+            legacyEpoch = SeriesTranslationSettings.legacyEpochOf(legacy, after.chapterUrl),
+            keyedAs = legacy.keyedAs[after.chapterUrl],
+        )
+
+        folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
+    }
 
     // The database is the owner; the folder's copy is read only where the database has lost the chapter's row
     @ParameterizedTest(name = "{0}")

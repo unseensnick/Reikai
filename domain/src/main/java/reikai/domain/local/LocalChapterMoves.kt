@@ -32,6 +32,13 @@ data class MovedChapter(
 fun interface MovedChapterFiles {
     /** True once everything [moved] names is carried, false while some could not be (a folder not readable yet). */
     suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean
+
+    /**
+     * The epoch each chapter of local series row [owner] at [address] had its old answers keyed under, by chapter
+     * address, as lookups match the database's and the folder's copies (`RETIRED` where its lookup ended); null where
+     * that cannot be read, and the database's alone is taken.
+     */
+    suspend fun keyedEpochs(type: StoredType, owner: Long, address: String): ((String) -> String)? = null
 }
 
 /**
