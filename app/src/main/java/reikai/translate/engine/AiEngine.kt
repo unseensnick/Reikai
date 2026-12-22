@@ -561,9 +561,9 @@ Also add "names" to the object: the proper names the strings contain (characters
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
          * dropped, the object between the first `{` and the last `}`, and the names [learnedNames] keeps against [sent].
-         * Each of [sent] is read by its id, null where the model left it out. Ids it cannot be matched by make the
-         * answer unreadable: one never sent, or only the last ones missing, which is what merging two strings and
-         * numbering the rest again looks like. A list is read by position only where it holds one item per text.
+         * Each of [sent] is read by its id, null where the model left it out, and a merge ([withoutMerges]) null from
+         * where it starts. An id never sent, or given twice, makes the answer unreadable, since every id after it may
+         * be one off. A list is read by position only where it holds one item per text.
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
             val answer = answerObject(answerText, translationList)
@@ -575,11 +575,10 @@ Also add "names" to the object: the proper names the strings contain (characters
                     val ids = sent.indices.map(::idOf)
                     val given = translations.keys.filter { it.toIntOrNull() != null }
                     require(given.all { it in ids }) { "The answer names a text that was not sent" }
-                    val missing = ids.filter { it !in given }
-                    require(missing.isEmpty() || missing != ids.takeLast(missing.size) || missing.size == ids.size) {
-                        "The answer leaves out only the last texts, as one numbered again after a merge does"
-                    }
-                    ids.map { translations[it]?.stringOrNull() }
+                    // The parser keeps the last of a repeated key, so a repeat is read from the text itself
+                    val named = idKey.findAll(answerText).map { it.groupValues[1] }.toList()
+                    require(named.size == named.toSet().size) { "The answer gives one id twice" }
+                    withoutMerges(ids.map { translations[it]?.stringOrNull() }, sent)
                 }
                 is JsonArray -> translations.takeIf { it.size == sent.size }?.map { it.stringOrNull() }
                 else -> null
@@ -588,13 +587,41 @@ Also add "names" to the object: the proper names the strings contain (characters
             return Answer(texts, names = learnedNames(answer, sent.joinToString("\n")))
         }
 
-        /** Counts the tokens an answer's `usage` reports under its API's own [prompt] and [answer] names. */
+        // A JSON key of digits, not inside a string (where its quotes would be escaped)
+        private val idKey = Regex("""(?<!\\)"(\d+)"\s*:""")
+
+        /**
+         * [texts] with a merge left unanswered: an answer about as long as its unit's text and the next one's would
+         * translate to, by the batch's other answers, where the next is missing, or, with only the last ids missing,
+         * numbered on, every answer from it on. Told only against two other answers or more; without them a missing
+         * unit is a gap like any other. Why: translation.md, "Keyed answers".
+         */
+        private fun withoutMerges(texts: List<String?>, sent: List<String>): List<String?> {
+            val missing = texts.indices.filter { texts[it] == null }
+            if (missing.isEmpty()) return texts
+            fun merged(i: Int): Boolean {
+                val answer = texts[i] ?: return false
+                if (i + 1 >= sent.size || sent[i].isEmpty()) return false
+                val ratios = texts.indices.filter { it != i && texts[it] != null && sent[it].isNotEmpty() }
+                    .map { texts[it]!!.length.toDouble() / sent[it].length }.sorted()
+                if (ratios.size < 2) return false
+                return answer.length >= ratios[ratios.size / 2] * (sent[i].length + sent[i + 1].length / 2.0)
+            }
+            val numberedOn = missing == texts.indices.toList().takeLast(missing.size)
+            if (numberedOn) {
+                val from = texts.indices.firstOrNull(::merged) ?: return texts
+                return texts.mapIndexed { i, text -> text.takeIf { i < from } }
+            }
+            return texts.mapIndexed { i, text -> text.takeUnless { i + 1 in missing && merged(i) } }
+        }
+
+        /** Counts an answered request and the tokens its `usage` reports under the API's [prompt] and [answer]. */
         internal suspend fun meter(body: String, prompt: String, answer: String) {
             val usage = runCatching { engineJson.parseToJsonElement(body).jsonObject["usage"] as? JsonObject }
-                .getOrNull() ?: return
+                .getOrNull()
             metered(
-                (usage[prompt] as? JsonPrimitive)?.content?.toLongOrNull(),
-                (usage[answer] as? JsonPrimitive)?.content?.toLongOrNull(),
+                (usage?.get(prompt) as? JsonPrimitive)?.content?.toLongOrNull(),
+                (usage?.get(answer) as? JsonPrimitive)?.content?.toLongOrNull(),
             )
         }
     }

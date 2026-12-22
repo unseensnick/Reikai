@@ -80,12 +80,13 @@ class AiEngineAnswerTest {
             listOf("A B", null, "C")
     }
 
-    // Two units merged then numbered again leave only the last id out; an id never sent shifts every one after it
+    // Ids are read only where each names one unit sent: one never sent shifts every one after it, and one given twice
+    // answers a unit two ways
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         value = [
-            "merged then numbered again | {\"translations\": {\"1\": \"A B\", \"2\": \"C\"}}",
+            "an id given twice | {\"translations\": {\"1\": \"A\", \"1\": \"B\", \"3\": \"C\"}}",
             "numbered from 0 | {\"translations\": {\"0\": \"A\", \"1\": \"B\", \"2\": \"C\"}}",
             "an id past the last | {\"translations\": {\"1\": \"A\", \"2\": \"B\", \"4\": \"C\"}}",
             // One string split in two and the rest numbered on: nothing missing, one id too many
@@ -94,6 +95,31 @@ class AiEngineAnswerTest {
     )
     fun `an answer whose ids cannot be matched to the units sent is unreadable`(case: String, answer: String) {
         shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer(answer, listOf("a", "b", "c")) }
+    }
+
+    // Five units of four letters, each answered in eight: an answer as long as two units' is a merge, which leaves the
+    // unit after it out, or, numbered on, the last one; from a merge on nothing is kept as any one unit's translation
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "the last unit dropped | 1=Aaaaaaaa;2=Bbbbbbbb;3=Cccccccc;4=Dddddddd | Aaaaaaaa,Bbbbbbbb,Cccccccc,Dddddddd,-",
+            "a unit dropped between | 1=Aaaaaaaa;2=Bbbbbbbb;4=Dddddddd;5=Eeeeeeee | Aaaaaaaa,Bbbbbbbb,-,Dddddddd,Eeeeeeee",
+            "merged in place | 1=Aaaaaaaa;2=Bbbbbbbb Cccccccc;4=Dddddddd;5=Eeeeeeee | Aaaaaaaa,-,-,Dddddddd,Eeeeeeee",
+            "merged then numbered on | 1=Aaaaaaaa;2=Bbbbbbbb Cccccccc;3=Dddddddd;4=Eeeeeeee | Aaaaaaaa,-,-,-,-",
+        ],
+    )
+    fun `units left out are each a gap, and a merge is never kept as one unit's translation`(
+        case: String,
+        given: String,
+        texts: String,
+    ) {
+        val sent = listOf("가나다라", "마바사아", "자차카타", "파하가나", "다라마바")
+        val ids = given.split(";").joinToString(",") { "\"${it.substringBefore("=")}\": \"${it.substringAfter("=")}\"" }
+
+        val read = AiEngine.contractAnswer("""{"translations": {$ids}}""", sent).texts
+
+        read shouldBe texts.split(",").map { it.takeUnless { t -> t == "-" } }
     }
 
     @Test

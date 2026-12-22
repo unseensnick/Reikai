@@ -715,8 +715,6 @@ class TranslationEnginesTest {
             "{\"translations\":[\"A B\"]}",
             "Sure! Here is the translation: A B",
             "{\"names\":[]}",
-            // Merged and numbered again: no id is missing but the last, so none can be told apart from its neighbour
-            "{\"translations\":{\"1\":\"A B\"}}",
             // Numbered from 0: an id never sent
             "{\"translations\":{\"0\":\"A\",\"1\":\"B\"}}",
         ],
