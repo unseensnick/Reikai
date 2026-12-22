@@ -183,4 +183,62 @@ class TranslationStorageTest {
         stopped shouldBe true
         storage.session().put(mapOf("k" to "v"), local, stamp) shouldBe false
     }
+
+    // Translate again deletes nothing, so a failing engine leaves the paid translation kept, but a run planned after it
+    // reads only what was kept for the chapter since, so it asks anew even for a line another chapter shares
+    @Test
+    fun `a chapter translated again keeps its old answers and its run reads only those kept since`() = runTest {
+        val cache = MemoryTranslationCache()
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        cache.put(mapOf("line" to "Old", "shared" to "Sibling's"))
+
+        val _ = storage.renew(listOf(chapter)) {}
+        val before = storage.session().get(listOf("line", "shared"), chapter)
+        val _ = storage.session().put(mapOf("line" to "New"), chapter, storage.planStamp())
+
+        (before to storage.session().get(listOf("line", "shared"), chapter)) shouldBe
+            (emptyMap<String, String>() to mapOf("line" to "New"))
+        (cache.rows to calls) shouldBe (mapOf("line" to "New", "shared" to "Sibling's") to emptyList<String>())
+    }
+
+    // Never for good: once the chapter is whole again, or deleted, its runs take every answer again, a sibling's too
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("finished whole", "deleted")
+    fun `a chapter translated again reads every answer again once it is finished or deleted`(end: String) = runTest {
+        val cache = MemoryTranslationCache()
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        cache.put(mapOf("shared" to "Sibling's"))
+        val _ = storage.renew(listOf(chapter)) {}
+
+        when (end) {
+            "finished whole" -> storage.session().finish(chapter, "en", null, storage.planStamp())
+            else -> storage.forget(listOf(chapter)) {}
+        }
+
+        storage.session().get(listOf("shared"), chapter) shouldBe mapOf("shared" to "Sibling's")
+    }
+
+    // A page kept before Translate again, under its key or its key from before, is asked anew; one kept since is read
+    @Test
+    fun `a chapter translated again finds only a page kept since`() = runTest {
+        val _ = storage.renew(listOf(chapter)) {}
+        val session = storage.session()
+        val before = session.readPage(chapter, "en", 0, "old").keptBytes()
+        val legacy = session.readPage(chapter, "en", 0, "new", "old").keptBytes()
+        val _ = session.writePage(chapter, "en", 0, "old", storage.planStamp(), "", byteArrayOf(2))
+
+        listOf(before, legacy, session.readPage(chapter, "en", 0, "old").keptBytes()?.toList()) shouldBe
+            listOf(null, null, listOf<Byte>(1))
+    }
+
+    // Chapters given Translate again together share what was kept since, so a line both hold is paid for once
+    @Test
+    fun `chapters translated again together read each other's new answers`() = runTest {
+        val sibling = chapter.copy(chapterId = 11, chapterUrl = "/d")
+        val _ = storage.renew(listOf(chapter, sibling)) {}
+
+        val _ = storage.session().put(mapOf("shared" to "New"), chapter, storage.planStamp())
+
+        storage.session().get(listOf("shared"), sibling) shouldBe mapOf("shared" to "New")
+    }
 }

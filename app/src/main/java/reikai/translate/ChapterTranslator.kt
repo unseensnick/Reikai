@@ -131,6 +131,9 @@ interface TranslationFiles {
      */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean
 
+    /** Takes [chapters]' finished marks from every record, keeping their files; false when a mark may remain. */
+    suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean
+
     /** Deletes the stored translations of every chapter of [series], as [delete] does; false when some stay. */
     suspend fun deleteSeries(series: TranslatedSeries): Boolean
 
@@ -266,11 +269,6 @@ data class ChapterJobSpec(
      * a unit that misses its key is looked up under the old one ([ChapterTranslator.legacyKey]) and filed anew.
      */
     val legacyEpoch: String? = null,
-    /**
-     * Translated again or deleted since ([SeriesTranslationSettings.legacyEpochOf] retired): it takes only answers of its
-     * own, from its file or stored for it, never another chapter's for the same text, which it was asked anew for.
-     */
-    val renewed: Boolean = false,
     /**
      * The series address its answers were keyed under where a local move carried the chapter from another series
      * ([reikai.domain.translate.EntryTranslationSettings.chapterKeyedAs]), null where that is its own.
@@ -569,10 +567,6 @@ class ChapterTranslator(
         private val fromOther = mutableSetOf<String>()
         val session = storage.session()
 
-        // A chapter translated again reads only what was stored for it, or a sibling's load would hand it the answers it
-        // was asked anew for
-        private val ownOnly = spec.chapter.takeIf { spec.renewed }
-
         /** Units the cache holds that the file did not, or that no read of the file showed. */
         var unfiled: Map<String, String> = emptyMap()
             private set
@@ -589,7 +583,7 @@ class ChapterTranslator(
             val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
                 texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } } + rawName(sent)
             }.toMap()
-            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, ownOnly)
+            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter)
             // Read even when the cache holds everything, as only the file shows what it still lacks
             val read = session.read(spec.chapter, spec.to)
             fileRead = read != null
@@ -641,7 +635,7 @@ class ChapterTranslator(
         /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */
         suspend fun refresh(texts: List<String>): Map<String, String> {
             val byKey = texts.associateBy(::keyOf)
-            val answers = answers(session.get(byKey.keys, ownOnly), byKey, spec).filter { (text, answer) ->
+            val answers = answers(session.get(byKey.keys, spec.chapter), byKey, spec).filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) || answer == FALLBACK
             }
             add(answers)

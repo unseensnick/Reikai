@@ -7,9 +7,6 @@ import reikai.domain.library.StoredType
 interface TranslationCacheRepository {
     suspend fun get(keys: Collection<String>): Map<String, String>
 
-    /** Of [keys], the rows last stored for [chapter], as [get] reads them. */
-    suspend fun get(keys: Collection<String>, chapter: CachedChapter): Map<String, String>
-
     /**
      * Stores [entries] in one transaction, as [chapter]'s where one is named, and evicts the least recently used past
      * the size cap.

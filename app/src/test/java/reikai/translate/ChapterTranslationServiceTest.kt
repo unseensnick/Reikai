@@ -154,6 +154,11 @@ class ChapterTranslationServiceTest {
         }
         override suspend fun storedKeys(chapters: List<TranslatedChapter>) =
             chapters.flatMap { filed[it.chapterId].orEmpty() }.toSet()
+
+        override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean {
+            finished -= chapters.map { it.chapterId }.toSet()
+            return true
+        }
     }
 
     private val engine = Engine()
@@ -571,9 +576,9 @@ class ChapterTranslationServiceTest {
             (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
         }
 
-    // Answers are keyed by what was sent, so one left stored would be found again rather than asked for
+    // Answers are keyed by what was sent, so a run after it reads none kept before; they stay until new ones replace them
     @Test
-    fun `Translate again deletes a chapter's answers and finished mark, and it is asked again`() = runTest {
+    fun `Translate again keeps a chapter's answers, drops its finished mark, and asks it again`() = runTest {
         val _ = translate()
         val finishedBefore = folder.finished.keys.toSet()
 
@@ -582,7 +587,7 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
-        (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
+        (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
     }
 
     // Nothing is keyed by an epoch any more, so no verb writes one to the folder for the database to keep in step with
@@ -653,21 +658,16 @@ class ChapterTranslationServiceTest {
         folder.written shouldBe emptyList()
     }
 
-    // A reader replanning on the change writes under the new epoch, so the old files must be gone by then
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate again", "Retranslate"])
-    fun `old units files are deleted before the change is announced`(verb: String) = runTest {
+    // A reader replanning on the change writes anew, so the old files must be gone by then
+    @Test
+    fun `old units files are deleted before Retranslate is announced`() = runTest {
         val service = service()
         val deletedAtReplan = mutableListOf<Int>()
         val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
             service.replans.collect { deletedAtReplan += folder.deleted.size + folder.seriesDeleted.size }
         }
 
-        if (verb == "Retranslate") {
-            service.retranslate(EntryId.Novel(novel.id))
-        } else {
-            service.renew(listOf(translatedChapter(novel, chapter)))
-        }
+        service.retranslate(EntryId.Novel(novel.id))
         watching.cancel()
 
         deletedAtReplan shouldBe listOf(1)
@@ -731,11 +731,14 @@ class ChapterTranslationServiceTest {
         spec.keyedAs shouldBe "/old"
     }
 
-    // Answers are keyed by what was sent, so another chapter of the same text stores the same key again; the chapter
-    // translated again takes none of it, as it asked for its own anew
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again"])
-    fun `a chapter translated again is asked anew for a paragraph another chapter stored meanwhile`(verb: String) =
+    // Answers are keyed by what was sent, so another chapter of the same text stores the same key again: the chapter
+    // translated again asks anew, while one deleted takes it like any chapter, never left reading its own answers only
+    @ParameterizedTest(name = "{0}: asked {1}")
+    @CsvSource("Delete translation, false", "Translate again, true")
+    fun `a chapter translated again asks anew for a paragraph another chapter stored, one deleted takes it`(
+        verb: String,
+        asked: Boolean,
+    ) =
         runTest {
             val sibling = chapter.copy(id = 11L, url = "/d")
             val _ = translate(html("<p>가</p>"))
@@ -750,7 +753,7 @@ class ChapterTranslationServiceTest {
 
             val _ = translate(html("<p>가</p>"))
 
-            engine.requests.flatten() shouldContain "가"
+            ("가" in engine.requests.flatten()) shouldBe asked
         }
 
     // A folder gone lists no units file, so the cache rows go by the chapter they were stored for, and the deleted

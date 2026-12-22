@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Every stored translation, the cache and the storage folder, which every writer reaches through a [Session] taken as
- * its work starts. Answers are keyed by what was sent, so nothing a key holds can make them miss: Translate again and
- * Delete translation [forget] them instead, and Clear translations deletes both and starts a new generation, so a
+ * its work starts. Answers are keyed by what was sent, so nothing a key holds can make them miss: Translate again
+ * [renew]s a chapter, whose runs then read only what was kept for it since, and Delete translation [forget]s them, and Clear translations deletes both and starts a new generation, so a
  * session taken before the clear ended has every later write dropped.
  */
 @Inject
@@ -42,6 +42,10 @@ class TranslationStorage(
 
     // The stamp of each chapter's and each series' last forget, by its ChapterKey or EntryId
     private val forgotten = ConcurrentHashMap<Any, Long>()
+
+    // Chapters given Translate again, by ChapterKey, until one finishes whole or is deleted. Held in memory, so a restart
+    // reads the old answers again rather than leave the chapter untranslated
+    private val renewing = ConcurrentHashMap<ChapterKey, Renewal>()
 
     fun session() = current
 
@@ -70,13 +74,31 @@ class TranslationStorage(
     suspend fun clear(): Boolean = writing.withLock {
         cache.clear()
         val whole = files.clearAll()
+        renewing.clear()
         generation += 1
         current = Session(generation)
         whole
     }
 
     /**
-     * Ends [chapters]' stored translations for Translate again and Delete translation: every run planned before keeps
+     * Translate again for [chapters]: every run planned before keeps nothing more, [stop] is told under the same lock,
+     * and their finished marks go. Nothing is deleted: a run planned since reads only what was kept for its chapter
+     * since, so it asks anew for every line and page, each new answer replacing the old one as it lands, and once the
+     * chapter finishes whole its runs read every answer again, shared ones too. False when a mark stays.
+     */
+    suspend fun renew(chapters: List<TranslatedChapter>, stop: () -> Unit): Boolean = writing.withLock {
+        stop()
+        // One set for the chapters given it together, so a line they share is paid for once
+        val fresh = ConcurrentHashMap.newKeySet<String>()
+        chapters.forEach { renewing[it.key] = Renewal(it.series, fresh) }
+        files.unfinish(chapters).also {
+            val stamp = planStamps.incrementAndGet()
+            chapters.forEach { forgotten[it.key] = stamp }
+        }
+    }
+
+    /**
+     * Ends [chapters]' stored translations for Delete translation: every run planned before keeps
      * nothing more, [stop] is told under the same lock, then the cache rows their units files list or were stored for
      * go, and their files with them (units, pages, read records, finished marks). False when a file stays. Before all
      * that, under the same lock, [retire] is handed every one of [chapters], since a run stopped before it kept a file
@@ -87,6 +109,7 @@ class TranslationStorage(
         retire: suspend (List<TranslatedChapter>) -> Unit = {},
         stop: () -> Unit,
     ): Boolean = forgetting(chapters.map { it.key }, { retire(chapters) }, stop) {
+        chapters.forEach { renewing.remove(it.key) }
         val carried = chapters.groupBy {
             it.owner
         }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
@@ -101,6 +124,7 @@ class TranslationStorage(
         retire: suspend () -> Unit = {},
         stop: () -> Unit,
     ): Boolean = forgetting(listOf(series), retire, stop) {
+        renewing.values.removeIf { it.series == series }
         val carried = owner?.let { dropCarries(it, null) }.orEmpty()
         cache.forget(
             owner?.let { files.storedKeys(it) }.orEmpty() + files.storedKeys(carried),
@@ -161,13 +185,18 @@ class TranslationStorage(
 
     inner class Session internal constructor(private val since: Int) {
         /**
-         * [keys] as the cache holds them; only those stored for [chapter] where it is named. Reads take no lock, so none
-         * waits on a write's folder I/O: what a read finds is only kept again through a write, which is fenced.
+         * [keys] as the cache holds them, as [chapter]'s run reads them where it is named ([renew]). Reads take no lock, so
+         * none waits on a write's folder I/O: what a read finds is only kept again through a write, which is fenced.
          */
-        suspend fun get(keys: Collection<String>, chapter: TranslatedChapter? = null) =
-            if (chapter == null) cache.get(keys) else cache.get(keys, chapter.cached)
+        suspend fun get(keys: Collection<String>, chapter: TranslatedChapter? = null): Map<String, String> {
+            val renewal = chapter?.let { renewing[it.key] } ?: return cache.get(keys)
+            return cache.get(keys.filter(renewal::kept))
+        }
 
-        suspend fun read(chapter: TranslatedChapter, to: String) = files.read(chapter, to)
+        suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? {
+            val renewal = renewing[chapter.key] ?: return files.read(chapter, to)
+            return files.read(chapter, to)?.filterKeys(renewal::kept)
+        }
 
         /** Stores [entries] no chapter owns (a title), dropped after Clear translations; false when dropped. */
         suspend fun put(entries: Map<String, String>): Boolean = writing.withLock {
@@ -176,12 +205,22 @@ class TranslationStorage(
 
         /** Stores [entries] as [chapter]'s, while its run, planned at [stamp], [isCurrent]; false when dropped. */
         suspend fun put(entries: Map<String, String>, chapter: TranslatedChapter, stamp: Long): Boolean =
-            writing.withLock { isCurrent(chapter, stamp).also { if (it) cache.put(entries, chapter.cached) } }
+            writing.withLock {
+                isCurrent(chapter, stamp).also {
+                    if (it) {
+                        cache.put(entries, chapter.cached)
+                        renewing[chapter.key]?.keep(entries.keys)
+                    }
+                }
+            }
 
         /** Merges [entries] into [chapter]'s file while its run [isCurrent]. */
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>, stamp: Long) =
             writing.withLock {
-                if (isCurrent(chapter, stamp)) files.write(chapter, to, entries)
+                if (isCurrent(chapter, stamp)) {
+                    files.write(chapter, to, entries)
+                    renewing[chapter.key]?.keep(entries.keys)
+                }
             }
 
         /**
@@ -189,7 +228,9 @@ class TranslationStorage(
          * again during the name's request is not undone by the run they stopped.
          */
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
-            writing.withLock { isCurrent(chapter, stamp) && files.finish(chapter, to, name) }
+            writing.withLock {
+                isCurrent(chapter, stamp) && files.finish(chapter, to, name).also { renewing.remove(chapter.key) }
+            }
 
         /**
          * Page [index] of [chapter] kept under [key], else under [legacy], its key from before pages were keyed by what
@@ -204,11 +245,18 @@ class TranslationStorage(
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
             decision: String = "",
-        ) = files.readPage(chapter, to, index, key).orLegacy(legacy) { old ->
+        ) = renewed(chapter, pageId(to, index, key)) { files.readPage(chapter, to, index, key) } ?: files.readPage(
+            chapter,
+            to,
+            index,
+            key,
+        ).orLegacy(legacy) { old ->
             files.readPage(chapter, to, index, old).also { found ->
                 found.fold({ it }, { null }, { null })?.let { bytes ->
                     val _ =
-                        keepPage(chapter, to, stamp, decision) { files.writePage(chapter, to, index, key, bytes, it) }
+                        keepPage(chapter, to, stamp, decision, pageId(to, index, key)) {
+                            files.writePage(chapter, to, index, key, bytes, it)
+                        }
                 }
             }
         }
@@ -222,7 +270,9 @@ class TranslationStorage(
             stamp: Long,
             decision: String,
             bytes: ByteArray,
-        ): PageWrite = keepPage(chapter, to, stamp, decision) { files.writePage(chapter, to, index, key, bytes, it) }
+        ): PageWrite = keepPage(chapter, to, stamp, decision, pageId(to, index, key)) {
+            files.writePage(chapter, to, index, key, bytes, it)
+        }
 
         /** Page [index]'s read record under [key], else under [legacy], by [readPage]'s rules. */
         suspend fun readRecord(
@@ -233,14 +283,23 @@ class TranslationStorage(
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
             decision: String = "",
-        ) = files.readRecord(chapter, to, index, key).orLegacy(legacy) { old ->
-            files.readRecord(chapter, to, index, old).also { found ->
-                found.fold({ it }, { null }, { null })?.let { bytes ->
-                    val _ =
-                        keepPage(chapter, to, stamp, decision) { files.writeRecord(chapter, to, index, key, bytes, it) }
+        ) =
+            renewed(chapter, recordId(to, index, key)) { files.readRecord(chapter, to, index, key) }
+                ?: files.readRecord(
+                    chapter,
+                    to,
+                    index,
+                    key,
+                ).orLegacy(legacy) { old ->
+                    files.readRecord(chapter, to, index, old).also { found ->
+                        found.fold({ it }, { null }, { null })?.let { bytes ->
+                            val _ =
+                                keepPage(chapter, to, stamp, decision, recordId(to, index, key)) {
+                                    files.writeRecord(chapter, to, index, key, bytes, it)
+                                }
+                        }
+                    }
                 }
-            }
-        }
 
         /** Keeps page [index]'s read record by [writePage]'s rules, so a superseded run keeps none. */
         suspend fun writeRecord(
@@ -251,7 +310,9 @@ class TranslationStorage(
             stamp: Long,
             decision: String,
             bytes: ByteArray,
-        ): PageWrite = keepPage(chapter, to, stamp, decision) { files.writeRecord(chapter, to, index, key, bytes, it) }
+        ): PageWrite = keepPage(chapter, to, stamp, decision, recordId(to, index, key)) {
+            files.writeRecord(chapter, to, index, key, bytes, it)
+        }
 
         private suspend fun KeptPage.orLegacy(legacy: String?, read: suspend (String) -> KeptPage) =
             if (this == KeptPage.None && legacy != null) read(legacy) else this
@@ -262,13 +323,30 @@ class TranslationStorage(
             to: String,
             stamp: Long,
             decision: String,
+            id: String,
             write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
             write {
                 isCurrent(chapter, stamp) &&
                     plannedPages[chapter.key to to]?.second.let { it == null || it == decision }
-            }
+            }.also { if (it == PageWrite.KEPT) renewing[chapter.key]?.keep(listOf(id)) }
         }
+
+        // A chapter given Translate again reads only a page kept for it since, and never one from before pages were keyed
+        // by what was sent; null where it was not
+        private suspend fun renewed(chapter: TranslatedChapter, id: String, read: suspend () -> KeptPage): KeptPage? {
+            val renewal = renewing[chapter.key] ?: return null
+            return if (renewal.kept(id)) read() else KeptPage.None
+        }
+
+        private fun pageId(to: String, index: Int, key: String) = listOf("page", to, index, key).joinToString("\u0000")
+
+        private fun recordId(to: String, index: Int, key: String) = listOf(
+            "record",
+            to,
+            index,
+            key,
+        ).joinToString("\u0000")
 
         /**
          * Whether a run of [chapter], planned at [stamp], may still keep what it made: no Clear translations since
@@ -287,3 +365,13 @@ private fun MovedChapter.from(type: StoredType) =
     TranslatedSeries.local(type, fromOwner, fromSeries).chapter(0L, "", fromUrl)
 
 private fun MovedChapter.to(type: StoredType) = TranslatedSeries.local(type, toOwner, toSeries).chapter(0L, "", toUrl)
+
+// What was kept since for a chapter given Translate again: cache and units keys, and page and record ids
+private class Renewal(val series: EntryId, private val fresh: MutableSet<String>) {
+
+    fun kept(id: String) = id in fresh
+
+    fun keep(ids: Collection<String>) {
+        fresh += ids
+    }
+}

@@ -182,9 +182,6 @@ class MemoryTranslationCache : TranslationCacheRepository {
 
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
 
-    override suspend fun get(keys: Collection<String>, chapter: CachedChapter) =
-        rows.filterKeys { it in keys && owners[it] == chapter }
-
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         rows += entries
         if (chapter != null) entries.keys.forEach { owners[it] = chapter }
@@ -255,6 +252,8 @@ abstract class TranslationFilesStub : TranslationFiles {
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
     override suspend fun deleteSeries(series: TranslatedSeries): Boolean = true
+
+    override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean = true
 
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> = emptySet()
 

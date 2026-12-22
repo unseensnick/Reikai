@@ -250,6 +250,12 @@ class TranslationFolder(
             unfinish(dir, bases) && whole
         }.all { it }
 
+    override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean =
+        perSeries(chapters, missing = true, unknown = false) { dir, own ->
+            unfinish(dir, own.mapTo(mutableSetOf(), ::fileBase))
+        }
+            .all { it }
+
     // A units file after what a write left beside it, and only once all of that went: one deleted with its `.old` left
     // behind would come back as the next listing recovers it, and with it the answers Translate again ended
     private fun deleteChapterFiles(dir: UniFile, files: List<UniFile>): Boolean {

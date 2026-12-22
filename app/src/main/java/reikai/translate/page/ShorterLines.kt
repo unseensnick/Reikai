@@ -45,7 +45,7 @@ internal class ShorterLines(
         }
         // Only the tiles holding such a line wait for Translate; the rest of the batch draws from what is kept
         if (gate.keptOnly) {
-            val kept = session.get(asks.map { it.key })
+            val kept = session.get(asks.map { it.key }, chapter)
             return asks.map { if (it.key in kept) shorterOf(kept[it.key], it.text) else REFUSED }
         }
         val asked = withContext(gate) {
@@ -53,7 +53,9 @@ internal class ShorterLines(
                 engine,
                 asks,
                 { TranslationRequest(it, to, to, prompt = PROMPT) },
-                cached = { asks -> session.get(asks.map { it.key }).let { kept -> asks.associateWithKept(kept) } },
+                cached = { asks ->
+                    session.get(asks.map { it.key }, chapter).let { kept -> asks.associateWithKept(kept) }
+                },
                 // An answer no shorter is kept too, so the line is not asked again at the next draw
                 judge = { _, answer -> answer },
                 store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }, chapter, stamp) },

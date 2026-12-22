@@ -135,15 +135,17 @@ class ChapterTranslationService(
     }
 
     /**
-     * Ends [chapters]' stored translations ([invalidate]), so each is translated again as it is opened or queued, and
-     * an open reader redraws through [replans].
+     * Translate again for [chapters] ([TranslationStorage.renew]): each is translated anew as it is opened or queued, its
+     * old answers kept until new ones replace them, and an open reader redraws through [replans].
      */
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
-        val _ = invalidate(Reach.Chapters(chapters))
+        val reach = Reach.Chapters(chapters)
+        val _ = storage.renew(chapters) { stop(reach) }
+        announce(reach)
     }
 
-    /** Deletes [chapters]' stored translations, as [renew] does; false when a file could not be deleted. */
+    /** Deletes [chapters]' stored translations ([invalidate]); false when a file could not be deleted. */
     suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
         if (chapters.isEmpty()) return true
         return invalidate(Reach.Chapters(chapters))
@@ -166,16 +168,13 @@ class ChapterTranslationService(
     }
 
     /**
-     * The one way stored answers stop counting, for every verb: under the storage's lock, lookups under the old epochs
+     * The one way stored answers are deleted, for Delete translation and Retranslate: under the storage's lock, lookups under the old epochs
      * retired, then every run planned before ended (its writes refused, its jobs and page runs stopped) and the
      * answers deleted, cache rows and files; only then the change announced, so a reader planning again finds nothing
      * of the old answers and its own are never deleted. False when a file could not be deleted.
      */
     private suspend fun invalidate(reach: Reach): Boolean {
-        val stop: () -> Unit = {
-            translator.stop(reach::reaches)
-            runs.stop(reach::reaches)
-        }
+        val stop = { stop(reach) }
         val whole = when (reach) {
             is Reach.Chapters -> storage.forget(
                 reach.chapters,
@@ -189,11 +188,20 @@ class ChapterTranslationService(
             is Reach.Series ->
                 storage.forget(reach.series, reach.owner, { seriesSettings.retire(reach.series, null) }, stop)
         }
-        when (reach) {
-            is Reach.Chapters -> reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
-            is Reach.Series -> seriesChanged.emit(reach.series)
-        }
+        announce(reach)
         return whole
+    }
+
+    // Every run planned before of what [reach] reaches: its jobs and page runs
+    private fun stop(reach: Reach) {
+        translator.stop(reach::reaches)
+        runs.stop(reach::reaches)
+    }
+
+    // Only once the storage is changed, so a reader planning again finds what the verb left
+    private suspend fun announce(reach: Reach) = when (reach) {
+        is Reach.Chapters -> reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
+        is Reach.Series -> seriesChanged.emit(reach.series)
     }
 
     /** [series]' own prompt, null for the global one. */
