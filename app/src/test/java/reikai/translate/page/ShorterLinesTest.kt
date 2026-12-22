@@ -224,11 +224,11 @@ class ShorterLinesTest {
         again shouldBe listOf("Where", "Not h")
     }
 
-    // A line the engine left out (after the one re-ask on a free engine, at once on one that charges) fails the draw as
-    // a failed request does, so its page is drawn again rather than kept cramped; the line answered is kept
+    // A line the engine left out (after the one re-ask on a free engine, at once on one that charges) is marked so its
+    // page is drawn again rather than kept cramped; the line answered is kept, so the redraw asks only the other
     @ParameterizedTest(name = "engine charges {0}: requests {1}")
     @CsvSource("false, 2", "true, 1")
-    fun `a line the engine left unanswered fails the draw, keeping the line it answered`(
+    fun `a line the engine left unanswered is marked so, keeping the line it answered`(
         charges: Boolean,
         requests: Int,
     ) = runTest {
@@ -244,15 +244,31 @@ class ShorterLinesTest {
         }
         val both = listOf("Where did everyone go", "Not here either")
 
-        val failure = runCatching { lines(gappy).of(both) }.exceptionOrNull()
+        val first = lines(gappy).of(both)
         val sent = asked.size
         asked.clear()
         val again = lines(engine()).of(both)
 
-        (failure as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        first shouldBe listOf("Where", ShorterLines.UNANSWERED)
         sent shouldBe requests
         again shouldBe listOf("Where", "Not h")
         asked shouldBe listOf(listOf("Not here either"))
+    }
+
+    // Two pages in one draw, each owning one cramped line, the second left unanswered: only the page owning it fails, the
+    // other is lettered with its shorter line; a refused line holds its page for Translate instead
+    @ParameterizedTest(name = "second line {0}")
+    @CsvSource("unanswered, TranslationFailure", "refused, KeptOnly")
+    fun `only the page owning a line left without shorter English fails`(second: String, failure: String) {
+        val marker = mapOf("unanswered" to ShorterLines.UNANSWERED, "refused" to ShorterLines.REFUSED).getValue(second)
+        val shorts = mapOf("Where did everyone go" to "Where", "Not here either" to marker)
+
+        val pages = listOf("Where did everyone go", "Not here either").map {
+            runCatching { ShorterLines.forPage(listOf(it), shorts) }
+        }
+
+        pages.first().getOrNull() shouldBe mapOf("Where did everyone go" to "Where")
+        pages.last().exceptionOrNull()?.javaClass?.simpleName shouldBe failure
     }
 
     // Two pages drawing at once, as two runs of one chapter do, meet the same cramped line

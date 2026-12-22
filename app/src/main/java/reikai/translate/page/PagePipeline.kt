@@ -298,9 +298,7 @@ internal class PagePipeline(
         val own = Letters.crampedEnglish(marks.letters, tile.laid.cramped)
         val cramped = own.isNotEmpty()
         val letters = if (cramped) {
-            val shorts = shorter.getOrThrow()
-            if (own.any { shorts[it] == ShorterLines.REFUSED }) throw ShorterLines.KeptOnly()
-            Letters.shortened(marks.letters, tile.laid.cramped, shorts)
+            Letters.shortened(marks.letters, tile.laid.cramped, ShorterLines.forPage(own, shorter.getOrThrow()))
         } else {
             marks.letters
         }

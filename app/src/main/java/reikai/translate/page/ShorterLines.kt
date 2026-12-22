@@ -31,11 +31,10 @@ internal class ShorterLines(
     class KeptOnly : Exception("Shorter lines are asked only once agreed")
 
     /**
-     * Each of [lines] shorter, or null where the engine's answer is no shorter, or [REFUSED] where nobody agreed to pay
-     * for one (or [SpendGate.keptOnly] asks nothing), so its page waits for Translate rather than be kept cramped.
-     * Throws [TranslationFailure] where it failed or left a line unanswered, so the pages holding the lines are drawn
-     * again rather than kept without them, and [Stopped] at a closed gate or once the engine's settings changed; what
-     * was answered is kept.
+     * Each of [lines] shorter, or null where the engine's answer is no shorter, [REFUSED] where nobody agreed to pay for
+     * one (or [SpendGate.keptOnly] asks nothing), or [UNANSWERED] where the engine left it out ([forPage]). Throws
+     * [TranslationFailure] where it failed, so the pages holding the lines are drawn again rather than kept without
+     * them, and [Stopped] at a closed gate or once the engine's settings changed; what was answered is kept.
      */
     suspend fun of(lines: List<String>): List<String?> {
         val asks = lines.map {
@@ -58,18 +57,14 @@ internal class ShorterLines(
                 chapter = chapter,
             )
         }
-        val refused = when (val end = asked.end) {
+        val missing = when (val end = asked.end) {
             is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
             is Asked.End.Stopped -> if (end.notAgreed) REFUSED else throw Stopped()
             Asked.End.SettingsChanged -> throw Stopped()
             // A line the engine left out is no answer that the line was short enough: its pages are drawn again
-            null -> if (asks.any { it !in asked.answers }) {
-                throw TranslationFailure("A line was left unanswered", ErrorCode.BAD_ANSWER)
-            } else {
-                null
-            }
+            null -> UNANSWERED
         }
-        return asks.map { ask -> if (ask in asked.answers) shorterOf(asked.answers[ask], ask.text) else refused }
+        return asks.map { ask -> if (ask in asked.answers) shorterOf(asked.answers[ask], ask.text) else missing }
     }
 
     private fun List<Ask>.associateWithKept(kept: Map<String, String>) =
@@ -83,6 +78,21 @@ internal class ShorterLines(
 
         /** A line with no shorter English kept, under [SpendGate.keptOnly]: its tile fails as [KeptOnly]. */
         const val REFUSED = "\u0000refused"
+
+        /** A line the engine's answer left out: its tile fails, so its page is drawn again rather than kept cramped. */
+        const val UNANSWERED = "\u0000unanswered"
+
+        /**
+         * The shorter English for a page's own cramped [own] lines out of a draw's [shorter]: only a page owning a line
+         * marked [REFUSED] (it waits for Translate) or [UNANSWERED] (it is drawn again) fails, not the draw's others.
+         */
+        fun forPage(own: List<String>, shorter: Map<String, String>): Map<String, String> {
+            if (own.any { shorter[it] == REFUSED }) throw KeptOnly()
+            if (own.any { shorter[it] == UNANSWERED }) {
+                throw TranslationFailure("A cramped line was left unanswered", ErrorCode.BAD_ANSWER)
+            }
+            return shorter.filterKeys { it in own }
+        }
 
         const val PROMPT = "Each string is the lettering of one speech bubble in a comic, already in " +
             "{TARGET_LANG}, too long for its bubble to be read. Shorten each to about half its length or less: keep " +
