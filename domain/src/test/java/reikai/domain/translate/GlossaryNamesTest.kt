@@ -57,6 +57,14 @@ class GlossaryNamesTest {
             listOf(GlossaryTerm("リオン", "Leon", "character", uses = 1))
     }
 
+    // The user's own names take no bound, so one longer than a learned name may run comes back whole
+    @Test
+    fun `a name of the user's own longer than any learned one imports back whole`() {
+        val terms = listOf(GlossaryTerm("레온".repeat(30), "Leon the Lion of the Northern Wastes and the Seven Seas"))
+
+        importNames(exportNames(terms), emptyList()) shouldBe terms
+    }
+
     @Test
     fun `an exported list imports back as the same names`() {
         val terms = leon + GlossaryTerm("미라", "Mira")

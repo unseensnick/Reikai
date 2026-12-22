@@ -189,7 +189,7 @@ fun importNames(text: String, existing: List<GlossaryTerm>): List<GlossaryTerm> 
                 )
                 (before ?: new).copy(target = target).savedOver(before)
             }
-    }.distinctBy { it.source }
+    }.mapNotNull { it.asStored() }.distinctBy { it.source }
 }
 
 private const val KIND = "kind"

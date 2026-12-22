@@ -44,12 +44,40 @@ data class GlossaryTerm(
 ) {
     val isUsers get() = !learned || locked
 
+    /**
+     * Whether a name an engine learned may be held: every later prompt for the series lists it as a `source = target`
+     * line and an export as one line a name, so a field holding a line break would add lines to both, and a passage
+     * would ride along in every request.
+     */
+    val isStorable
+        get() = source.length in MIN_SOURCE..MAX_SOURCE && target.isNotBlank() && target.length <= MAX_TARGET &&
+            kind.length <= MAX_SOURCE && listOf(source, target, kind).none { field -> field.any(::breaksLine) }
+
+    /**
+     * This entry as the glossary holds it, null when it may not: the user's own takes no bound (ruled), only put on one
+     * line, and is refused only when blank, while one learned is held only if [isStorable]. The one rule every write
+     * applies.
+     */
+    fun asStored(): GlossaryTerm? = if (isUsers) {
+        copy(source = oneLine(source), target = oneLine(target), kind = oneLine(kind))
+            .takeIf { it.source.isNotEmpty() && it.target.isNotEmpty() }
+    } else {
+        takeIf { it.isStorable }
+    }
+
     companion object {
         /** The shortest source term the swap takes, since a single character matches inside too many words. */
         const val MIN_SOURCE = 2
 
         /** The longest: a name, not a passage, which would be swapped through every chapter. */
         const val MAX_SOURCE = 40
+
+        // Flat, not a multiple of the source: a two-character title can take a long spelling (魔王, the Demon King)
+        const val MAX_TARGET = 2 * MAX_SOURCE
+
+        private fun breaksLine(c: Char) = c.isISOControl() || c == '\u2028' || c == '\u2029'
+
+        private fun oneLine(field: String) = field.map { if (breaksLine(it)) ' ' else it }.joinToString("").trim()
     }
 }
 
@@ -68,9 +96,10 @@ interface GlossaryRepository {
 
     /**
      * One edit of the user's: [deletes] by source, then [puts], in one transaction announced once, so a save that
-     * renames, a merge or an import is never seen half done and readers recompute once.
+     * renames, a merge or an import is never seen half done and readers recompute once. False, and nothing written,
+     * when a put may not be held ([GlossaryTerm.asStored]), so a rename never deletes a name it then refuses.
      */
-    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>)
+    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>): Boolean
 
     /** Each of [entryIds]' glossary, in one query; an entry with none is absent. */
     suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>>
@@ -178,12 +207,13 @@ data class EntryTranslationSettings(
 /**
  * The one way glossary entries move between entries (restore, migration, a local Combine): an entry [into] lacks
  * by source term is added, one it has is kept, except a learned one the user never touched, which a user's own
- * entry replaces. Returns what to write.
+ * entry replaces; a learned one it may not hold ([GlossaryTerm.asStored]) is dropped, the user's own never. Returns
+ * what to write.
  */
 fun carryGlossary(from: List<GlossaryTerm>, into: List<GlossaryTerm>): List<GlossaryTerm> {
     val held = into.associateBy { it.source }
-    return from.filter { term ->
+    return from.mapNotNull { it.asStored() }.filter { term ->
         val there = held[term.source]
-        term.source.isNotBlank() && term.target.isNotBlank() && (there == null || (!there.isUsers && term.isUsers))
+        there == null || (!there.isUsers && term.isUsers)
     }.distinctBy { it.source }
 }
