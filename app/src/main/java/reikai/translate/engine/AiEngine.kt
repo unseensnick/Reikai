@@ -126,7 +126,7 @@ class AiEngine(
     /** A preset's address, key and model, read together so a key always goes to its own preset's address. */
     private class Endpoint(val baseUrl: String, val apiKey: String, val model: String) {
         fun request(path: String) = Request.Builder().url("$baseUrl/$path").apply {
-            apiKey.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+            apiKey.takeIf { it.isNotBlank() }?.let { userHeader("Authorization", "Bearer $it") }
         }
     }
 

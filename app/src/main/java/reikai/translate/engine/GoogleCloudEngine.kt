@@ -48,7 +48,7 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
             ),
         )
         // In a header rather than the URL, which a server's own logs keep
-        val call = Request.Builder().url(URL).header(KEY_HEADER, preferences.googleApiKey().get())
+        val call = Request.Builder().url(URL).userHeader(KEY_HEADER, preferences.googleApiKey().get())
             .post(body.toRequestBody(JSON_BODY)).build()
         val translations = engineJson.decodeFromString<Response>(http.call(this, call)).data.translations
         return Answer(translations.map { it.translatedText })

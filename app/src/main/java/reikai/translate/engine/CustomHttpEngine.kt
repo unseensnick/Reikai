@@ -67,8 +67,8 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
         val call = Request.Builder().url(url).apply {
             if (!isGet) post(filled(template, texts, request, encode = false).toRequestBody(JSON_BODY))
             preferences.customHttpApiKey().get().takeIf { it.isNotBlank() }
-                ?.let { header("Authorization", "Bearer $it") }
-            headersOf(preferences.customHttpHeaders().get()).forEach { (name, value) -> header(name, value) }
+                ?.let { userHeader("Authorization", "Bearer $it") }
+            headersOf(preferences.customHttpHeaders().get()).forEach { (name, value) -> userHeader(name, value) }
         }.build()
         return Answer(translationsOf(http.call(this, call), preferences.customHttpPath().get(), texts.size))
     }

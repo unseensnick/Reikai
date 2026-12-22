@@ -53,7 +53,7 @@ class ClaudeEngine(
 
     override suspend fun models(): List<ListedModel> {
         val call = Request.Builder().url("$MODELS_URL?limit=$MODELS_LIMIT").get()
-            .header("x-api-key", preferences.claudeApiKey().get())
+            .userHeader("x-api-key", preferences.claudeApiKey().get())
             .header("anthropic-version", API_VERSION)
             .build()
         return listedModels(http.list(this, call))
@@ -125,7 +125,7 @@ class ClaudeEngine(
 
     private fun post(json: String) = Request.Builder()
         .url(URL)
-        .header("x-api-key", preferences.claudeApiKey().get())
+        .userHeader("x-api-key", preferences.claudeApiKey().get())
         .header("anthropic-version", API_VERSION)
         .post(json.toRequestBody(JSON_BODY))
         .build()

@@ -173,5 +173,32 @@ class TranslationHttpTest {
             Arguments.of("a proxy's HTML page", "<html><body>502</body></html>", null),
             Arguments.of("JSON with no reason in it", """{"status":500}""", null),
         )
+
+        @JvmStatic
+        fun keys() = listOf(
+            Arguments.of("a plain key", "sk-secret", false),
+            Arguments.of("a pasted non-breaking space", "sk-secret\u00a0", true),
+            Arguments.of("a zero-width space", "sk-\u200bsecret", true),
+            Arguments.of("a newline", "sk-secret\n", true),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}: refused {2}")
+    @MethodSource("keys")
+    fun `a key or header with a character a request cannot carry is refused by the header's name, never its value`(
+        what: String,
+        key: String,
+        refused: Boolean,
+    ) {
+        val builder = Request.Builder().url("https://example.com")
+        val failure = runCatching { builder.userHeader("x-api-key", key) }.exceptionOrNull()
+
+        (failure != null) shouldBe refused
+        if (failure != null) {
+            (failure as TranslationFailure).code shouldBe TranslationResult.ErrorCode.API_KEY_INVALID
+            failure.message!!.contains("sk-secret") shouldBe false
+        } else {
+            builder.build().header("x-api-key") shouldBe key
+        }
     }
 }

@@ -46,7 +46,7 @@ class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPre
         val host = if (key.endsWith(":fx")) "https://api-free.deepl.com" else "https://api.deepl.com"
         val call = Request.Builder().url(
             "$host/v2/translate",
-        ).post(body).header("Authorization", "DeepL-Auth-Key $key").build()
+        ).post(body).userHeader("Authorization", "DeepL-Auth-Key $key").build()
         val response = engineJson.decodeFromString<Response>(http.call(this, call))
         return Answer(response.translations.map { it.text })
     }

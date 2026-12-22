@@ -171,3 +171,14 @@ internal fun OkHttpClient.withoutLogging(): OkHttpClient = newBuilder().apply {
     interceptors().removeAll { it is HttpLoggingInterceptor }
     networkInterceptors().removeAll { it is HttpLoggingInterceptor }
 }.build()
+
+/**
+ * [name] set to [value], a key or a header the user typed, or a [TranslationFailure] naming the header alone: OkHttp
+ * refuses a stray character (a pasted non-breaking or zero-width space) with a message quoting the value for every
+ * header but four, and that message would reach the Settings check row, the models picker and logcat.
+ */
+fun Request.Builder.userHeader(name: String, value: String): Request.Builder = try {
+    header(name, value)
+} catch (_: IllegalArgumentException) {
+    throw TranslationFailure("$name holds a character a request cannot carry", ErrorCode.API_KEY_INVALID)
+}

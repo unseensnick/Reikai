@@ -873,6 +873,14 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- RK: ONNX Runtime's telemetry starter loads the native library on the main thread at every launch
+             and starts its telemetry client (a device id, network and power listeners) before the page models
+             turn telemetry off; without it the library loads when a page model first runs -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
         <!-- RK: WorkManager starts on demand from App's configuration, which reports a job that cannot start -->
         <provider
             android:name="androidx.startup.InitializationProvider"
