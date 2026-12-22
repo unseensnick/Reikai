@@ -41,15 +41,21 @@ internal class ImageAnswers(
             return read(asked[key] ?: throw TranslationFailure("The question was not answered", ErrorCode.BAD_ANSWER))
         }
         asked[key] = null
-        val answer = paid.question(
-            key,
-            cached = { session.get(listOf(key))[key]?.takeIf { read(it) != null } },
-            takes = { read(it) != null },
-            // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep
-            keep = { if (answeredUnder()) session.put(mapOf(key to it)) },
-            chapter = chapter,
-            ask = ask,
-        )
+        val answer = try {
+            paid.question(
+                key,
+                cached = { session.get(listOf(key))[key]?.takeIf { read(it) != null } },
+                takes = { read(it) != null },
+                // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep
+                keep = { if (answeredUnder()) session.put(mapOf(key to it)) },
+                chapter = chapter,
+                ask = ask,
+            )
+        } catch (e: TranslationFailure) {
+            // An answer the engine could not read (cut off at its cap) is one nothing can be read from
+            if (e.code != ErrorCode.BAD_ANSWER) throw e
+            null
+        }
         asked[key] = answer
         return answer?.let(read)
     }

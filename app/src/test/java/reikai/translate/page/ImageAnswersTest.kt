@@ -140,6 +140,22 @@ class ImageAnswersTest {
         asked.size shouldBe askedTimes
     }
 
+    // Cut off at its cap, a reply is one nothing can be read from, so a reader's second ask is its one re-ask
+    @Test
+    fun `an answer the engine could not read is no answer, and a free engine is asked once more`() = runTest {
+        val answers = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true }
+        val first = answers.of(ByteArray(1), "whole page", { it }) {
+            asked += "q"
+            throw TranslationFailure("cut off", TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        val second = answers.of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "q" } }
+
+        first shouldBe null
+        second shouldBe "answer"
+        asked.size shouldBe 2
+    }
+
     @Test
     fun `a question an engine that charges never answered is not asked again in the run`() = runTest {
         val answers = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { false }

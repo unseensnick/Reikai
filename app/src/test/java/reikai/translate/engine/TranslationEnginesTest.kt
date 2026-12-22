@@ -458,6 +458,19 @@ class TranslationEnginesTest {
             "${AiEngine.ID}:http://host:1234/v1:$model$suffix"
     }
 
+    // A question about an image goes out at most twice: a cut-off answer is the caller's to ask again (ImageAnswers)
+    @Test
+    fun `an image answer cut off at its cap fails as unreadable, not sent again by the engine`() = runTest(AGREED) {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        answers += 200 to """{"choices":[{"message":{"content":"{\"tr"},"finish_reason":"length"}]}"""
+        answers += 200 to chat("seen")
+
+        val failure = runCatching { AiEngine(http(), preferences).askAboutImage(byteArrayOf(1), "?") }.exceptionOrNull()
+
+        (failure as TranslationFailure).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        sent.size shouldBe 1
+    }
+
     @Test
     fun `a refusal that is not about the reasoning effort fails the request, asked once`() = runTest(AGREED) {
         localQwen()

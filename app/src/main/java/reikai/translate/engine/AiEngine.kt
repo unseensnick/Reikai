@@ -198,9 +198,8 @@ class AiEngine(
             contextOf(request.context)?.let { add(Message("user", it)) }
             add(Message("user", contractInput(texts)))
         }
-        // A cut-off batch is not sent whole again here: its texts go to the one re-ask PaidRequests makes
         return contractAnswer(
-            chat(TEXT_MAX_TOKENS, capRetry = false) {
+            chat(TEXT_MAX_TOKENS) {
                 put("messages", engineJson.encodeToJsonElement(messages))
             },
             texts,
@@ -214,13 +213,11 @@ class AiEngine(
     /**
      * A chat request of [messages] with the preset's fields, its answer's text. A server that refuses the thinking
      * field (vLLM before about 0.18 takes no reasoning effort of none) is asked once more without it, through the
-     * chat template's own switch where thinking is to be off, and is not sent it again.
+     * chat template's own switch where thinking is to be off, and is not sent it again. An answer cut off at its cap
+     * fails as unreadable and is not sent again here: asking again is the caller's one re-ask (a chunk's in
+     * [reikai.translate.PaidRequests], a reader's second ask of a page), so a question never goes out a third time.
      */
-    private suspend fun chat(
-        maxTokens: Int,
-        capRetry: Boolean = Spending.mayAskAgain(this),
-        messages: JsonObjectBuilder.() -> Unit,
-    ): String {
+    private suspend fun chat(maxTokens: Int, messages: JsonObjectBuilder.() -> Unit): String {
         val endpoint = endpoint()
         val effort = effort(endpoint)
         suspend fun ask(refused: Boolean): String {
@@ -241,11 +238,11 @@ class AiEngine(
             val call = endpoint.request("chat/completions")
                 .post(body.toString().toRequestBody(JSON_BODY))
                 .build()
-            return textOf(
-                answerOf(capRetry) {
-                    http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
-                },
-            )
+            val answer = http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
+            if (cutShort(answer)) {
+                throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
+            }
+            return textOf(answer)
         }
         val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
         if (effort == null || refusedThinking == server) return ask(refused = effort != null)
@@ -515,19 +512,9 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
 
         /** Whether a chat answer stopped at its length cap, as one repeating itself does. */
-        fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray
+        private fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]
+            ?.jsonArray
             ?.firstOrNull()?.jsonObject?.get("finish_reason")?.jsonPrimitive?.content == "length"
-
-        /**
-         * [call]'s answer, asked again once if it was cut at the cap, since the repeating is chance and a second one
-         * ends; failed instead where [reasks] is false (an engine that charges, never asked again without a tap).
-         */
-        suspend fun answerOf(reasks: Boolean, call: suspend () -> String): String {
-            val answer = call()
-            if (!cutShort(answer)) return answer
-            if (!reasks) throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
-            return call()
-        }
 
         /**
          * A chat answer's content, given as a string or as text parts (Gemini sends either). A refusal (OpenAI's

@@ -15,6 +15,7 @@ import reikai.domain.library.StoredType
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -110,6 +111,22 @@ class PaidRequestsTest {
         engine.requests shouldBe listOf(listOf("가"))
         asked.end shouldBe Asked.End.Stopped(notAgreed = true)
     }
+
+    // The server answered, and was paid, before the engine found the answer cut off or garbled
+    @Test
+    fun `a question the server answered counts toward the chapter's spend even when its answer cannot be read`() =
+        runTest {
+            val paid = PaidRequests()
+
+            val _ = runCatching {
+                paid.question("q", { null }, { true }, {}, chapter) {
+                    metered(10, 5)
+                    throw TranslationFailure("cut off", ErrorCode.BAD_ANSWER)
+                }
+            }
+
+            paid.spend.value[chapter] shouldBe Spend(requests = 1, units = 1, promptTokens = 10, answerTokens = 5)
+        }
 
     /** How the call that owns a text's claim ends while a second call waits on it. */
     enum class OwnerEnd(val waiterAsks: Boolean) {
