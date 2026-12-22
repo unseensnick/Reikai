@@ -13,6 +13,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -81,6 +82,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Translates a manga chapter's pages on the phone, the reader and the background queue alike: planned by the rules a
@@ -426,7 +428,7 @@ class MangaPageTranslator(
                     // A region left unanswered while its kind was left as drawn is asked again once that kind is
                     // ticked; the rest of the page's answers come back unpaid
                     ?.takeUnless { read ->
-                        run.readsWhole && read.regions.any { MissedText.unanswered(it) && it.kind in run.kinds }
+                        run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
                     }
                     // Its seams' crossing regions came from their records, so a page whose seam lost its record reads
                     // again, rather than draw a patch with no erase marks
@@ -468,10 +470,55 @@ class MangaPageTranslator(
     ): List<PartRead<PageRead>> {
         val seams = parts.flatMap { part -> part.seams.map { part to it } }.distinctBy { (_, seam) -> seam.record }
         val kept = seams.associate { (part, seam) -> seam.record to keptSeam(run, part, seam, session) }
-        val bands = seams.filter { (_, seam) -> kept[seam.record] == null }
+        val unkept = seams.filter { (_, seam) -> kept[seam.record] == null }
+        // A band another run is reading now is waited for and taken, never paid for twice
+        val mine = CompletableDeferred<Unit>()
+        val claims = unkept.associateWith { (_, seam) -> "${run.chapter.key}|${run.to}|${seam.record}" }
+        val (bands, theirs) = unkept.partition { readingSeams.putIfAbsent(claims.getValue(it), mine) == null }
+        val (reads, crossing) = try {
+            val reads = readWithBands(run, parts, bands, session, gate, due, failed)
+            reads.take(parts.size) to kept + bands.mapIndexed { k, (part, seam) ->
+                seam.record to keepSeam(run, part, seam, reads[parts.size + k], session)
+            }
+        } finally {
+            bands.forEach { readingSeams.remove(claims.getValue(it), mine) }
+            mine.complete(Unit)
+        }
+        // Only once this run's own bands are kept, so no run waits on one waiting on it
+        val taken = theirs.associate { (part, seam) ->
+            readingSeams[claims.getValue(part to seam)]?.await()
+            seam.record to keptSeam(run, part, seam, session)
+        }
+        // One the other run failed to keep is read here after all, its pages being this run's to letter
+        val left = theirs.filter { (_, seam) -> taken[seam.record] == null }
+        val retaken = if (left.isEmpty()) {
+            emptyMap()
+        } else {
+            val read = readWithBands(run, emptyList(), left, session, gate, phone.due(), failed)
+            left.withIndex().associate { (k, band) ->
+                band.second.record to keepSeam(run, band.first, band.second, read[k], session)
+            }
+        }
+        return parts.mapIndexed { i, part -> withSeams(part, reads[i], crossing + taken + retaken) }
+    }
+
+    /**
+     * [parts] and then [bands] read as one batch, so the models load once for all of it. A band whose seam's line holds
+     * no detected text is its detected text alone ([Seams.hasText]), and one whose two pages are both in the batch is
+     * asked nothing when both their reads failed, since neither page could letter it.
+     */
+    private suspend fun readWithBands(
+        run: Plan.Run,
+        parts: List<MangaPart>,
+        bands: List<Pair<MangaPart, PageSeam>>,
+        session: TranslationStorage.Session,
+        gate: SpendGate,
+        due: PhoneLock.Due,
+        failed: (ErrorCode?) -> Unit,
+    ): List<PartRead<PageRead>> {
         val batch = parts.map { it.index }.toSet()
-        val cuts = Cuts(bands.map { (part, seam) -> part to seam })
-        val reads = readRasters(
+        val cuts = Cuts(bands)
+        return readRasters(
             run,
             parts.size + bands.size,
             { i ->
@@ -489,11 +536,13 @@ class MangaPageTranslator(
                 i < parts.size ||
                     bands[i - parts.size].let { (part, seam) -> Seams.hasText(found.lines, bandOf(part, seam).first) }
             },
+            needs = { i ->
+                bands.getOrNull(i - parts.size)?.let { (part, seam) ->
+                    listOf(part.index, otherIndex(part, seam)).map { page -> parts.indexOfFirst { it.index == page } }
+                        .takeIf { pages -> pages.none { it < 0 } }
+                }.orEmpty()
+            },
         )
-        val crossing = kept + bands.mapIndexed { k, (part, seam) ->
-            seam.record to keepSeam(run, part, seam, reads[parts.size + k], session)
-        }
-        return parts.mapIndexed { i, part -> withSeams(part, reads[i], crossing) }
     }
 
     // [read] with [part]'s seams' [crossing] regions placed on it, or failed where a seam has none to give
@@ -522,7 +571,7 @@ class MangaPageTranslator(
         ?.let { PageRecord.decode(it.bytes, part.width, bandOf(part, seam).second) }
         // Asked again by the page's own rule ([read]): a region left unanswered while its kind was left as drawn
         ?.takeUnless { read ->
-            run.readsWhole && read.regions.any { MissedText.unanswered(it) && it.kind in run.kinds }
+            run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
         }
         ?.regions
 
@@ -638,17 +687,6 @@ class MangaPageTranslator(
         Result.failure(e)
     }
 
-    // [part]'s [seam]'s line and its band's height, by the two pages' sizes, decoding neither
-    private fun bandOf(part: MangaPart, seam: PageSeam): Pair<Int, Int> {
-        val (aboveHeight, belowHeight) = if (seam.atFoot) {
-            part.height to seam.otherSize.second
-        } else {
-            seam.otherSize.second to part.height
-        }
-        val line = Seams.aboveRows(part.width, aboveHeight).count()
-        return line to line + Seams.belowRows(part.width, belowHeight).count()
-    }
-
     /**
      * A batch's pages decoded as its pipeline asks for them, each kept only while a seam's band, asked for after them,
      * is still to be cut from it, so a band decodes again only the page beside it outside the batch.
@@ -678,9 +716,6 @@ class MangaPageTranslator(
         }
     }
 
-    // The page beside [part] across [seam]
-    private fun otherIndex(part: MangaPart, seam: PageSeam) = if (seam.atFoot) part.index + 1 else part.index - 1
-
     // What a seam's band holds through its batch, and the page beside it decoded to cut it where the batch lacks it
     private fun bandPixels(part: MangaPart, seam: PageSeam, batch: Set<Int>): Long =
         part.width.toLong() * bandOf(part, seam).second +
@@ -693,9 +728,12 @@ class MangaPageTranslator(
 
     private val seamLocks = Array(SEAM_LOCKS) { Mutex() }
 
+    // The seam bands runs are reading now, by chapter, target and record, each until its run has kept it or given up
+    private val readingSeams = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /**
      * [count] images [page] gives, of [pixels] each, read as [run]'s pages are; one whose detection [asks] says to leave
-     * reads as its detected text alone, with no request ([Seams.hasText]).
+     * reads as its detected text alone, with no request ([Seams.hasText]). One whose [needs] all failed is asked nothing.
      */
     private suspend fun readRasters(
         run: Plan.Run,
@@ -707,6 +745,7 @@ class MangaPageTranslator(
         due: PhoneLock.Due,
         failed: (ErrorCode?) -> Unit,
         asks: (Int, Detection) -> Boolean = { _, _ -> true },
+        needs: (Int) -> List<Int> = { emptyList() },
     ): List<PartRead<PageRead>> {
         val reader = run.reader?.let { engine ->
             (engine as? ReadsImages)?.let {
@@ -734,7 +773,7 @@ class MangaPageTranslator(
                 pipeline.readOnPhone({ FreePageReader.open(it, fileOf, run.findText) }, count, pixels, page, due, ends)
             run.led -> {
                 val led = LedPageReader(reader, run.checks)
-                pipeline.read(led, detecting, count, pixels, page, due, asks, ends)
+                pipeline.read(led, detecting, count, pixels, page, due, asks, needs, ends)
             }
             else -> {
                 val target = AiEngine.languageName(run.to)
@@ -758,7 +797,7 @@ class MangaPageTranslator(
                         learn,
                         run.instructions,
                     )
-                pipeline.read(vision, detecting, count, pixels, page, due, asks, ends)
+                pipeline.read(vision, detecting, count, pixels, page, due, asks, needs, ends)
             }
         }
         return reads.map { read ->
@@ -789,7 +828,7 @@ class MangaPageTranslator(
                 // A region left without English even once more alone keeps the page from being whole, unless its kind
                 // is left as drawn; a kindless one's kind waits for the draw's bubbles, so it still counts
                 run.readsWhole && page.read.regions.any { region ->
-                    MissedText.unanswered(region) && region.kind.let { it == null || it in run.kinds }
+                    MissedText.unanswered(region, run.to) && region.kind.let { it == null || it in run.kinds }
                 } ->
                     results[i] = PartResult.Partial(result.answers, ChapterTranslationResult.Reason.INCOMPLETE)
                 result !is PartResult.Whole -> {
@@ -842,7 +881,6 @@ class MangaPageTranslator(
             val bands = drawn.flatMap { (i, _) -> patches.getValue(i).getOrThrow() }
                 .filterIsInstance<SeamPatch.Drawn>()
                 .distinctBy { it.seam.key }
-            val batch = drawn.map { (i, _) -> pages[i].part.index }.toSet()
             val cuts = Cuts(bands.map { it.part to it.seam })
             val cut = arrayOfNulls<Raster>(bands.size)
             val drawings = drawn.map { (i, regions) ->
@@ -851,15 +889,16 @@ class MangaPageTranslator(
                     cuts.page(part)
                 }, Seams.own(regions, part.seams.map { it.atFoot }), pages[i].read.core)
             } + bands.mapIndexed { k, band ->
-                PagePipeline.Drawing({ cuts.band(band.part, band.seam).also { cut[k] = it } }, band.regions, band.core)
+                // A patch letters its crossing English as answered, never asked shorter: a refused shorter ask
+                // ([ShorterLines.KeptOnly]) would fail both its pages for a band neither of them is
+                PagePipeline.Drawing(
+                    { cuts.band(band.part, band.seam).also { cut[k] = it } },
+                    band.regions,
+                    band.core,
+                    shortens = false,
+                )
             }
-            // The bands held as pages are, and the largest page decoded only to cut one, as they are cut one at a time
-            val beside = bands.filter { otherIndex(it.part, it.seam) !in batch }.map { it.seam.otherSize }
-            val bytes = drawBytes(
-                drawn.map { (i, _) -> pages[i].part.width to pages[i].part.height } +
-                    bands.map { it.part.width to bandOf(it.part, it.seam).second } +
-                    listOfNotNull(beside.maxByOrNull { (w, h) -> w.toLong() * h }),
-            )
+            val bytes = drawBytes(drawnSizes(drawn.map { (i, _) -> pages[i].part }, bands.map { it.part to it.seam }))
             if (drawings.isNotEmpty()) {
                 val out = pipeline(run).draw(gate.isOpen, drawings, bytes, shorter(run, session, gate))
                 val kept = bands.mapIndexed { k, band ->
@@ -1130,7 +1169,47 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
          * on a Galaxy A22: a 16 MP page drawn whole needed at least 35 bytes a pixel, and four 1.4 MP pages 149 MB.
          */
         internal fun drawFits(sizes: List<Pair<Int, Int>>, heap: Long = Runtime.getRuntime().maxMemory()): Boolean =
-            sizes.size <= BATCH && drawBytes(sizes) <= heap - RESERVE
+            fits(sizes.size, sizes, heap)
+
+        /**
+         * Whether [parts] may be drawn as one batch in [heap], as [drawFits] judges pages, with every seam band of theirs
+         * a draw may lay beside them: which bands it draws is known only once the pages are read.
+         */
+        internal fun drawsTogether(parts: List<MangaPart>, heap: Long = Runtime.getRuntime().maxMemory()): Boolean =
+            fits(parts.size, drawnSizes(parts), heap)
+
+        private fun fits(pages: Int, sizes: List<Pair<Int, Int>>, heap: Long) =
+            pages <= BATCH && drawBytes(sizes) <= heap - RESERVE
+
+        /**
+         * What a draw of [parts] holds at once, as [drawBytes] counts it: the pages, each of [bands] drawn as a page
+         * beside them, and the largest page beside the batch decoded only to cut one, as bands are cut one at a time.
+         */
+        internal fun drawnSizes(
+            parts: List<MangaPart>,
+            bands: List<Pair<MangaPart, PageSeam>> =
+                parts.flatMap { part -> part.seams.map { part to it } }.distinctBy { (_, seam) -> seam.key },
+        ): List<Pair<Int, Int>> {
+            val batch = parts.map { it.index }.toSet()
+            val beside = bands.filter { (part, seam) -> otherIndex(part, seam) !in batch }.map { it.second.otherSize }
+            return parts.map { it.width to it.height } +
+                bands.map { (part, seam) -> part.width to bandOf(part, seam).second } +
+                listOfNotNull(beside.maxByOrNull { (w, h) -> w.toLong() * h })
+        }
+
+        // [part]'s [seam]'s line and its band's height, by the two pages' sizes, decoding neither
+        internal fun bandOf(part: MangaPart, seam: PageSeam): Pair<Int, Int> {
+            val (aboveHeight, belowHeight) = if (seam.atFoot) {
+                part.height to seam.otherSize.second
+            } else {
+                seam.otherSize.second to part.height
+            }
+            val line = Seams.aboveRows(part.width, aboveHeight).count()
+            return line to line + Seams.belowRows(part.width, belowHeight).count()
+        }
+
+        // The page beside [part] across [seam]
+        internal fun otherIndex(part: MangaPart, seam: PageSeam) = if (seam.atFoot) part.index + 1 else part.index - 1
 
         /** What a draw of pages decoded at [sizes] holds of the heap, as [drawFits] counts it. */
         internal fun drawBytes(sizes: List<Pair<Int, Int>>): Long {

@@ -4,6 +4,7 @@ import reikai.translate.TargetScripts
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.TextBlocks
+import java.lang.Character.UnicodeBlock
 import java.lang.Character.UnicodeScript
 
 /**
@@ -129,9 +130,19 @@ internal object MissedText {
     /** Whether [text] holds Hangul, which only Korean is written in. */
     fun isKorean(text: String) = UnicodeScript.HANGUL in TargetScripts.originalsOf(text)
 
-    /** Whether [region]'s original got no answer at all ([RegionAnswer.missing]). */
-    fun unanswered(region: PageRegion) = RegionAnswer.missing(region.original, region.lettering)
+    /** Whether [region]'s original got no answer into [to] at all ([RegionAnswer.missing]). */
+    fun unanswered(region: PageRegion, to: String) = RegionAnswer.missing(region.original, region.lettering, to)
 
+    /**
+     * The glyphs [text] is lettered in, one a character: an original script's letters, and the kana blocks' marks (ー,
+     * ・), no script's but each standing in a line as a glyph does. A count for sizing what is drawn; whether the text
+     * is original at all is [hasOriginal]'s question, which those marks alone do not answer.
+     */
+    fun glyphsOf(text: String) = text.codePoints().filter(::isGlyph).count().toInt()
+
+    fun isGlyph(codePoint: Int) = TargetScripts.isOriginal(codePoint) || UnicodeBlock.of(codePoint) in KANA_BLOCKS
+
+    private val KANA_BLOCKS = setOf(UnicodeBlock.HIRAGANA, UnicodeBlock.KATAKANA)
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
     private const val STRAY = 4
     private const val NEAR = 3

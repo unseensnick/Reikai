@@ -51,7 +51,9 @@ internal object Letters {
             }
             if (hit.isNotEmpty()) hit[0] += l else groups += mutableListOf(l)
         }
-        return groups.map { gr -> if (gr.size == 1) gr[0] else merged(gr.sortedBy { -it.textBox.left }, gr[0].caption) }
+        return groups.map { gr ->
+            if (gr.size == 1) gr[0] else merged(Box.inReadingOrder(gr) { it.textBox }, gr[0].caption)
+        }
     }
 
     /**

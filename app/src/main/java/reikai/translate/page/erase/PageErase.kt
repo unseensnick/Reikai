@@ -882,7 +882,7 @@ class PageErase(
         // A slanted line's box is as tall as its slant, so its short side sizes the English to the slant: with one held,
         // the glyph is at most the characters' pitch along the lines, their length over the original's characters. Not
         // a box read round all of its text: there the detector found only part of it, so the lines carry fewer
-        val chars = r.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(r.original)
         val size = if (chars > 0 && !r.whole && held.any { band(it) < SLANTED * side(it) }) {
             minOf(glyph, held.sumOf { hypot(line(it).width.toDouble(), line(it).height.toDouble()) } / chars)
         } else {

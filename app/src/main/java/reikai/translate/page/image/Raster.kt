@@ -100,9 +100,12 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
          * runs, rows top to bottom otherwise. Check readings votes one recogniser's reading in this order against the
          * other's, so both take it from here.
          */
-        fun inReadingOrder(lines: List<Box>): List<Box> {
-            val vertical = lines.count { it.isUpright } >= lines.size / 2f
-            return if (vertical) lines.sortedBy { -it.left } else lines.sortedBy { it.top }
+        fun inReadingOrder(lines: List<Box>): List<Box> = inReadingOrder(lines) { it }
+
+        /** [items] in the reading order [inReadingOrder] gives the boxes [box] names. */
+        fun <T> inReadingOrder(items: List<T>, box: (T) -> Box): List<T> {
+            val vertical = items.count { box(it).isUpright } >= items.size / 2f
+            return if (vertical) items.sortedBy { -box(it).left } else items.sortedBy { box(it).top }
         }
 
         private const val UPRIGHT = 1.5f

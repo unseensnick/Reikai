@@ -824,6 +824,45 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe "Hello, Alone"
     }
 
+    // The other side of that: a stroke read alone as 一 and answered with nothing passes only by Han being shared, so
+    // on a page whose read wrote no Han it is a mark, as kana alone would be on a Korean page
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a Japanese page read in kana | ja | ドキドキ   | ゴ
+        a Korean page read in Hangul | ko | 안녕하세요 | 쾅""",
+    )
+    fun `a stroke read alone as a kanji that answers nothing goes from a page whose read wrote none`(
+        case: String,
+        from: String,
+        speech: String,
+        text: String,
+    ) = runTest {
+        val bubble = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$speech", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "$text", "translation": "Rumble"}]}""",
+            """{"text": "一", "translation": ""}""",
+        )
+
+        val read = read(engine, PageMode.RAW, from = from, blocks = listOf(bubble, TextBlock(mark, listOf(mark))))
+
+        read.joinToString { it.lettering } shouldBe "Hello"
+    }
+
+    // A bubble of long vowel marks is lettering in the original, though no script's: its English is lettered
+    @Test
+    fun `a bubble of long vowel marks keeps its English`() = runTest {
+        val bubble = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val engine = Numbered("""{"boxes": [{"n": 1, "text": "ーー!", "translation": "Ahhh!"}]}""")
+
+        val read = read(engine, PageMode.RAW, from = "ja", blocks = listOf(bubble))
+
+        read.joinToString { it.lettering } shouldBe "Ahhh!"
+    }
+
     // As a short line in a detected bubble: a balloon the detector missed is speech too, never put to the mark question
     @Test
     fun `a short line in a balloon the detector missed is not read alone as a mark`() = runTest {
@@ -898,6 +937,22 @@ class PageReaderTest {
         listOf(b.left * 720, b.top * 1500, b.right * 720, b.bottom * 1500).zip(listOf(l, t, r, bottom))
             .all { (got, want) -> abs(got - want) < 1 } shouldBe true
         engine.readAgain shouldBe asked
+    }
+
+    // Long vowel marks are glyphs of a line's length: a block one glyph big in a bubble, read as ドーーン, holds far less
+    // than its four glyphs need, so the crop round it (out 80 px each way) is asked for a box round all of its text
+    @Test
+    fun `a block read with long vowel marks is boxed round all of its text by every glyph it holds`() = runTest {
+        val glyph = Box(100, 100, 120, 120)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ドーーン", "translation": "Boom"}]}""",
+            """{"box": [100, 100, 900, 900]}""",
+        )
+        val bubble = TextBlock(glyph, listOf(glyph), bubble = Box(90, 90, 130, 130))
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(bubble))
+
+        read.single().whole shouldBe true
     }
 
     // A title at 100..500 x 100..150, and a stroke of it the detector boxed apart, answered blank and read alone

@@ -1,6 +1,8 @@
 package reikai.translate.page.free
 
 import ai.onnxruntime.OrtSession
+import reikai.translate.page.PageRead
+import reikai.translate.page.StripTiles
 import reikai.translate.page.free.Onnx.firstOutput
 import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
@@ -23,18 +25,35 @@ class Detection(val core: BooleanArray, val lines: List<Box>, val bubbles: List<
  * PaddleOCR's PP-OCRv5 text detector: where the lettering on a page is. [threshold] is how sure the model must be that
  * a pixel is lettering; lower finds fainter text, and more art with it.
  */
-internal class TextDetector(private val session: OrtSession, private val threshold: Float = THRESHOLD) {
+internal class TextDetector(
+    /** The model run over a [w] by [h] page's [input]: its probability map, with the map's shape. */
+    private val model: (input: FloatArray, w: Int, h: Int) -> Pair<FloatArray, LongArray>,
+    private val threshold: Float = THRESHOLD,
+) {
+
+    /** A page's lettering and [bubbles], a strip's read in the tiles [StripTiles] cuts it into for [MAX_SIDE]. */
+    fun detecting(bubbles: (Raster) -> List<Box>): (Raster) -> Detection = detecting(::coverOf, bubbles)
+
+    // A strip, or a strip tile's read window, is detected in tiles no taller than the model reads at full size, so its
+    // small lettering is not shrunk away; StripTiles cuts them, the one rule a strip is tiled by
+    private fun coverOf(page: Raster): BooleanArray {
+        val tiles = StripTiles.rows(page, MAX_SIDE)
+        if (tiles.size == 1) return coreOf(page)
+        val reads = tiles.map { rows ->
+            PageRead(emptyList(), coreOf(page.rows(StripTiles.readRows(rows, page.width, page.height))))
+        }
+        return StripTiles.joined(reads, tiles, page.width, page.height).core
+    }
 
     private fun coreOf(page: Raster): BooleanArray {
         val (w, h) = inputSize(page.width, page.height)
-        val (prob, shape) = Onnx.floats(input(page, w, h), 1, 3, h.toLong(), w.toLong()).use {
-            session.firstOutput(mapOf("x" to it))
-        }
+        val (prob, shape) = model(input(page, w, h), w, h)
         return core(prob, shape[3].toInt(), shape[2].toInt(), page.width, page.height, threshold)
     }
 
     companion object {
-        private const val MAX_SIDE = 1536
+        /** The longest side the model reads a page at; a larger page is shrunk to it. */
+        const val MAX_SIDE = 1536
         private const val STEP = 32
         const val THRESHOLD = 0.3f
 
@@ -45,13 +64,15 @@ internal class TextDetector(private val session: OrtSession, private val thresho
 
         /**
          * A page's lettering and bubbles, by the two detectors over the sessions [session] opens: the one composition
-         * the phone reader and the engine-led reads share. A strip reaches it already cut by StripTiles, which is the
-         * only place a strip is tiled, so each raster is read whole.
+         * the phone reader and the engine-led reads share.
          */
         fun detecting(session: (PageModel) -> OrtSession, threshold: Float): (Raster) -> Detection {
-            val text = TextDetector(session(PageModel.TEXT_DETECTOR), threshold)
+            val model = session(PageModel.TEXT_DETECTOR)
+            val text = TextDetector({ input, w, h ->
+                Onnx.floats(input, 1, 3, h.toLong(), w.toLong()).use { model.firstOutput(mapOf("x" to it)) }
+            }, threshold)
             val bubbles = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
-            return detecting(text::coreOf) { bubbles.detect(it).bubbles }
+            return text.detecting { bubbles.detect(it).bubbles }
         }
 
         /** A page's lettering [core] and [bubbles] as one [Detection], each line boxed from the core. */

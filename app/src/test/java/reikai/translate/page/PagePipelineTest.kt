@@ -35,13 +35,13 @@ class PagePipelineTest {
         }
     }
 
-    private class Reader(private val failing: Int) : DetectedReading {
+    private class Reader(private val failing: Set<Int>) : DetectedReading {
         val read = mutableListOf<Int>()
 
         override suspend fun read(page: Raster, found: Detection): Checking {
             val index = page.width
             read += index
-            if (index == failing) error("page $index failed")
+            if (index in failing) error("page $index failed")
             return Checking.done(PageRead(emptyList(), found.core))
         }
     }
@@ -53,7 +53,7 @@ class PagePipelineTest {
         read: String,
         failed: String,
     ) = runTest {
-        val reader = Reader(failing = 1)
+        val reader = Reader(failing = setOf(1))
 
         // Each page's index is its width, so the reader can tell them apart
         val results = pipeline().read(reader, detecting, 3, { 1L }, { Raster(it, 1, IntArray(it)) }, phone.due()) {
@@ -66,7 +66,7 @@ class PagePipelineTest {
 
     @Test
     fun `a page its detection says not to ask is its detected text alone, asked nothing`() = runTest {
-        val reader = Reader(failing = -1)
+        val reader = Reader(failing = emptySet())
 
         val results = pipeline().read(
             reader,
@@ -80,6 +80,26 @@ class PagePipelineTest {
 
         reader.read shouldBe listOf(0, 2)
         results[1].getOrThrow().regions shouldBe emptyList()
+    }
+
+    // A seam's band, read after the two pages it joins: neither could letter it once both their reads failed
+    @ParameterizedTest(name = "pages failing {0}: band asked {1}")
+    @CsvSource("0|1, false", "0, true", "'', true")
+    fun `a band whose pages both failed is asked nothing`(failing: String, asked: Boolean) = runTest {
+        val reader = Reader(failing = failing.split('|').filter(String::isNotEmpty).map(String::toInt).toSet())
+
+        val results = pipeline().read(
+            reader,
+            detecting,
+            3,
+            { 1L },
+            { Raster(it, 1, IntArray(it)) },
+            phone.due(),
+            needs = { mapOf(2 to listOf(0, 1))[it].orEmpty() },
+        ) { false }
+
+        (2 in reader.read) shouldBe asked
+        results[2].isSuccess shouldBe asked
     }
 
     @Test

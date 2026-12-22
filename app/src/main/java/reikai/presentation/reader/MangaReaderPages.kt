@@ -59,8 +59,9 @@ import kotlin.coroutines.CoroutineContext
 /** A page by its chapter and its place in it. */
 data class PageId(val chapterId: Long, val index: Int)
 
-// Equal only to itself, so a page shown again reads as changed to [MangaReaderPages.arrived] whatever its bytes
-private class Shown(val bytes: ByteArray)
+// Equal only to itself, so a page shown again reads as changed to [MangaReaderPages.arrived] whatever its bytes; null
+// [bytes] is its original drawn again, kept as a new value so a collector that missed the translation still redraws it
+private class Shown(val bytes: ByteArray?)
 
 /**
  * The manga reader's page translation for one session: each chapter on hand is planned and run through
@@ -114,7 +115,7 @@ class MangaReaderPages(
     fun follow(chapters: List<ReaderChapter>, mangaOf: (ReaderChapter) -> Manga) {
         val ids = chapters.map { it.chapter.id }.toSet()
         // A chapter out of reach is let go: its run stops at its next paid call, and its translations are dropped
-        watching.keys.filter { it !in ids }.forEach(::forget)
+        watching.keys.filter { it !in ids }.forEach { forget(it, redraw = false) }
         for (chapter in chapters) {
             val id = chapter.chapter.id
             if (id in watching) continue
@@ -133,7 +134,7 @@ class MangaReaderPages(
         unasked.value = emptySet()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
-        images.value = emptyMap()
+        images.update { all -> all.drawnAgain { true } }
     }
 
     /** [page]'s translated image, or null to draw its original. A split page's second half is its parent's. */
@@ -186,14 +187,26 @@ class MangaReaderPages(
         plans.update { it - chapterId }
     }
 
-    private fun forget(id: Long) {
+    // Each of [pages] shown translated drawn as its original again, by a new value its collectors cannot miss
+    private fun Map<PageId, Shown>.drawnAgain(pages: (PageId) -> Boolean) =
+        mapValues { (page, shown) -> if (pages(page) && shown.bytes != null) Shown(null) else shown }
+
+    // A chapter run again draws its originals at once; one let go out of reach drops its translations quietly, as the
+    // viewer draws them again only when it decodes the page again
+    private fun forget(id: Long, redraw: Boolean) {
         watching.remove(id)?.cancel()
         followed -= id
         plans.update { it - id }
         unasked.update { it - id }
         failures.update { it - id }
         answeredBy.update { it - id }
-        images.update { all -> all.filterKeys { it.chapterId != id } }
+        images.update { all ->
+            if (redraw) {
+                all.drawnAgain { it.chapterId == id }
+            } else {
+                all.filterKeys { it.chapterId != id }
+            }
+        }
     }
 
     // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again. Only
@@ -221,7 +234,7 @@ class MangaReaderPages(
     }
 
     private fun rerun(id: Long, chapter: ReaderChapter, manga: Manga) {
-        forget(id)
+        forget(id, redraw = true)
         followed[id] = chapter to manga
         watching[id] = scope.launch { watch(manga, chapter) }
     }

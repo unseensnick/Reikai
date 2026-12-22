@@ -325,10 +325,12 @@ class PageReader(
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
             val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
+            // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
+            // and is erased under it; handed back as it was, the erase leaves it as drawn
             read.takeUnless {
                 (asked && isForeignMark(it.original, pageScripts)) ||
                     (it.original.isBlank() && it.lettering.isBlank()) ||
-                    (written && !MissedText.hasOriginal(it.original) && !(untranscribed && soundUntranscribed(it)))
+                    (written && MissedText.glyphsOf(it.original) == 0 && !(untranscribed && soundUntranscribed(it)))
             }?.let { it to (blank || untranscribed) }
         }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
@@ -389,7 +391,7 @@ class PageReader(
      * one over [others], another block's text (the model boxed a neighbour).
      */
     private suspend fun wholeText(page: PageImage, region: PageRegion, glyph: Int, others: List<Box>): PageRegion {
-        val chars = region.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(region.original)
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
@@ -527,8 +529,11 @@ class PageReader(
         val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
             when {
                 !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
+                // Han passes on a page whose read wrote none only as a reading of its own: a stroke read as 一 and
+                // answered with nothing is a mark, as kana alone would be there
                 originals(reply.original).none { it in originals(region.original) } ->
                     reply.accepted?.let { Alone(region.answeredBy(it)) }
+                        ?: Alone(null).takeUnless { TargetScripts.originalsOf(reply.original).any { it in scripts } }
                 else -> Alone(region)
             }
         } ?: return region
@@ -543,7 +548,7 @@ class PageReader(
 
     // Its blocks hold far less than its original's characters need at [glyph]: part of its text, or none of it
     private fun holdsLittle(region: PageRegion, glyph: Int, w: Int, h: Int): Boolean {
-        val chars = region.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(region.original)
         return chars >= 2 && region.box.inPixels(w, h).area < SHORT_BOX * chars * glyph * glyph
     }
 

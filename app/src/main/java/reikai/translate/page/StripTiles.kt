@@ -21,12 +21,25 @@ internal object StripTiles {
      * of the evenest run of rows outside [avoid] between one and [TALL] widths below the last, the run nearest [TILE]
      * widths, so it lands in a gutter rather than through lettering.
      */
-    fun rows(page: Raster, avoid: List<IntRange> = emptyList()): List<IntRange> {
+    fun rows(page: Raster, avoid: List<IntRange> = emptyList()): List<IntRange> = rows(page, avoid, Int.MAX_VALUE)
+
+    /**
+     * A strip's rows as [rows] cuts them, for a reader that shrinks an image taller than [side]: each tile short enough
+     * that its [readRows] fit [side], so it is read at full size, and none shorter than half the longest it may be. A
+     * strip as wide as [side] is shrunk to it whatever its tiles, so it is cut as [rows] cuts it.
+     */
+    fun rows(page: Raster, side: Int): List<IntRange> = rows(page, emptyList(), side)
+
+    private fun rows(page: Raster, avoid: List<IntRange>, side: Int): List<IntRange> {
         val width = page.width
+        if (!isStrip(width, page.height)) return listOf(0 until page.height)
         val tiles = mutableListOf<IntRange>()
+        val tall = (TALL * width).toInt()
+        val longest = if (width >= side) tall else minOf(tall, side - 2 * margin(width))
+        val shortest = minOf(width, longest / 2)
         var top = 0
-        while (isStrip(width, page.height - top)) {
-            val cut = cutBelow(page, top, avoid)
+        while (page.height - top > longest) {
+            val cut = cutBelow(page, top, avoid, shortest, longest)
             tiles += top until cut
             top = cut
         }
@@ -36,9 +49,11 @@ internal object StripTiles {
 
     /** The rows a tile at [rows] is read over: a quarter width more each side, so a line its cut runs through is whole. */
     fun readRows(rows: IntRange, width: Int, height: Int): IntRange {
-        val margin = (OVERLAP * width).toInt()
+        val margin = margin(width)
         return maxOf(0, rows.first - margin)..minOf(height - 1, rows.last + margin)
     }
+
+    private fun margin(width: Int) = (OVERLAP * width).toInt()
 
     /**
      * [reads] of the tiles at [tiles], each read over its [readRows], as one read of the whole [width] by [height]
@@ -88,10 +103,10 @@ internal object StripTiles {
 
     private fun PageBox.alongY(to: (Float) -> Float) = copy(top = to(top), bottom = to(bottom))
 
-    // The row a tile starting at [top] ends before, leaving at least a width below it
-    private fun cutBelow(page: Raster, top: Int, avoid: List<IntRange>): Int {
+    // The row a tile starting at [top] ends before, [shortest] to [longest] below it, leaving [shortest] below it
+    private fun cutBelow(page: Raster, top: Int, avoid: List<IntRange>, shortest: Int, longest: Int): Int {
         val width = page.width
-        val reach = (top + width)..minOf(top + (TALL * width).toInt(), page.height - width)
+        val reach = (top + shortest)..minOf(top + longest, page.height - shortest)
         val spread = page.rows(reach).gray().let { gray ->
             IntArray(reach.count()) { row ->
                 var low = 255
@@ -108,7 +123,8 @@ internal object StripTiles {
         val free = BooleanArray(spread.size) { row -> avoid.none { reach.first + row in it } }
         val open = if (free.any { it }) free else BooleanArray(spread.size) { true }
         val even = spread.indices.filter { open[it] }.minOf { spread[it] } + EVEN
-        val target = (TILE * width).toInt() - width
+        // Nearest [TILE] widths, or as long as a capped tile may be, so a window takes as few reads as it can
+        val target = minOf((TILE * width).toInt(), longest) - shortest
         var best = -1
         var start = -1
         for (row in 0..spread.size) {

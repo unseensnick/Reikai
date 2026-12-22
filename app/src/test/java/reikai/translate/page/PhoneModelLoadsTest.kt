@@ -11,6 +11,10 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -37,6 +41,8 @@ import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * How often a batch loads the phone's models and decodes its pages: once for the batch, a strip's seams and Check
@@ -53,6 +59,14 @@ class PhoneModelLoadsTest {
     private var checkOpens = 0
     private var reads = 0
     private var draws = 0
+
+    // Each pipeline read of a seam band, whether each drawing may ask for shorter lines, and the reads that start
+    // together, each waiting for the rest before it reads
+    private val bandReads = AtomicInteger()
+    private val shortens = mutableListOf<Boolean>()
+    private var runsAtOnce = 1
+    private val entered = AtomicInteger()
+    private val together = CompletableDeferred<Unit>()
 
     @Before
     fun setUp() {
@@ -162,13 +176,18 @@ class PhoneModelLoadsTest {
             reads++
             val page = arg<suspend (Int) -> Raster>(3)
             arg<PhoneLock.Due>(4).done()
+            // Every run that reads at once has come this far, its claims made, before any of them reads
+            if (entered.incrementAndGet() >= runsAtOnce) together.complete(Unit)
+            together.await()
             List(arg<Int>(1)) { i ->
                 val raster = page(i)
+                if (raster.height != HEIGHT) bandReads.incrementAndGet()
                 Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
             }
         }
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
             draws++
+            shortens += arg<List<PagePipeline.Drawing>>(1).map { it.shortens }
             arg<List<PagePipeline.Drawing>>(1).map { drawing ->
                 val raster = drawing.raster()
                 val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
@@ -180,7 +199,7 @@ class PhoneModelLoadsTest {
     }
 
     // Three slices of one strip, each 100 x 500, each decode of a page noted by its index
-    private val decoded = mutableListOf<Int>()
+    private val decoded: MutableList<Int> = Collections.synchronizedList(mutableListOf())
 
     private fun strip(): List<MangaPart> {
         val images = List(3) { i ->
@@ -225,28 +244,32 @@ class PhoneModelLoadsTest {
         }
     }
 
+    // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
+    private suspend fun drawStrip(): List<PartResult> {
+        val parts = strip()
+        // Each seam's read kept, as the pages' read left it: a band of a width from each page
+        parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
+            records[seam.index to seam.record] =
+                PageRecord.encode(PageRead(emptyList(), BooleanArray(WIDTH * 2 * WIDTH)), WIDTH, 2 * WIDTH)
+        }
+        fun region(top: Float, bottom: Float) = PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, "", null)
+        val pages = parts.map { part ->
+            val crossing = part.seams.map { if (it.atFoot) region(0.95f, 1.05f) else region(-0.05f, 0.05f) }
+            Answered(
+                part,
+                PageRead(crossing + region(0.4f, 0.5f), BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
+            )
+        }
+        return translator().draw(run, pages, session, gate, { _, _ -> }) {}
+    }
+
     @Test
     fun `a strip's seam patches are drawn in their pages' draw, one pipeline draw, each page decoded once`() =
         runTest {
             countPipelineCalls()
-            val parts = strip()
-            // Each seam's read kept, as the pages' read left it: a band of a width from each page
-            parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
-                records[seam.index to seam.record] =
-                    PageRecord.encode(PageRead(emptyList(), BooleanArray(WIDTH * 2 * WIDTH)), WIDTH, 2 * WIDTH)
-            }
-            // Each page's own line, and a bubble across each of its seams
-            fun region(top: Float, bottom: Float) = PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, "", null)
-            val pages = parts.map { part ->
-                val crossing = part.seams.map { if (it.atFoot) region(0.95f, 1.05f) else region(-0.05f, 0.05f) }
-                Answered(
-                    part,
-                    PageRead(crossing + region(0.4f, 0.5f), BooleanArray(WIDTH * HEIGHT)),
-                    PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
-                )
-            }
 
-            val results = translator().draw(run, pages, session, gate, { _, _ -> }) {}
+            val results = drawStrip()
 
             results.all { it is PartResult.Whole } shouldBe true
             assertSoftly {
@@ -254,6 +277,34 @@ class PhoneModelLoadsTest {
                 decoded.sorted() shouldBe listOf(0, 1, 2)
             }
         }
+
+    // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it
+    // would fail both its pages
+    @Test
+    fun `a strip's seam patches are drawn with no line asked shorter, their pages' own lines are`() = runTest {
+        countPipelineCalls()
+
+        val _ = drawStrip()
+
+        shortens shouldBe listOf(true, true, true, false, false)
+    }
+
+    // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them
+    // and taken by the other, whichever comes to it first, so a paid engine is asked for its band once
+    @Test
+    fun `a seam band two runs reach at once is read once`() = runTest {
+        countPipelineCalls()
+        runsAtOnce = 2
+        val parts = strip()
+        val translator = translator()
+
+        val reads = listOf(listOf(parts[0]), listOf(parts[1])).map { batch ->
+            async(Dispatchers.Default) { translator.read(run, batch, session, gate) {} }
+        }.awaitAll()
+
+        reads.flatten().all { it is PartRead.Ok } shouldBe true
+        bandReads.get() shouldBe 2
+    }
 
     private fun white(width: Int, height: Int) = Raster(width, height, IntArray(width * height) { Color.WHITE })
 

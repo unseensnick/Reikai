@@ -3,6 +3,7 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.firstOutput
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.normalised
 import reikai.translate.page.image.resample
 import reikai.translate.page.model.PageModel
 import java.io.File
@@ -55,12 +56,14 @@ internal class MangaOcr(
         private const val MAX_TOKENS = 300
         private val SPACE = Regex("\\s+")
 
+        // -1..1, as its processor normalises
+        private val HALF = floatArrayOf(0.5f, 0.5f, 0.5f)
+
         /** The crop as the model's processor makes it: grey in all three channels, [SIZE] square, scaled to -1..1. */
         fun input(gray: IntArray, width: Int, crop: Box): FloatArray {
             val plane = IntArray(crop.area) { gray[crop.pageIndex(it, width)] }
             val scaled = resample(plane, crop.width, crop.height, SIZE, SIZE, antialias = true)
-            val one = FloatArray(scaled.size) { (scaled[it] / 255f - 0.5f) / 0.5f }
-            return one + one + one
+            return normalised(List(3) { scaled }, HALF, HALF)
         }
 
         /** The decoded [ids] as text, the tokenizer's spaces dropped and its ellipsis spelled as dots. */

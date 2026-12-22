@@ -54,8 +54,16 @@ internal class PagePipeline(
     private val eraseGrow: Double = 1.0,
 ) {
 
-    /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
-    class Drawing(val raster: suspend () -> Raster, val regions: List<PageRegion>, val core: BooleanArray)
+    /**
+     * One page to draw: its pixels, read again here, its regions with their English, and where its lettering is; a
+     * cramped line of it is asked shorter only where it [shortens].
+     */
+    class Drawing(
+        val raster: suspend () -> Raster,
+        val regions: List<PageRegion>,
+        val core: BooleanArray,
+        val shortens: Boolean = true,
+    )
 
     // A step on the phone, its sessions closed with it: the only way a read reaches a model, so none loads per page
     private suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
@@ -65,9 +73,9 @@ internal class PagePipeline(
      * Reads [count] pages by [reader], holding a share of the heap for all their [pixels]: every page decoded and its
      * lettering found by the detector [detecting] opens, in one step on the phone, so the batch's requests then go out
      * while another batch draws; [due] is done once that step ends. A failure that [ends] the batch is every later
-     * page's, unread. A page of one tile whose detection [asks] refuses is its detected text alone, asked nothing. Once
-     * every page is asked, the batch's votes are taken in one more step and its re-reads after it, so the model neither
-     * idles behind a draw holding the phone nor answers two requests at once, and Check readings loads once a batch.
+     * page's, unread. A page of one tile whose [asks] refuses its detection, or whose earlier [needs] all failed, is
+     * asked nothing. Once every page is asked, the votes take one more step and the re-reads follow, so the model
+     * neither idles behind a draw nor answers two requests at once, and Check readings loads once a batch.
      */
     suspend fun read(
         reader: DetectedReading,
@@ -77,6 +85,7 @@ internal class PagePipeline(
         page: suspend (Int) -> Raster,
         due: PhoneLock.Due,
         asks: (Int, Detection) -> Boolean = { _, _ -> true },
+        needs: (Int) -> List<Int> = { emptyList() },
         ends: (Exception) -> Boolean,
     ): List<Result<PageRead>> = shares.taking(readBytes((0 until count).map(pixels))) {
         val found = try {
@@ -87,7 +96,12 @@ internal class PagePipeline(
         } finally {
             due.done()
         }
-        val asked = pages(count, ends) { i ->
+        val asked = pages(count, ends) { i, before ->
+            // None of the pages it needs could use it
+            val after = needs(i).map(before::get)
+            if (after.isNotEmpty() && after.all { it.isFailure }) {
+                return@pages Result.failure(after.first().exceptionOrNull()!!)
+            }
             found[i].then { (raster, detected) ->
                 val single = detected.singleOrNull()
                 if (single != null &&
@@ -140,7 +154,7 @@ internal class PagePipeline(
         try {
             run { session ->
                 val reader = open(session)
-                pages(count, ends) { i -> attempt { readTiles(reader, page(i)) } }
+                pages(count, ends) { i, _ -> attempt { readTiles(reader, page(i)) } }
             }
         } finally {
             due.done()
@@ -150,13 +164,15 @@ internal class PagePipeline(
     private suspend fun <T> pages(
         count: Int,
         ends: (Exception) -> Boolean,
-        read: suspend (Int) -> Result<T>,
+        read: suspend (Int, List<Result<T>>) -> Result<T>,
     ): List<Result<T>> {
         var end: Exception? = null
-        return (0 until count).map { i ->
-            end?.let { return@map Result.failure<T>(it) }
-            read(i).onFailure { if (it is Exception && ends(it)) end = it }
+        val done = ArrayList<Result<T>>(count)
+        for (i in 0 until count) {
+            done +=
+                end?.let { Result.failure(it) } ?: read(i, done).onFailure { if (it is Exception && ends(it)) end = it }
         }
+        return done
     }
 
     // A strip's tiles each read as a page, so a model sees text at a readable size rather than a squeezed strip
@@ -223,6 +239,9 @@ internal class PagePipeline(
         val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()
         val tiles = split.flatMap { it.getOrNull().orEmpty() }
+        val shortens = split.zip(pages).flatMap { (own, page) ->
+            List(own.getOrNull().orEmpty().size) { page.shortens }
+        }
         val erased = sessions { session ->
             val detector = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
             tiles.map { tile ->
@@ -241,8 +260,11 @@ internal class PagePipeline(
             }
         }
         val laid = filled.zip(erased).map { (raster, marks) -> raster.then { laidOut(it, marks.getOrThrow()) } }
-        val shorterOf = shorter?.let { attempt { shorterLines(laid, it, held) } } ?: Result.success(emptyMap())
-        val lettered = laid.map { tile -> tile.then { letter(it, shorterOf) } }
+        val asking = laid.filterIndexed { i, _ -> shortens[i] }
+        val shorterOf = shorter?.let { attempt { shorterLines(asking, it, held) } } ?: Result.success(emptyMap())
+        val lettered = laid.mapIndexed { i, tile ->
+            tile.then { letter(it, if (shortens[i]) shorterOf else Result.success(emptyMap())) }
+        }
         var next = 0
         return split.map { page ->
             page.then { own ->

@@ -1,5 +1,6 @@
 package reikai.translate.page.free
 
+import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -20,21 +21,42 @@ class TextDetectorTest {
         TextDetector.core(floatArrayOf(0.25f), 1, 1, 1, 1, threshold).single() shouldBe text
     }
 
-    /** The model is run once per raster, so the count is the behaviour: each run holds the phone for a whole tile. */
+    /**
+     * The detector's own path with only its model stood in for, so the sizes and the count it runs at are what is
+     * pinned: a strip tile's read window, over two widths tall, is read at full width in the tiles StripTiles cuts it
+     * into for the model's side, every row of it found, rather than shrunk whole or tiled by a rule of the detector's.
+     */
     @Test
-    fun `a strip tile's read window goes to the text detector once, whole, cut by StripTiles alone`() {
+    fun `a strip tile's read window is detected at full size, in the tiles StripTiles cuts it into`() {
         // Ink on every row but for a white gutter near the end of each two-width reach, so the tiles run long
-        val strip = Raster(100, 1000, IntArray(100 * 1000) { if (it / 100 % 190 >= 185 || it % 2 == 0) -1 else BLACK })
+        val strip = Raster(
+            WIDE,
+            8000,
+            IntArray(WIDE * 8000) {
+                if (it / WIDE % 1520 >= 1480 ||
+                    it % 2 == 0
+                ) {
+                    -1
+                } else {
+                    INK
+                }
+            },
+        )
         val windows = StripTiles.rows(strip).map { StripTiles.readRows(it, strip.width, strip.height) }
-        val read = mutableListOf<Int>()
-        val detect = TextDetector.detecting({
-            read += it.height
-            BooleanArray(it.argb.size)
-        }) { emptyList() }
+        val runs = mutableListOf<Pair<Int, Int>>()
+        val detect = TextDetector({ _, w, h ->
+            runs += w to h
+            FloatArray(w * h) { 1f } to longArrayOf(1, 1, h.toLong(), w.toLong())
+        }).detecting { emptyList() }
 
-        val _ = windows.map { detect(strip.rows(it)) }
+        val found = windows.map { detect(strip.rows(it)) }
 
-        read shouldBe windows.map { it.count() }
+        assertSoftly {
+            windows.any { it.count() > 2 * WIDE } shouldBe true
+            runs.map { it.first }.distinct() shouldBe listOf(WIDE)
+            runs.size shouldBe windows.sumOf { StripTiles.rows(strip.rows(it), TextDetector.MAX_SIDE).size }
+            found.all { detection -> detection.core.all { it } } shouldBe true
+        }
     }
 
     @Test
@@ -51,6 +73,7 @@ class TextDetectorTest {
     }
 
     private companion object {
-        const val BLACK = 0xFF000000.toInt()
+        const val INK = 0xFF000000.toInt()
+        const val WIDE = 800
     }
 }

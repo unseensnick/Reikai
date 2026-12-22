@@ -1,6 +1,5 @@
 package reikai.translate.page
 
-import reikai.translate.TargetScripts
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
 import java.lang.Character.UnicodeScript
@@ -11,8 +10,12 @@ import java.lang.Character.UnicodeScript
  */
 class PageRead(val regions: List<PageRegion>, val core: BooleanArray, val recorded: Boolean = false)
 
-/** Whether a reading holds Japanese, kana or CJK ideographs; one with none is art the detector took for text. */
-internal fun hasJapanese(text: String) = TargetScripts.originalsOf(text).any { it != UnicodeScript.HANGUL }
+/**
+ * Whether a reading holds Japanese lettering, kana, CJK ideographs or the kana marks alone (a scream drawn as ーー), as
+ * the glyphs [MissedText.glyphsOf] counts; one with none is art the detector took for text.
+ */
+internal fun hasJapanese(text: String) =
+    text.codePoints().anyMatch { MissedText.isGlyph(it) && UnicodeScript.of(it) != UnicodeScript.HANGUL }
 
 /**
  * What reads pages with the phone's own models for [PagePipeline], over the sessions of the one step that holds the

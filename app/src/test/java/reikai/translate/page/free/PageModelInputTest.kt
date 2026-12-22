@@ -61,6 +61,13 @@ class PageModelInputTest {
     }
 
     @Test
+    fun `LaMa reads each colour plane in its order, 0 to 1`() {
+        val planes = arrayOf(intArrayOf(255, 0), intArrayOf(51, 102), intArrayOf(0, 255))
+
+        Lama.input(planes).toList() shouldBe listOf(1f, 0f, 0.2f, 0.4f, 0f, 1f)
+    }
+
+    @Test
     fun `manga-ocr's tokens become text without its marks or spaces, an ellipsis as dots`() {
         val vocab = listOf("[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "ダ", "メ", " ", "…")
 

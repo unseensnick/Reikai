@@ -82,6 +82,14 @@ class MissedTextTest {
         (MissedText.hasOriginal(text) to MissedText.isKorean(text)) shouldBe (original to korean)
     }
 
+    // A geometry count, not the script question: the long vowel mark and the middle dot each take a glyph's place in a
+    // line, and an ideograph past the BMP is one glyph, not its two UTF-16 halves
+    @ParameterizedTest(name = "{0}: {1} glyphs")
+    @CsvSource("ドーン, 3", "ドーーン, 4", "ーー!, 2", "・・・, 3", "𠮟る, 2", "ㅋㅋ, 2", "Hey!, 0")
+    fun `every glyph lettered in the original counts, marks no script owns included`(text: String, glyphs: Int) {
+        MissedText.glyphsOf(text) shouldBe glyphs
+    }
+
     // Lines 8 wide, so a glyph is 8: a line 8 px past the first's right edge is a glyph apart and joins, 9 px past does not
     @ParameterizedTest(name = "second line at {0}: {1} block(s)")
     @CsvSource("116, 1", "117, 2")

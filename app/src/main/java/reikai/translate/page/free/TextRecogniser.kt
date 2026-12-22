@@ -13,14 +13,20 @@ import reikai.translate.page.image.normalisedPlanes
  * PaddleOCR's PP-OCRv5 text recogniser (Apache-2.0): a line of lettering read at a time, a column turned on its side
  * first, as Check readings' vote reads it. Its classes are a blank, [characters], then a space.
  */
-internal class TextRecogniser(private val session: OrtSession, private val characters: List<String>) {
+internal class TextRecogniser(
+    /** The model run over a line's [input] planes, [width] wide: its class scores, with their shape. */
+    private val model: (input: FloatArray, width: Int) -> Pair<FloatArray, LongArray>,
+    private val characters: List<String>,
+) {
+
+    constructor(session: OrtSession, characters: List<String>) : this({ input, width ->
+        Onnx.floats(input, 1, 3, HEIGHT.toLong(), width.toLong()).use { session.firstOutput(mapOf("x" to it)) }
+    }, characters)
 
     /** The lettering of [lines], one stretch's lines on [page], read in reading order and joined. */
     fun read(page: Raster, lines: List<Box>): String = Box.inReadingOrder(lines).joinToString("") { line ->
         val (planes, width) = input(page, line)
-        val (scores, shape) = Onnx.floats(planes, 1, 3, HEIGHT.toLong(), width.toLong()).use {
-            session.firstOutput(mapOf("x" to it))
-        }
+        val (scores, shape) = model(planes, width)
         decode(scores, steps = shape[1].toInt(), classes = shape[2].toInt(), characters)
     }
 

@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtSession
 import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.GREEN
+import reikai.translate.page.image.PLAIN_MEAN
+import reikai.translate.page.image.PLAIN_STD
 import reikai.translate.page.image.RED
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.normalisedPlanes
@@ -42,10 +44,7 @@ internal class BubbleDetector(private val session: OrtSession) {
          * whole, never cropped, with Pillow's bilinear filter, which averages a shrunk page as the antialias does.
          */
         fun input(page: Raster): FloatArray =
-            normalisedPlanes(page, SIDE, SIDE, intArrayOf(RED, GREEN, BLUE), antialias = true, ZERO, ONE)
-
-        private val ZERO = floatArrayOf(0f, 0f, 0f)
-        private val ONE = floatArrayOf(1f, 1f, 1f)
+            normalisedPlanes(page, SIDE, SIDE, intArrayOf(RED, GREEN, BLUE), antialias = true, PLAIN_MEAN, PLAIN_STD)
 
         /**
          * The answers of [kind] among the model's: [labels], [boxes] (x0, y0, x1, y1 in the page's pixels, as the model

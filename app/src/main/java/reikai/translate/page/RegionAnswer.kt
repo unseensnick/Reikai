@@ -23,16 +23,18 @@ enum class RegionAnswer {
         fun judge(original: String, answer: String?, to: String): RegionAnswer = when {
             !MissedText.hasOriginal(original) -> NO_TEXT
             answer == null -> GARBLED
-            missing(original, answer) || TargetScripts.foreignTo(answer, to) -> UNANSWERED
+            missing(original, answer, to) || TargetScripts.foreignTo(answer, to) -> UNANSWERED
             else -> ANSWERED
         }
 
         /**
-         * Whether [answer] gives [original] nothing at all: blank, or the original handed back. Only this keeps a page
-         * from being drawn; one still holding a few of the original's letters earns a read again, then is drawn.
+         * Whether [answer] gives [original] nothing at all: blank, or the original handed back in letters [to] is not
+         * written in. A Han name handed back on a Chinese or Japanese page is right as it is, as the novel echo check
+         * judges it. Only this keeps a page from being drawn; one still holding a few of the original's letters earns a
+         * read again, then is drawn.
          */
-        fun missing(original: String, answer: String): Boolean =
-            MissedText.hasOriginal(original) && (answer.isBlank() || answer.trim() == original.trim())
+        fun missing(original: String, answer: String, to: String): Boolean = MissedText.hasOriginal(original) &&
+            (answer.isBlank() || (answer.trim() == original.trim() && TargetScripts.foreignTo(original, to)))
     }
 }
 
