@@ -310,6 +310,27 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // A burst larger than any fixed buffer, the viewer's collector unable to run until the burst is over
+    @Test
+    fun `a long chapter replanned to its originals draws every translated page again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 90)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val arrived = mutableSetOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        advanceUntilIdle()
+        coEvery { translator.plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+
+        arrived shouldBe chapter.pages!!.map(translation::idOf).toSet()
+        scope.cancel()
+    }
+
     @Test
     fun `a chapter the reader moved away from is let go, its pages drawn as their originals again`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())

@@ -13,7 +13,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.consumeAsFlow
@@ -51,14 +50,17 @@ import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.Neighbour
 import reikai.translate.page.PageMode
+import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import java.io.FileNotFoundException
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 
 /** A page by its chapter and its place in it. */
 data class PageId(val chapterId: Long, val index: Int)
+
+// Equal only to itself, so a page shown again reads as changed to [MangaReaderPages.arrived] whatever its bytes
+private class Shown(val bytes: ByteArray)
 
 /**
  * The manga reader's page translation for one session: each chapter on hand is planned and run through
@@ -92,13 +94,12 @@ class MangaReaderPages(
 
     // The engines a finished run's pages were answered by, a backup's included, which the plan alone cannot name
     private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
-    private val images = ConcurrentHashMap<PageId, ByteArray>()
+    private val images = MutableStateFlow(emptyMap<PageId, Shown>())
     private val watching = HashMap<Long, Job>()
     private val followed = HashMap<Long, Pair<ReaderChapter, Manga>>()
 
     /** A page whose translation is drawn now, or whose original is again. */
-    val arrived: Flow<PageId>
-        field = MutableSharedFlow<PageId>(extraBufferCapacity = ARRIVALS)
+    val arrived: Flow<PageId> = images.changedKeys()
 
     init {
         // The page models moving on arrive here too, a failed download included, so none waits on one that is over
@@ -132,13 +133,11 @@ class MangaReaderPages(
         unasked.value = emptySet()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
-        val shown = images.keys.toList()
-        images.clear()
-        shown.forEach { arrived.tryEmit(it) }
+        images.value = emptyMap()
     }
 
     /** [page]'s translated image, or null to draw its original. A split page's second half is its parent's. */
-    fun image(page: ReaderPage): ByteArray? = images[idOf(page)]
+    fun image(page: ReaderPage): ByteArray? = images.value[idOf(page)]?.bytes
 
     fun idOf(page: ReaderPage): PageId {
         val own = (page as? InsertPage)?.parent ?: page
@@ -194,7 +193,7 @@ class MangaReaderPages(
         unasked.update { it - id }
         failures.update { it - id }
         answeredBy.update { it - id }
-        images.keys.removeAll { it.chapterId == id }
+        images.update { all -> all.filterKeys { it.chapterId != id } }
     }
 
     // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again. Only
@@ -222,9 +221,7 @@ class MangaReaderPages(
     }
 
     private fun rerun(id: Long, chapter: ReaderChapter, manga: Manga) {
-        val shown = images.keys.filter { it.chapterId == id }
         forget(id)
-        shown.forEach { arrived.tryEmit(it) }
         followed[id] = chapter to manga
         watching[id] = scope.launch { watch(manga, chapter) }
     }
@@ -377,13 +374,10 @@ class MangaReaderPages(
 
     private fun show(chapterId: Long, index: Int, bytes: ByteArray) {
         if (bytes.isEmpty()) return
-        images[PageId(chapterId, index)] = bytes
-        arrived.tryEmit(PageId(chapterId, index))
+        images.update { it + (PageId(chapterId, index) to Shown(bytes)) }
     }
 
     private companion object {
-        const val ARRIVALS = 64
-
         // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
         const val FEED_AT_ONCE = 3
 

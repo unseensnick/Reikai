@@ -10,7 +10,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -21,6 +20,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.util.changedKeys
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -207,9 +207,11 @@ class TranslationRun(
     // The text jobs in flight, by job key, to the chapter whose part sent them
     private val texts = MutableStateFlow(emptyMap<String, ChapterKey>())
 
+    // Each chapter recorded translated whole since the process began, to how many times it was
+    private val finishes = MutableStateFlow(emptyMap<ChapterKey, Int>())
+
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
-    val finished: Flow<ChapterKey>
-        field = MutableSharedFlow<ChapterKey>(extraBufferCapacity = FINISHED_BUFFER)
+    val finished: Flow<ChapterKey> = finishes.changedKeys()
 
     private class PartJob {
         val callers = mutableSetOf<TranslationCaller>()
@@ -351,7 +353,9 @@ class TranslationRun(
         if (!finished) return RunResult(results, name = null)
         val name = nameOf(plan, results.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
-        if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) this.finished.tryEmit(chapter.key)
+        if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {
+            finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
+        }
         return RunResult(results, name = name)
     }
 
@@ -572,9 +576,6 @@ class TranslationRun(
     private fun fatalOf(result: PartResult): ErrorCode? = result.error?.takeIf { it in FATAL }
 
     internal companion object {
-        // Listeners act on each chapter alone, and one is rarely more than a few chapters behind
-        private const val FINISHED_BUFFER = 64
-
         // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit
         val FATAL = setOf(
             ErrorCode.RATE_LIMITED,
