@@ -166,27 +166,29 @@ class ChapterTranslationService(
     }
 
     /**
-     * The one way stored answers stop counting, for every verb: lookups under the old epochs retired, then, under the
-     * storage's lock, every run planned before ended (its writes refused, its jobs and page runs stopped) and the
+     * The one way stored answers stop counting, for every verb: under the storage's lock, lookups under the old epochs
+     * retired, then every run planned before ended (its writes refused, its jobs and page runs stopped) and the
      * answers deleted, cache rows and files; only then the change announced, so a reader planning again finds nothing
      * of the old answers and its own are never deleted. False when a file could not be deleted.
      */
     private suspend fun invalidate(reach: Reach): Boolean {
-        // First, so a plan after the forget's stamp reads the retirement; only chapters something may still be stored
-        // for, so a delete of chapters never translated writes nothing
-        when (reach) {
-            is Reach.Chapters -> storage.keeping(reach.chapters).groupBy { it.series }.forEach { (series, own) ->
-                seriesSettings.retire(series, own.map { it.chapterUrl })
-            }
-            is Reach.Series -> seriesSettings.retire(reach.series, null)
-        }
         val stop: () -> Unit = {
             translator.stop(reach::reaches)
             runs.stop(reach::reaches)
         }
         val whole = when (reach) {
-            is Reach.Chapters -> storage.forget(reach.chapters, stop)
-            is Reach.Series -> storage.forget(reach.series, reach.owner, stop)
+            // Only chapters something may still be stored for, so a delete of chapters never translated writes nothing
+            is Reach.Chapters -> storage.forget(
+                reach.chapters,
+                { kept ->
+                    kept.groupBy { it.series }.forEach { (series, own) ->
+                        seriesSettings.retire(series, own.map { it.chapterUrl })
+                    }
+                },
+                stop,
+            )
+            is Reach.Series ->
+                storage.forget(reach.series, reach.owner, { seriesSettings.retire(reach.series, null) }, stop)
         }
         when (reach) {
             is Reach.Chapters -> reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }

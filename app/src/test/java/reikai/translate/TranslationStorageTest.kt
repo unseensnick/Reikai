@@ -20,10 +20,19 @@ class TranslationStorageTest {
     private val calls = mutableListOf<String>()
     private val moving = CompletableDeferred<Unit>()
 
+    // Chapters a write reached, the write held open until [writing] completes
+    private val written = mutableSetOf<TranslatedChapter>()
+    private val writing = CompletableDeferred<Unit>()
+
     private val files = object : TranslationFilesStub() {
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
 
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+            writing.await()
+            written += chapter
+        }
+
+        override suspend fun keeping(chapters: List<TranslatedChapter>) = chapters.filter { it in written }
 
         override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean {
             calls += "move started"
@@ -53,5 +62,21 @@ class TranslationStorageTest {
         runCurrent()
 
         calls shouldBe listOf("move started", "move ended", "delete")
+    }
+
+    // Whether a chapter keeps anything is read under the lock the write takes, so a write landing as the delete begins
+    // still has its chapter's old lookup retired
+    @Test
+    fun `a delete retires the chapters a write meanwhile gave something to keep`() = runTest {
+        val retired = mutableListOf<TranslatedChapter>()
+        launch { storage.session().write(chapter, "en", mapOf("k" to "v"), Long.MAX_VALUE) }
+        runCurrent()
+        launch { val _ = storage.forget(listOf(chapter), { retired += it }) {} }
+        runCurrent()
+
+        writing.complete(Unit)
+        runCurrent()
+
+        retired shouldBe listOf(chapter)
     }
 }

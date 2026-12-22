@@ -71,12 +71,15 @@ class TranslationStorage(
     /**
      * Ends [chapters]' stored translations for Translate again and Delete translation: every run planned before keeps
      * nothing more, [stop] is told under the same lock, then the cache rows their units files list or were stored for
-     * go, and their files with them (units, pages, read records, finished marks). False when a file stays.
+     * go, and their files with them (units, pages, read records, finished marks). False when a file stays. Before all
+     * that, under the same lock, [retire] is handed those of [chapters] the folder keeps anything of, so a write landing
+     * meanwhile cannot slip past it.
      */
-    suspend fun forget(chapters: List<TranslatedChapter>, stop: () -> Unit): Boolean = forgetting(
-        chapters.map { it.key },
-        stop,
-    ) {
+    suspend fun forget(
+        chapters: List<TranslatedChapter>,
+        retire: suspend (List<TranslatedChapter>) -> Unit = {},
+        stop: () -> Unit,
+    ): Boolean = forgetting(chapters.map { it.key }, { retire(files.keeping(chapters)) }, stop) {
         val carried = chapters.groupBy {
             it.owner
         }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
@@ -85,10 +88,12 @@ class TranslationStorage(
     }
 
     /** [forget] for every chapter of [series], whose folder may no longer be found ([owner] null). */
-    suspend fun forget(series: EntryId, owner: TranslatedSeries?, stop: () -> Unit): Boolean = forgetting(
-        listOf(series),
-        stop,
-    ) {
+    suspend fun forget(
+        series: EntryId,
+        owner: TranslatedSeries?,
+        retire: suspend () -> Unit = {},
+        stop: () -> Unit,
+    ): Boolean = forgetting(listOf(series), retire, stop) {
         val carried = owner?.let { dropCarries(it, null) }.orEmpty()
         cache.forget(
             owner?.let { files.storedKeys(it) }.orEmpty() + files.storedKeys(carried),
@@ -118,13 +123,19 @@ class TranslationStorage(
         )
     }
 
-    private suspend fun forgetting(keys: List<Any>, stop: () -> Unit, delete: suspend () -> Boolean) =
-        writing.withLock {
-            val stamp = planStamp()
-            keys.forEach { forgotten[it] = stamp }
-            stop()
-            delete()
-        }
+    // Retired before the stamp, so a plan stamped after it reads the retirement
+    private suspend fun forgetting(
+        keys: List<Any>,
+        retire: suspend () -> Unit,
+        stop: () -> Unit,
+        delete: suspend () -> Boolean,
+    ) = writing.withLock {
+        retire()
+        val stamp = planStamp()
+        keys.forEach { forgotten[it] = stamp }
+        stop()
+        delete()
+    }
 
     /** Of [chapters], those the storage folder keeps anything of, every one of a series whose folder cannot vouch. */
     suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter> = files.keeping(chapters)
