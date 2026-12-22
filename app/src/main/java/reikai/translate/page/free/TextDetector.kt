@@ -31,13 +31,14 @@ internal class TextDetector(
     private val threshold: Float = THRESHOLD,
 ) {
 
-    /** A page's lettering and [bubbles], a strip's read in the tiles [StripTiles] cuts it into for [MAX_SIDE]. */
+    /** A page's lettering and [bubbles], a strip's read in the tiles [StripTiles] cuts it into. */
     fun detecting(bubbles: (Raster) -> List<Box>): (Raster) -> Detection = detecting(::coverOf, bubbles)
 
-    // A strip, or a strip tile's read window, is detected in tiles no taller than the model reads at full size, so its
-    // small lettering is not shrunk away; StripTiles cuts them, the one rule a strip is tiled by
+    // A strip, or a strip tile's read window over two widths tall, is detected in the tiles StripTiles cuts, the one
+    // rule a strip is tiled by: a window takes two runs at most. Tiles cut to the model's side would read 1,024 to
+    // 1,600 px wide strips unshrunk at up to three times the runs, a gain no recorded page has measured
     private fun coverOf(page: Raster): BooleanArray {
-        val tiles = StripTiles.rows(page, MAX_SIDE)
+        val tiles = StripTiles.rows(page)
         if (tiles.size == 1) return coreOf(page)
         val reads = tiles.map { rows ->
             PageRead(emptyList(), coreOf(page.rows(StripTiles.readRows(rows, page.width, page.height))))
@@ -53,7 +54,7 @@ internal class TextDetector(
 
     companion object {
         /** The longest side the model reads a page at; a larger page is shrunk to it. */
-        const val MAX_SIDE = 1536
+        private const val MAX_SIDE = 1536
         private const val STEP = 32
         const val THRESHOLD = 0.3f
 

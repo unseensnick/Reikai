@@ -22,18 +22,20 @@ class TextDetectorTest {
     }
 
     /**
-     * The detector's own path with only its model stood in for, so the sizes and the count it runs at are what is
-     * pinned: a strip tile's read window, over two widths tall, is read at full width in the tiles StripTiles cuts it
-     * into for the model's side, every row of it found, rather than shrunk whole or tiled by a rule of the detector's.
+     * The detector's own path with only its model stood in for, so the count it runs at is what is pinned: a strip
+     * tile's read window takes one run, or two once it is over two widths tall, as many as before StripTiles cut it,
+     * every row of it found. No narrower cut was shown to find more text, and each run holds the phone for a tile.
      */
-    @Test
-    fun `a strip tile's read window is detected at full size, in the tiles StripTiles cuts it into`() {
+    @ParameterizedTest(name = "{0} wide")
+    @CsvSource("800", "1200", "1500")
+    fun `a strip tile's read window takes one detector run, or two past two widths, every row found`(wide: Int) {
         // Ink on every row but for a white gutter near the end of each two-width reach, so the tiles run long
+        val gutter = 19 * wide / 10
         val strip = Raster(
-            WIDE,
+            wide,
             8000,
-            IntArray(WIDE * 8000) {
-                if (it / WIDE % 1520 >= 1480 ||
+            IntArray(wide * 8000) {
+                if (it / wide % gutter >= gutter - 40 ||
                     it % 2 == 0
                 ) {
                     -1
@@ -43,18 +45,17 @@ class TextDetectorTest {
             },
         )
         val windows = StripTiles.rows(strip).map { StripTiles.readRows(it, strip.width, strip.height) }
-        val runs = mutableListOf<Pair<Int, Int>>()
+        val runs = mutableListOf<Int>()
         val detect = TextDetector({ _, w, h ->
-            runs += w to h
+            runs += h
             FloatArray(w * h) { 1f } to longArrayOf(1, 1, h.toLong(), w.toLong())
         }).detecting { emptyList() }
 
         val found = windows.map { detect(strip.rows(it)) }
 
         assertSoftly {
-            windows.any { it.count() > 2 * WIDE } shouldBe true
-            runs.map { it.first }.distinct() shouldBe listOf(WIDE)
-            runs.size shouldBe windows.sumOf { StripTiles.rows(strip.rows(it), TextDetector.MAX_SIDE).size }
+            windows.any { it.count() > 2 * wide } shouldBe true
+            runs.size shouldBe windows.sumOf { if (it.count() > 2 * wide) 2 else 1 }
             found.all { detection -> detection.core.all { it } } shouldBe true
         }
     }
@@ -74,6 +75,5 @@ class TextDetectorTest {
 
     private companion object {
         const val INK = 0xFF000000.toInt()
-        const val WIDE = 800
     }
 }

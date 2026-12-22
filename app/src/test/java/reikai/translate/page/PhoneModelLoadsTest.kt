@@ -15,8 +15,8 @@ import io.mockk.mockkObject
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -31,8 +31,8 @@ import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
-import reikai.translate.PartRead
 import reikai.translate.PaidRequests
+import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter

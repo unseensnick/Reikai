@@ -41,22 +41,6 @@ class StripTilesTest {
         rows.all { it.count() in 100..200 } shouldBe true
     }
 
-    // A reader that shrinks an image taller than its side reads each window at full size; one as wide as its side is
-    // shrunk whatever its tiles, so is cut as for any reader
-    @ParameterizedTest(name = "{0} wide, side {1}")
-    @CsvSource("100, 300", "250, 300", "400, 300")
-    fun `a strip cut for a reader's side gives windows no taller than it, covering every row once`(
-        width: Int,
-        side: Int,
-    ) {
-        val page = strip(width, 3000)
-
-        val rows = StripTiles.rows(page, side)
-
-        rows.flatMap { it.toList() } shouldBe (0 until 3000).toList()
-        rows.all { StripTiles.readRows(it, width, 3000).count() <= side } shouldBe (width < side)
-    }
-
     @Test
     fun `a gutter at the very bottom leaves no sliver of a tile`() {
         val rows = StripTiles.rows(strip(100, 201, gutters = listOf(196..200)))
