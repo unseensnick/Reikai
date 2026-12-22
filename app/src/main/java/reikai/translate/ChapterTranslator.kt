@@ -206,9 +206,16 @@ enum class KeptSeries {
     UNKNOWN,
 }
 
-/** A series' epoch and its chapters' own by chapter url, which keyed its units before keys were what was sent. */
+/**
+ * A series' epoch and its chapters' own by chapter url, which keyed its units before keys were what was sent, and the
+ * address each chapter carried in from another series was keyed under ([ChapterJobSpec.keyedAs]).
+ */
 @Serializable
-data class SeriesEpochs(val epoch: String? = null, val chapters: Map<String, String> = emptyMap())
+data class SeriesEpochs(
+    val epoch: String? = null,
+    val chapters: Map<String, String> = emptyMap(),
+    val keyedAs: Map<String, String> = emptyMap(),
+)
 
 /**
  * Everything that decides a chapter's answers besides its text: what a chunk sends is built from it ([outgoing]), and
@@ -253,7 +260,17 @@ data class ChapterJobSpec(
      * own, from its file or stored for it, never another chapter's for the same text, which it was asked anew for.
      */
     val renewed: Boolean = false,
+    /**
+     * The series address its answers were keyed under where a local move carried the chapter from another series
+     * ([reikai.domain.translate.EntryTranslationSettings.chapterKeyedAs]), null where that is its own.
+     */
+    val keyedAs: String? = null,
 ) {
+    /** The series its answers belong to, by what survives a reinstall and a local move: type, source and address. */
+    val seriesKey: String
+        get() = listOf(chapter.series.storedType.name, chapter.source, keyedAs ?: chapter.seriesUrl)
+            .joinToString("\u0000")
+
     /** This spec and its backup's, stamped [stamp]. */
     fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
 
@@ -796,14 +813,17 @@ class ChapterTranslator(
         fun unitKey(spec: ChapterJobSpec, text: String): String {
             val sent = spec.outgoing(listOf(text))
             val learned = spec.terms.filterNot { it.isUsers }.mapTo(HashSet()) { it.source }
-            return answerKey(spec.engineKey, sent.request, sent.swaps.single(), learned, spec.alone)
+            val series = spec.seriesKey.takeIf { spec.engine.takesPrompt }
+            return answerKey(spec.engineKey, sent.request, sent.swaps.single(), learned, spec.alone, series)
         }
 
         /**
          * The key of [request]'s one text answered by [engineKey], [swap] its swap. Its context and whether names are
          * asked for are left out, as the chunk size is, and so is a [learned] name listed with it, since the run that
          * learns one would miss its own answers on the next open. A field added to the request decides here whether it
-         * keys an answer ([TranslationRequest]'s fields are pinned by ChapterTranslatorTest).
+         * keys an answer ([TranslationRequest]'s fields are pinned by ChapterTranslatorTest). [series] is the one asked
+         * for, where the engine reads a names list: its learned names stay out of the key, so it keeps another series'
+         * answer, spelled by that series' names, from serving this one.
          */
         internal fun answerKey(
             engineKey: String,
@@ -811,6 +831,7 @@ class ChapterTranslator(
             swap: GlossarySwap,
             learned: Set<String>,
             alone: Boolean,
+            series: String? = null,
         ): String = Hash.sha256(
             (
                 inputsOf(engineKey, request) + listOfNotNull(
@@ -819,6 +840,7 @@ class ChapterTranslator(
                     request.terms.filter { it.first !in learned }.sortedBy { it.first }
                         .joinToString("\u0001") { it.first + "\u0002" + it.second },
                     NAME_ALONE.takeIf { alone },
+                    series,
                 )
                 ).joinToString("\u0000"),
         )
@@ -843,7 +865,7 @@ class ChapterTranslator(
                 listOf(
                     spec.chapter.series.storedType.name,
                     spec.chapter.source,
-                    spec.chapter.seriesUrl,
+                    spec.keyedAs ?: spec.chapter.seriesUrl,
                     spec.engineKey,
                     Hash.sha256(spec.prompt.orEmpty()),
                     TranslationSegments.VERSION.toString(),

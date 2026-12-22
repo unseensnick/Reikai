@@ -44,6 +44,8 @@ class BackupTranslationSettings(
     @ProtoNumber(10) var folderBehind: Boolean = false,
     // The kinds of manga page text lettered, as the database stores them
     @ProtoNumber(11) var pageKinds: String? = null,
+    // The series address each chapter's answers were keyed under, by chapter url, where a local move carried it
+    @ProtoNumber(12) var chapterKeyedAs: Map<String, String> = emptyMap(),
 ) {
     fun toSettings() = EntryTranslationSettings(
         promptId,
@@ -56,6 +58,7 @@ class BackupTranslationSettings(
         chapterFix,
         improvePromptId,
         pageKinds,
+        chapterKeyedAs,
     )
 }
 
@@ -71,4 +74,5 @@ fun EntryTranslationSettings.toBackup(folderBehind: Boolean) = BackupTranslation
     improvePromptId,
     folderBehind,
     pageKinds,
+    chapterKeyedAs,
 )

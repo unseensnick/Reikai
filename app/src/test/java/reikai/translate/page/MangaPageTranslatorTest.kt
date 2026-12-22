@@ -763,6 +763,24 @@ class MangaPageTranslatorTest {
         after.legacyDecision shouldNotBe before.legacyDecision
     }
 
+    // A page question lists the series' names, learned ones too, which stay out of its key, so its answer is kept
+    // apart by series (ruled), as an AI engine's text answers are
+    @Test
+    fun `a page question's answer is kept apart by series`() = runTest {
+        val one = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+            as MangaPageTranslator.Plan.Run
+        val other = planned(
+            on = true,
+            mangaDefault = true,
+            own = null,
+            language = "ja",
+            reader = "engine",
+            manga = Manga.create().copy(id = 2, source = 2, title = "U", url = "/u"),
+        ) as MangaPageTranslator.Plan.Run
+
+        other.readKey shouldNotBe one.readKey
+    }
+
     @ParameterizedTest(name = "{0}: {4}")
     @CsvSource(
         delimiter = '|',

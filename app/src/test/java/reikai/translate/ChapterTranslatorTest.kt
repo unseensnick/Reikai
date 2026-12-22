@@ -980,6 +980,30 @@ class ChapterTranslatorTest {
         files.stored.keys shouldContainAll listOf("가", "나").map { ChapterTranslator.unitKey(spec(), it) }
     }
 
+    // An engine reading a names list may be sent a series' learned names, which stay out of the key, so its answers
+    // are kept apart by series (ruled); a moved chapter stays keyed by the series it first left; an engine reading no
+    // names list shares an answer between series
+    @ParameterizedTest(name = "names read {0}: {1}")
+    @CsvSource(
+        "true,  another series,              false",
+        "true,  moved here from this series, true",
+        "false, another series,              true",
+    )
+    fun `an answer is kept apart by series exactly where its engine reads names`(
+        readsNames: Boolean,
+        asked: String,
+        shared: Boolean,
+    ) {
+        engine.takesPrompt = readsNames
+        val other = TranslatedSeries(EntryId.Novel(2), "src", "Other").chapter(11, "Chapter 1", "/c1")
+        val askedFor = when (asked) {
+            "another series" -> spec().copy(chapter = other)
+            else -> spec().copy(chapter = other, keyedAs = chapter.seriesUrl)
+        }
+
+        (ChapterTranslator.unitKey(askedFor, "가") == ChapterTranslator.unitKey(spec(), "가")) shouldBe shared
+    }
+
     @Test
     fun `an AI engine's prompt lists only the glossary terms its batch holds`() = runTest {
         engine.takesPrompt = true

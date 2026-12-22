@@ -75,11 +75,14 @@ CREATE TABLE translation_series(
 -- A chapter's own epoch, made when its translation was deleted before answers were keyed by what was sent; read only
 -- to find those answers, and RETIRED once Translate again or Delete ended them. By the chapter's url, as the storage
 -- folder and a backup know it.
+-- keyed_as is the series address its answers were keyed under when a local move carried it from another series, null
+-- where it is its own; a row for that alone has an empty epoch, which is none.
 CREATE TABLE translation_chapter(
     content_type INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
     chapter_url TEXT NOT NULL,
     epoch TEXT NOT NULL,
+    keyed_as TEXT,
     PRIMARY KEY(content_type, entry_id, chapter_url)
 );
 
@@ -274,7 +277,7 @@ ON CONFLICT(content_type, entry_id) DO UPDATE SET
     page_kinds = coalesce(page_kinds, excluded.page_kinds);
 
 chapterEpochsOf:
-SELECT entry_id, chapter_url, epoch FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;
+SELECT entry_id, chapter_url, epoch, keyed_as FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;
 
 setChapterEpoch:
 INSERT OR REPLACE INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
@@ -282,8 +285,15 @@ VALUES (:contentType, :entryId, :url, :epoch);
 
 -- A restore fills only what the device has not set.
 restoreChapterEpoch:
-INSERT OR IGNORE INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
-VALUES (:contentType, :entryId, :url, :epoch);
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
+VALUES (:contentType, :entryId, :url, :epoch)
+ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET epoch = excluded.epoch WHERE epoch = '';
+
+-- Fills a chapter's keyed address where none is set (a restore, a local move), keeping any epoch it has.
+fillKeyedAs:
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch, keyed_as)
+VALUES (:contentType, :entryId, :url, '', :keyedAs)
+ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET keyed_as = coalesce(keyed_as, excluded.keyed_as);
 
 -- Scope 0 is a scanlation group by name, 1 a chapter by url.
 fixesOf:

@@ -58,9 +58,15 @@ class SeriesTranslationSettings(
         val own = of(series)
         val held = SeriesEpochs(own?.epoch, own?.chapterEpochs.orEmpty())
         val matched = if (settings.isFolderBehind(series.storedType, series.rawId)) held over kept else kept over held
+        // The database owns where a moved chapter was keyed; the folder's copy speaks only for a chapter it has no row of
+        val rows = held.chapters.keys + own?.chapterKeyedAs.orEmpty().keys
+        val keyedAs = own?.chapterKeyedAs.orEmpty() + kept.keyedAs.filterKeys { it !in rows }
         // A retirement is the database's alone, so it wins over the folder's copy
-        if (held.epoch == RETIRED) return SeriesEpochs(RETIRED)
-        return matched.copy(chapters = matched.chapters + held.chapters.filterValues { it == RETIRED })
+        if (held.epoch == RETIRED) return SeriesEpochs(RETIRED, keyedAs = keyedAs)
+        return matched.copy(
+            chapters = matched.chapters + held.chapters.filterValues { it == RETIRED },
+            keyedAs = keyedAs,
+        )
     }
 
     /**

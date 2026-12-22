@@ -183,10 +183,14 @@ class TranslationFolder(
 
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
-            is Lookup.Found -> when (epochsIn(found.dir)) {
-                null -> KeptSeries.UNKNOWN
-                SeriesEpochs() -> KeptSeries.NO_EPOCHS
-                else -> KeptSeries.EPOCHS
+            is Lookup.Found -> {
+                val epochs = epochsIn(found.dir)
+                when {
+                    epochs == null -> KeptSeries.UNKNOWN
+                    // Where its moved chapters were keyed is no epoch
+                    epochs.epoch == null && epochs.chapters.isEmpty() -> KeptSeries.NO_EPOCHS
+                    else -> KeptSeries.EPOCHS
+                }
             }
             Lookup.Missing -> KeptSeries.NOTHING
             Lookup.Unknown -> KeptSeries.UNKNOWN
@@ -328,7 +332,7 @@ class TranslationFolder(
                 // Each step is tried whatever the one before answered, so a retry finds less to carry
                 val files = places.moveFiles(bases)
                 val finished = places.moveFinished(bases)
-                val epochs = places.moveChapterEpochs(pairs.associate { (a, b) -> a.chapterUrl to b.chapterUrl })
+                val epochs = places.moveChapterEpochs(pairs)
                 finishedChanges.tryEmit(Unit)
                 files && finished && epochs
             }
@@ -398,17 +402,24 @@ class TranslationFolder(
             }.all { it }
         }
 
-        // The folder's copy of each chapter's own epoch, which the move's transaction already moved in the database
-        fun moveChapterEpochs(urls: Map<String, String>): Boolean {
+        // The folder's copy of each chapter's own epoch and of where it was keyed, which the move's transaction already
+        // moved or recorded in the database: a chapter leaving its series stays keyed by the address it first left
+        fun moveChapterEpochs(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean {
             val held = epochsIn(from) ?: return false
+            val urls = moves.associate { (a, b) -> a.chapterUrl to b.chapterUrl }
             val moving = urls.mapNotNull { (old, new) -> held.chapters[old]?.let { new to it } }.toMap()
-            if (moving.isEmpty()) return true
-            val left = held.copy(chapters = held.chapters - urls.keys)
-            if (same) return writeEpochs(from, left.copy(chapters = moving + left.chapters))
-            val there = epochsIn(to) ?: return false
-            return writeEpochs(to, there.copy(chapters = moving + there.chapters)).also {
-                if (it) writeEpochs(from, left)
+            val keyed = moves.mapNotNull { (a, b) ->
+                (held.keyedAs[a.chapterUrl] ?: a.seriesUrl.takeIf { it != b.seriesUrl })?.let { b.chapterUrl to it }
+            }.toMap()
+            if (moving.isEmpty() && keyed.isEmpty()) return true
+            val left = held.copy(chapters = held.chapters - urls.keys, keyedAs = held.keyedAs - urls.keys)
+            if (same) {
+                return writeEpochs(from, left.copy(chapters = moving + left.chapters, keyedAs = keyed + left.keyedAs))
             }
+            val there = epochsIn(to) ?: return false
+            // What the new place already records stays, as the database keeps its own
+            val arrived = there.copy(chapters = moving + there.chapters, keyedAs = keyed + there.keyedAs)
+            return writeEpochs(to, arrived).also { if (it) writeEpochs(from, left) }
         }
     }
 

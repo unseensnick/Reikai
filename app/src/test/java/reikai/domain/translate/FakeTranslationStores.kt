@@ -128,6 +128,7 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             settings.chapterFix + chapterFix,
             improvePromptId ?: settings.improvePromptId,
             pageKinds ?: settings.pageKinds,
+            settings.chapterKeyedAs + chapterKeyedAs,
         )
     }
 

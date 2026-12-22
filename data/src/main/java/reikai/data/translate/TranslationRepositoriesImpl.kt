@@ -232,8 +232,14 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
                 pageKinds = row.page_kinds,
             )
         }
-        val epochsBySeries = queries.chapterEpochsOf(stored, ids).awaitAsList()
-            .groupBy({ it.entry_id }, { it.chapter_url to it.epoch }).mapValues { it.value.toMap() }
+        val chaptersBySeries = queries.chapterEpochsOf(stored, ids).awaitAsList().groupBy { it.entry_id }
+        // An empty epoch is a row kept only for where the chapter was keyed
+        val epochsBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.filter { it.epoch.isNotEmpty() }.associate { it.chapter_url to it.epoch }
+        }
+        val keyedBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.mapNotNull { row -> row.keyed_as?.let { row.chapter_url to it } }.toMap()
+        }
         val fixesBySeries = queries.fixesOf(stored, ids) { seriesId, scope, key, fix ->
             Fix(seriesId, scope, key, fix == 1L)
         }.awaitAsList().groupBy { it.seriesId }
@@ -243,6 +249,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         return (settings.keys + epochsBySeries.keys + fixesBySeries.keys).associateWith { id ->
             (settings[id] ?: EntryTranslationSettings()).copy(
                 chapterEpochs = epochsBySeries[id].orEmpty(),
+                chapterKeyedAs = keyedBySeries[id].orEmpty(),
                 groupFix = fixesOf(id, GROUP),
                 chapterFix = fixesOf(id, CHAPTER),
             )
@@ -256,6 +263,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
             afterCommit { restored.tryEmit(type to id) }
             val stored = type.toDbValue()
             settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(stored, id, url, epoch) }
+            settings.chapterKeyedAs.forEach { (url, keyedAs) -> queries.fillKeyedAs(stored, id, url, keyedAs) }
             val fixes = settings.groupFix.map { Triple(GROUP, it.key, it.value) } +
                 settings.chapterFix.map { Triple(CHAPTER, it.key, it.value) }
             fixes.forEach { (scope, key, on) -> queries.restoreFix(stored, id, scope, key, on.toLong()) }

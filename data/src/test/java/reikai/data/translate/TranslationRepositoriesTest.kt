@@ -184,6 +184,29 @@ class TranslationRepositoriesTest {
             mapOf("/a" to mine, "/b" to "theirs")
     }
 
+    // Where a moved chapter was keyed rides its own row: filled where the device has none, beside an epoch either way,
+    // and a row kept for it alone holds no epoch
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a restore fills where a chapter was keyed where the device has not set it`(type: StoredType) = runTest {
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        settings.restore(type, 1, EntryTranslationSettings(chapterKeyedAs = mapOf("/a" to "mine")))
+        settings.retireEpochs(type, 1, listOf("/c"))
+
+        settings.restore(
+            type,
+            1,
+            EntryTranslationSettings(
+                chapterEpochs = mapOf("/b" to "theirs"),
+                chapterKeyedAs = mapOf("/a" to "theirs", "/b" to "theirs", "/c" to "theirs"),
+            ),
+        )
+
+        val restored = settings.settingsOf(type, listOf(1L)).getValue(1L)
+        restored.chapterKeyedAs shouldBe mapOf("/a" to "mine", "/b" to "theirs", "/c" to "theirs")
+        restored.chapterEpochs shouldBe mapOf("/b" to "theirs", "/c" to RETIRED)
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a restore fills each setting the device has not set and keeps each it has`(type: StoredType) = runTest {

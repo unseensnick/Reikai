@@ -20,7 +20,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.local.LocalChapterMoveRepositoryTest.Type
+import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
@@ -29,6 +31,7 @@ import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
 import reikai.translate.KeptPage
+import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationFolder
@@ -232,6 +235,66 @@ class LocalMoveTranslationCarryTest {
 
         cache.get(listOf("answer")) shouldBe emptyMap()
     }
+
+    /**
+     * An answer stored before keys were made from what is sent is keyed by its series' address, which Combine and
+     * Organize files change; the move records the address it left, in the database and the folder's copy, so the old
+     * key is still found where the chapter landed, through every later move.
+     */
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "MANGA, REGROUPED",
+        "MANGA, RENAMED",
+        "NOVEL, REGROUPED",
+        "NOVEL, RENAMED",
+    )
+    fun `an answer stored before keys were made from what is sent is found where its chapter was moved`(
+        type: Type,
+        verb: Verb,
+    ) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val old = ChapterTranslator.legacyKey(spec(before).copy(legacyEpoch = ""), TEXT)!!
+        folder.write(before, TO, mapOf(old to "Paid for"))
+        val settings = SeriesTranslationSettings(
+            EntryTranslationSettingsRepositoryImpl(database),
+            folder,
+            PassThroughTransactions,
+        )
+
+        verb.run(repository(), type.storedType)
+        val after = verb.landed(type.storedType)
+        val legacy = settings.legacyEpochs(after.owner)!!
+        val planned = spec(after).copy(
+            legacyEpoch = SeriesTranslationSettings.legacyEpochOf(legacy, after.chapterUrl),
+            keyedAs = legacy.keyedAs[after.chapterUrl],
+        )
+
+        folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
+    }
+
+    // The database is the owner; the folder's copy is read only where the database has lost the chapter's row
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a moved chapter's keyed address is read from the folder only once the database lost it`(type: Type) =
+        runTest {
+            type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+            folder.write(chapterAt(type.storedType, 2, "B", "B/c1"), TO, mapOf("k" to "v"))
+            val repository = EntryTranslationSettingsRepositoryImpl(database)
+            val settings = SeriesTranslationSettings(repository, folder, PassThroughTransactions)
+            Verb.REGROUPED.run(repository(), type.storedType)
+            val landed = Verb.REGROUPED.landed(type.storedType).owner
+
+            val owned = repository.settingsOf(type.storedType, listOf(1L))[1L]?.chapterKeyedAs
+            val kept = settings.legacyEpochs(landed)!!.keyedAs
+            val _ = driver.execute(null, "DELETE FROM translation_chapter", 0).await()
+            val fromFolder = settings.legacyEpochs(landed)!!.keyedAs
+            repository.retireEpochs(type.storedType, 1, listOf("B/c1"))
+
+            owned shouldBe mapOf("B/c1" to "B")
+            (kept to fromFolder) shouldBe (mapOf("B/c1" to "B") to mapOf("B/c1" to "B"))
+            settings.legacyEpochs(landed)!!.keyedAs shouldBe emptyMap()
+        }
 
     enum class Verb(
         val run: suspend LocalChapterMoveRepositoryImpl.(StoredType) -> Unit,

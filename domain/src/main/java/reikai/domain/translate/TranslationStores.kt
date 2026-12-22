@@ -168,6 +168,11 @@ data class EntryTranslationSettings(
      * follow the global Text to translate.
      */
     val pageKinds: String? = null,
+    /**
+     * The series address each chapter's answers were keyed under, by chapter url, where a local move carried it from
+     * another series: its old answers are found under it, and an AI engine's stay keyed by it.
+     */
+    val chapterKeyedAs: Map<String, String> = emptyMap(),
 )
 
 /**

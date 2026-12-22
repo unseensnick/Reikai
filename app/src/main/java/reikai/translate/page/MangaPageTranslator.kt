@@ -315,8 +315,9 @@ class MangaPageTranslator(
             decision,
             rewriteSpec ?: spec,
             reader,
-            // Not the font or the versions: a page read or drawn again asks only a question it never asked
-            readerKey.orEmpty(),
+            // Not the font or the versions: a page read or drawn again asks only a question it never asked; the series
+            // too, as a question lists its names
+            listOf(readerKey.orEmpty(), spec.seriesKey).joinToString("\u0000"),
             led,
             roles,
             global.payees(roles),

@@ -1,0 +1,3 @@
+-- The series address a chapter's answers were keyed under, where a local move carried it from another series: an
+-- answer from before keys were made from what is sent is found under it, and an AI engine's answers stay keyed by it.
+ALTER TABLE translation_chapter ADD COLUMN keyed_as TEXT;

@@ -282,6 +282,7 @@ class TranslationPlanning(
             nameUnit = nameUnit,
             legacyEpoch = legacyEpoch,
             renewed = legacy != null && legacyEpoch == null,
+            keyedAs = legacy?.keyedAs?.get(chapter.chapterUrl),
         )
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }

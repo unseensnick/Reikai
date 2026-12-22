@@ -97,7 +97,10 @@ class LegacyAnswersTest {
             val folder = folder()
             // As that build left them: the epochs in the database and in the folder, a units file and a cache row
             val _ = exec("INSERT INTO translation_series(content_type, entry_id, epoch) VALUES (${type.db}, 1, 's')")
-            val _ = exec("INSERT INTO translation_chapter VALUES (${type.db}, 1, '/c1', 'c')")
+            val _ = exec(
+                "INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch) " +
+                    "VALUES (${type.db}, 1, '/c1', 'c')",
+            )
             writeOldEpochs(root, type.owner, SeriesEpochs("s", mapOf("/c1" to "c")))
             val then = spec(chapter).copy(legacyEpoch = "s/c")
             folder.write(chapter, TO, mapOf(ChapterTranslator.legacyKey(then, FIRST)!! to "Kept first"))

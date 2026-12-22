@@ -244,7 +244,10 @@ class LocalChapterMoveRepositoryImpl(
         moved += move
         val (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) = move
         queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
-        if (fromOwner == toOwner && fromUrl == toUrl) return
+        if (fromOwner == toOwner && fromUrl == toUrl) {
+            keepKeyedAs(type, move)
+            return
+        }
         val arriving = chapterIdAt(type, fromOwner, fromUrl)
         if (arriving != null && chapterIdAt(type, toOwner, toUrl) != null) {
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
@@ -265,6 +268,7 @@ class LocalChapterMoveRepositoryImpl(
         }
         queries.moveTranslationChapter(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
+        keepKeyedAs(type, move)
         val landed = chapterIdAt(type, toOwner, toUrl)
         if (arriving != null && landed != null) {
             queries.moveSegmentTags(toOwner, landed, type.toDbValue(), fromOwner, arriving)
@@ -276,6 +280,12 @@ class LocalChapterMoveRepositoryImpl(
         }.await()
         queries.forgetTranslationExtras(type.toDbValue(), fromOwner, fromUrl).await()
         tombstones.move(type, fromOwner, fromUrl, toOwner, toUrl)
+    }
+
+    // The chapter's answers stay keyed by the series address it first left, which a move into another series records
+    private suspend fun keepKeyedAs(type: StoredType, move: MovedChapter) {
+        if (move.fromSeries == move.toSeries) return
+        database.translationQueries.fillKeyedAs(type.toDbValue(), move.toOwner, move.toUrl, move.fromSeries)
     }
 
     private suspend fun chapterIdAt(type: StoredType, owner: Long, url: String): Long? = when (type) {

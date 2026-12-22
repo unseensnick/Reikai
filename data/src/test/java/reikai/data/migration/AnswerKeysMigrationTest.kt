@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
@@ -56,5 +57,30 @@ class AnswerKeysMigrationTest {
         cache.get(listOf("old")) shouldBe mapOf("old" to "A")
         database.translationQueries.total().awaitAsOne() shouldBe 2L
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
+    }
+
+    // 106.sqm adds where a moved chapter was keyed beside its epoch: a chapter epoch written before keeps its value and
+    // names no keyed address, so its old answers are still looked up under its own series
+    @Test
+    fun `a chapter epoch written before keeps its value and no keyed address`() = runTest {
+        val database = DatabaseBindings.providesDatabase(driver)
+        database.transaction { Database.Schema.migrate(driver, 43, 106).await() }
+        driver.execute(
+            null,
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                "VALUES (1, 'local', '/n', 'N', 0, 0, 0, 0)",
+            0,
+        ).await()
+        driver.execute(
+            null,
+            "INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch) VALUES (1, 1, '/c', 'e')",
+            0,
+        ).await()
+
+        database.transaction { Database.Schema.migrate(driver, 106, Database.Schema.version).await() }
+        val settings = EntryTranslationSettingsRepositoryImpl(database).settingsOf(StoredType.NOVELS, listOf(1L))
+
+        settings.getValue(1L).chapterEpochs shouldBe mapOf("/c" to "e")
+        settings.getValue(1L).chapterKeyedAs shouldBe emptyMap()
     }
 }

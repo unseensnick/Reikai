@@ -35,6 +35,7 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
@@ -721,6 +722,16 @@ class ChapterTranslationServiceTest {
         val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
 
         engine.requests.flatten() shouldContain "가"
+    }
+
+    // A local move into this series recorded where the chapter's answers were keyed, which its plan keys them by
+    @Test
+    fun `a chapter carried in from another series is planned keyed as the series it left`() = runTest {
+        settings.stored[1] = EntryTranslationSettings(chapterKeyedAs = mapOf(chapter.url to "/old"))
+
+        val spec = (service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job).spec
+
+        spec.keyedAs shouldBe "/old"
     }
 
     // Answers are keyed by what was sent, so another chapter of the same text stores the same key again; the chapter
