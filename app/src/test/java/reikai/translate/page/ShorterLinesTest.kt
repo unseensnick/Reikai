@@ -44,7 +44,7 @@ class ShorterLinesTest {
             override val tags = TagHandling.AS_WRITTEN
             override val takesPrompt = true
             override val chargesPerUse = charges
-            override suspend fun translate(request: TranslationRequest): TranslationResult {
+            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
                 asked += request.texts
                 val texts = request.texts.map(answer)
                 return if (texts.any { it == null }) {
@@ -146,7 +146,7 @@ class ShorterLinesTest {
     @CsvSource("false, 3", "true, 1")
     fun `an answer of another count is matched to no line`(charges: Boolean, requests: Int) = runTest {
         val dropping = object : TranslationEngine by engine(charges) {
-            override suspend fun translate(request: TranslationRequest): TranslationResult {
+            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
                 asked += request.texts
                 return TranslationResult.Success(listOf("Not h"))
             }
@@ -167,15 +167,23 @@ class ShorterLinesTest {
         val error = TranslationResult.ErrorCode.entries.find {
             it.name == cut
         }?.let { TranslationResult.Error("x", it) }
+        var open = true
+        // A line a request, the second cut short: the gate closed after the first, or the second request failing
         val cutShort = object : TranslationEngine by engine() {
-            override suspend fun translate(request: TranslationRequest): TranslationResult {
+            override val batchCount = 1
+
+            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
                 asked += request.texts
-                return TranslationResult.Partial(listOf("Where", null), error)
+                if (asked.size == 2 && error != null) return error
+                open = error != null
+                return TranslationResult.Success(request.texts.map { it.take(5) })
             }
         }
         val both = listOf("Where did everyone go", "Not here either")
 
-        val thrown = runCatching { lines(cutShort).of(both) }.exceptionOrNull()
+        val thrown = runCatching {
+            ShorterLines(cutShort, "en", storage.session(), SpendGate({ open }) { true }, paid, null).of(both)
+        }.exceptionOrNull()
         asked.clear()
         val again = lines(engine()).of(both)
 
@@ -190,7 +198,7 @@ class ShorterLinesTest {
     fun `a line out with the engine for one draw is waited for by another, not paid for twice`() = runTest {
         val answer = CompletableDeferred<Unit>()
         val held = object : TranslationEngine by engine() {
-            override suspend fun translate(request: TranslationRequest): TranslationResult {
+            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
                 asked += request.texts
                 answer.await()
                 return TranslationResult.Success(request.texts.map { it.take(5) })

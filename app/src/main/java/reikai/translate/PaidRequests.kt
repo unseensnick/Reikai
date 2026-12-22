@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,12 +57,13 @@ data class Spend(
  * claimed by key so another call needing one waits for its answer rather than paying for it, only those sent, each
  * answer judged by the caller's one rule and kept the moment its request lands, a chunk's failures asked again once in
  * one request (never of an engine that charges), and the claims let go. Engines supply only the request
- * ([EngineTransport]).
+ * ([EngineTransport]). A claim lasts to the end of its owner's call, re-ask included, and is let go as answered (a
+ * waiter reads what is kept) or not (the first waiter asks): translation.md, "One path for paid requests".
  */
 @Inject
 @SingleIn(AppScope::class)
 class PaidRequests {
-    // Each key out with an engine to its claim's end: true once it was sent, false when let go unsent
+    // Each key out with an engine to its claim's end: whether the engine answered it
     private val out = mutableMapOf<String, CompletableDeferred<Boolean>>()
 
     /** Each chapter's requests so far this process, for a screen to show what a chapter cost. */
@@ -71,7 +74,7 @@ class PaidRequests {
      * [asks] answered by [engine], in batches its limits allow, each built by [request]. [cached] gives what is kept
      * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, and [store] keeps a request's
      * judged answers as it lands. A refused or missing ask is asked again as [again] says, once; an answer no text can
-     * be matched to, each of its texts alone. Answers given under another engine key than [under] are not kept.
+     * be matched to, each of its texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
      */
     suspend fun texts(
         engine: TranslationEngine,
@@ -83,33 +86,27 @@ class PaidRequests {
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
-    ): Asked = Texts(engine, request, cached, judge, store, chapter, under).run(asks.distinctBy { it.key }, again)
+    ): Asked = Texts(engine, request, cached, judge, store, again, chapter, under).run(asks.distinctBy { it.key })
 
     /**
-     * [texts] for a caller that keeps nothing (a test of the engine, or a test of this path): every text is its own
-     * key, any answer is taken, and the result reads as an engine's whole answer would.
+     * [texts] for a caller that keeps nothing (Settings' test of an engine): each text claimed under the engine's own
+     * key, any answer taken, and the result read as an engine's whole answer would be.
      */
     suspend fun translate(engine: TranslationEngine, request: TranslationRequest): TranslationResult {
-        val asks = request.texts.mapIndexed { i, text -> Ask(text, "$i\u0000$text") }
+        val asks = request.texts.mapIndexed { i, text -> Ask(text, "${engine.cacheKey}\u0000$i\u0000$text") }
         val asked = texts(engine, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
         val texts = asks.map { asked.answers[it] }
         return when (val end = asked.end) {
             null -> TranslationResult.Success(texts, asked.names)
-            is Asked.End.Failed -> if (texts.all {
-                    it == null
-                }
-            ) {
-                end.error
-            } else {
-                TranslationResult.Partial(texts, end.error)
-            }
+            is Asked.End.Failed -> if (texts.all { it == null }) end.error else TranslationResult.Partial(texts, end.error)
             else -> TranslationResult.Partial(texts, null, asked.names)
         }
     }
 
     /**
      * One question by [key]: [cached]'s kept reply, else the reply [ask] gets, kept by [keep] where [takes] it. A
-     * question out for another call is waited for, and that call's reply taken or nothing (null), never asked again.
+     * question out for another call is waited for, and that call's reply taken or nothing (null), never asked again;
+     * one that call failed to get an answer to is asked here.
      */
     suspend fun question(
         key: String,
@@ -123,18 +120,23 @@ class PaidRequests {
         while (true) {
             val (own, theirs) = claim(listOf(key))
             if (own.isNotEmpty()) {
-                var sent = false
+                var answered = false
                 try {
                     // Another call may have kept one since
-                    cached()?.let { return it }
+                    cached()?.let { return it.also { answered = true } }
                     val meter = Meter()
-                    val reply = withContext(meter) { ask() }
-                    sent = true
-                    record(chapter) { it.copy(requests = it.requests + 1, units = it.units + 1).metered(meter) }
-                    if (takes(reply)) keep(reply)
+                    var returned = false
+                    val reply = try {
+                        withContext(meter) { ask() }.also { returned = true }
+                    } finally {
+                        // A request the server answered and the engine then could not read still cost what it cost
+                        if (returned || meter.responses > 0) record(chapter) { it.sent(meter, 1, reask = false) }
+                    }
+                    if (takes(reply)) withContext(NonCancellable) { keep(reply) }
+                    answered = true
                     return reply
                 } finally {
-                    release(own, if (sent) own else emptyList())
+                    release(own) { answered }
                 }
             }
             if (theirs.getValue(key).await()) return cached()
@@ -150,8 +152,14 @@ class PaidRequests {
         if (chapter != null) spend.update { it + (chapter to change(it[chapter] ?: Spend())) }
     }
 
-    private fun Spend.metered(meter: Meter) =
-        copy(promptTokens = promptTokens + meter.prompt, answerTokens = answerTokens + meter.answer)
+    // A request's cost: as many requests as the engine answered (a cut-off answer sent again is two), at least one
+    private fun Spend.sent(meter: Meter, units: Int, reask: Boolean) = copy(
+        requests = requests + maxOf(1, meter.responses),
+        units = this.units + units,
+        reasked = reasked + if (reask) units else 0,
+        promptTokens = promptTokens + meter.prompt,
+        answerTokens = answerTokens + meter.answer,
+    )
 
     /** Of [keys], those now claimed for this call, and the others' claims to wait on. */
     private fun claim(keys: List<String>) = synchronized(out) {
@@ -160,8 +168,8 @@ class PaidRequests {
         own to theirs.associateWith { out.getValue(it) }
     }
 
-    private fun release(keys: List<String>, sent: Collection<String>) = synchronized(out) {
-        keys.forEach { out.remove(it)?.complete(it in sent) }
+    private fun release(keys: Collection<String>, answered: (String) -> Boolean) = synchronized(out) {
+        keys.forEach { out.remove(it)?.complete(answered(it)) }
     }
 
     private inner class Texts(
@@ -170,6 +178,7 @@ class PaidRequests {
         val cached: suspend (List<Ask>) -> Map<Ask, String>,
         val judge: suspend (Ask, String) -> String?,
         val store: suspend (Map<Ask, String>) -> Unit,
+        val again: (Ask, String?) -> List<Ask>,
         val chapter: ChapterKey?,
         val under: String,
     ) {
@@ -177,8 +186,11 @@ class PaidRequests {
         val names = mutableListOf<LearnedName>()
         var end: Asked.End? = null
 
-        // Keys another call asked while this one waited: not this call's to pay for again, answered or not
-        val waited = mutableSetOf<String>()
+        // This call's claims, each with whether the engine answered it (kept, or refused after its re-ask)
+        val owned = mutableMapOf<String, Boolean>()
+
+        // Others' claims on keys this call needs, waited on once its own are let go
+        val theirs = mutableMapOf<Ask, Deferred<Boolean>>()
 
         // What the first requests left: a text missing or refused, with its answer, and texts no answer could be
         // matched to, which are asked again alone
@@ -188,48 +200,65 @@ class PaidRequests {
         // An answer the re-ask could not match either: the engine failed those texts, though the call went on
         var unreadable: TranslationResult.Error? = null
 
-        suspend fun run(asks: List<Ask>, again: (Ask, String?) -> List<Ask>): Asked {
+        suspend fun run(asks: List<Ask>): Asked {
             val kept = cached(asks)
             answers += kept
             record(chapter) { it.copy(cached = it.cached + kept.size) }
-            round(asks.filter { it !in kept }, alone = false, reask = false)
-            // The one re-ask, of a free engine only: an engine that charges is never sent the same work without a tap
-            if (end == null && Spending.mayAskAgain(engine)) {
-                val retry = failed.flatMap { (ask, answer) -> again(ask, answer) }.distinctBy { it.key }
-                    .filter { it !in answers && it.key !in waited }
-                val alone = unmatched.filter { it !in answers }
-                round(retry, alone = false, reask = true)
-                round(alone, alone = true, reask = true)
+            var left = asks.filter { it !in kept }
+            while (left.isNotEmpty() && end == null) {
+                try {
+                    ask(left)
+                } finally {
+                    release(owned.keys) { owned.getValue(it) }
+                }
+                left = waited()
+                owned.clear()
+                theirs.clear()
             }
             return Asked(answers.toMap(), names.distinctBy { it.source }, end ?: unreadable?.let(Asked.End::Failed))
         }
 
-        private suspend fun round(asks: List<Ask>, alone: Boolean, reask: Boolean) {
-            var left = asks
-            while (left.isNotEmpty() && end == null) {
-                val (own, theirs) = claim(left.map { it.key })
-                val owned = left.filter { it.key in own }
-                val sent = mutableListOf<String>()
-                try {
-                    val since = if (owned.isEmpty()) emptyMap() else cached(owned)
-                    answers += since
-                    record(chapter) { it.copy(cached = it.cached + since.size) }
-                    send(owned.filter { it !in since }, alone, reask, sent)
-                } finally {
-                    release(own, sent)
-                }
-                // A text out with another call is waited for and read back; one it let go unsent is claimed again
-                val unsent = theirs.filterValues { !it.await() }.keys
-                val asked = left.filter { it.key in theirs && it.key !in unsent }
-                waited += asked.map { it.key }
-                if (asked.isNotEmpty()) answers += cached(asked)
-                left = left.filter { it.key in unsent && it !in answers }
-            }
+        private suspend fun ask(asks: List<Ask>) {
+            failed.clear()
+            unmatched.clear()
+            send(claimed(asks), alone = false, reask = false)
+            // The one re-ask, of a free engine only: an engine that charges is never sent the same work without a tap
+            if (end != null || !Spending.mayAskAgain(engine)) return
+            val retry = failed.flatMap { (ask, answer) -> again(ask, answer) }.distinctBy { it.key }
+            send(claimed(retry), alone = false, reask = true)
+            send(claimed(unmatched.toList()), alone = true, reask = true)
         }
 
-        private suspend fun send(asks: List<Ask>, alone: Boolean, reask: Boolean, sent: MutableList<String>) {
+        // Of [asks] not yet answered, those this call now owns, a claim taken for each not already its own; one kept
+        // by another call meanwhile is read back rather than sent
+        private suspend fun claimed(asks: List<Ask>): List<Ask> {
+            val open = asks.filter { it !in answers && it !in theirs }
+            val (own, others) = claim(open.map { it.key }.filter { it !in owned })
+            own.forEach { owned[it] = false }
+            open.filter { it.key in others }.forEach { theirs[it] = others.getValue(it.key) }
+            val fresh = open.filter { it.key in own }
+            val since = if (fresh.isEmpty()) emptyMap() else cached(fresh)
+            answers += since
+            since.keys.forEach { owned[it.key] = true }
+            record(chapter) { it.copy(cached = it.cached + since.size) }
+            return open.filter { it.key in owned && it !in answers }
+        }
+
+        // Others' claims read back: answered ones from what is kept, and those let go unanswered to claim again
+        private suspend fun waited(): List<Ask> {
+            val unanswered = theirs.filterValues { !it.await() }.keys
+            val read = theirs.keys - unanswered
+            if (read.isNotEmpty()) answers += cached(read.toList())
+            return unanswered.filter { it !in answers }
+        }
+
+        private suspend fun send(asks: List<Ask>, alone: Boolean, reask: Boolean) {
             for (batch in batchesOf(asks, alone)) {
-                if (end != null) return
+                // The engine reads its settings as it sends, so none goes out once they changed from [under]
+                if (end != null || engine.cacheKey != under) {
+                    if (end == null) end = Asked.End.SettingsChanged
+                    return
+                }
                 val meter = Meter()
                 val result = try {
                     currentCoroutineContext()[SpendGate]?.check(engine)
@@ -238,15 +267,8 @@ class PaidRequests {
                     end = Asked.End.Stopped(e.notAgreed)
                     return
                 }
-                sent += batch.map { it.key }
-                record(chapter) {
-                    it.copy(
-                        requests = it.requests + 1,
-                        units = it.units + batch.size,
-                        reasked = it.reasked + if (reask) batch.size else 0,
-                    ).metered(meter)
-                }
-                // The engine read its settings as it sent, so an answer under changed ones is not this key's
+                record(chapter) { it.sent(meter, batch.size, reask) }
+                // Changed while this one was out: answered under other settings, so neither kept nor counted as asked
                 if (engine.cacheKey != under) {
                     end = Asked.End.SettingsChanged
                     return
@@ -255,12 +277,8 @@ class PaidRequests {
             }
         }
 
-        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
-            val texts = when (result) {
-                is TranslationResult.Success -> result.texts
-                is TranslationResult.Partial -> result.texts
-                is TranslationResult.Error -> null
-            }?.takeIf { it.size == batch.size }
+        private suspend fun read(batch: List<Ask>, result: TranslationResult.Sent, reask: Boolean) {
+            val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error
                     ?: TranslationResult.Error("The answer holds another number of texts", ErrorCode.BAD_ANSWER)
@@ -278,23 +296,19 @@ class PaidRequests {
                 val kept = answer?.let { judge(ask, it) }
                 if (kept != null) {
                     landed[ask] = kept
-                } else if (!reask) {
-                    failed += ask to answer
+                } else {
+                    owned[ask.key] = true
+                    if (!reask) failed += ask to answer
                 }
             }
-            names += (result as? TranslationResult.Success)?.names ?: (result as TranslationResult.Partial).names
-            // Kept as it lands: a failure, a stop or a cancel after this request costs none of it
+            names += (result as TranslationResult.Success).names
+            // Kept as it lands, whatever cancels the call meanwhile: a failure, a stop or a cancel after this request
+            // costs none of it, and a key is let go as answered only once its answer is kept
             if (landed.isNotEmpty()) {
-                store(landed)
+                withContext(NonCancellable) { store(landed) }
                 answers += landed
+                landed.keys.forEach { owned[it.key] = true }
             }
-            if (result is TranslationResult.Partial) end = result.error?.let(Asked.End::Failed) ?: cutShort()
-        }
-
-        // Cut short with no error: stopped, or refused for want of a tap where it still is wanted
-        private suspend fun cutShort(): Asked.End {
-            val gate = currentCoroutineContext()[SpendGate]
-            return Asked.End.Stopped(gate != null && gate.isOpen() && engine.chargesPerUse && !gate.mayPay(engine))
         }
 
         private fun batchesOf(asks: List<Ask>, alone: Boolean): List<List<Ask>> {

@@ -23,7 +23,7 @@ interface TranslationEngine {
      * [reikai.translate.PaidRequests]', the only caller.
      */
     @EngineTransport
-    suspend fun translate(request: TranslationRequest): TranslationResult
+    suspend fun translate(request: TranslationRequest): TranslationResult.Sent
 
     /** The most texts, and characters, one request may carry; [reikai.translate.PaidRequests] batches by them. */
     val batchCount: Int get() = Int.MAX_VALUE
@@ -112,17 +112,20 @@ data class TranslationRequest(
 data class LearnedName(val source: String, val target: String, val kind: String)
 
 sealed interface TranslationResult {
+    /** One request's answer as an engine gives it, whole or failed: never [Partial], which only a call of several makes. */
+    sealed interface Sent : TranslationResult
+
     /** Every text asked, null for one the engine left unanswered (a model merging two sentences into one). */
     data class Success(
         val texts: List<String?>,
         val names: List<LearnedName> = emptyList(),
-    ) : TranslationResult
+    ) : Sent
 
-    data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
+    data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : Sent
 
     /**
-     * Some of the texts answered, null for the rest: those left unanswered (as in [Success]) and those [error] left, or
-     * nobody wanting them any more when it is null. What was answered was paid for, so it is kept.
+     * Of a call of several requests ([reikai.translate.PaidRequests.translate]), some texts answered, null for the rest:
+     * those left unanswered (as in [Success]) and those [error] left, or nobody wanting them any more when it is null.
      */
     data class Partial(
         val texts: List<String?>,

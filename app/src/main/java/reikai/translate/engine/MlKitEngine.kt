@@ -75,7 +75,7 @@ class MlKitEngine(
     fun retryModels() = models.update { all -> all.filterValues { it != ModelsState.FAILED } }
 
     @EngineTransport
-    override suspend fun translate(request: TranslationRequest): TranslationResult = try {
+    override suspend fun translate(request: TranslationRequest): TranslationResult.Sent = try {
         TranslationResult.Success(translator.translate(request.texts, request.from, request.to))
     } catch (e: CancellationException) {
         throw e

@@ -66,21 +66,22 @@ class ChapterTranslatorTest {
         override var takesPrompt = false
         override var chargesPerUse = false
 
-        // The unit from which the engine fails with [failure], those before it answered, as a later batch failing does
+        // The unit whose request fails with [failure], each unit then sent alone, as a later batch failing does
         var failsFrom: String? = null
+        override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         val listed = mutableListOf<List<Pair<String, String>>>()
         var names = emptyList<LearnedName>()
         val askedNames = mutableListOf<Boolean>()
         val contexts = mutableListOf<List<ContextUnit>>()
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult {
+        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
             requests += request.texts
             listed += request.terms
             askedNames += request.learnNames
             contexts += request.context
             onRequest()
             gate?.await()
-            if (fail) return TranslationResult.Error("down", failure)
+            if (fail || failsFrom in request.texts) return TranslationResult.Error("down", failure)
             val answers = request.texts.map {
                 when {
                     it in gaps -> null
@@ -89,13 +90,6 @@ class ChapterTranslatorTest {
                     dropTags -> "EN " + TranslationSegments.plainOf(it)
                     else -> "EN $it"
                 }
-            }
-            val failing = request.texts.indexOf(failsFrom)
-            if (failing >= 0) {
-                return TranslationResult.Partial(
-                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
-                    TranslationResult.Error("down", failure),
-                )
             }
             return TranslationResult.Success(answers, names = if (request.learnNames) names else emptyList())
         }

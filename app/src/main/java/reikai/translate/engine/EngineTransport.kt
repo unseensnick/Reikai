@@ -17,8 +17,14 @@ import kotlin.coroutines.CoroutineContext
 @Target(AnnotationTarget.FUNCTION)
 annotation class EngineTransport
 
-/** The tokens engines report their requests cost, counted by the [reikai.translate.PaidRequests] call they are sent under. */
+/**
+ * The requests a server answered and the tokens it reports they cost, counted by the [reikai.translate.PaidRequests]
+ * call they are sent under, so one answered and then unreadable still counts.
+ */
 class Meter : AbstractCoroutineContextElement(Meter) {
+    @Volatile var responses = 0
+        private set
+
     @Volatile var prompt = 0L
         private set
 
@@ -27,6 +33,7 @@ class Meter : AbstractCoroutineContextElement(Meter) {
 
     @Synchronized
     fun count(prompt: Long, answer: Long) {
+        responses++
         this.prompt += prompt
         this.answer += answer
     }
@@ -34,7 +41,7 @@ class Meter : AbstractCoroutineContextElement(Meter) {
     companion object Key : CoroutineContext.Key<Meter>
 }
 
-/** Counts [prompt] and [answer] tokens toward the request's [Meter], where it is sent under one. */
+/** Counts an answered request and its [prompt] and [answer] tokens, where known, toward the request's [Meter]. */
 suspend fun metered(prompt: Long?, answer: Long?) {
-    if (prompt != null || answer != null) currentCoroutineContext()[Meter]?.count(prompt ?: 0, answer ?: 0)
+    currentCoroutineContext()[Meter]?.count(prompt ?: 0, answer ?: 0)
 }

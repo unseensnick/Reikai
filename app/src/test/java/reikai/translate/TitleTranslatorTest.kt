@@ -50,8 +50,9 @@ class TitleTranslatorTest {
         var readiness = Readiness.READY
         var fail = false
 
-        // Titles from which the engine fails, those before them answered, as a later batch failing does
+        // The title whose request fails, each title then sent alone, as a later batch failing does
         var failsFrom: String? = null
+        override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -62,24 +63,17 @@ class TitleTranslatorTest {
 
         override suspend fun readiness(from: String, to: String) = readiness
 
-        override suspend fun translate(request: TranslationRequest): TranslationResult {
+        override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
             requests += request.texts
             gate?.await()
             switchedTo?.let { cacheKey = it }
-            if (fail) return TranslationResult.Error("down")
+            if (fail || failsFrom in request.texts) return TranslationResult.Error("down")
             val answers = request.texts.map {
                 when (it) {
                     in echoes -> it
                     in blanks -> ""
                     else -> "${request.to.uppercase()} $it"
                 }
-            }
-            val failing = request.texts.indexOf(failsFrom)
-            if (failing >= 0) {
-                return TranslationResult.Partial(
-                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
-                    TranslationResult.Error("down"),
-                )
             }
             return TranslationResult.Success(answers)
         }

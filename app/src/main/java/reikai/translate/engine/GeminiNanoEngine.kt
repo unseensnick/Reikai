@@ -79,7 +79,7 @@ class GeminiNanoEngine(
     override val batchCount = 1
 
     @EngineTransport
-    override suspend fun translate(request: TranslationRequest): TranslationResult = try {
+    override suspend fun translate(request: TranslationRequest): TranslationResult.Sent = try {
         TranslationResult.Success(request.texts.map { text -> if (text.isBlank()) text else ask(text, request) })
     } catch (e: CancellationException) {
         throw e

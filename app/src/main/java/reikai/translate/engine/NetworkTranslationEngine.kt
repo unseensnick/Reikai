@@ -40,7 +40,7 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
     protected abstract suspend fun send(texts: List<String>, request: TranslationRequest): Answer
 
     @EngineTransport
-    final override suspend fun translate(request: TranslationRequest): TranslationResult {
+    final override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
         if (!isConfigured()) return TranslationResult.Error("$name is not set up", ErrorCode.API_KEY_MISSING)
         val sent = request.texts.map(::outgoing)
         return try {
