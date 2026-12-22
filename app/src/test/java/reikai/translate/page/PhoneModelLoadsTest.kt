@@ -14,9 +14,11 @@ import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -43,10 +45,11 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModel
+import reikai.util.resetVirtualDispatchers
+import reikai.util.restubDefaultDispatcher
+import reikai.util.virtualDispatchers
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * How often a batch loads the phone's models and decodes its pages: once for the batch, a strip's seams and Check
@@ -64,16 +67,26 @@ class PhoneModelLoadsTest {
     private var reads = 0
     private var draws = 0
 
-    // Each pipeline read of a seam band, whether each drawing may ask for shorter lines, and the reads that start
-    // together, each waiting for the rest before it reads
-    private val bandReads = AtomicInteger()
+    // Each pipeline read of a seam band and whether each drawing may ask for shorter lines. Runs racing on one strip:
+    // the first read call waits for [firstRead], a band [failsBand]'s call reads fails as one that keeps nothing, a
+    // page in [failsPage] fails, and the read call [stalls] waits until cancelled with its due never done
+    private var bandReads = 0
     private val shortens = mutableListOf<Boolean>()
-    private var runsAtOnce = 1
-    private val entered = AtomicInteger()
-    private val together = CompletableDeferred<Unit>()
+    private var readCalls = 0
+    private var firstRead: CompletableDeferred<Unit>? = null
+    private var failsBand = 0
+    private val failsPage = mutableSetOf<Int>()
+    private var stalls = 0
+
+    // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
+    // [slowKeep]'s seam record waits for [keeping]
+    private var seamLook: CompletableDeferred<Unit>? = null
+    private var slowKeep: String? = null
+    private val keeping = CompletableDeferred<Unit>()
 
     @Before
     fun setUp() {
+        virtualDispatchers()
         mockkObject(ReadingCheck.Companion)
         every { ReadingCheck.opened(any(), any()) } answers {
             checkOpens++
@@ -82,11 +95,13 @@ class PhoneModelLoadsTest {
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
         every { LetterPainter.bundledDrawn(any()) } returns LetterPainter(Typeface.DEFAULT)
+        restubDefaultDispatcher()
     }
 
     @After
     fun tearDown() {
         unmockkAll()
+        resetVirtualDispatchers()
     }
 
     @Test
@@ -131,10 +146,17 @@ class PhoneModelLoadsTest {
     private val records = mutableMapOf<Pair<Int, String>, ByteArray>()
     private val files = mutableMapOf<Pair<Int, String>, ByteArray>()
     private val session = mockk<TranslationStorage.Session> {
-        coEvery { readRecord(any(), any(), any(), any()) } answers {
-            records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+        coEvery { readRecord(any(), any(), any(), any()) } coAnswers {
+            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+            val look = seamLook?.takeIf { arg<String>(3) in seamRecords }
+            if (look != null) {
+                seamLook = null
+                look.await()
+            }
+            found
         }
-        coEvery { writeRecord(any(), any(), any(), any(), any(), any()) } answers {
+        coEvery { writeRecord(any(), any(), any(), any(), any(), any()) } coAnswers {
+            if (arg<String>(3) == slowKeep) keeping.await()
             records[arg<Int>(2) to arg<String>(3)] = arg(5)
             PageWrite.KEPT
         }
@@ -179,15 +201,21 @@ class PhoneModelLoadsTest {
         mockkConstructor(PagePipeline::class)
         coEvery { anyConstructed<PagePipeline>().readOnPhone(any(), any(), any(), any(), any(), any()) } coAnswers {
             reads++
+            val call = ++readCalls
             val page = arg<suspend (Int) -> Raster>(3)
+            if (call == stalls) awaitCancellation()
             arg<PhoneLock.Due>(4).done()
-            // Every run that reads at once has come this far, its claims made, before any of them reads
-            if (entered.incrementAndGet() >= runsAtOnce) together.complete(Unit)
-            together.await()
+            if (call == 1) firstRead?.await()
             List(arg<Int>(1)) { i ->
                 val raster = page(i)
-                if (raster.height != HEIGHT) bandReads.incrementAndGet()
-                Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
+                val band = raster.height != HEIGHT
+                if (band) bandReads++
+                // A strip page is told by its first pixel's gray, its index
+                if ((band && call == failsBand) || (!band && (raster.argb[0] and 0xFF) in failsPage)) {
+                    Result.failure(IllegalStateException("unread"))
+                } else {
+                    Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
+                }
             }
         }
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
@@ -201,10 +229,13 @@ class PhoneModelLoadsTest {
                 Result.success(bitmap)
             }
         }
+        restubDefaultDispatcher()
     }
 
     // Three slices of one strip, each 100 x 500, each decode of a page noted by its index
-    private val decoded: MutableList<Int> = Collections.synchronizedList(mutableListOf())
+    private val decoded = mutableListOf<Int>()
+
+    private val seamRecords by lazy { strip().flatMap { part -> part.seams.map { it.record } }.toSet() }
 
     private fun strip(): List<MangaPart> {
         val images = List(3) { i ->
@@ -299,16 +330,114 @@ class PhoneModelLoadsTest {
     @Test
     fun `a seam band two runs reach at once is read once`() = runTest {
         countPipelineCalls()
-        runsAtOnce = 2
+        firstRead = CompletableDeferred()
         val parts = strip()
         val translator = translator()
 
         val reads = listOf(listOf(parts[0]), listOf(parts[1])).map { batch ->
-            async(Dispatchers.Default) { translator.read(run, batch, session, gate) {} }
-        }.awaitAll()
+            async { translator.read(run, batch, session, gate) {} }
+        }
+        advanceUntilIdle()
+        firstRead!!.complete(Unit)
 
-        reads.flatten().all { it is PartRead.Ok } shouldBe true
-        bandReads.get() shouldBe 2
+        reads.awaitAll().flatten().all { it is PartRead.Ok } shouldBe true
+        bandReads shouldBe 2
+    }
+
+    // A run that found no record, then lost the race to one that read and kept the band before it could claim it
+    @Test
+    fun `a band kept between the look for its record and the claim is taken, not read again`() = runTest {
+        countPipelineCalls()
+        val look = CompletableDeferred<Unit>()
+        seamLook = look
+        val parts = strip()
+        val translator = translator()
+        val late = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+
+        val first = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+        look.complete(Unit)
+
+        listOf(first, late).awaitAll().flatten().all { it is PartRead.Ok } shouldBe true
+        bandReads shouldBe 1
+    }
+
+    // The run holding a strip's two seams keeps the one the other run waits for, then is slow keeping its second
+    @Test
+    fun `a run waiting on a band another run reads waits only until that band is kept`() = runTest {
+        countPipelineCalls()
+        firstRead = CompletableDeferred()
+        val parts = strip()
+        slowKeep = parts[1].seams.single { it.atFoot }.record
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+
+        firstRead!!.complete(Unit)
+        advanceUntilIdle()
+
+        assertSoftly {
+            waiter.isCompleted shouldBe true
+            claimer.isCompleted shouldBe false
+        }
+        keeping.complete(Unit)
+        claimer.await()
+    }
+
+    // The band's claimer reads it and keeps nothing, so the run waiting on it reads it after all, its page read; the
+    // run's other band, below, is its own and read either way
+    @Test
+    fun `a band left unkept by its claimer is read again for a page of this run that was read`() = runTest {
+        bandReads(ownFailed = false) shouldBe 3
+    }
+
+    @Test
+    fun `a band left unkept by its claimer is not read again when this run's own page failed`() = runTest {
+        bandReads(ownFailed = true) shouldBe 2
+    }
+
+    private suspend fun TestScope.bandReads(ownFailed: Boolean): Int {
+        countPipelineCalls()
+        firstRead = CompletableDeferred()
+        failsBand = 1
+        if (ownFailed) failsPage += 1
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        advanceUntilIdle()
+
+        firstRead!!.complete(Unit)
+        awaitAll(claimer, waiter)
+        return bandReads
+    }
+
+    // A draw waits for every read due on the phone, so a band read again and then stopped must still let it go
+    @Test
+    fun `a band read again and stopped before its step lets the phone go to draws`() = runTest {
+        countPipelineCalls()
+        firstRead = CompletableDeferred()
+        failsBand = 1
+        stalls = 3
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        advanceUntilIdle()
+        firstRead!!.complete(Unit)
+        claimer.await()
+        advanceUntilIdle()
+        waiter.cancel()
+        advanceUntilIdle()
+
+        val phone = MangaPageTranslator::class.java.getDeclaredField("phone").apply { isAccessible = true }
+            .get(translator) as PhoneLock
+        val draw = async { phone.draw(HeapShares(Long.MAX_VALUE), 0L) {} }
+        advanceUntilIdle()
+
+        draw.isCompleted shouldBe true
     }
 
     private fun white(width: Int, height: Int) = Raster(width, height, IntArray(width * height) { Color.WHITE })

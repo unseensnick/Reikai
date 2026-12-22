@@ -471,30 +471,50 @@ class MangaPageTranslator(
         val seams = parts.flatMap { part -> part.seams.map { part to it } }.distinctBy { (_, seam) -> seam.record }
         val kept = seams.associate { (part, seam) -> seam.record to keptSeam(run, part, seam, session) }
         val unkept = seams.filter { (_, seam) -> kept[seam.record] == null }
-        // A band another run is reading now is waited for and taken, never paid for twice
-        val mine = CompletableDeferred<Unit>()
+        // A band another run is reading now is waited for and taken, never paid for twice; each claim is let go as soon
+        // as its band is kept, so a run waiting on one does not wait on the rest of the claimer's
         val claims = unkept.associateWith { (_, seam) -> "${run.chapter.key}|${run.to}|${seam.record}" }
-        val (bands, theirs) = unkept.partition { readingSeams.putIfAbsent(claims.getValue(it), mine) == null }
+        val mine = unkept.associateWith { CompletableDeferred<Unit>() }
+        fun release(band: Pair<MangaPart, PageSeam>) {
+            readingSeams.remove(claims.getValue(band), mine.getValue(band))
+            val _ = mine.getValue(band).complete(Unit)
+        }
+        val (claimed, theirs) = unkept.partition {
+            readingSeams.putIfAbsent(claims.getValue(it), mine.getValue(it)) == null
+        }
         val (reads, crossing) = try {
+            // A run that kept the band since the look above has let its claim go: its record is taken, not read again
+            val late = claimed.associate { (part, seam) -> seam.record to keptSeam(run, part, seam, session) }
+                .filterValues { it != null }
+            val bands = claimed.filter { (_, seam) -> seam.record !in late }
+            claimed.filter { (_, seam) -> seam.record in late }.forEach(::release)
             val reads = readWithBands(run, parts, bands, session, gate, due, failed)
-            reads.take(parts.size) to kept + bands.mapIndexed { k, (part, seam) ->
-                seam.record to keepSeam(run, part, seam, reads[parts.size + k], session)
+            reads.take(parts.size) to kept + late + bands.mapIndexed { k, band ->
+                (band.second.record to keepSeam(run, band.first, band.second, reads[parts.size + k], session))
+                    .also { release(band) }
             }
         } finally {
-            bands.forEach { readingSeams.remove(claims.getValue(it), mine) }
-            mine.complete(Unit)
+            claimed.forEach(::release)
         }
         // Only once this run's own bands are kept, so no run waits on one waiting on it
         val taken = theirs.associate { (part, seam) ->
             readingSeams[claims.getValue(part to seam)]?.await()
             seam.record to keptSeam(run, part, seam, session)
         }
-        // One the other run failed to keep is read here after all, its pages being this run's to letter
-        val left = theirs.filter { (_, seam) -> taken[seam.record] == null }
+        // One the other run failed to keep is read here after all, for a page of this run read to letter it
+        val left = theirs.filter { (_, seam) ->
+            taken[seam.record] == null &&
+                parts.indices.any { i -> reads[i] is PartRead.Ok && parts[i].seams.any { it.record == seam.record } }
+        }
         val retaken = if (left.isEmpty()) {
             emptyMap()
         } else {
-            val read = readWithBands(run, emptyList(), left, session, gate, phone.due(), failed)
+            val again = phone.due()
+            val read = try {
+                readWithBands(run, emptyList(), left, session, gate, again, failed)
+            } finally {
+                again.done()
+            }
             left.withIndex().associate { (k, band) ->
                 band.second.record to keepSeam(run, band.first, band.second, read[k], session)
             }
