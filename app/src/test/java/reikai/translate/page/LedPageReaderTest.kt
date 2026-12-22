@@ -1,0 +1,62 @@
+package reikai.translate.page
+
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.SpendGate
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.ReadsImages
+import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.Raster
+
+// Under Robolectric, whose Bitmap crops and encodes the blocks as the phone does
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LedPageReaderTest {
+
+    private val rows = mutableMapOf<String, String>()
+    private val storage = TranslationStorage(
+        object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        },
+        mockk(relaxed = true),
+    )
+
+    // Answers each crop in turn
+    private class Turns(vararg answers: String) : ReadsImages {
+        override val boxes = BoxStyle.PIXELS
+        private val left = ArrayDeque(answers.toList())
+        var asked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = left.removeFirst().also { asked++ }
+    }
+
+    private val page = Raster(200, 200, IntArray(200 * 200) { -1 })
+    private val found = Detection(BooleanArray(200 * 200), listOf(Box(60, 60, 140, 80)), emptyList())
+
+    private suspend fun read(engine: ReadsImages) = LedPageReader(
+        mockk(),
+        { error("no model") },
+        GatedImages(engine, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader", { true }) { true }),
+        checks = false,
+    ).read(page, found).read.regions.map { it.original }
+
+    // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again
+    @Test
+    fun `a block's reply that is neither text nor nothing is asked again on Retry`() = runTest {
+        val engine = Turns("I cannot read this image", "お前")
+
+        val read = listOf(read(engine), read(engine))
+
+        read shouldBe listOf(emptyList(), listOf("お前"))
+    }
+}

@@ -70,8 +70,28 @@ class AiEngineAnswerTest {
     }
 
     @Test
-    fun `a bare list of anything but strings is no contract answer`() {
-        shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer("""[1]""", listOf("x")) }
+    fun `an item of the contract's answer that is not text leaves its unit unanswered`() {
+        AiEngine.contractAnswer("""[1]""", listOf("x")).texts shouldBe listOf(null)
+    }
+
+    @Test
+    fun `an answer keyed by the ids sent keeps every unit it answered, a gap between them left unanswered`() {
+        AiEngine.contractAnswer("""{"translations": {"1": "A B", "3": "C"}}""", listOf("a", "b", "c")).texts shouldBe
+            listOf("A B", null, "C")
+    }
+
+    // Two units merged then numbered again leave only the last id out; an id never sent shifts every one after it
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "merged then numbered again | {\"translations\": {\"1\": \"A B\", \"2\": \"C\"}}",
+            "numbered from 0 | {\"translations\": {\"0\": \"A\", \"1\": \"B\", \"2\": \"C\"}}",
+            "an id past the last | {\"translations\": {\"1\": \"A\", \"2\": \"B\", \"4\": \"C\"}}",
+        ],
+    )
+    fun `an answer whose ids cannot be matched to the units sent is unreadable`(case: String, answer: String) {
+        shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer(answer, listOf("a", "b", "c")) }
     }
 
     @Test

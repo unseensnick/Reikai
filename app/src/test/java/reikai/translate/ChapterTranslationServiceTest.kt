@@ -562,13 +562,13 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
-    fun `a chapter planned with a backup engine runs apart from one planned without`() = runTest {
+    fun `a chapter planned with a backup engine shares its parts with one planned without`() = runTest {
         val without = (service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job)
         backup = Engine("Backup", cacheKey = "backup")
 
         val with = (service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job)
 
-        (with.subject.plan.key == without.subject.plan.key) shouldBe false
+        (with.subject.plan.key == without.subject.plan.key) shouldBe true
     }
 
     // The name rides as a unit of its own, unless the chapter's text has a heading that reads as it

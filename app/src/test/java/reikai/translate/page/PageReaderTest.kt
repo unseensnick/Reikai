@@ -1229,6 +1229,59 @@ class PageReaderTest {
         (again.joinToString { it.lettering } to asked) shouldBe ("Please, Hurry" to listOf("Read"))
     }
 
+    // A read alone that leaves its region without an answer is not kept, so Retry asks it again rather than replaying
+    // it: a block answered blank read into a garbled reply, and text outside the blocks read alone still untranslated
+    enum class Unanswered(val page: String, val first: String, val then: String, val lettered: String) {
+        BLANK_BLOCK_GARBLED(
+            """{"boxes": [{"n": 1, "text": "", "translation": ""}]}""",
+            "I cannot read this",
+            """{"text": "お前", "translation": "You"}""",
+            "You",
+        ),
+        OUTSIDE_LEFT_UNTRANSLATED(
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "Tú"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": ""}]}""",
+            """{"text": "ダメ", "translation": ""}""",
+            """{"text": "ダメ", "translation": "No"}""",
+            "Tú, No",
+        ),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Unanswered::class)
+    fun `Retry asks again a region whose read alone left it unanswered`(case: Unanswered) = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val engine = Numbered(case.page, case.first, case.then)
+        val asked = mutableListOf<String>()
+        val counted = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
+        }
+        suspend fun run() = read(
+            GatedImages(
+                counted,
+                SpendGate({
+                    true
+                }) { true },
+                ImageAnswers(storage.session(), "reader", { true }) { true },
+            ),
+            PageMode.RAW,
+            blocks = BLOCKS.take(1),
+        )
+        val _ = run()
+        asked.clear()
+
+        val again = run()
+
+        (again.joinToString { it.lettering } to asked) shouldBe (case.lettered to listOf("Read"))
+    }
+
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the
     // names it met, and keeps those whose spelling is in the text it read
     @ParameterizedTest(name = "learns {0}")

@@ -11,11 +11,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.reader.ChapterRetryCooldown.RETRY_COOLDOWN_MS
 import reikai.translate.ModelsState
+import reikai.translate.SpendGate
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
 
@@ -129,4 +131,43 @@ class GeminiNanoEngineTest {
 
         (downloadedBefore to engine.models.value) shouldBe (followed to ModelsState.READY)
     }
+
+    @Test
+    fun `a paragraph AICore refuses keeps the paragraphs it answered before it`() = runTest {
+        val nano = mockk<GeminiNano> {
+            coEvery { generate(any()) } coAnswers {
+                val text = firstArg<String>().substringAfterLast("\n")
+                if (text == "다") throw IllegalStateException("AICore is busy") else text
+            }
+        }
+        val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
+
+        val result = engine.asked(TranslationRequest(listOf("가", "나", "다", "라"), "ko", "en"))
+
+        result shouldBe TranslationResult.Partial(
+            listOf("가", "나", null, null),
+            TranslationResult.Error("AICore is busy"),
+        )
+    }
+
+    @Test
+    fun `a stop between paragraphs asks no more and keeps what was answered`() = runTest {
+        var open = true
+        val nano = mockk<GeminiNano> {
+            coEvery { generate(any()) } coAnswers {
+                open = false
+                firstArg<String>().substringAfterLast("\n")
+            }
+        }
+        val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
+
+        val result = withContext(SpendGate({ open }) { true }) {
+            engine.asked(TranslationRequest(listOf("가", "나"), "ko", "en"))
+        }
+
+        result shouldBe TranslationResult.Partial(listOf("가", null), null)
+    }
+
+    // Asked as a caller asks, a paragraph a request
+    private suspend fun TranslationEngine.asked(request: TranslationRequest) = translate(request)
 }

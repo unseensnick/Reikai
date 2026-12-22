@@ -419,11 +419,11 @@ class MangaSubjectTest {
         }
 
     @Test
-    fun `a page run planned with a backup engine runs apart from one planned without`() {
+    fun `a page run planned with a backup engine shares its pages with one planned without`() {
         val text = run("phone").text
         val withBackup = run("phone").copy(text = text.copy(backup = text.copy(engineKey = "backup")))
 
-        (subject("phone", run = withBackup).plan.key == subject("phone").plan.key) shouldBe false
+        (subject("phone", run = withBackup).plan.key == subject("phone").plan.key) shouldBe true
     }
 
     @Test

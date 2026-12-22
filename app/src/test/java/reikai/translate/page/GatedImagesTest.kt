@@ -3,7 +3,10 @@ package reikai.translate.page
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.translate.TranslationCacheRepository
@@ -65,5 +68,39 @@ class GatedImagesTest {
         val _ = GatedImages(seeing, gate, answers).askAboutImage(ByteArray(0), "whole page")
 
         carried shouldBe gate
+    }
+
+    // Two runs of one chapter, as a reader and the queue are, ask the same page the same question at once
+    @Test
+    fun `a question out with the engine for one run is waited for by another, not paid for twice`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val answer = CompletableDeferred<Unit>()
+        val held = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                asked += prompt
+                answer.await()
+                return "answer"
+            }
+        }
+        fun run() = GatedImages(
+            held,
+            SpendGate({ true }) { true },
+            ImageAnswers(storage.session(), "reader", { true }) { true },
+        )
+        val first = async { run().askAboutImage(ByteArray(1), "whole page") }
+        runCurrent()
+        val second = async { run().askAboutImage(ByteArray(1), "whole page") }
+        runCurrent()
+
+        answer.complete(Unit)
+
+        listOf(first.await(), second.await()) shouldBe listOf("answer", "answer")
+        asked shouldBe listOf("whole page")
     }
 }

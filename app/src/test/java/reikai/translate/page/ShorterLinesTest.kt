@@ -3,6 +3,9 @@ package reikai.translate.page
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -139,5 +142,54 @@ class ShorterLinesTest {
         }
 
         shouldThrow<TranslationFailure> { lines(dropping).of(listOf("Where did everyone go", "Not here either")) }
+    }
+
+    /** A stop (no error) ends the draw as stopped; a later batch failing ends it with the engine's own code. */
+    @ParameterizedTest(name = "cut short by {0}")
+    @CsvSource("STOPPED", "RATE_LIMITED")
+    fun `a request cut short keeps the lines answered before it, so they are not paid for again`(
+        cut: String,
+    ) = runTest {
+        val error = TranslationResult.ErrorCode.entries.find {
+            it.name == cut
+        }?.let { TranslationResult.Error("x", it) }
+        val cutShort = object : TranslationEngine by engine() {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Partial(listOf("Where", null), error)
+            }
+        }
+        val both = listOf("Where did everyone go", "Not here either")
+
+        val thrown = runCatching { lines(cutShort).of(both) }.exceptionOrNull()
+        asked.clear()
+        val again = lines(engine()).of(both)
+
+        (thrown as? TranslationFailure)?.code shouldBe error?.code
+        (thrown is Stopped) shouldBe (error == null)
+        asked shouldBe listOf(listOf("Not here either"))
+        again shouldBe listOf("Where", "Not h")
+    }
+
+    // Two pages drawing at once, as two runs of one chapter do, meet the same cramped line
+    @Test
+    fun `a line out with the engine for one draw is waited for by another, not paid for twice`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val held = object : TranslationEngine by engine() {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                answer.await()
+                return TranslationResult.Success(request.texts.map { it.take(5) })
+            }
+        }
+        val first = async { lines(held).of(listOf("Where did everyone go")) }
+        runCurrent()
+        val second = async { lines(held).of(listOf("Where did everyone go")) }
+        runCurrent()
+
+        answer.complete(Unit)
+
+        listOf(first.await(), second.await()) shouldBe listOf(listOf("Where"), listOf("Where"))
+        asked.size shouldBe 1
     }
 }
