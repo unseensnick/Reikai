@@ -61,6 +61,8 @@ Both one-off defects, no spike needed. **Done.** The key leak is fixed where req
 
 ### Wave 4, behaviour, speed and parity
 
+**Done for 13, 15, 18 and 20** (merged in `01269adfbf` from `wave/4-page-pipeline`): rework C rebuilt on the tip with every must-close item tested. Its skeptic found two faults in the seam retake, both fixed before the merge (`d7a9622e5f`): the retake under-counted its heap share by its own page, and took no claim, so two waiting runs could each pay for one band. Kept as tradeoffs: a strip window's larger tile reads up to 1.75 widths (old tiles 1.5), so strips about 880 to 1,600 px wide may lose small lines, unmeasured since no test chapter is that wide; and a band's read stays part of its claimer's batch read. On the A22 (benchmark build, Qwen3-VL 32B): Test Pages KO 14 requests, its ㅋㅋ lettered "haha"; Test Pages JA 35 requests (29 to 44 before), every balloon in English, the 1926 captions one block each, page 2's sound effects still Japanese as in every run; 광마회귀 chapter 1 queued and opened in the reader at once, 341 requests in about 31 minutes (339 in 26 alone before), so no band paid twice, peak 347 MB. 7, 14, 16 and 19 are building on `wave/4b-export-settings`.
+
 - **7, export reads what the reader shows.** One export kernel for both workers (lock, ids file written and pruned, Cancel, notices); the CBZ takes the run's own pages; `Off` means the same for both types.
 - **13** (whole): the glyph count sites keep counting the long-vowel mark; a handed-back Han name counts as answered on zh and ja (ruled).
 - **14** (whole): a passage is identified with its chapter's text; three device checks.
