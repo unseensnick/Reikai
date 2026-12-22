@@ -45,7 +45,7 @@ class ShorterLinesTest {
             override val tags = TagHandling.AS_WRITTEN
             override val takesPrompt = true
             override val chargesPerUse = charges
-            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
                 asked += request.texts
                 val texts = request.texts.map(answer)
                 return if (texts.any { it == null }) {
@@ -117,7 +117,7 @@ class ShorterLinesTest {
             override val batchCount = 1
             override val cacheKey get() = key
 
-            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
                 asked += request.texts
                 agreed = end != End.AGREEMENT_WITHDRAWN_AFTER_THE_FIRST
                 if (end == End.SETTINGS_CHANGED_DURING_THE_FIRST) key = "changed"
@@ -177,7 +177,7 @@ class ShorterLinesTest {
     @CsvSource("false, 3", "true, 1")
     fun `an answer of another count is matched to no line`(charges: Boolean, requests: Int) = runTest {
         val dropping = object : TranslationEngine by engine(charges) {
-            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
                 asked += request.texts
                 return TranslationResult.Success(listOf("Not h"))
             }
@@ -203,7 +203,7 @@ class ShorterLinesTest {
         val cutShort = object : TranslationEngine by engine() {
             override val batchCount = 1
 
-            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
                 asked += request.texts
                 if (asked.size == 2 && error != null) return error
                 open = error != null
@@ -224,12 +224,43 @@ class ShorterLinesTest {
         again shouldBe listOf("Where", "Not h")
     }
 
+    // A line the engine left out (after the one re-ask on a free engine, at once on one that charges) fails the draw as
+    // a failed request does, so its page is drawn again rather than kept cramped; the line answered is kept
+    @ParameterizedTest(name = "engine charges {0}: requests {1}")
+    @CsvSource("false, 2", "true, 1")
+    fun `a line the engine left unanswered fails the draw, keeping the line it answered`(
+        charges: Boolean,
+        requests: Int,
+    ) = runTest {
+        val gappy = object : TranslationEngine by engine(charges) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Success(
+                    request.texts.map {
+                        it.take(5).takeUnless { _ -> it.startsWith("Not") }
+                    },
+                )
+            }
+        }
+        val both = listOf("Where did everyone go", "Not here either")
+
+        val failure = runCatching { lines(gappy).of(both) }.exceptionOrNull()
+        val sent = asked.size
+        asked.clear()
+        val again = lines(engine()).of(both)
+
+        (failure as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        sent shouldBe requests
+        again shouldBe listOf("Where", "Not h")
+        asked shouldBe listOf(listOf("Not here either"))
+    }
+
     // Two pages drawing at once, as two runs of one chapter do, meet the same cramped line
     @Test
     fun `a line out with the engine for one draw is waited for by another, not paid for twice`() = runTest {
         val answer = CompletableDeferred<Unit>()
         val held = object : TranslationEngine by engine() {
-            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
                 asked += request.texts
                 answer.await()
                 return TranslationResult.Success(request.texts.map { it.take(5) })

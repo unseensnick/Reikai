@@ -12,6 +12,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
  * Shorter English for the lines the lettering found cramped, asked of [engine], one that takes a prompt, through
@@ -32,8 +33,9 @@ internal class ShorterLines(
     /**
      * Each of [lines] shorter, or null where the engine's answer is no shorter, or [REFUSED] where nobody agreed to pay
      * for one (or [SpendGate.keptOnly] asks nothing), so its page waits for Translate rather than be kept cramped.
-     * Throws [TranslationFailure] where it failed, so the pages holding the lines are drawn again rather than kept
-     * without them, and [Stopped] at a closed gate or once the engine's settings changed; what was answered is kept.
+     * Throws [TranslationFailure] where it failed or left a line unanswered, so the pages holding the lines are drawn
+     * again rather than kept without them, and [Stopped] at a closed gate or once the engine's settings changed; what
+     * was answered is kept.
      */
     suspend fun of(lines: List<String>): List<String?> {
         val asks = lines.map {
@@ -60,7 +62,12 @@ internal class ShorterLines(
             is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
             is Asked.End.Stopped -> if (end.notAgreed) REFUSED else throw Stopped()
             Asked.End.SettingsChanged -> throw Stopped()
-            null -> null
+            // A line the engine left out is no answer that the line was short enough: its pages are drawn again
+            null -> if (asks.any { it !in asked.answers }) {
+                throw TranslationFailure("A line was left unanswered", ErrorCode.BAD_ANSWER)
+            } else {
+                null
+            }
         }
         return asks.map { ask -> if (ask in asked.answers) shorterOf(asked.answers[ask], ask.text) else refused }
     }
