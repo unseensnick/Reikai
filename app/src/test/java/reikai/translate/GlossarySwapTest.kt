@@ -107,6 +107,35 @@ class GlossarySwapTest {
     ) {
         val terms = listOf(GlossaryTerm(source, "Leon"))
 
-        GlossarySwap.keyPart(unit, terms, spaced) shouldBe keyed
+        GlossarySwap.of(unit, terms, spaced).keyPart shouldBe keyed
+    }
+
+    // The swap takes the longest term first in one pass, so one met only inside a longer term, or inside a tag, is
+    // never swapped there, and an edit to it must re-ask nothing
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Kim Dokja smiled. | Kim=Gim, Kim Dokja=Kim Dokja | true",
+            "Kim smiled at Kim Dokja. | Kim=Gim, Kim Dokja=Kim Dokja | true",
+            "Kim Dokja Park | Kim Dokja=KD, Dokja Park=DP | true",
+            "레온하트와 레온 | 레온=Leon, 레온하트=Leonhart | false",
+            "레온하트 | 레온=Leon, 레온하트=Leonhart | false",
+            "<b1>Leon</b1> came | b1=X, Leon=Leon | true",
+        ],
+    )
+    fun `a unit's key names exactly the terms an edit to would change what is sent`(
+        unit: String,
+        pairs: String,
+        spaced: Boolean,
+    ) {
+        val terms = pairs.split(", ").map { it.split("=").let { (source, target) -> GlossaryTerm(source, target) } }
+        val sent = GlossarySwap.of(unit, terms, spaced).text
+        val changesSent = terms.filter { term ->
+            val edited = terms.map { if (it == term) it.copy(target = "\u0003") else it }
+            GlossarySwap.of(unit, edited, spaced).text != sent
+        }
+
+        GlossarySwap.of(unit, terms, spaced).keyPart shouldBe GlossarySwap.encoded(changesSent)
     }
 }

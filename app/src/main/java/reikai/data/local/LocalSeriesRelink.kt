@@ -90,7 +90,8 @@ class LocalSeriesRelink(
     }
 
     /**
-     * Links series [id] to [folder]: its address, chapter rows and everything keyed by them in one transaction.
+     * Links series [id] to [folder]: its address, chapter rows and everything keyed by them in one transaction, and its
+     * stored translations once that commits.
      * Checked again under the lock that the old folder is still gone and [folder] still holds the files, since
      * the user may have put things back between the question and the answer.
      */

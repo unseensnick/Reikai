@@ -11,6 +11,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -34,15 +36,22 @@ class GatedImagesTest {
         var wanted = true
         val nothingStored = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
-            override suspend fun put(entries: Map<String, String>) = Unit
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) { }
             override suspend fun clear() = Unit
         }
         val answers =
             ImageAnswers(
                 TranslationStorage(nothingStored, mockk(relaxed = true)).session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
                 "reader",
-                PaidRequests(),
                 null,
+                PaidRequests(),
                 { true },
             ) { true }
         val gated = GatedImages(engine, SpendGate({ wanted }) { true }, answers)
@@ -67,9 +76,11 @@ class GatedImagesTest {
         val answers =
             ImageAnswers(
                 TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
                 "r",
-                PaidRequests(),
                 null,
+                PaidRequests(),
                 { true },
             ) { true }
 
@@ -84,7 +95,12 @@ class GatedImagesTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) { }
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -100,7 +116,7 @@ class GatedImagesTest {
         fun run() = GatedImages(
             held,
             SpendGate({ true }) { true },
-            ImageAnswers(storage.session(), "reader", paid, null, { true }) { true },
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { true }) { true },
         )
         val first = async { run().readAboutImage(ByteArray(1), "whole page") { it } }
         runCurrent()

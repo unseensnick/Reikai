@@ -2,6 +2,7 @@ package reikai.translate
 
 import android.media.MediaScannerConnection
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import io.mockk.Runs
 import io.mockk.every
@@ -15,6 +16,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -23,6 +25,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.util.stubUniFileStatics
@@ -69,10 +74,10 @@ class TranslationFolderSeriesTest {
 
         folder.write(manga, "en", mapOf("a" to "manga"))
         val withFiles = folder.keepsSeries(manga.owner)
-        folder.updateEpochs(manga.owner) { SeriesEpochs("renewed") }
+        writeOldEpochs(manga.owner, SeriesEpochs("renewed"))
 
         withFiles shouldBe KeptSeries.NO_EPOCHS
-        folder.keepsSeries(manga.owner) shouldBe KeptSeries.EPOCHS
+        newFolder().keepsSeries(manga.owner) shouldBe KeptSeries.EPOCHS
         folder.keepsSeries(chapter(EntryId.Novel(1L)).owner) shouldBe KeptSeries.NOTHING
         val noFolder = mockk<StorageManager> {
             every { getTranslationsDirectory() } returns null
@@ -81,6 +86,30 @@ class TranslationFolderSeriesTest {
         TranslationFolder(context = mockk(), storageManager = noFolder).keepsSeries(manga.owner) shouldBe
             KeptSeries.UNKNOWN
     }
+
+    // What retires the old lookup on Delete translation: a chapter with nothing here has no answer to end, and one of
+    // a series whose folder is gone or unreadable may still have answers in the cache alone
+    @Test
+    fun `a chapter counts as kept by any file or finished mark of its own, and all where none can be told`() =
+        runTest {
+            val units = chapter(EntryId.Manga(1L))
+            val page = units.copy(chapterId = 8L, chapterUrl = "/c/2")
+            val marked = units.copy(chapterId = 9L, chapterUrl = "/c/3")
+            val nothing = units.copy(chapterId = 10L, chapterUrl = "/c/4")
+            val noFolder = units.copy(chapterId = 11L, seriesUrl = "/other")
+            folder.write(units, "en", mapOf("a" to "A"))
+            val _ = folder.writePage(page, "en", 0, "k", byteArrayOf(1)) { true }
+            val _ = folder.finish(marked, "ja", "Three")
+            val unreadable = mockk<StorageManager> {
+                every { getTranslationsDirectory() } returns null
+                every { changes } returns MutableSharedFlow()
+            }
+
+            newFolder().keeping(listOf(units, page, marked, nothing, noFolder)) shouldBe
+                listOf(units, page, marked, noFolder)
+            TranslationFolder(context = mockk(), storageManager = unreadable).keeping(listOf(nothing)) shouldBe
+                listOf(nothing)
+        }
 
     @Test
     fun `a manga's translations are kept apart from a novel's of the same source and title`() = runTest {
@@ -117,12 +146,13 @@ class TranslationFolderSeriesTest {
             val storage = TranslationStorage(NoCache, folder)
             val older = storage.planStamp()
             val late = storage.session()
-            storage.planPages(manga, "en", "new", storage.planStamp())
+            val newer = storage.planStamp()
+            storage.planPages(manga, "en", "new", newer)
             // The older plan records last, as one that waited longer on the settings would
             storage.planPages(manga, "en", "old", older)
-            val _ = storage.session().writePage(manga, "en", 3, "k-new", "new", byteArrayOf(2))
+            val _ = storage.session().writePage(manga, "en", 3, "k-new", newer, "new", byteArrayOf(2))
 
-            val _ = late.writePage(manga, "en", 3, "k-old", "old", byteArrayOf(1))
+            val _ = late.writePage(manga, "en", 3, "k-old", older, "old", byteArrayOf(1))
 
             listOf(folder.readPage(manga, "en", 3, "k-new"), folder.readPage(manga, "en", 3, "k-old"))
                 .map { (it as? KeptPage.Bytes)?.bytes?.toList() } shouldBe listOf(listOf<Byte>(2), null)
@@ -135,13 +165,15 @@ class TranslationFolderSeriesTest {
         val before = storage.session()
         val _ = storage.clear()
 
-        val _ = before.writePage(manga, "en", 3, "k", "d", byteArrayOf(1))
+        val _ = before.writePage(manga, "en", 3, "k", storage.planStamp(), "d", byteArrayOf(1))
 
         folder.readPage(manga, "en", 3, "k") shouldBe KeptPage.None
     }
 
     // The one file of the kind on disk, as the folder hashes its names
     private fun onDisk(suffix: String) = root.walk().single { it.name.endsWith(suffix) }
+
+    private fun writeOldEpochs(series: TranslatedSeries, epochs: SeriesEpochs) = writeOldEpochs(root, series, epochs)
 
     @Test
     fun `a page the folder cannot take is not stored`() = runTest {
@@ -164,34 +196,56 @@ class TranslationFolderSeriesTest {
     }
 
     @Test
-    fun `deleting a chapter's units leaves its pages, the records, the epochs and the other chapters`() = runTest {
+    fun `deleting a chapter takes all it keeps in every language and leaves the other chapters and old epochs`() =
+        runTest {
+            val one = chapter(EntryId.Manga(1L))
+            val two = one.copy(chapterId = 8L, chapterUrl = "/c/2")
+            folder.write(one, "en", mapOf("a" to "A"))
+            // What a killed write left beside it
+            File(onDisk(".en.json").path + "_tmp").writeText("{}")
+            folder.write(one, "ja", mapOf("c" to "C"))
+            folder.write(two, "en", mapOf("b" to "B"))
+            val _ = folder.writePage(one, "en", 0, "k", byteArrayOf(1)) { true }
+            val _ = folder.finish(one, "en", "One")
+            writeOldEpochs(one.owner, SeriesEpochs("epoch"))
+            val listed = newFolder().storedKeys(listOf(one))
+
+            newFolder().delete(listOf(one))
+
+            val fresh = newFolder()
+            listed shouldBe setOf("a", "c")
+            listOf(fresh.read(one, "en"), fresh.read(one, "ja"), fresh.read(two, "en")) shouldBe
+                listOf(emptyMap(), emptyMap(), mapOf("b" to "B"))
+            root.walk().count { it.name.endsWith("_tmp") } shouldBe 0
+            fresh.readPage(one, "en", 0, "k") shouldBe KeptPage.None
+            fresh.finished(listOf(one), "en") shouldBe emptyMap()
+            fresh.readEpochs(one.owner) shouldBe SeriesEpochs("epoch")
+        }
+
+    @Test
+    fun `deleting a series takes every chapter's files and records, and lists every key they held`() = runTest {
         val one = chapter(EntryId.Manga(1L))
         val two = one.copy(chapterId = 8L, chapterUrl = "/c/2")
         folder.write(one, "en", mapOf("a" to "A"))
-        // What a killed write left beside it
-        File(onDisk(".en.json").path + "_tmp").writeText("{}")
-        folder.write(one, "ja", mapOf("a" to "A"))
-        folder.write(two, "en", mapOf("b" to "B"))
-        val _ = folder.writePage(one, "en", 0, "k", byteArrayOf(1)) { true }
+        folder.write(two, "ja", mapOf("b" to "B"))
+        val _ = folder.writePage(two, "en", 0, "k", byteArrayOf(1)) { true }
         val _ = folder.finish(one, "en", "One")
-        folder.updateEpochs(one.owner) { SeriesEpochs("epoch") }
+        val listed = newFolder().storedKeys(one.owner)
 
-        folder.deleteUnits(listOf(one))
+        newFolder().deleteSeries(one.owner) shouldBe true
 
         val fresh = newFolder()
-        listOf(fresh.read(one, "en"), fresh.read(one, "ja"), fresh.read(two, "en")) shouldBe
-            listOf(emptyMap(), emptyMap(), mapOf("b" to "B"))
-        root.walk().count { it.name.endsWith("_tmp") } shouldBe 0
-        (fresh.readPage(one, "en", 0, "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
-        fresh.finished(listOf(one), "en") shouldBe mapOf(one.chapterId to "One")
-        fresh.keptEpochs(one.owner) shouldBe SeriesEpochs("epoch")
+        listed shouldBe setOf("a", "b")
+        listOf(fresh.read(one, "en"), fresh.read(two, "ja")) shouldBe listOf(emptyMap(), emptyMap())
+        fresh.readPage(two, "en", 0, "k") shouldBe KeptPage.None
+        fresh.finished(listOf(one), "en") shouldBe emptyMap()
     }
 
-    // Translate again deletes only the units here: its new epoch names a new record, which replaces the old one
+    // Translate again deletes as Delete translation does, since a record kept would be found again by its key
     @ParameterizedTest(name = "{0}: record kept {1}, page kept {2}")
     @CsvSource(
         "Delete translation, false, false",
-        "Translate again, true, true",
+        "Retranslate, false, false",
         "Clear translations, false, false",
         "the page drawn again, true, false",
         "the page read again, false, true",
@@ -207,7 +261,7 @@ class TranslationFolderSeriesTest {
 
         when (verb) {
             "Delete translation" -> folder.delete(listOf(manga))
-            "Translate again" -> folder.deleteUnits(listOf(manga))
+            "Retranslate" -> folder.deleteSeries(manga.owner)
             "Clear translations" -> TranslationStorage(NoCache, folder).clear()
             "the page drawn again" -> folder.writePage(manga, "en", 3, "k2", byteArrayOf(3)) { true }
             else -> folder.writeRecord(manga, "en", 3, "r2", byteArrayOf(4)) { true }
@@ -225,78 +279,68 @@ class TranslationFolderSeriesTest {
         val late = storage.session()
         storage.planPages(manga, "en", "new", storage.planStamp())
 
-        val _ = late.writeRecord(manga, "en", 3, "r", "old", byteArrayOf(1))
+        val _ = late.writeRecord(manga, "en", 3, "r", storage.planStamp(), "old", byteArrayOf(1))
 
         folder.readRecord(manga, "en", 3, "r") shouldBe KeptPage.None
     }
 
-    // A plan begun before the renewal answers under the old epoch, so what it files would bring a deleted file back
-    @ParameterizedTest(name = "renewed by {0}")
+    // Delete translation and Translate again renew before they delete, so a run still drawing then must keep nothing
+    @ParameterizedTest(name = "{0}, renewed by {1}")
+    @CsvSource(
+        "units, chapter",
+        "units, series",
+        "finished mark, chapter",
+        "finished mark, series",
+        "page, chapter",
+        "page, series",
+        "read record, chapter",
+        "read record, series",
+    )
+    fun `no write of a run planned before a renewal is kept, whichever it is`(write: String, by: String) = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val storage = TranslationStorage(NoCache, folder)
+        val stale = storage.planStamp()
+        storage.planPages(manga, "en", "d", stale)
+        val _ = if (by == "series") storage.forget(manga.series, manga.owner) {} else storage.forget(listOf(manga)) {}
+        val session = storage.session()
+
+        val _ = when (write) {
+            "units" -> session.write(manga, "en", mapOf("a" to "A"), stale)
+            "finished mark" -> session.finish(manga, "en", "One", stale)
+            "page" -> session.writePage(manga, "en", 3, "k", stale, "d", byteArrayOf(1))
+            else -> session.writeRecord(manga, "en", 3, "r", stale, "d", byteArrayOf(1))
+        }
+
+        val fresh = newFolder()
+        mapOf(
+            "units" to fresh.read(manga, "en").orEmpty().isNotEmpty(),
+            "finished mark" to fresh.finished(listOf(manga), "en").isNotEmpty(),
+            "page" to (fresh.readPage(manga, "en", 3, "k") is KeptPage.Bytes),
+            "read record" to (fresh.readRecord(manga, "en", 3, "r") is KeptPage.Bytes),
+        ).filterValues { it }.keys shouldBe emptySet()
+    }
+
+    // What a plan begun before the forget files would bring the deleted answers back, found by their keys
+    @ParameterizedTest(name = "forgotten by {0}")
     @ValueSource(strings = ["chapter", "series"])
-    fun `units from a plan begun before a renewal are not filed after the old ones were deleted`(by: String) =
+    fun `units from a plan begun before a forget are not filed, and a later plan's are`(by: String) =
         runTest {
             val novel = chapter(EntryId.Novel(1L))
             val storage = TranslationStorage(NoCache, folder)
             val stale = storage.planStamp()
-            if (by == "series") storage.renewed(novel.owner) else storage.renewed(listOf(novel))
-            storage.deleteUnits(listOf(novel))
+            val _ = if (by ==
+                "series"
+            ) {
+                storage.forget(novel.series, novel.owner) {}
+            } else {
+                storage.forget(listOf(novel)) {}
+            }
 
             storage.session().write(novel, "en", mapOf("a" to "old"), stale)
             storage.session().write(novel, "en", mapOf("b" to "new"), storage.planStamp())
 
             newFolder().read(novel, "en") shouldBe mapOf("b" to "new")
         }
-
-    // A plan begun after the renewal may file before the delete for it runs, and its units are not to be paid again
-    @ParameterizedTest(name = "renewed by {0}")
-    @ValueSource(strings = ["chapter", "series"])
-    fun `units a plan filed after the renewal outlast the delete for it`(by: String) = runTest {
-        val novel = chapter(EntryId.Novel(1L))
-        val storage = TranslationStorage(NoCache, folder)
-        if (by == "series") storage.renewed(novel.owner) else storage.renewed(listOf(novel))
-        storage.session().write(novel, "en", mapOf("a" to "new"), storage.planStamp())
-
-        if (by == "series") storage.deleteUnits(novel.owner) else storage.deleteUnits(listOf(novel))
-
-        newFolder().read(novel, "en") shouldBe mapOf("a" to "new")
-    }
-
-    @Test
-    fun `a renewal taken back leaves the one before it standing`() = runTest {
-        val novel = chapter(EntryId.Novel(1L))
-        val storage = TranslationStorage(NoCache, folder)
-        val stale = storage.planStamp()
-        val _ = storage.renewed(listOf(novel))
-        val between = storage.planStamp()
-        val takeBack = storage.renewed(listOf(novel))
-
-        takeBack()
-        storage.session().write(novel, "en", mapOf("a" to "old"), stale)
-        storage.session().write(novel, "en", mapOf("b" to "current"), between)
-
-        newFolder().read(novel, "en") shouldBe mapOf("b" to "current")
-    }
-
-    // Two renewals of one series that both fail, the first taken back while the second still stood, leave neither
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["listed twice", "two failing"])
-    fun `renewals taken back leave the renewal that stood before them`(case: String) = runTest {
-        val novel = chapter(EntryId.Novel(1L))
-        val storage = TranslationStorage(NoCache, folder)
-        val before = storage.planStamp()
-        if (case == "listed twice") {
-            storage.renewed(listOf(novel, novel))()
-        } else {
-            val first = storage.renewed(listOf(novel))
-            val second = storage.renewed(listOf(novel))
-            first()
-            second()
-        }
-
-        storage.session().write(novel, "en", mapOf("a" to "A"), before)
-
-        newFolder().read(novel, "en") shouldBe mapOf("a" to "A")
-    }
 
     // A write already checked current lands whole before the delete, or the delete would miss it
     @Test
@@ -310,15 +354,16 @@ class TranslationFolderSeriesTest {
                 writing.await()
                 events += "written"
             }
-            override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
+            override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
                 events += "deleted"
+                return true
             }
         }
         val storage = TranslationStorage(NoCache, files)
         val write = launch { storage.session().write(novel, "en", mapOf("a" to "A"), storage.planStamp()) }
         runCurrent()
 
-        val delete = launch { storage.deleteUnits(listOf(novel)) }
+        val delete = launch { val _ = storage.forget(listOf(novel)) {} }
         runCurrent()
         writing.complete(Unit)
         listOf(write, delete).joinAll()
@@ -334,14 +379,19 @@ class TranslationFolderSeriesTest {
             // A folder under the aside's name, which no file delete takes
             File(onDisk(".en.json").path + ".old").mkdir()
 
-            folder.deleteUnits(listOf(novel))
+            folder.delete(listOf(novel))
 
             newFolder().read(novel, "en") shouldBe mapOf("a" to "A")
         }
 
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
-        override suspend fun put(entries: Map<String, String>) = Unit
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) { }
         override suspend fun clear() = Unit
     }
 
@@ -400,7 +450,7 @@ class TranslationFolderSeriesTest {
         val reopened = newFolder()
         val read = listOf(reopened.finished(listOf(one), "en"), reopened.finished(listOf(one), "de"))
 
-        reopened.dropFinished(one.owner)
+        reopened.deleteSeries(one.owner)
 
         read shouldBe listOf(mapOf(7L to "One"), emptyMap())
         newFolder().finished(listOf(one), "en") shouldBe emptyMap()
@@ -425,19 +475,20 @@ class TranslationFolderSeriesTest {
         val manga = chapter(EntryId.Manga(1L)).owner
         val novel = chapter(EntryId.Novel(1L)).owner
 
-        folder.updateEpochs(manga) { SeriesEpochs("series", mapOf("/c/1" to "chapter")) }
+        writeOldEpochs(manga, SeriesEpochs("series", mapOf("/c/1" to "chapter")))
 
-        listOf(newFolder().keptEpochs(manga), newFolder().keptEpochs(novel)) shouldBe
+        listOf(newFolder().readEpochs(manga), newFolder().readEpochs(novel)) shouldBe
             listOf(SeriesEpochs("series", mapOf("/c/1" to "chapter")), SeriesEpochs())
     }
 }
 
-/** What [series]' folder keeps of its epochs, null when it could not be read; nothing is written. */
-suspend fun TranslationFiles.keptEpochs(series: TranslatedSeries): SeriesEpochs? {
-    var kept: SeriesEpochs? = null
-    updateEpochs(series) {
-        kept = it
-        null
-    }
-    return kept
+/** [series]' old epochs in [root]'s storage folder, as a build that wrote them left them. */
+fun writeOldEpochs(root: File, series: TranslatedSeries, epochs: SeriesEpochs) {
+    val dir =
+        File(
+            root,
+            "${series.series.storedType.name.lowercase()}/${series.source}/${Hash.sha256(series.seriesUrl).take(16)}",
+        )
+    dir.mkdirs()
+    File(dir, "series.json").writeText(Json.encodeToString(SeriesEpochs.serializer(), epochs))
 }

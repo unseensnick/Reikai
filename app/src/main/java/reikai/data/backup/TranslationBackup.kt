@@ -38,8 +38,8 @@ class TranslationBackup(
 
     /**
      * Brings [backup]'s glossary and settings back onto the restored [owner], keeping what the device has: the
-     * glossary is added to (`carryGlossary`), and only the settings the device has not set are filled; its storage
-     * folder's epochs are matched with them at the series' next read.
+     * glossary is added to (`carryGlossary`), and only the settings the device has not set are filled; its epochs only
+     * find answers its storage folder kept before keys were made from what is sent.
      */
     suspend fun restore(backup: BackupTranslationFields, owner: TranslatedSeries) {
         val type = owner.series.storedType

@@ -173,7 +173,9 @@ class GeminiNanoEngineTest {
     // Asked as a caller asks, a paragraph a request: each text as kept, and how the call ended
     private suspend fun TranslationEngine.kept(request: TranslationRequest): Pair<List<String?>, Asked.End?> {
         val asks = request.texts.map { Ask(it, it) }
-        val asked = PaidRequests().texts(this, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        val asked = PaidRequests().texts(this, asks, {
+            request.copy(texts = it)
+        }, { emptyMap() }, { _, it -> it }, { true })
         return asks.map { asked.answers[it] } to asked.end
     }
 }

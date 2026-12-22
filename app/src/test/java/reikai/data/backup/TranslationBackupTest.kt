@@ -85,14 +85,13 @@ class TranslationBackupTest {
 
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restore(type.afterTheWire(backup), owner)
-        // Matched up with the folder at the series' next read, not by the restore
-        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
+        val legacy = SeriesTranslationSettings(device, folder, PassThroughTransactions).legacyEpochs(owner)
 
         val expected = EntryTranslationSettings(
             "p",
             learnNames = false,
-            "folder's",
-            mapOf("/a" to "mine", "/c" to "folder's"),
+            null,
+            emptyMap(),
             "ja",
             fixEnglish = true,
             groupFix = mapOf("g" to true, "h" to true),
@@ -101,7 +100,9 @@ class TranslationBackupTest {
             pageKinds = "SFX",
         )
         device.stored(type.stored)[9] shouldBe expected
-        folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
+        // The folder's own epochs find what it keeps, and nothing writes them anywhere any more
+        legacy shouldBe SeriesEpochs("folder's", mapOf("/a" to "mine", "/c" to "folder's"))
+        folder.kept[owner] shouldBe legacy
     }
 
     // A reinstall: the database is empty and the storage folder still holds the series as before a retranslate it
@@ -126,10 +127,10 @@ class TranslationBackupTest {
 
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restore(type.afterTheWire(backup), owner)
-        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
+        val legacy = SeriesTranslationSettings(device, folder, PassThroughTransactions).legacyEpochs(owner)
 
-        device.stored(type.stored)[9]?.epoch shouldBe expected
-        folder.kept[owner] shouldBe SeriesEpochs(expected)
+        (device.stored(type.stored)[9]?.epoch to legacy?.epoch) shouldBe (expected to expected)
+        folder.kept[owner] shouldBe SeriesEpochs()
     }
 
     @ParameterizedTest

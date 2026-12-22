@@ -27,6 +27,7 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.entry.ResetEntryViewerFlags
 import reikai.domain.extension.ExtensionUpdateCounts
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelMergeManager
@@ -122,6 +123,9 @@ interface ReikaiGraph {
     val translationPlanning: TranslationPlanning
     val translationStorage: TranslationStorage
     val mlKitTranslator: MlKitTranslator
+
+    /** The local move kernel, whose translation carries a start replays when a kill cut them off. */
+    val localChapterMoves: LocalChapterMoveRepository
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can
     // be member-injected. migrationAdapters is read from the migrate screens, which pick one by

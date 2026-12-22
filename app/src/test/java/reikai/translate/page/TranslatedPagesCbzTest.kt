@@ -50,7 +50,7 @@ class TranslatedPagesCbzTest {
         "Engine",
         "",
         "decision",
-        ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), "engine", "ja", "en", "1"),
+        ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), "engine", "ja", "en"),
     )
     private var plan: MangaPageTranslator.Plan = run
     private var modelsReady = true

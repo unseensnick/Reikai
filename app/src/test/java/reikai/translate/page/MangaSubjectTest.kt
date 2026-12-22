@@ -78,7 +78,7 @@ class MangaSubjectTest {
     }
     private val records = mutableMapOf<String, ByteArray>()
     private var recordReads = 0
-    private val storage = TranslationStorage(mockk(), files)
+    private val storage = TranslationStorage(mockk(relaxed = true), files)
 
     private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
         chapter,
@@ -87,7 +87,7 @@ class MangaSubjectTest {
         "Engine",
         "",
         "decision",
-        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en", "1"),
+        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en"),
         reader = engine.takeIf { reader != "phone" },
         led = reader == "local",
         rewrite = TranslationPrompt(TranslationPrompt.FIX, "Fix", "fix", rewrite = true).takeIf { reader == "rewrite" },
@@ -398,12 +398,17 @@ class MangaSubjectTest {
     @CsvSource(
         "answered whole, true",
         "planned again since, false",
+        "renewed since, false",
         "drawn from its record, false",
         "not answered whole, false",
     )
     fun `a page answered whole keeps its read with its answers before it is drawn`(case: String, kept: Boolean) =
         runTest {
+            val planned = run("phone").let { it.copy(text = it.text.stamped(storage.planStamp())) }
             if (case == "planned again since") storage.planPages(chapter, "en", "later", storage.planStamp())
+            if (case == "renewed since") {
+                val _ = storage.forget(listOf(chapter)) {}
+            }
             val result = if (case == "not answered whole") {
                 PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
             } else {
@@ -413,7 +418,7 @@ class MangaSubjectTest {
             val page = Answered(MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }, read, result)
 
             // The draw itself needs the models, which are not here
-            val _ = runCatching { subject("phone").apply(listOf(page), SpendGate({ true }) { true }) }
+            val _ = runCatching { subject("phone", run = planned).apply(listOf(page), SpendGate({ true }) { true }) }
 
             records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
                 listOf("No").takeIf { kept }

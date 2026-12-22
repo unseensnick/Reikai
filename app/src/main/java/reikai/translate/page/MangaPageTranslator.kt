@@ -168,6 +168,13 @@ class MangaPageTranslator(
             val findText: Float = TextDetector.THRESHOLD,
             /** How far the erase grows past the text, 1 as it always has; in [decision] unless 1. */
             val eraseGrow: Double = 1.0,
+            /**
+             * [decision], [readDecision] and [readKey] as they were made before keys were made from what is sent, with
+             * the chapter's old epoch, so a page kept or a question answered then is found and kept anew; null for none.
+             */
+            val legacyDecision: String? = null,
+            val legacyReadDecision: String? = null,
+            val legacyReadKey: String? = null,
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -234,17 +241,9 @@ class MangaPageTranslator(
         val userPrompt = TranslationPlanning.prompt(global, own?.promptId)
         val prompt = userPrompt.let { it.copy(text = it.text + PAGE_LETTERING) }
         val spec =
-            planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, rewrite = false)
+            planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, false, matched.legacy)
                 .stamped(matched.stamp)
         val font = pages.font
-        val byText = listOf(
-            spec.engineKey,
-            Hash.sha256(spec.prompt.orEmpty()),
-            engineFrom,
-            to,
-            spec.epoch,
-            Hash.sha256(termsKey(spec)),
-        )
         // A cleaned page's English rewritten by the text engine, whose wording and kept names then decide its pixels
         val rewrite = if (cleans && selected.engine.takesPrompt) {
             ImproveEnglish.prompt(global.prompts, global.improveEnglish, own, chapter.url, chapter.scanlator)
@@ -252,41 +251,55 @@ class MangaPageTranslator(
             null
         }
         val rewriteSpec = rewrite?.let {
-            planning.spec(global, selected, translated, emptyList(), to, to, own, it, true).stamped(matched.stamp)
+            planning.spec(global, selected, translated, emptyList(), to, to, own, it, true, matched.legacy).stamped(
+                matched.stamp,
+            )
         }
         if (rewriteSpec != null &&
             !keptOnly
         ) {
             TranslationPlanning.notReady(selected.engine, to, to)?.let { return Plan.Skip(it) }
         }
-        val rewrittenBy = rewriteSpec
-            ?.let { listOf(IMPROVED, it.engineKey, Hash.sha256(it.prompt.orEmpty()), Hash.sha256(termsKey(it))) }
-            .orEmpty()
         // An engine finding the bubbles translates too, so the text engine and the glossary decide nothing there; the
         // user's instructions shape only pages read after an edit, as names do, never a kept one (each question is keyed
-        // by its text); the epoch stays, since Translate again renews it
-        // Read once, so the decision, the read key and the check on each answer name the same settings
+        // by its text). Read once, so the decision, the read key and the check on each answer name the same settings
         val readerKey = reader?.cacheKey
-        val translatedBy = when {
-            reader == null -> byText
-            led -> byText + listOf(LED, readerKey.orEmpty())
-            else -> listOf(readerKey.orEmpty(), to, spec.epoch) +
-                listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
-                rewrittenBy
+
+        // What decides a page's text, read off the request it goes out in as a unit's key is, with the user's terms
+        // whole since a page's text is unknown before it is read; or, with [epoch], as pages were keyed before that
+        fun translatedBy(epoch: String?): List<String> {
+            fun textOf(job: ChapterJobSpec) = if (epoch == null) {
+                job.sentInputs
+            } else {
+                listOf(job.engineKey, Hash.sha256(job.prompt.orEmpty())) + listOf(engineFrom, to, epoch).takeIf {
+                    job === spec
+                }.orEmpty()
+            } + Hash.sha256(termsKey(job))
+            val byText = textOf(spec)
+            val rewrittenBy = rewriteSpec?.let { listOf(IMPROVED) + textOf(it) }.orEmpty()
+            return when {
+                reader == null -> byText
+                led -> byText + listOf(LED, readerKey.orEmpty())
+                else -> listOfNotNull(readerKey.orEmpty(), to, epoch) +
+                    listOfNotNull(PageMode.OVERLAID.name.takeIf { cleans }) +
+                    rewrittenBy
+            }
         }
         // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned; a raw
         // page letters the series' own kinds where it has them
         val kinds = if (cleans) RegionKind.entries.toSet() else own?.pageKinds?.let(RegionKind::ofStored) ?: pages.kinds
-        val (readDecision, decision) = decisions(
+        fun decisionsBy(epoch: String?) = decisions(
             READ_VERSION,
             DRAW_VERSION,
             font,
             pages.drawnFont,
             kinds,
-            translatedBy,
+            translatedBy(epoch),
             pages.captionFont,
             pages.eraseGrow,
         )
+        val (readDecision, decision) = decisionsBy(null)
+        val legacy = spec.legacyEpoch?.let(::decisionsBy)
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -303,7 +316,7 @@ class MangaPageTranslator(
             rewriteSpec ?: spec,
             reader,
             // Not the font or the versions: a page read or drawn again asks only a question it never asked
-            listOfNotNull(readerKey, spec.epoch).joinToString(" "),
+            readerKey.orEmpty(),
             led,
             roles,
             global.payees(roles),
@@ -322,6 +335,9 @@ class MangaPageTranslator(
             pages.captionFont,
             pages.findText,
             pages.eraseGrow,
+            legacy?.second,
+            legacy?.first,
+            spec.legacyEpoch?.let { listOfNotNull(readerKey, it).joinToString("\u0000") },
         )
     }
 
@@ -375,7 +391,11 @@ class MangaPageTranslator(
                 Slice(Hash.sha256(it.bytes), otherSize, it.read).takeIf { otherWhole }
             }
             val page = Slice(Hash.sha256(image), width to height, read)
-            partOf(run.decision, run.readDecision, index, page, slice(beside.getOrNull(0)), slice(beside.getOrNull(1)))
+            val above = slice(beside.getOrNull(0))
+            val below = slice(beside.getOrNull(1))
+            partOf(run.decision, run.readDecision, index, page, above, below).withLegacy(
+                run.legacyDecision?.let { partOf(it, run.legacyReadDecision ?: it, index, page, above, below) },
+            )
         }
     }
 
@@ -408,7 +428,7 @@ class MangaPageTranslator(
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
-        session.readPage(run.chapter, run.to, part.index, part.key)
+        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey)
 
     internal suspend fun read(
         run: Plan.Run,
@@ -425,7 +445,7 @@ class MangaPageTranslator(
             // A page read before under what decides its read is drawn from its record, asking nothing and loading
             // no model
             val recorded = parts.map { part ->
-                (session.readRecord(run.chapter, run.to, part.index, part.record) as? KeptPage.Bytes)
+                (session.readRecord(run.chapter, run.to, part.index, part.record, part.legacyRecord) as? KeptPage.Bytes)
                     ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
                     // A region left unanswered while its kind was left as drawn is asked again once that kind is
                     // ticked; the rest of the page's answers come back unpaid
@@ -436,7 +456,13 @@ class MangaPageTranslator(
                     // again, rather than draw a patch with no erase marks
                     ?.takeIf {
                         part.seams.all { seam ->
-                            session.readRecord(run.chapter, run.to, seam.index, seam.record) is KeptPage.Bytes
+                            session.readRecord(
+                                run.chapter,
+                                run.to,
+                                seam.index,
+                                seam.record,
+                                seam.legacyRecord,
+                            ) is KeptPage.Bytes
                         }
                     }
             }
@@ -615,13 +641,14 @@ class MangaPageTranslator(
         part: MangaPart,
         seam: PageSeam,
         session: TranslationStorage.Session,
-    ): List<PageRegion>? = (session.readRecord(run.chapter, run.to, seam.index, seam.record) as? KeptPage.Bytes)
-        ?.let { PageRecord.decode(it.bytes, part.width, bandOf(part, seam).second) }
-        // Asked again by the page's own rule ([read]): a region left unanswered while its kind was left as drawn
-        ?.takeUnless { read ->
-            run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
-        }
-        ?.regions
+    ): List<PageRegion>? =
+        (session.readRecord(run.chapter, run.to, seam.index, seam.record, seam.legacyRecord) as? KeptPage.Bytes)
+            ?.let { PageRecord.decode(it.bytes, part.width, bandOf(part, seam).second) }
+            // Asked again by the page's own rule ([read]): a region left unanswered while its kind was left as drawn
+            ?.takeUnless { read ->
+                run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
+            }
+            ?.regions
 
     // A band's [read] kept as its seam's record, unless another run kept one first, whose regions it takes, so both
     // pages letter one reading; null where it was not read or could not be kept, a failure of its pages alone
@@ -638,7 +665,8 @@ class MangaPageTranslator(
         val record = PageRecord.encode(PageRead(regions, read.read.core), part.width, height)
         return seamLock(seam.record).withLock {
             keptSeam(run, part, seam, session) ?: regions.takeIf {
-                session.writeRecord(run.chapter, run.to, seam.index, seam.record, run.decision, record) ==
+                val stamp = run.text.stamp
+                session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record) ==
                     PageWrite.KEPT
             }
         }
@@ -668,13 +696,14 @@ class MangaPageTranslator(
     ): List<SeamPatch> = part.seams.mapNotNull { seam ->
         val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
         if (crossing.isEmpty()) return@mapNotNull null
-        (session.readPage(run.chapter, run.to, seam.index, seam.key) as? KeptPage.Bytes)
+        (session.readPage(run.chapter, run.to, seam.index, seam.key, seam.legacyKey) as? KeptPage.Bytes)
             ?.let { return@mapNotNull SeamPatch.Kept(seam, it.bytes) }
         val (line, height) = bandOf(part, seam)
-        val core = (session.readRecord(run.chapter, run.to, seam.index, seam.record) as? KeptPage.Bytes)
-            ?.let { PageRecord.decode(it.bytes, part.width, height) }?.core
-            // A page's record names its seams' crossing regions only while their records are kept ([read])
-            ?: throw IllegalStateException("A seam's read is no longer kept")
+        val core =
+            (session.readRecord(run.chapter, run.to, seam.index, seam.record, seam.legacyRecord) as? KeptPage.Bytes)
+                ?.let { PageRecord.decode(it.bytes, part.width, height) }?.core
+                // A page's record names its seams' crossing regions only while their records are kept ([read])
+                ?: throw IllegalStateException("A seam's read is no longer kept")
         SeamPatch.Drawn(part, seam, crossing.map { Seams.onBand(it, height, line, part.height, seam.atFoot) }, core)
     }
 
@@ -693,9 +722,11 @@ class MangaPageTranslator(
         val bytes = encode(bitmap)
         bitmap.recycle()
         return seamLock(seam.key).withLock {
-            (session.readPage(run.chapter, run.to, seam.index, seam.key) as? KeptPage.Bytes)?.bytes ?: bytes.also {
+            val kept = session.readPage(run.chapter, run.to, seam.index, seam.key, seam.legacyKey) as? KeptPage.Bytes
+            kept?.bytes ?: bytes.also {
                 check(
-                    session.writePage(run.chapter, run.to, seam.index, seam.key, run.decision, it) == PageWrite.KEPT,
+                    session.writePage(run.chapter, run.to, seam.index, seam.key, run.text.stamp, run.decision, it) ==
+                        PageWrite.KEPT,
                 ) {
                     "A seam's patch could not be kept"
                 }
@@ -804,9 +835,11 @@ class MangaPageTranslator(
                     gate,
                     ImageAnswers(
                         session,
+                        run.chapter,
+                        run.text.stamp,
                         run.readKey,
+                        run.legacyReadKey,
                         paid,
-                        run.chapter.key,
                         { answeredUnder(engine, run.readerKey.orEmpty()) },
                     ) {
                         Spending.mayAskAgain(engine)
@@ -896,9 +929,19 @@ class MangaPageTranslator(
         suspend fun keep(i: Int, bytes: ByteArray): PartResult {
             val page = pages[i]
             // Not kept, the page is not done, so the chapter is not finished by it
-            when (session.writePage(run.chapter, run.to, page.part.index, page.part.key, run.decision, bytes)) {
+            when (
+                session.writePage(
+                    run.chapter,
+                    run.to,
+                    page.part.index,
+                    page.part.key,
+                    run.text.stamp,
+                    run.decision,
+                    bytes,
+                )
+            ) {
                 PageWrite.KEPT -> Unit
-                // A later plan or Clear translations replaced the run
+                // A later plan, Clear translations, Translate again or Delete translation ended the run
                 PageWrite.SUPERSEDED ->
                     return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
                 PageWrite.NOT_STORED -> return PartResult.Failed(ErrorCode.STORAGE_FAILED).also { failed(it.code) }
@@ -914,7 +957,15 @@ class MangaPageTranslator(
             val page = pages[i]
             if (page.read.recorded) return@forEach
             val record = PageRecord.encode(PageRead(regions, page.read.core), page.part.width, page.part.height)
-            val _ = session.writeRecord(run.chapter, run.to, page.part.index, page.part.record, run.decision, record)
+            val _ = session.writeRecord(
+                run.chapter,
+                run.to,
+                page.part.index,
+                page.part.record,
+                run.text.stamp,
+                run.decision,
+                record,
+            )
         }
         val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }
@@ -1159,7 +1210,7 @@ class MangaPageTranslator(
                 width,
                 height,
                 seams,
-                page.read,
+                read = page.read,
             )
         }
 

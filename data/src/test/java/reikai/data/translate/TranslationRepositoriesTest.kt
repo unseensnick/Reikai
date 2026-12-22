@@ -17,7 +17,9 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 import reikai.domain.translate.GlossaryTerm
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -154,40 +156,26 @@ class TranslationRepositoriesTest {
         announced.size shouldBe 100
     }
 
+    // Retired, the old lookup ends there, for the series or for its chapters alone
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a series has no epoch of its own on a fresh install until Retranslate makes one`(type: StoredType) = runTest {
+    fun `a retirement marks the series' epoch or its chapters' and nothing else`(type: StoredType) = runTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
-        val first = settings.settingsOf(type, listOf(1L))[1L]?.epoch
+        settings.restore(type, 1, EntryTranslationSettings(epoch = "old", chapterEpochs = mapOf("/b" to "b")))
 
-        val renewed = settings.renewEpoch(type, 1)
+        settings.retireEpochs(type, 1, listOf("/a"))
+        val chapters = settings.settingsOf(type, listOf(1L)).getValue(1L)
+        settings.retireEpochs(type, 1, null)
 
-        first shouldBe null
-        settings.settingsOf(type, listOf(1L)).getValue(1L).epoch shouldBe renewed
-    }
-
-    @ParameterizedTest
-    @EnumSource(StoredType::class)
-    fun `a chapter has no epoch of its own until forgotten, then a new one each time`(type: StoredType) = runTest {
-        val settings = EntryTranslationSettingsRepositoryImpl(database)
-        suspend fun epochs() = settings.settingsOf(type, listOf(1L))[1L]?.chapterEpochs.orEmpty()
-        val before = epochs()
-
-        settings.renewChapterEpochs(type, 1, listOf("/c"))
-        val first = epochs()["/c"]
-        settings.renewChapterEpochs(type, 1, listOf("/c"))
-        val second = epochs()["/c"]
-
-        before shouldBe emptyMap()
-        first shouldNotBe null
-        second shouldNotBe first
+        (chapters.epoch to chapters.chapterEpochs) shouldBe ("old" to mapOf("/a" to RETIRED, "/b" to "b"))
+        settings.settingsOf(type, listOf(1L)).getValue(1L).epoch shouldBe RETIRED
     }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a restore fills the chapter epochs the device has not set`(type: StoredType) = runTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
-        settings.renewChapterEpochs(type, 1, listOf("/a"))
+        settings.retireEpochs(type, 1, listOf("/a"))
         val mine = settings.settingsOf(type, listOf(1L)).getValue(1L).chapterEpochs.getValue("/a")
 
         settings.restore(type, 1, EntryTranslationSettings(chapterEpochs = mapOf("/a" to "theirs", "/b" to "theirs")))
@@ -202,7 +190,8 @@ class TranslationRepositoriesTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
         settings.setPrompt(type, 1, "mine")
         settings.setLearnNames(type, 1, true)
-        val epoch = settings.renewEpoch(type, 1)
+        settings.retireEpochs(type, 1, null)
+        val epoch = RETIRED
 
         settings.restore(
             type,
@@ -281,7 +270,7 @@ class TranslationRepositoriesTest {
         StoredType.entries.forEach {
             glossary.put(it, 1, GlossaryTerm("레온", "Leon"))
             settings.setPrompt(it, 1, "p")
-            settings.renewChapterEpochs(it, 1, listOf("/c"))
+            settings.retireEpochs(it, 1, listOf("/c"))
             settings.setGroupFix(it, 1, "g", true)
         }
         val other = StoredType.entries.single { it != type }
@@ -365,6 +354,29 @@ class TranslationRepositoriesTest {
 
         cache.get(listOf("a", "b", "c")) shouldBe mapOf("a" to "AAA", "b" to "BB")
         database.translationQueries.total().awaitAsOne() shouldBe ("a".length + 3 + "b".length + 2).toLong()
+    }
+
+    // Answers are keyed by what was sent, so a chapter's rows are found by the chapter they were stored for, a row no
+    // units file lists included, and one stored again for another chapter, or for none, is found by the last chapter
+    @Test
+    fun `a forget takes the rows listed and the rows last stored for its chapters or series`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val one = CachedChapter(StoredType.MANGA, 1, 10)
+        val two = CachedChapter(StoredType.MANGA, 1, 11)
+        val novel = CachedChapter(StoredType.NOVELS, 1, 10)
+        cache.put(mapOf("listed" to "L", "one" to "1", "shared" to "S"), one)
+        cache.put(mapOf("two" to "2"), two)
+        cache.put(mapOf("novel" to "N"), novel)
+        cache.put(mapOf("shared" to "S"), null)
+        cache.put(mapOf("title" to "T"))
+
+        cache.forget(listOf("listed"), listOf(one))
+        val afterChapter = cache.get(listOf("listed", "one", "shared", "two", "novel", "title")).keys
+        cache.forget(emptyList(), emptyList(), listOf(StoredType.MANGA to 1L))
+
+        afterChapter shouldBe setOf("two", "novel", "title")
+        cache.get(listOf("two", "novel", "title")).keys shouldBe setOf("novel", "title")
+        database.translationQueries.total().awaitAsOne() shouldBe ("novel".length + 1 + "title".length + 1).toLong()
     }
 
     @Test

@@ -6,15 +6,21 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import logcat.LogPriority
 import reikai.data.toDbValue
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.library.StoredType
-import reikai.domain.local.ChapterMove
 import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.local.LocalGroups
+import reikai.domain.local.MovedChapter
+import reikai.domain.local.MovedChapterFiles
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 
 @Inject
@@ -23,6 +29,7 @@ import tachiyomi.data.Database
 class LocalChapterMoveRepositoryImpl(
     private val database: Database,
     private val tombstones: ChapterTombstoneRepository,
+    private val movedFiles: MovedChapterFiles,
 ) : LocalChapterMoveRepository {
 
     private val queries = database.local_moveQueries
@@ -63,7 +70,7 @@ class LocalChapterMoveRepositoryImpl(
         unitOf: (String) -> Pair<String, String>?,
     ) {
         val dbType = type.toDbValue()
-        database.transaction {
+        carrying(type) { moved ->
             writeOwners(dbType, remove, add)
             // Each chapter goes where the table now says its volume lists, so a combine and its Undo move exactly
             // what changed hands, in any order, and a chapter the series held all along stays.
@@ -75,14 +82,15 @@ class LocalChapterMoveRepositoryImpl(
             val ids = HashMap(series)
             suspend fun idOf(address: String): Long? =
                 ids[address] ?: database.localSeriesId(type, address)?.also { ids[address] = it }
-            val moves = series.values.flatMap { id ->
+            val moves = series.flatMap { (address, id) ->
                 (chapterUrls(type, id) + tombstones.byOwner(type, id)).distinct().mapNotNull { url ->
                     val (folder, volume) = unitOf(url) ?: return@mapNotNull null
-                    idOf(groups.ownerOf(folder, volume))?.takeIf { it != id }?.let { Triple(id, it, url) }
+                    val owner = groups.ownerOf(folder, volume)
+                    idOf(owner)?.takeIf { it != id }?.let { MovedChapter(id, address, url, it, owner, url) }
                 }
             }
-            moves.forEach { (from, to, url) -> moveChapter(type, from, to, ChapterMove(url, url)) }
-            val arrived = moves.groupBy({ it.second }, { it.third })
+            moves.forEach { moveChapter(type, moved, it) }
+            val arrived = moves.groupBy({ it.toOwner }, { it.toUrl })
             volumes.forEach {
                 queries.forgetVolume(dbType, it.toSeries, it.toKey)
                 queries.moveVolume(it.toSeries, it.toKey, it.position, dbType, it.fromSeries, it.fromKey)
@@ -99,10 +107,41 @@ class LocalChapterMoveRepositoryImpl(
         inTransaction: suspend () -> Unit,
         movedUrl: (String) -> String,
     ) {
-        database.transaction {
+        carrying(type) { moved ->
             writeOwners(type.toDbValue(), remove, add)
-            renameRows(type, rename, movedUrl)
+            renameRows(type, rename, moved, movedUrl)
             inTransaction()
+        }
+    }
+
+    // The rows move in one transaction, recording what lives outside the database as still to carry, which follows
+    // once it commits; a move that rolls back carries nothing.
+    private suspend fun carrying(type: StoredType, block: suspend (MutableList<MovedChapter>) -> Unit) {
+        val moved = mutableListOf<MovedChapter>()
+        database.transaction { block(moved) }
+        if (moved.isNotEmpty()) replayCarries()
+    }
+
+    // One replay at a time, so a start's and a move's never carry the same chapter twice at once
+    private val replaying = Mutex()
+
+    override suspend fun replayCarries() = replaying.withLock {
+        val pending = queries.pendingCarries().awaitAsList()
+        // A type's carries in the order written; a row goes only once its carry held, so a failed one is tried again
+        pending.groupBy { it.content_type }.forEach { (dbType, rows) ->
+            val type = StoredType.entries.first { it.toDbValue() == dbType }
+            val moves = rows.map {
+                MovedChapter(it.from_owner, it.from_series, it.from_url, it.to_owner, it.to_series, it.to_url)
+            }
+            val carried = try {
+                movedFiles.carry(type, moves)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // Never the move's own result: its rows have moved, and an Undo must still be built from them
+                logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
+                false
+            }
+            if (carried) queries.forgetPendingCarries(rows.map { it._id })
         }
     }
 
@@ -116,9 +155,7 @@ class LocalChapterMoveRepositoryImpl(
         rename: SeriesRename,
         movedUrl: (String) -> String,
     ) {
-        database.transaction {
-            renameRows(type, rename, movedUrl)
-        }
+        carrying(type) { moved -> renameRows(type, rename, moved, movedUrl) }
     }
 
     override suspend fun relinkMember(
@@ -128,9 +165,9 @@ class LocalChapterMoveRepositoryImpl(
         to: String,
         movedUrl: (String) -> String,
     ) {
-        database.transaction {
+        carrying(type) { moved ->
             ownerQueries.renameFolder(to, member, type.toDbValue())
-            renameRows(type, rename, movedUrl)
+            renameRows(type, rename, moved, movedUrl)
         }
     }
 
@@ -144,14 +181,22 @@ class LocalChapterMoveRepositoryImpl(
         address,
     )
 
-    private suspend fun renameRows(type: StoredType, rename: SeriesRename, movedUrl: (String) -> String) {
+    private suspend fun renameRows(
+        type: StoredType,
+        rename: SeriesRename,
+        moved: MutableList<MovedChapter>,
+        movedUrl: (String) -> String,
+    ) {
         val dbType = type.toDbValue()
         setAddress(type, rename.id, rename.toSeries)
         ownerQueries.renameOwner(rename.toSeries, dbType, rename.fromSeries)
         // A kept state's address follows the rename as a row's does, so a chapter that comes back finds it.
         val urls = chapterUrls(type, rename.id) + tombstones.byOwner(type, rename.id)
-        val moves = urls.distinct().map { ChapterMove(it, movedUrl(it)) }.filter { it.fromUrl != it.toUrl }
-        moves.forEach { moveChapter(type, rename.id, rename.id, it) }
+        // A chapter whose own address stays still moves when its series' does, since its translation is kept by both
+        val moves = urls.distinct()
+            .map { MovedChapter(rename.id, rename.fromSeries, it, rename.id, rename.toSeries, movedUrl(it)) }
+            .filter { it.fromUrl != it.toUrl || it.fromSeries != it.toSeries }
+        moves.forEach { moveChapter(type, moved, it) }
         rename.volumes.forEach { (from, to) ->
             if (to != from) queries.forgetVolume(dbType, rename.fromSeries, to)
             queries.renameVolume(to, dbType, rename.fromSeries, from)
@@ -164,7 +209,7 @@ class LocalChapterMoveRepositoryImpl(
             database.local_manga_looseQueries.clear(rename.toSeries)
             database.local_manga_looseQueries.renameSeries(rename.toSeries, rename.fromSeries)
         }
-        tombstones.settle(type, rename.id, moves.map { it.toUrl })
+        tombstones.settle(type, rename.id, moves.filter { it.fromUrl != it.toUrl }.map { it.toUrl })
     }
 
     private suspend fun chapterUrls(type: StoredType, id: Long): List<String> = when (type) {
@@ -179,10 +224,13 @@ class LocalChapterMoveRepositoryImpl(
         }
     }
 
+    // The one step every verb moves a chapter by, so what lives outside the database ([moved]) can never be left out.
     // A tombstone at the address, a chapter with no row, moves with the rows' corrections; one landing
     // where a row already is folds onto that row in the settle that ends the transaction.
-    private suspend fun moveChapter(type: StoredType, fromOwner: Long, toOwner: Long, move: ChapterMove) {
-        val (fromUrl, toUrl) = move
+    private suspend fun moveChapter(type: StoredType, moved: MutableList<MovedChapter>, move: MovedChapter) {
+        moved += move
+        val (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) = move
+        queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
         if (fromOwner == toOwner && fromUrl == toUrl) return
         val arriving = chapterIdAt(type, fromOwner, fromUrl)
         if (arriving != null && chapterIdAt(type, toOwner, toUrl) != null) {
@@ -202,11 +250,14 @@ class LocalChapterMoveRepositoryImpl(
                 queries.moveMangaCopyMark(toOwner, toUrl, fromOwner, fromUrl)
             }
         }
+        queries.moveTranslationChapter(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
+        queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         // What the moves above left behind is what the new owner already keyed at the address.
         when (type) {
             StoredType.NOVELS -> queries.forgetNovelExtras(fromOwner, fromUrl)
             StoredType.MANGA -> queries.forgetMangaExtras(fromOwner, fromUrl)
         }.await()
+        queries.forgetTranslationExtras(type.toDbValue(), fromOwner, fromUrl).await()
         tombstones.move(type, fromOwner, fromUrl, toOwner, toUrl)
     }
 

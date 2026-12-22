@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
@@ -100,7 +101,14 @@ class MangaReaderPagesTest {
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) {
+            val _ = rows.keys.removeAll(keys.toSet())
+        }
         override suspend fun clear() = rows.clear()
     }
 
@@ -134,7 +142,7 @@ class MangaReaderPagesTest {
         "Engine",
         "",
         "decision",
-        ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en", "1"),
+        ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en"),
     )
     private val changes = MutableSharedFlow<Replan>()
 

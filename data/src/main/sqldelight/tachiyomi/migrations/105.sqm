@@ -1,0 +1,11 @@
+-- A local move's stored translations still to carry, so a kill between the rows' move and the files' is replayed.
+CREATE TABLE local_move_pending(
+    _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    content_type INTEGER NOT NULL,
+    from_owner INTEGER NOT NULL,
+    from_series TEXT NOT NULL,
+    from_url TEXT NOT NULL,
+    to_owner INTEGER NOT NULL,
+    to_series TEXT NOT NULL,
+    to_url TEXT NOT NULL
+);

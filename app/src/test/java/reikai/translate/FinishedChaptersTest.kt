@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -27,7 +29,12 @@ class FinishedChaptersTest {
 
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
-        override suspend fun put(entries: Map<String, String>) = Unit
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) { }
         override suspend fun clear() = Unit
     }
 

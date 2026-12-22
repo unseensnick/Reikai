@@ -121,7 +121,8 @@ class PageReaderSetupTest(private val choice: Choice) {
             context,
             planning,
             mockk {
-                coEvery { matched(any(), any()) } returns SeriesTranslationSettings.Matched.Read(null, 0)
+                coEvery { matched(any(), any()) } returns
+                    SeriesTranslationSettings.Matched.Read(null, 0, SeriesEpochs())
                 coEvery { of(any()) } returns null
             },
             mockk<SeriesLanguage> { coEvery { of(any<Manga>(), any(), any()) } returns "ja" },

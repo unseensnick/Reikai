@@ -1,5 +1,6 @@
 package reikai.translate.page
 
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
@@ -24,6 +25,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
 import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
+import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesLanguage
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
@@ -46,6 +48,9 @@ import tachiyomi.source.local.LocalSource
 class MangaPageTranslatorTest {
 
     private val engine = mockk<TranslationEngine>(relaxed = true)
+
+    // The epochs the series' answers were keyed under before keys were made from what is sent
+    private var oldEpochs = SeriesEpochs()
 
     private fun global(
         on: Boolean,
@@ -214,7 +219,15 @@ class MangaPageTranslatorTest {
         val export = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = true)
             as MangaPageTranslator.Plan.Run
 
-        storage.session().writePage(export.chapter, export.to, 0, "k", export.decision, byteArrayOf(1)) shouldBe
+        storage.session().writePage(
+            export.chapter,
+            export.to,
+            0,
+            "k",
+            Long.MAX_VALUE,
+            export.decision,
+            byteArrayOf(1),
+        ) shouldBe
             PageWrite.KEPT
     }
 
@@ -469,15 +482,27 @@ class MangaPageTranslatorTest {
             every { global() } returns
                 global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds, style, findText, eraseGrow)
             every { target() } returns "en"
-            coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
-                ChapterJobSpec(arg(2), emptyList(), engine, "engine", arg(4), arg(5), "1", prompt = prompt)
+                val legacy = arg<SeriesEpochs?>(9)?.let {
+                    SeriesTranslationSettings.legacyEpochOf(it, arg<TranslatedChapter>(2).chapterUrl)
+                }
+                ChapterJobSpec(
+                    arg(2),
+                    emptyList(),
+                    engine,
+                    "engine",
+                    arg(4),
+                    arg(5),
+                    prompt = prompt,
+                    legacyEpoch = legacy,
+                )
             }
         }
         val settings =
             mockk<SeriesTranslationSettings> {
                 coEvery { matched(any(), any()) } returns if (folderRead) {
-                    SeriesTranslationSettings.Matched.Read(settingsOfSeries, MATCHED_STAMP)
+                    SeriesTranslationSettings.Matched.Read(settingsOfSeries, MATCHED_STAMP, oldEpochs)
                 } else {
                     SeriesTranslationSettings.Matched.FolderUnreadable
                 }
@@ -574,7 +599,7 @@ class MangaPageTranslatorTest {
         "caption font changed, true, false",
         "sound effects left as drawn, true, false",
         "read version raised, true, true",
-        "new epoch, true, true",
+        "text inputs changed, true, true",
     )
     fun `which change reads a kept page again and which only draws it again`(
         change: String,
@@ -610,7 +635,7 @@ class MangaPageTranslatorTest {
             "caption font changed" -> keys(1, 1, "", "1", captionFont = "serif")
             "sound effects left as drawn" -> keys(1, 1, "", "1", ALL_KINDS - RegionKind.SFX)
             "read version raised" -> keys(2, 1, "", "1")
-            "new epoch" -> keys(1, 1, "", "2")
+            "text inputs changed" -> keys(1, 1, "", "2")
             else -> keys(1, 1, "", "1")
         }
 
@@ -698,9 +723,44 @@ class MangaPageTranslatorTest {
             "",
             "",
             ALL_KINDS,
-            listOf(vision.cacheKey, "en", "1"),
+            listOf(vision.cacheKey, "en"),
         ).first
         run.decision shouldNotBe run.readDecision
+    }
+
+    // Pages and reads kept before keys were made from what is sent are found under these, by the chapter's old epoch
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["engine", "phone"])
+    fun `a planned chapter's old decisions are the ones its pages were kept under before`(reader: String) = runTest {
+        oldEpochs = SeriesEpochs("1")
+        val run = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = reader)
+            as MangaPageTranslator.Plan.Run
+        val textEngine = listOf("engine", Hash.sha256(run.text.prompt.orEmpty()), "ja", "en", "1", Hash.sha256(""))
+        val (read, drawn) = MangaPageTranslator.decisions(
+            MangaPageTranslator.READ_VERSION,
+            MangaPageTranslator.DRAW_VERSION,
+            "",
+            "",
+            ALL_KINDS,
+            if (reader == "engine") listOf(vision.cacheKey, "en", "1") else textEngine,
+        )
+
+        (run.legacyReadDecision to run.legacyDecision) shouldBe (read to drawn)
+        run.legacyReadKey shouldBe listOfNotNull(run.readerKey, "1").joinToString("\u0000")
+    }
+
+    // Combine, Organize files and Relink change a series' address and old epochs; a page's key holds neither now
+    @Test
+    fun `a planned chapter's decision is the same under any old epochs`() = runTest {
+        val before = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+            as MangaPageTranslator.Plan.Run
+        oldEpochs = SeriesEpochs("other", mapOf("/c" to "renewed"))
+
+        val after = planned(on = true, mangaDefault = true, own = null, language = "ja", reader = "engine")
+            as MangaPageTranslator.Plan.Run
+
+        (after.decision to after.readKey) shouldBe (before.decision to before.readKey)
+        after.legacyDecision shouldNotBe before.legacyDecision
     }
 
     @ParameterizedTest(name = "{0}: {4}")
@@ -729,7 +789,7 @@ class MangaPageTranslatorTest {
             "Engine",
             "",
             "decision",
-            ChapterJobSpec(chapter, emptyList(), text, "engine", "ja", "en", "1"),
+            ChapterJobSpec(chapter, emptyList(), text, "engine", "ja", "en"),
             reader = reader.takeIf { engineReads },
             led = led,
         )

@@ -51,38 +51,21 @@ class TranslationFolderSafTest {
     }
 
     @Test
-    fun `a series' epochs whose folder is still loading read as unreadable and are not written over`() = runTest {
+    fun `a series' old epochs whose folder is still loading read as unreadable`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val kept = SeriesEpochs("series", mapOf("/c" to "chapter"))
-        folder().updateEpochs(chapter.owner) { kept }
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        writeOldEpochs(tmp.root.resolve("translations"), chapter.owner, kept)
         var loading = 2
         FakeSafProvider.listingFault = { parent ->
             ChildListingFault.Loading.takeIf {
                 loading > 0 && parent.listFiles().orEmpty().any { it.name == "series.json" }
             }?.also { loading-- }
         }
-        var seen: SeriesEpochs? = SeriesEpochs()
 
-        folder().updateEpochs(chapter.owner) {
-            seen = it
-            SeriesEpochs("other")
-        }
+        val seen = folder().readEpochs(chapter.owner)
 
-        (seen to folder().keptEpochs(chapter.owner)) shouldBe (null to kept)
-    }
-
-    @Test
-    fun `a series' epochs the folder refused are not reported written`() = runTest {
-        FakeSafProvider.install(context, tmp.root)
-        folder().updateEpochs(chapter.owner) { SeriesEpochs("old") }
-        FakeSafProvider.onCall = { call, target ->
-            if (call in WRITES && target.name.startsWith("series.json")) error("write refused")
-        }
-        var written = false
-
-        folder().updateEpochs(chapter.owner, written = { written = true }) { SeriesEpochs("new") }
-
-        written shouldBe false
+        (seen to folder().readEpochs(chapter.owner)) shouldBe (null to kept)
     }
 
     @Test
@@ -105,22 +88,18 @@ class TranslationFolderSafTest {
         FakeSafProvider.install(context, tmp.root)
         val kept = SeriesEpochs("series")
         folder().write(chapter, "en", mapOf("a" to "A"))
-        folder().updateEpochs(chapter.owner) { kept }
+        writeOldEpochs(tmp.root.resolve("translations"), chapter.owner, kept)
         FakeSafProvider.failingDocuments += seriesFolder()
         val source = seriesFolder().parentFile
         FakeSafProvider.listingFault = { parent -> ChildListingFault.Loading.takeIf { parent == source } }
         val folder = folder()
-        var seen: SeriesEpochs? = SeriesEpochs()
 
         val read = folder.read(chapter, "en") to folder.readPage(chapter, "en", 0, "k")
-        folder.updateEpochs(chapter.owner) {
-            seen = it
-            SeriesEpochs("database")
-        }
+        val seen = folder.readEpochs(chapter.owner)
         FakeSafProvider.failingDocuments.clear()
         FakeSafProvider.listingFault = null
 
-        (read to (seen to folder().keptEpochs(chapter.owner))) shouldBe ((null to KeptPage.Unknown) to (null to kept))
+        (read to (seen to folder().readEpochs(chapter.owner))) shouldBe ((null to KeptPage.Unknown) to (null to kept))
     }
 
     // Another provider's lookup lists the folder, so one listing that came back short misses the series
@@ -224,7 +203,7 @@ class TranslationFolderSafTest {
         val folder = folder()
         folder.write(chapter, "en", mapOf("a" to "A"))
 
-        folder.deleteUnits(listOf(chapter))
+        folder.delete(listOf(chapter))
 
         folder.read(chapter, "en") shouldBe emptyMap()
     }
@@ -237,7 +216,7 @@ class TranslationFolderSafTest {
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()
-        val storage = TranslationStorage(mockk(), folder)
+        val storage = TranslationStorage(mockk(relaxed = true), folder)
         val one = listOf(TranslatedChapter(EntryId.Manga(1), 10, "2", "A", "C", "/a/1"))
         val three = (1..3).map { TranslatedChapter(EntryId.Manga(1), 20L + it, "2", "B", "C$it", "/b/$it") }
         (one + three).forEach {
@@ -250,9 +229,9 @@ class TranslationFolderSafTest {
             null
         }
 
-        storage.delete(one)
+        val _ = storage.forget(one) {}
         val forOne = listings
-        storage.delete(three)
+        val _ = storage.forget(three) {}
 
         listings - forOne shouldBe forOne
     }

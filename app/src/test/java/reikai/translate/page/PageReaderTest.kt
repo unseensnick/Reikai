@@ -15,6 +15,8 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -1177,7 +1179,14 @@ class PageReaderTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) {
+                val _ = rows.keys.removeAll(keys.toSet())
+            }
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -1197,7 +1206,9 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -1330,7 +1341,12 @@ class PageReaderTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) = Unit
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -1345,7 +1361,9 @@ class PageReaderTest {
             GatedImages(
                 engine,
                 SpendGate({ true }) { true },
-                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
             ),
             PageMode.RAW,
             from = "ko",
@@ -1365,7 +1383,14 @@ class PageReaderTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) {
+                val _ = rows.keys.removeAll(keys.toSet())
+            }
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -1389,7 +1414,9 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
             ),
             PageMode.RAW,
             from = "zh",
@@ -1427,7 +1454,12 @@ class PageReaderTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) = Unit
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -1443,7 +1475,9 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -1502,7 +1536,14 @@ class PageReaderTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) {
+                val _ = rows.keys.removeAll(keys.toSet())
+            }
             override suspend fun clear() = rows.clear()
         }
         val storage = TranslationStorage(cache, mockk(relaxed = true))
@@ -1519,7 +1560,9 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),

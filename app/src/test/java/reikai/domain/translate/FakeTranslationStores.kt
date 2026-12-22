@@ -64,20 +64,20 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
     /** A novel's, as most tests seed them. */
     val stored: MutableMap<Long, EntryTranslationSettings> get() = stored(StoredType.NOVELS)
 
-    private var renewals = 0
-
     private fun update(type: StoredType, id: Long, change: EntryTranslationSettings.() -> EntryTranslationSettings) {
         stored(type)[id] = (stored(type)[id] ?: EntryTranslationSettings()).change()
     }
 
-    override suspend fun renewEpoch(type: StoredType, id: Long): String {
-        val epoch = "epoch-${renewals++}"
-        update(type, id) { copy(epoch = epoch) }
-        return epoch
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = update(type, id) {
+        val retired = EntryTranslationSettingsRepository.RETIRED
+        if (urls ==
+            null
+        ) {
+            copy(epoch = retired)
+        } else {
+            copy(chapterEpochs = chapterEpochs + urls.associateWith { retired })
+        }
     }
-
-    override suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>) =
-        update(type, id) { copy(chapterEpochs = chapterEpochs + urls.associateWith { "chapter-${renewals++}" }) }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) =
         update(type, id) { copy(promptId = promptId) }
@@ -130,9 +130,6 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
         )
     }
 
-    override suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>) =
-        update(type, id) { copy(epoch = epoch, chapterEpochs = this.chapterEpochs + chapterEpochs) }
-
     /** Series whose storage folder the database marks behind, by type and id. */
     val behind = mutableSetOf<Pair<StoredType, Long>>()
 
@@ -154,21 +151,7 @@ class FakeEpochFiles : TranslationFilesStub() {
 
     override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
 
-    /** Whether a write fails, as on a folder that cannot be written; reads still answer. */
-    var failsWrites = false
-
-    override suspend fun updateEpochs(
-        series: TranslatedSeries,
-        written: suspend () -> Unit,
-        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-    ) {
-        val copy = if (series in kept) kept[series] else SeriesEpochs()
-        val next = change(copy)
-        if (copy == null || next == null || (next != copy && failsWrites)) return
-        // As the folder, which makes nothing for a series whose copy did not change
-        if (next != copy) kept[series] = next
-        written()
-    }
+    override suspend fun readEpochs(series: TranslatedSeries) = if (series in kept) kept[series] else SeriesEpochs()
 
     // A series with an entry is kept, one whose entry is null cannot be read, one with none is not kept
     override suspend fun keepsSeries(series: TranslatedSeries) = when {
@@ -176,6 +159,34 @@ class FakeEpochFiles : TranslationFilesStub() {
         kept[series] == null -> KeptSeries.UNKNOWN
         kept[series] == SeriesEpochs() -> KeptSeries.NO_EPOCHS
         else -> KeptSeries.EPOCHS
+    }
+}
+
+/** A translation cache in memory, as the database's keeps it: each row with the chapter it was last stored for. */
+class MemoryTranslationCache : TranslationCacheRepository {
+    val rows = mutableMapOf<String, String>()
+    private val owners = mutableMapOf<String, CachedChapter>()
+
+    override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+
+    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
+        rows += entries
+        if (chapter != null) entries.keys.forEach { owners[it] = chapter }
+    }
+
+    override suspend fun forget(
+        keys: Collection<String>,
+        chapters: Collection<CachedChapter>,
+        series: Collection<Pair<StoredType, Long>>,
+    ) {
+        val gone = keys.toSet() + owners.filterValues { it in chapters || (it.type to it.entryId) in series }.keys
+        rows -= gone
+        owners -= gone
+    }
+
+    override suspend fun clear() {
+        rows.clear()
+        owners.clear()
     }
 }
 
@@ -227,27 +238,24 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
-    override suspend fun deleteUnits(chapters: List<TranslatedChapter>) = Unit
+    override suspend fun deleteSeries(series: TranslatedSeries): Boolean = true
 
-    override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = Unit
+    override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> = emptySet()
 
-    override suspend fun unfinish(chapters: List<TranslatedChapter>) = Unit
+    override suspend fun storedKeys(series: TranslatedSeries): Set<String> = emptySet()
+
+    // As a folder that cannot be read answers, so every chapter may keep something
+    override suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter> = chapters
+
+    override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) = true
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false
 
     override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()
 
-    override suspend fun dropFinished(series: TranslatedSeries) = Unit
-
     override val finishedChanges: Flow<Unit> get() = emptyFlow()
 
-    override suspend fun updateEpochs(
-        series: TranslatedSeries,
-        written: suspend () -> Unit,
-        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-    ) {
-        if (change(SeriesEpochs()) != null) written()
-    }
+    override suspend fun readEpochs(series: TranslatedSeries): SeriesEpochs? = SeriesEpochs()
 
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = KeptSeries.UNKNOWN
 }

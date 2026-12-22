@@ -18,9 +18,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
@@ -87,7 +89,14 @@ class TitleTranslatorTest {
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) {
+            val _ = rows.keys.removeAll(keys.toSet())
+        }
         override suspend fun clear() = rows.clear()
     }
 

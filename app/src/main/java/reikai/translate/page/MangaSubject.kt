@@ -18,7 +18,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 /**
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
  * again when its turn comes, so a long queue of pages holds no copies of the originals, the size it is decoded at, and
- * where it meets the slices above and below it in a strip ([Seams]).
+ * where it meets the slices above and below it in a strip ([Seams]). [legacyKey] and [legacyRecord] name its files as
+ * they were kept before keys were made from what is sent, null for none.
  */
 class MangaPart(
     val index: Int,
@@ -27,8 +28,20 @@ class MangaPart(
     val width: Int,
     val height: Int,
     val seams: List<PageSeam> = emptyList(),
+    val legacyKey: String? = null,
+    val legacyRecord: String? = null,
     val read: suspend () -> ByteArray,
-)
+) {
+    /** This part with [legacy]'s keys, its seams' too, as where its files were kept before; itself for none. */
+    fun withLegacy(legacy: MangaPart?): MangaPart = if (legacy == null) {
+        this
+    } else {
+        val old = seams.zip(legacy.seams) { seam, was ->
+            PageSeam(seam.index, seam.key, seam.record, seam.atFoot, seam.other, seam.otherSize, was.key, was.record)
+        }
+        MangaPart(index, key, record, width, height, old, legacy.key, legacy.record, read)
+    }
+}
 
 /**
  * Where a part meets another slice of its strip: kept under [index] ([Seams.index]) by [key] for its drawn patch and
@@ -42,6 +55,8 @@ class PageSeam(
     val atFoot: Boolean,
     val other: suspend () -> ByteArray,
     val otherSize: Pair<Int, Int>,
+    val legacyKey: String? = null,
+    val legacyRecord: String? = null,
 )
 
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */

@@ -164,7 +164,7 @@ class LocalNovelVolumesTest {
                 emptyList()
             }
         }
-        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
+        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),

@@ -7,11 +7,24 @@ import reikai.domain.library.StoredType
 interface TranslationCacheRepository {
     suspend fun get(keys: Collection<String>): Map<String, String>
 
-    /** Stores [entries] in one transaction and evicts the least recently used past the size cap. */
-    suspend fun put(entries: Map<String, String>)
+    /**
+     * Stores [entries] in one transaction, as [chapter]'s where one is named, and evicts the least recently used past
+     * the size cap.
+     */
+    suspend fun put(entries: Map<String, String>, chapter: CachedChapter? = null)
+
+    /** Removes [keys], every row last stored for one of [chapters], and every row of each of [series]. */
+    suspend fun forget(
+        keys: Collection<String>,
+        chapters: Collection<CachedChapter>,
+        series: Collection<Pair<StoredType, Long>> = emptyList(),
+    )
 
     suspend fun clear()
 }
+
+/** The chapter a cache row was stored for, by content type, series row and chapter row. */
+data class CachedChapter(val type: StoredType, val entryId: Long, val chapterId: Long)
 
 /**
  * A glossary entry: the term in the source text and the spelling chosen for it. A learned entry the user has not
@@ -71,13 +84,16 @@ interface EntryTranslationSettingsRepository {
          * keys its units as they were written.
          */
         const val FIRST_EPOCH = ""
+
+        /** An epoch whose answers Translate again or Delete translation ended, so none is looked up under it. */
+        const val RETIRED = "retired"
     }
 
-    /** A new epoch, so every unit of the series misses and is translated again. */
-    suspend fun renewEpoch(type: StoredType, id: Long): String
-
-    /** A new epoch for each of the series' chapters at [urls], so every unit of theirs misses and is sent again. */
-    suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>)
+    /**
+     * Ends the lookup of answers stored under the series' epochs, the whole series' when [urls] is null, else only the
+     * chapters' at [urls], so a translation deleted stays deleted where only the cache still holds it.
+     */
+    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?)
 
     suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings>
 
@@ -117,16 +133,13 @@ interface EntryTranslationSettingsRepository {
     /** A series [restore] filled, once its transaction commits, so a rolled-back restore announces nothing. */
     val restored: Flow<Pair<StoredType, Long>>
 
-    /** Sets the series' epoch and the chapter epochs in [chapterEpochs], leaving its other chapters'. */
-    suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>)
-
-    /** Whether the storage folder may lack the series' epochs here: from before they change until it holds them. */
+    /** Whether the storage folder may lack the series' epochs here, which a restore marks and nothing clears. */
     suspend fun isFolderBehind(type: StoredType, id: Long): Boolean
 
     /** Which of [ids] have their folder marked behind, in one query, for a backup. */
     suspend fun foldersBehind(type: StoredType, ids: Collection<Long>): Set<Long>
 
-    /** Marks the folder behind before the series' epochs change, and clears the mark once it holds them. */
+    /** Marks the folder behind, for a restore whose epochs were newer than its folder's. */
     suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean)
 }
 
@@ -135,7 +148,7 @@ data class EntryTranslationSettings(
     val promptId: String? = null,
     val learnNames: Boolean? = null,
     val epoch: String? = null,
-    /** Chapters' own epochs, by chapter url, made as their translations were deleted. */
+    /** Chapters' own epochs by chapter url, made as their translations were deleted, before keys were what was sent. */
     val chapterEpochs: Map<String, String> = emptyMap(),
     /** The language the series is in, null to follow the global Translate from. */
     val sourceLanguage: String? = null,

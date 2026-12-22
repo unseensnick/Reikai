@@ -59,7 +59,10 @@ class PaidRequestsTest {
         engine: TranslationEngine,
         vararg texts: String,
         judge: suspend (Ask, String) -> String? = { _, answer -> answer },
-        store: suspend (Map<Ask, String>) -> Unit = { answers -> answers.forEach { (ask, a) -> kept[ask.key] = a } },
+        store: suspend (Map<Ask, String>) -> Boolean = { answers ->
+            answers.forEach { (ask, a) -> kept[ask.key] = a }
+            true
+        },
         under: String = engine.cacheKey,
     ) = texts(
         engine,
@@ -104,7 +107,7 @@ class PaidRequestsTest {
                 { TranslationRequest(it, "ko", "en") },
                 cached = { emptyMap() },
                 judge = { _, answer -> answer.also { agreed = false } },
-                store = {},
+                store = { true },
             )
         }
 
@@ -119,7 +122,7 @@ class PaidRequestsTest {
             val paid = PaidRequests()
 
             val _ = runCatching {
-                paid.question("q", { null }, { true }, {}, chapter) {
+                paid.question("q", { null }, { true }, { true }, chapter) {
                     metered(10, 5)
                     throw TranslationFailure("cut off", ErrorCode.BAD_ANSWER)
                 }
@@ -135,6 +138,9 @@ class PaidRequestsTest {
         DECLINED(true),
         UNREADABLE_ON_A_CHARGING_ENGINE(true),
         CANCELLED(true),
+
+        // Its chapter deleted or translated again while the answer was out, so the store refused it
+        REFUSED_BY_THE_STORE(true),
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter
@@ -148,13 +154,25 @@ class PaidRequestsTest {
         engine.script += { texts ->
             held.await()
             when (end) {
-                OwnerEnd.ANSWERED, OwnerEnd.CANCELLED -> TranslationResult.Success(texts.map { "EN $it" })
+                OwnerEnd.ANSWERED, OwnerEnd.CANCELLED, OwnerEnd.REFUSED_BY_THE_STORE -> TranslationResult.Success(
+                    texts.map {
+                        "EN $it"
+                    },
+                )
                 OwnerEnd.NETWORK_ERROR -> TranslationResult.Error("down", ErrorCode.NETWORK_ERROR)
                 OwnerEnd.DECLINED -> TranslationResult.Error("no", ErrorCode.DECLINED)
                 OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE -> TranslationResult.Error("?", ErrorCode.BAD_ANSWER)
             }
         }
-        val owner = async { paid.ask(engine, "가") }
+        val owner = async {
+            if (end ==
+                OwnerEnd.REFUSED_BY_THE_STORE
+            ) {
+                paid.ask(engine, "가", store = { false })
+            } else {
+                paid.ask(engine, "가")
+            }
+        }
         runCurrent()
         val waiter = async { paid.ask(engine, "가") }
         runCurrent()
@@ -164,6 +182,28 @@ class PaidRequestsTest {
 
         asked.answers.values.toList() shouldBe listOf("EN 가")
         engine.requests.size shouldBe if (end.waiterAsks) 2 else 1
+    }
+
+    // A question whose reply its keeper refused (the chapter ended meanwhile) is let go unanswered, as a text is
+    @Test
+    fun `a waiting question is asked again when its owner's reply could not be kept`() = runTest {
+        val paid = PaidRequests()
+        val held = CompletableDeferred<Unit>()
+        var asked = 0
+        val owner = async {
+            paid.question("q", { null }, { true }, { false }, chapter) {
+                held.await()
+                "reply ${++asked}"
+            }
+        }
+        runCurrent()
+        val waiter = async { paid.question("q", { null }, { true }, { true }, chapter) { "reply ${++asked}" } }
+        runCurrent()
+
+        held.complete(Unit)
+        val _ = owner.await()
+
+        waiter.await() shouldBe "reply 2"
     }
 
     // Kept under NonCancellable: what was paid for lands even when its call is cancelled as it is being kept
@@ -176,6 +216,7 @@ class PaidRequestsTest {
             paid.ask(engine, "가", store = { answers ->
                 keeping.await()
                 answers.forEach { (ask, a) -> kept[ask.key] = a }
+                true
             })
         }
         runCurrent()

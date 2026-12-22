@@ -21,6 +21,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.translate.engine.ContextUnit
@@ -48,6 +49,15 @@ data class TranslatedChapter(
     val key: ChapterKey get() = ChapterKey(series.storedType, chapterId)
 
     val owner: TranslatedSeries get() = TranslatedSeries(series, source, seriesUrl)
+
+    /**
+     * The chapter's name as a unit is sent, keyed and read back, written as a line of its text is: a name with stray
+     * spaces is then the heading that reads as it, not a second unit beside it.
+     */
+    val nameLine: String get() = TranslationSegments.lineOf(chapterName)
+
+    /** The chapter its cache rows are stored for, so Delete translation finds a row no units file lists. */
+    val cached: CachedChapter get() = CachedChapter(series.storedType, series.rawId, chapterId)
 }
 
 /**
@@ -107,17 +117,33 @@ interface TranslationFiles {
     /** Deletes every novel's stored translations; false when some could not be deleted. */
     suspend fun clearAll(): Boolean
 
-    /** Deletes [chapters]' stored translations in every language; false when some could not be deleted. */
+    /**
+     * Deletes [chapters]' stored translations in every language, units, pages and finished marks; false when some could
+     * not be deleted.
+     */
     suspend fun delete(chapters: List<TranslatedChapter>): Boolean
 
-    /** Deletes [chapters]' units files in every language, leaving their kept pages. */
-    suspend fun deleteUnits(chapters: List<TranslatedChapter>)
+    /** Deletes the stored translations of every chapter of [series], as [delete] does; false when some stay. */
+    suspend fun deleteSeries(series: TranslatedSeries): Boolean
 
-    /** Deletes the units files of every chapter of [series] but those of [keeping], leaving their kept pages. */
-    suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>)
+    /** The cache keys [chapters]' units files list, in every language, so a delete takes those rows too. */
+    suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String>
 
-    /** Takes [chapters]' finished marks away in every language, leaving their files. */
-    suspend fun unfinish(chapters: List<TranslatedChapter>)
+    /** The cache keys every units file of [series] lists. */
+    suspend fun storedKeys(series: TranslatedSeries): Set<String>
+
+    /**
+     * Of [chapters], those with a file or a finished mark in any language, and every one of a series whose folder is
+     * missing or cannot be read, since what it kept cannot be told.
+     */
+    suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter>
+
+    /**
+     * Carries each chapter's stored translation from the address the first of its pair names to the second's: its files
+     * in every language, its finished marks and its own old epoch. What the second already holds stays. False while a
+     * folder cannot be read or made, so the carry is tried again.
+     */
+    suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean
 
     /**
      * Records [chapter] as translated whole into [to], with its [name] translated; null keeps one recorded before. True
@@ -128,24 +154,16 @@ interface TranslationFiles {
     /** Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>
 
-    /** Forgets which of [series]' chapters were translated whole, in every language. */
-    suspend fun dropFinished(series: TranslatedSeries)
-
     /** Fires when a record of chapters translated whole changes. */
     val finishedChanges: Flow<Unit>
 
     /**
-     * Hands [change] [series]' epochs as its folder keeps them (none when it keeps none, null when they could not be
-     * read) and keeps what it answers, unless that is null or the copy could not be read, then calls [written] once
-     * the folder holds it; all under the folder's lock.
+     * [series]' epochs as its folder keeps them, none when it keeps none, null when they could not be read; only to
+     * find answers keyed before keys were made from what is sent, so nothing writes them any more.
      */
-    suspend fun updateEpochs(
-        series: TranslatedSeries,
-        written: suspend () -> Unit = {},
-        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-    )
+    suspend fun readEpochs(series: TranslatedSeries): SeriesEpochs?
 
-    /** What the folder keeps of [series], whose kept translations are keyed by its own epochs. */
+    /** What the folder keeps of [series], whose answers from before keys were made from what is sent use its epochs. */
     suspend fun keepsSeries(series: TranslatedSeries): KeptSeries
 }
 
@@ -153,7 +171,7 @@ interface TranslationFiles {
 enum class PageWrite {
     KEPT,
 
-    /** A later plan or Clear translations replaced the run that made it, so it was dropped. */
+    /** A later plan, Clear translations, Translate again or Delete translation ended the run that made it. */
     SUPERSEDED,
 
     /** The folder could not take it; the page is not done, or a chapter would be finished with it missing. */
@@ -180,11 +198,14 @@ enum class KeptSeries {
     UNKNOWN,
 }
 
-/** A series' epoch and its chapters' own by chapter url, which key every unit of theirs. */
+/** A series' epoch and its chapters' own by chapter url, which keyed its units before keys were what was sent. */
 @Serializable
 data class SeriesEpochs(val epoch: String? = null, val chapters: Map<String, String> = emptyMap())
 
-/** Everything that decides a chapter's answers besides its text, the job and every unit's key derived from it. */
+/**
+ * Everything that decides a chapter's answers besides its text: what a chunk sends is built from it ([outgoing]), and
+ * every key is read off that request, so no key restates an input.
+ */
 data class ChapterJobSpec(
     val chapter: TranslatedChapter,
     /** The kernel's units, in reading order. */
@@ -194,7 +215,6 @@ data class ChapterJobSpec(
     val engineKey: String,
     val from: String,
     val to: String,
-    val epoch: String,
     val terms: List<GlossaryTerm> = emptyList(),
     val prompt: String? = null,
     /** Whether the engine is asked for the names it meets, which go to [chapter]'s own series' glossary. */
@@ -207,23 +227,56 @@ data class ChapterJobSpec(
     /** The same chapter for the backup engine, run as its own job when this one's engine fails. */
     val backup: ChapterJobSpec? = null,
     /**
-     * The stamp its plan took as it read the epochs ([SeriesTranslationSettings.matched]); its units are not filed once
-     * the chapter is renewed after it. Unstamped, it is always filed.
+     * The stamp its plan took ([TranslationStorage.planStamp]); nothing it answers is kept once Translate again or
+     * Delete translation reaches the chapter after it. Unstamped, it is always kept.
      */
     val stamp: Long = Long.MAX_VALUE,
     /** The chapter's name where it is a unit of its own rather than text of the chapter; not in the keys. */
     val nameUnit: String? = null,
+    /** Asked alone, as a chapter's name translated apart is, so its answer is never taken for one asked with text. */
+    val alone: Boolean = false,
+    /**
+     * The epoch its answers were keyed under before keys were made from what is sent, null where none is looked up:
+     * a unit that misses its key is looked up under the old one ([ChapterTranslator.legacyKey]) and filed anew.
+     */
+    val legacyEpoch: String? = null,
 ) {
     /** This spec and its backup's, stamped [stamp]. */
     fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
 
-    /** [unit] as it is sent, the glossary's names swapped in. */
-    fun sentAs(unit: String): String = GlossarySwap.of(unit, terms, TranslationSegments.isSpaced(from)).text
+    /** [unit] with the glossary's names swapped in: what its request sends, and what its key reads the terms off. */
+    fun swapOf(unit: String): GlossarySwap = GlossarySwap.of(unit, terms, TranslationSegments.isSpaced(from))
 
-    // The units too, so a caller joins only a job answering its own text: a manga page is one of several per chapter
-    internal val jobKey = listOf(chapter.key, engineKey, Hash.sha256(prompt.orEmpty()), from, to, epoch)
-        .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
-        GlossarySwap.keyPart(units.joinToString("\n"), terms, TranslationSegments.isSpaced(from))
+    /** [unit] as it is sent. */
+    fun sentAs(unit: String): String = swapOf(unit).text
+
+    /** [texts] as they go out after [context]: the one builder both a chunk's send and every key read. */
+    fun outgoing(texts: List<String>, context: List<ContextUnit> = emptyList()): Outgoing {
+        val swaps = texts.map(::swapOf)
+        val prompted = engine.takesPrompt
+        return Outgoing(
+            TranslationRequest(
+                texts = swaps.map { it.text },
+                from = from,
+                to = to,
+                context = context,
+                prompt = prompt,
+                terms = if (prompted) GlossarySwap.listed(texts, terms) else emptyList(),
+                learnNames = prompted && learnNames,
+            ),
+            swaps,
+        )
+    }
+
+    /** The part of every key that is the same for each text of a request: the engine and the request's own settings. */
+    val sentInputs: List<String> get() = ChapterTranslator.inputsOf(engineKey, outgoing(emptyList()).request)
+
+    // Its units' keys, so a caller joins only a job answering its own text under its own inputs: a manga page is one of
+    // several per chapter; its own inputs too, as a page with no text still names the engine that answered it
+    internal val jobKey: String by lazy {
+        "${chapter.key}|" + Hash.sha256(sentInputs.joinToString("\u0000")) + "|" +
+            Hash.sha256(units.joinToString("\n") { ChapterTranslator.unitKey(this, it) })
+    }
 
     /** The job answering this spec beside [other], the chapter's other engine, whose answers it reads too. */
     internal fun keyWith(other: ChapterJobSpec?) = jobKey + other?.let { "|" + it.engineKey }.orEmpty()
@@ -233,6 +286,9 @@ data class ChapterJobSpec(
         const val DEFAULT_CONTEXT = 3
     }
 }
+
+/** A request as it goes out, with the swap each of its texts went through, which its answer is restored by. */
+class Outgoing(val request: TranslationRequest, val swaps: List<GlossarySwap>)
 
 /** How many of a chapter's paragraphs are translated so far, of [total]. */
 data class TranslationProgress(val done: Int, val total: Int)
@@ -302,9 +358,15 @@ class ChapterTranslator(
         @Volatile var stopped = false
     }
 
-    /** Stops the jobs for [chapters] at their next chunk, storing nothing more, as their translation is deleted. */
-    fun stop(chapters: Collection<ChapterKey>) = synchronized(jobs) {
-        jobs.values.filter { it.spec.chapter.key in chapters }.forEach { it.stopped = true }
+    /**
+     * Stops the jobs of each chapter [reaches] at their next chunk, storing nothing more: it was translated again or
+     * deleted. Each leaves the map at once, so a caller planning after starts its own job rather than join one stopped.
+     */
+    fun stop(reaches: (TranslatedChapter) -> Boolean) = synchronized(jobs) {
+        jobs.values.filter { reaches(it.spec.chapter) }.forEach {
+            it.stopped = true
+            jobs -= it.key
+        }
     }
 
     /**
@@ -479,14 +541,27 @@ class ChapterTranslator(
         suspend fun load() {
             val byKey = texts.associateBy(::keyOf)
             val byOtherKey = other?.let { spec -> texts.associateBy { unitKey(spec, it) } }.orEmpty()
-            val cached = session.get(byKey.keys + byOtherKey.keys)
+            val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
+                texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } }
+            }.toMap()
+            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys)
             // Read even when the cache holds everything, as only the file shows what it still lacks
             val read = session.read(spec.chapter, spec.to)
             fileRead = read != null
             val file = read.orEmpty()
+            // One stored under its key from before keys were made from what is sent goes under its key now, filed as
+            // one the cache alone held: it was paid for, and only its text could re-key it
+            val upgraded = legacyKeys.entries.mapNotNull { (legacy, key) ->
+                (stored[legacy] ?: file[legacy])?.takeIf { key !in stored && key !in file }?.let { key to it }
+            }.toMap()
+            val cached = stored.filterKeys { it !in legacyKeys } + upgraded
             val fromFile = file.filterKeys { (it in byKey || it in byOtherKey) && it !in cached }
             // Unread, the file may already hold them, and filing waits for a read that can tell
-            if (fromFile.isNotEmpty()) session.put(fromFile)
+            if (fromFile.isNotEmpty() ||
+                upgraded.isNotEmpty()
+            ) {
+                session.put(fromFile + upgraded, spec.chapter, spec.stamp)
+            }
             val all = cached + fromFile
             val own = answers(all, byKey, spec)
             // By whether its own answer is usable, not whether one is stored: a fallback marker whose plain run was an
@@ -589,7 +664,6 @@ class ChapterTranslator(
         val fresh: MutableMap<TranslationStorage.Session, MutableMap<String, String>>,
     ) {
         private val spec = job.spec
-        private val spaced = TranslationSegments.isSpaced(spec.from)
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
         private val context = stored.contextBefore(units.first())
         private val tagged = spec.engine.tags != TagHandling.NONE
@@ -635,7 +709,7 @@ class ChapterTranslator(
                 }
             }
             if (plainly.isNotEmpty() && !job.stopped && asked.end != Asked.End.SettingsChanged) {
-                keep(plainly.associate { askOf(it) to FALLBACK })
+                val _ = keep(plainly.associate { askOf(it) to FALLBACK })
             }
             return when (val end = asked.end) {
                 null -> null
@@ -658,31 +732,24 @@ class ChapterTranslator(
 
         private fun pieces(units: List<String>) = units.flatMap(TranslationSegments::fallbackTexts).distinct()
 
-        private fun requestOf(texts: List<String>) = TranslationRequest(
-            texts = texts.map { GlossarySwap.of(it, spec.terms, spaced).text },
-            from = spec.from,
-            to = spec.to,
-            context = context,
-            prompt = spec.prompt,
-            terms = if (spec.engine.takesPrompt) GlossarySwap.listed(texts, spec.terms) else emptyList(),
-            learnNames = spec.engine.takesPrompt && spec.learnNames,
-        )
+        private fun requestOf(texts: List<String>) = spec.outgoing(texts, context).request
 
         // The glossary's names swapped back, then kept only where it answers its text: its tags whole, words where it
         // has words, and not its text handed back untranslated
         private suspend fun judged(ask: Ask, answer: String): String? {
-            val restored = GlossarySwap.of(ask.text, spec.terms, spaced).restore(answer, spacedTarget)
+            val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
             if (!TranslationSegments.accepts(ask.text, restored)) return null
             return echoes.dropFrom(mapOf(ask.text to restored), spec.from, spec.to, spec::sentAs)[ask.text]
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored
-        private suspend fun keep(answers: Map<Ask, String>) {
-            if (job.stopped) return
+        private suspend fun keep(answers: Map<Ask, String>): Boolean {
+            if (job.stopped) return false
             val entries = answers.mapKeys { (ask, _) -> ask.key }
-            session.put(entries)
+            if (!session.put(entries, spec.chapter, spec.stamp)) return false
             fresh.getOrPut(session, ::mutableMapOf) += entries
             stored.add(answers.mapKeys { (ask, _) -> ask.text })
+            return true
         }
     }
 
@@ -704,26 +771,77 @@ class ChapterTranslator(
         )
 
         /**
-         * A unit's cache key: everything that decides its answer, the user's glossary terms it holds included. The
-         * series, by what survives a reinstall (its source and address, as the storage folder finds it), since its
-         * learned names reach the prompt and stay out of the key, so another series' answers would carry them, and
-         * its content type, since a manga and a novel can share a source id and an address.
+         * A unit's cache key, read off the request it goes out in ([ChapterJobSpec.outgoing]), so it holds exactly what
+         * decides the answer: the engine, the request's own settings ([inputsOf]), the text as sent, the user's terms
+         * swapped into it or listed with it, and whether it was asked alone. No series and no epoch: an answer follows
+         * its text wherever the chapter moves, and Translate again deletes what it ends instead of renewing a key.
          */
-        fun unitKey(spec: ChapterJobSpec, text: String): String = Hash.sha256(
-            listOfNotNull(
-                spec.chapter.series.storedType.name,
-                spec.chapter.source,
-                spec.chapter.seriesUrl,
-                spec.engineKey,
-                Hash.sha256(spec.prompt.orEmpty()),
-                TranslationSegments.VERSION.toString(),
-                spec.from,
-                spec.to,
-                Hash.sha256(text),
-                GlossarySwap.keyPart(text, spec.terms, TranslationSegments.isSpaced(spec.from)),
-                spec.epoch,
-            ).joinToString("\u0000"),
+        fun unitKey(spec: ChapterJobSpec, text: String): String {
+            val sent = spec.outgoing(listOf(text))
+            val learned = spec.terms.filterNot { it.isUsers }.mapTo(HashSet()) { it.source }
+            return answerKey(spec.engineKey, sent.request, sent.swaps.single(), learned, spec.alone)
+        }
+
+        /**
+         * The key of [request]'s one text answered by [engineKey], [swap] its swap. Its context and whether names are
+         * asked for are left out, as the chunk size is, and so is a [learned] name listed with it, since the run that
+         * learns one would miss its own answers on the next open. A field added to the request decides here whether it
+         * keys an answer ([TranslationRequest]'s fields are pinned by ChapterTranslatorTest).
+         */
+        internal fun answerKey(
+            engineKey: String,
+            request: TranslationRequest,
+            swap: GlossarySwap,
+            learned: Set<String>,
+            alone: Boolean,
+        ): String = Hash.sha256(
+            (
+                inputsOf(engineKey, request) + listOfNotNull(
+                    Hash.sha256(request.texts.single()),
+                    swap.keyPart,
+                    request.terms.filter { it.first !in learned }.sortedBy { it.first }
+                        .joinToString("\u0001") { it.first + "\u0002" + it.second },
+                    NAME_ALONE.takeIf { alone },
+                )
+                ).joinToString("\u0000"),
         )
+
+        /** What every key of [request] answered by [engineKey] holds, a manga page's too, whose text is not known. */
+        fun inputsOf(engineKey: String, request: TranslationRequest): List<String> = listOf(
+            KEY_FORM,
+            engineKey,
+            Hash.sha256(request.prompt.orEmpty()),
+            TranslationSegments.VERSION.toString(),
+            request.from,
+            request.to,
+        )
+
+        /**
+         * [text]'s key as answers were stored before keys were made from what is sent, by series, address and epoch;
+         * null where [spec] looks none up. Read for one release so nothing paid for is asked again, then dropped.
+         */
+        fun legacyKey(spec: ChapterJobSpec, text: String): String? {
+            val epoch = spec.legacyEpoch ?: return null
+            return Hash.sha256(
+                listOf(
+                    spec.chapter.series.storedType.name,
+                    spec.chapter.source,
+                    spec.chapter.seriesUrl,
+                    spec.engineKey,
+                    Hash.sha256(spec.prompt.orEmpty()),
+                    TranslationSegments.VERSION.toString(),
+                    spec.from,
+                    spec.to,
+                    Hash.sha256(text),
+                    GlossarySwap.legacyKeyPart(text, spec.terms, TranslationSegments.isSpaced(spec.from)),
+                    epoch,
+                ).joinToString("\u0000"),
+            )
+        }
+
+        // Leads every key made from what is sent, so none can equal one from before
+        private const val KEY_FORM = "sent"
+        private const val NAME_ALONE = "alone"
     }
 }
 

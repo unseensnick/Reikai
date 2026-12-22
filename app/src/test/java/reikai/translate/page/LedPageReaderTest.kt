@@ -9,6 +9,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -31,7 +33,12 @@ class LedPageReaderTest {
     private val storage = TranslationStorage(
         object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(
+                keys: Collection<String>,
+                chapters: Collection<CachedChapter>,
+                series: Collection<Pair<StoredType, Long>>,
+            ) = Unit
             override suspend fun clear() = rows.clear()
         },
         mockk(relaxed = true),
@@ -58,7 +65,9 @@ class LedPageReaderTest {
             SpendGate({
                 true
             }) { true },
-            ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                true
+            }) { true },
         ),
         checks = false,
     ).read(page, found).read.regions.map { it.original }

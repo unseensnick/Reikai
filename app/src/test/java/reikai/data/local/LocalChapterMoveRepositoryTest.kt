@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.domain.library.StoredType
@@ -346,7 +347,35 @@ class LocalChapterMoveRepositoryTest {
         rows(type.tombstoneUrls) shouldBe listOf("Bee/c9")
     }
 
-    private fun repository() = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database))
+    /**
+     * A chapter's own translation epoch and its Fix broken English choice are keyed by owner and address as its
+     * stored files are, so they go wherever a move takes the chapter.
+     */
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("MANGA, REGROUPED", "MANGA, RENAMED", "NOVEL, REGROUPED", "NOVEL, RENAMED")
+    fun `a moved chapter's translation epoch and fix go with it`(type: Type, move: Move) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
+        val _ = exec("INSERT INTO translation_chapter VALUES ($dbType, 2, 'B/c1', 'e1')")
+        val _ = exec("INSERT INTO translation_fix VALUES ($dbType, 2, 1, 'B/c1', 1)")
+
+        move.run(repository(), type.storedType)
+
+        one("SELECT entry_id || '|' || chapter_url FROM translation_chapter") shouldBe move.landed
+        one("SELECT entry_id || '|' || key FROM translation_fix") shouldBe move.landed
+    }
+
+    enum class Move(val run: suspend LocalChapterMoveRepositoryImpl.(StoredType) -> Unit, val landed: String) {
+        REGROUPED({ regroup(it, SERIES, emptyList(), listOf(B_IN_A), emptyList(), ::localChapterUnit) }, "1|B/c1"),
+        RENAMED({ rename(it, RENAME, ::toBee) }, "2|Bee/c1"),
+    }
+
+    private fun repository() = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) {
+            _,
+            _,
+        ->
+        true
+    }
 
     /** Series B's whole folder going to series A, as a combine writes it. */
     private suspend fun regroup(type: StoredType) =

@@ -121,9 +121,8 @@ class ChapterTranslationService(
     }
 
     /**
-     * Gives [series] a new epoch, so each of its chapters (a manga's pages too, keyed by it) misses what is stored and
-     * is translated again as it is opened or queued; an open novel reader redraws through [replans]. Its chapters lose
-     * their finished mark until each is translated again, and their units files once its folder holds the new epoch.
+     * Ends every stored translation of [series] ([invalidate]), so each of its chapters is translated again as it is
+     * opened or queued; an open reader redraws through [replans].
      */
     suspend fun retranslate(series: EntryId) {
         val owner = when (series) {
@@ -132,46 +131,68 @@ class ChapterTranslationService(
                 TranslatedSeries.manga(it.id, it.source, it.url)
             }
         }
-        if (owner == null) {
-            val _ = settings.renewEpoch(series.storedType, series.rawId)
-            seriesChanged.emit(series)
-            return
-        }
-        // Only once the folder holds the new epoch, since losing the database would bring the old one back keyed to
-        // these, and before the replan, or the files a replanned reader writes under the new one would go too
-        if (seriesSettings.renewEpoch(owner) { storage.renewed(owner) }) storage.deleteUnits(owner)
-        seriesChanged.emit(series)
-        storage.dropFinished(owner)
+        val _ = invalidate(Reach.Series(series, owner))
     }
 
     /**
-     * Gives [chapters] new epochs, so each misses what is stored and is translated again as it is opened or queued,
-     * its units files deleted once its folder holds them and its kept pages left until new ones replace them. Each
-     * loses its finished mark meanwhile, and an open reader redraws through [replans].
+     * Ends [chapters]' stored translations ([invalidate]), so each is translated again as it is opened or queued, and
+     * an open reader redraws through [replans].
      */
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
-        val bySeries = chapters.groupBy { it.series }
-        // Only chapters whose folder holds the new epochs lose their units files: losing the database would bring the
-        // old ones back, keyed to those files
-        val renewed = bySeries.values.filter { own ->
-            seriesSettings.renewChapterEpochs(own.first().owner, own.map { it.chapterUrl }) { storage.renewed(own) }
-        }.flatten()
-        // Only now: a job begun before the new epoch would pay on and write the old one's answers back
-        translator.stop(chapters.map { it.key })
-        runs.stop(chapters.map { it.key })
-        // Before the replan, or the units a replanned reader writes under the new epoch would go too
-        storage.deleteUnits(renewed)
-        // Before anything else is deleted, so the reader and the queue plan again under the new epoch rather than drop it
-        bySeries.keys.forEach { seriesChanged.emit(it) }
-        storage.unfinish(chapters)
+        val _ = invalidate(Reach.Chapters(chapters))
     }
 
-    /** [renew]s [chapters], then deletes their storage-folder files; false when a file could not be deleted. */
+    /** Deletes [chapters]' stored translations, as [renew] does; false when a file could not be deleted. */
     suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
         if (chapters.isEmpty()) return true
-        renew(chapters)
-        return storage.delete(chapters)
+        return invalidate(Reach.Chapters(chapters))
+    }
+
+    /** What [invalidate] reaches. */
+    private sealed interface Reach {
+        fun reaches(chapter: TranslatedChapter): Boolean
+
+        class Chapters(val chapters: List<TranslatedChapter>) : Reach {
+            private val keys = chapters.mapTo(HashSet()) { it.key }
+
+            override fun reaches(chapter: TranslatedChapter) = chapter.key in keys
+        }
+
+        /** A whole series, [owner] null where its row is gone and its folder cannot be found. */
+        class Series(val series: EntryId, val owner: TranslatedSeries?) : Reach {
+            override fun reaches(chapter: TranslatedChapter) = chapter.series == series
+        }
+    }
+
+    /**
+     * The one way stored answers stop counting, for every verb: lookups under the old epochs retired, then, under the
+     * storage's lock, every run planned before ended (its writes refused, its jobs and page runs stopped) and the
+     * answers deleted, cache rows and files; only then the change announced, so a reader planning again finds nothing
+     * of the old answers and its own are never deleted. False when a file could not be deleted.
+     */
+    private suspend fun invalidate(reach: Reach): Boolean {
+        // First, so a plan after the forget's stamp reads the retirement; only chapters something may still be stored
+        // for, so a delete of chapters never translated writes nothing
+        when (reach) {
+            is Reach.Chapters -> storage.keeping(reach.chapters).groupBy { it.series }.forEach { (series, own) ->
+                seriesSettings.retire(series, own.map { it.chapterUrl })
+            }
+            is Reach.Series -> seriesSettings.retire(reach.series, null)
+        }
+        val stop: () -> Unit = {
+            translator.stop(reach::reaches)
+            runs.stop(reach::reaches)
+        }
+        val whole = when (reach) {
+            is Reach.Chapters -> storage.forget(reach.chapters, stop)
+            is Reach.Series -> storage.forget(reach.series, reach.owner, stop)
+        }
+        when (reach) {
+            is Reach.Chapters -> reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
+            is Reach.Series -> seriesChanged.emit(reach.series)
+        }
+        return whole
     }
 
     /** [series]' own prompt, null for the global one. */
@@ -274,7 +295,7 @@ class ChapterTranslationService(
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
         val rebuilt = plan.segments.rebuild(result.translations + plan.asWritten.associateWith { it }, plan.spec.to)
-        val title = shownName(result, chapter.name)
+        val title = shownName(result, TranslationSegments.lineOf(chapter.name))
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
             GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
@@ -300,7 +321,7 @@ class ChapterTranslationService(
     /** [plan]'s chapter through its run, the reader's and the queue's alike, its name among the answers once whole. */
     suspend fun run(plan: Planned.Job, caller: TranslationCaller): ChapterTranslationResult {
         val run = runs.run(plan.subject, caller)
-        val name = run.name?.let { mapOf(plan.spec.chapter.chapterName to it) }.orEmpty()
+        val name = run.name?.let { mapOf(plan.spec.chapter.nameLine to it) }.orEmpty()
         val result = chapterResultOf(listOf(run.parts.getValue(NovelSubject.TEXT)), expected = 1)
         return if (result is ChapterTranslationResult.Translated) {
             result.copy(translations = result.translations + name)
@@ -358,6 +379,7 @@ class ChapterTranslationService(
             ?: return Planned.Skip(TranslationPlanning.FOLDER_UNREADABLE)
         val novelSettings = own.settings
         val from = languages.of(novel, novelSettings?.sourceLanguage, global.sourceLanguage, html)
+        val legacy = own.legacy
         // A chapter already in the target language is rewritten where Improve English is on and the engine reads a
         // prompt, else shown as written; the novel's prompt otherwise, whichever engine reads it
         val fix = if (sameLanguage(from, to) && engine.takesPrompt) {
@@ -377,24 +399,26 @@ class ChapterTranslationService(
         // A chapter that is all such paragraphs still goes, its name its one unit, so it is marked translated
         val asWritten = if (rewrite) emptySet() else asWritten(segments.texts, from, to)
         // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it
-        val heading = TranslationSegments.lineOf(chapter.name)
-        val (headings, body) = segments.texts.filterNot { it in asWritten }.partition { it == heading }
+        val translated = translatedChapter(novel, chapter)
+        val name = translated.nameLine
+        val (headings, body) = segments.texts.filterNot { it in asWritten }.partition { it == name }
         val namesApart = names.isOn && !rewrite
         val spec = planning.spec(
             global = global,
             selected = selected,
-            chapter = translatedChapter(novel, chapter),
+            chapter = translated,
             // The chapter's name rides along as one more unit, so the reader can show it translated, unless it goes in a
             // request of its own; a rewrite keeps it, as only the chapter's own prompt improves it
-            units = (body + headings + listOfNotNull(chapter.name.takeUnless { namesApart }))
+            units = (body + headings + listOfNotNull(name.takeUnless { namesApart }))
                 .filter { it.isNotBlank() }.distinct(),
             // Only where it is no text of the chapter's own, so a heading reading as the name still has to be translated
-            nameUnit = chapter.name.takeUnless { namesApart || it in segments.texts },
+            nameUnit = name.takeUnless { namesApart || it in segments.texts },
             from = from,
             to = to,
             own = novelSettings,
             prompt = novelPrompt,
             rewrite = rewrite,
+            legacy = legacy,
         ).stamped(own.stamp)
         return Planned.Job(
             NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)),

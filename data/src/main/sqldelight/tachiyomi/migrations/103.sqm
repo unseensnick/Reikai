@@ -1,0 +1,6 @@
+-- Answers are keyed by what was sent, so one row may serve several chapters and no units file lists every row a
+-- chapter used. Each row now names the chapter it was last stored for, which Delete translation removes with it. A row
+-- written before stays unnamed and is found through its chapter's units file.
+ALTER TABLE translation_segment ADD COLUMN content_type INTEGER;
+ALTER TABLE translation_segment ADD COLUMN entry_id INTEGER;
+ALTER TABLE translation_segment ADD COLUMN chapter_id INTEGER;

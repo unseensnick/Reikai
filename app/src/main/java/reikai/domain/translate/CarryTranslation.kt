@@ -18,7 +18,8 @@ class CarryTranslation(
         val terms = glossary.terms(from.storedType, from.rawId)
         // carryGlossary keeps what the other series has, as a restore does
         if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms)
-        // The epochs and chapter fixes stay the other series' own, since they key that series' units and chapters
+        // The series' epoch stays its own, since it keys that series' units; a chapter's own epoch and fix went with it
+        // in the regroup
         val own = settings.settingsOf(from.storedType, listOf(from.rawId))[from.rawId] ?: return
         settings.restore(
             to.storedType,

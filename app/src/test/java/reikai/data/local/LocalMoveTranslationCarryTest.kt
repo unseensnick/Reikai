@@ -1,0 +1,214 @@
+package reikai.data.local
+
+import android.media.MediaScannerConnection
+import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.hippo.unifile.UniFile
+import io.kotest.matchers.shouldBe
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.data.chapter.ChapterTombstoneRepositoryImpl
+import reikai.data.local.LocalChapterMoveRepositoryTest.Type
+import reikai.domain.library.StoredType
+import reikai.domain.local.SeriesRename
+import reikai.domain.local.VolumeOwner
+import reikai.source.local.localChapterUnit
+import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterTranslator
+import reikai.translate.KeptPage
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslatedSeries
+import reikai.translate.TranslationFolder
+import reikai.translate.TranslationMoveCarry
+import reikai.util.stubUniFileStatics
+import reikai.util.unstubUniFileStatics
+import tachiyomi.data.Database
+import tachiyomi.data.DatabaseBindings
+import tachiyomi.domain.storage.service.StorageManager
+import java.io.File
+
+/**
+ * A translated local chapter is still found where every local move takes it, for both types: the storage folder keys
+ * a chapter's files by its series' address and its own, so each verb that changes either must carry them.
+ */
+class LocalMoveTranslationCarryTest {
+
+    @TempDir
+    lateinit var root: File
+
+    private lateinit var driver: JdbcSqliteDriver
+    private lateinit var database: Database
+
+    @BeforeEach
+    fun setUp() = runTest {
+        stubUniFileStatics()
+        mockkStatic(MediaScannerConnection::class)
+        every { MediaScannerConnection.scanFile(any(), any(), any(), any()) } just Runs
+        driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        Database.Schema.create(driver).await()
+        database = DatabaseBindings.providesDatabase(driver)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        driver.close()
+        unstubUniFileStatics()
+        unmockkStatic(MediaScannerConnection::class)
+    }
+
+    private val folder by lazy {
+        val storage = mockk<StorageManager> {
+            every { getTranslationsDirectory() } returns UniFile.fromFile(root)
+            every { changes } returns MutableSharedFlow()
+        }
+        TranslationFolder(context = mockk(), storageManager = storage)
+    }
+
+    private fun repository() =
+        LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database), TranslationMoveCarry(folder))
+
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "MANGA, REGROUPED",
+        "MANGA, RENAMED",
+        "MANGA, ORGANIZED",
+        "MANGA, MEMBER_RELINKED",
+        "NOVEL, REGROUPED",
+        "NOVEL, RENAMED",
+        "NOVEL, ORGANIZED",
+        "NOVEL, MEMBER_RELINKED",
+    )
+    fun `a moved chapter keeps its finished mark and kept pages where it lands`(type: Type, verb: Verb) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        folder.finish(before, TO, "Translated name")
+        val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
+
+        verb.run(repository(), type.storedType)
+
+        val after = verb.landed(type.storedType)
+        folder.finished(listOf(after), TO) shouldBe mapOf(10L to "Translated name")
+        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+    }
+
+    /**
+     * A carried units file is read under the keys the chapter is planned with where it lands, so nothing paid for is
+     * asked again, whichever address the move changed.
+     */
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "MANGA, REGROUPED",
+        "MANGA, RENAMED",
+        "MANGA, ORGANIZED",
+        "MANGA, MEMBER_RELINKED",
+        "NOVEL, REGROUPED",
+        "NOVEL, RENAMED",
+        "NOVEL, ORGANIZED",
+        "NOVEL, MEMBER_RELINKED",
+    )
+    fun `a moved chapter finds its stored units under the keys it is planned with where it lands`(
+        type: Type,
+        verb: Verb,
+    ) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        folder.write(before, TO, mapOf(ChapterTranslator.unitKey(spec(before), TEXT) to "Translated"))
+
+        verb.run(repository(), type.storedType)
+
+        val after = verb.landed(type.storedType)
+        folder.read(after, TO).orEmpty()[ChapterTranslator.unitKey(spec(after), TEXT)] shouldBe "Translated"
+    }
+
+    /**
+     * A kill between the rows' commit and the files' carry, or a folder not readable yet, leaves the carry recorded with
+     * the rows, and the next replay (at start) carries it; the move itself never fails for it, so its Undo is still built.
+     */
+    @ParameterizedTest(name = "{0}, carry {1}")
+    @CsvSource("MANGA, killed", "MANGA, not readable yet", "NOVEL, killed", "NOVEL, not readable yet")
+    fun `a carry cut off is replayed later and never fails the move`(type: Type, cut: String) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
+        var cutOff = true
+        val carry = TranslationMoveCarry(folder)
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+            when {
+                !cutOff -> carry.carry(kind, moved)
+                cut == "killed" -> error("killed")
+                else -> false
+            }
+        }
+
+        Verb.RENAMED.run(moves, type.storedType)
+        val after = Verb.RENAMED.landed(type.storedType)
+        val stranded = folder.readPage(after, TO, 0, PAGE_KEY)
+        cutOff = false
+        moves.replayCarries()
+
+        stranded shouldBe KeptPage.None
+        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+        database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
+    }
+
+    enum class Verb(
+        val run: suspend LocalChapterMoveRepositoryImpl.(StoredType) -> Unit,
+        val landed: (StoredType) -> TranslatedChapter,
+    ) {
+        // Combine: series B's folder handed to series A, the chapter keeping its address
+        REGROUPED(
+            {
+                regroup(it, mapOf("A" to 1L, "B" to 2L), emptyList(), listOf(B_IN_A), emptyList(), ::localChapterUnit)
+            },
+            { chapterAt(it, 1, "A", "B/c1") },
+        ),
+
+        // Relink of a renamed folder: the series and every chapter take the new folder's name
+        RENAMED({ rename(it, TO_BEE, ::toBee) }, { chapterAt(it, 2, "Bee", "Bee/c1") }),
+
+        // Organize files' rows step
+        ORGANIZED(
+            { organize(it, TO_BEE, emptyList(), emptyList(), {}, ::toBee) },
+            { chapterAt(it, 2, "Bee", "Bee/c1") },
+        ),
+
+        // A merged group's member folder relinked: the series keeps its address, the member's chapters move
+        MEMBER_RELINKED(
+            { relinkMember(it, SeriesRename(2, "B", "B", emptyMap()), "M", "N") { url -> url.replace("c1", "n1") } },
+            { chapterAt(it, 2, "B", "B/n1") },
+        ),
+    }
+
+    private companion object {
+        const val TO = "en"
+        const val TEXT = "원문"
+        const val PAGE_KEY = "pixels"
+        val PAGE = byteArrayOf(1, 2, 3)
+        val B_IN_A = VolumeOwner("B", VolumeOwner.WHOLE, "A")
+        val TO_BEE = SeriesRename(2, "B", "Bee", emptyMap())
+
+        fun toBee(url: String) = "Bee/" + url.substringAfter('/')
+
+        fun chapterAt(type: StoredType, owner: Long, series: String, url: String): TranslatedChapter {
+            val translated = when (type) {
+                StoredType.MANGA -> TranslatedSeries.manga(owner, 0L, series)
+                StoredType.NOVELS -> TranslatedSeries.novel(owner, "local", series)
+            }
+            return translated.chapter(10L, "C", url)
+        }
+
+        fun spec(chapter: TranslatedChapter) =
+            ChapterJobSpec(chapter, listOf(TEXT), mockk(relaxed = true), engineKey = "engine", from = "ko", to = TO)
+    }
+}

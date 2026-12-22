@@ -11,6 +11,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,12 +35,14 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -84,6 +87,9 @@ class ChapterTranslationServiceTest {
         override var takesPrompt = true
         var stop: () -> Unit = {}
 
+        // Holds each request open until completed, so a test can act while one is in flight
+        var gate: CompletableDeferred<Unit>? = null
+
         // As a model did on a device: a title beside its text kept as it was while names are asked for
         var keepsTitlesWhileLearning = false
         var blanks = emptySet<String>()
@@ -96,6 +102,7 @@ class ChapterTranslationServiceTest {
             learning += request.learnNames
             prompts += request.prompt
             terms += request.terms
+            gate?.await()
             stop()
             if (fail) return TranslationResult.Error("down")
             return TranslationResult.Success(
@@ -110,25 +117,14 @@ class ChapterTranslationServiceTest {
         }
     }
 
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
-        override suspend fun clear() = rows.clear()
-    }
-
     private class Folder : TranslationFilesStub() {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
-        val dropped = mutableListOf<TranslatedSeries>()
-        val unitsDeleted = mutableListOf<Long>()
-        val seriesUnitsDeleted = mutableListOf<TranslatedSeries>()
+        val seriesDeleted = mutableListOf<TranslatedSeries>()
 
-        override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
-            unitsDeleted += chapters.map { it.chapterId }
-        }
-        override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) {
-            seriesUnitsDeleted += series
+        override suspend fun deleteSeries(series: TranslatedSeries): Boolean {
+            seriesDeleted += series
+            return true
         }
 
         // As the folder does, true only when the record changed
@@ -137,26 +133,33 @@ class ChapterTranslationServiceTest {
             finished[chapter.chapterId] = name
             return changed
         }
-        override suspend fun dropFinished(series: TranslatedSeries) {
-            dropped += series
-        }
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         val written = mutableListOf<Map<String, String>>()
+        private val filed = mutableMapOf<Long, Set<String>>()
+
+        // A folder gone since (the storage location changed, or deleted in a file manager): it reads as empty, keeps
+        // nothing written, and cannot tell what it kept
+        var lost = false
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
             written += entries
+            if (!lost) filed[chapter.chapterId] = filed[chapter.chapterId].orEmpty() + entries.keys
         }
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
             deleted += chapters.map { it.chapterId }
             finished -= chapters.map { it.chapterId }.toSet()
+            filed -= chapters.map { it.chapterId }.toSet()
             return true
         }
-        override suspend fun unfinish(chapters: List<TranslatedChapter>) {
-            finished -= chapters.map { it.chapterId }.toSet()
-        }
+        override suspend fun storedKeys(chapters: List<TranslatedChapter>) =
+            chapters.flatMap { filed[it.chapterId].orEmpty() }.toSet()
+
+        // As the folder answers once it can be read: only a chapter something of its own was written for
+        override suspend fun keeping(chapters: List<TranslatedChapter>) =
+            if (lost) chapters else chapters.filter { it.chapterId in filed || it.chapterId in finished }
     }
 
     private val engine = Engine()
-    private val cache = Cache()
+    private val cache = MemoryTranslationCache()
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
     private val storage = TranslationStorage(cache, folder)
@@ -547,14 +550,14 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         engine.requests.size shouldBe 2
-        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n"))
+        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n"))
     }
 
     @Test
-    fun `Retranslate on a manga forgets which of its chapters were finished`() = runTest {
+    fun `Retranslate on a manga deletes what its chapters keep`() = runTest {
         service().retranslate(EntryId.Manga(5))
 
-        folder.dropped shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "/m"))
+        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "/m"))
     }
 
     @Test
@@ -570,8 +573,9 @@ class ChapterTranslationServiceTest {
             (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
         }
 
+    // Answers are keyed by what was sent, so one left stored would be found again rather than asked for
     @Test
-    fun `a chapter renewed is not deleted whole and loses its finished mark until it is translated again`() = runTest {
+    fun `Translate again deletes a chapter's answers and finished mark, and it is asked again`() = runTest {
         val _ = translate()
         val finishedBefore = folder.finished.keys.toSet()
 
@@ -580,20 +584,29 @@ class ChapterTranslationServiceTest {
         val _ = translate()
 
         (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
-        (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
+        (engine.requests.size to folder.deleted) shouldBe (2 to listOf(chapter.id))
     }
 
-    // Losing the database would bring back the old epoch, which only the old files are keyed by
-    @ParameterizedTest(name = "folder takes the new epoch {0}")
-    @ValueSource(booleans = [true, false])
-    fun `Translate again deletes a chapter's units files only once its folder holds the new epoch`(takes: Boolean) =
-        runTest {
-            epochs.failsWrites = !takes
+    // Nothing is keyed by an epoch any more, so no verb writes one to the folder for the database to keep in step with
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Translate", "Translate again", "Retranslate", "Delete translation"])
+    fun `no verb writes an epoch to the storage folder or the database`(verb: String) = runTest {
+        val _ = translate()
 
-            service().renew(listOf(translatedChapter(novel, chapter)))
-
-            folder.unitsDeleted shouldBe if (takes) listOf(chapter.id) else emptyList()
+        when (verb) {
+            "Translate again" -> service().renew(listOf(translatedChapter(novel, chapter)))
+            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
+            "Delete translation" -> {
+                val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
+            }
+            else -> Unit
         }
+
+        epochs.kept shouldBe emptyMap()
+        val held = settings.stored[novel.id]
+        (listOfNotNull(held?.epoch) + held?.chapterEpochs?.values.orEmpty())
+            .filter { it != EntryTranslationSettingsRepository.RETIRED } shouldBe emptyList()
+    }
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["Translate again", "Retranslate"])
@@ -649,7 +662,7 @@ class ChapterTranslationServiceTest {
         val service = service()
         val deletedAtReplan = mutableListOf<Int>()
         val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
-            service.replans.collect { deletedAtReplan += folder.unitsDeleted.size + folder.seriesUnitsDeleted.size }
+            service.replans.collect { deletedAtReplan += folder.deleted.size + folder.seriesDeleted.size }
         }
 
         if (verb == "Retranslate") {
@@ -662,17 +675,107 @@ class ChapterTranslationServiceTest {
         deletedAtReplan shouldBe listOf(1)
     }
 
-    @ParameterizedTest(name = "folder takes the new epoch {0}")
-    @ValueSource(booleans = [true, false])
-    fun `Retranslate deletes a series' units files only once its folder holds the new epoch`(takes: Boolean) =
-        runTest {
-            epochs.failsWrites = !takes
-
-            service().retranslate(EntryId.Novel(novel.id))
-
-            folder.seriesUnitsDeleted shouldBe
-                if (takes) listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n")) else emptyList()
+    // A caller that stays wanted through every replan (an export) is ended only by the verb's own stop
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Translate again", "Retranslate", "Delete translation"])
+    fun `a run begun before a renewal sends nothing more after it`(verb: String) = runTest {
+        preferences.chunkSize().set(1)
+        val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+        val held = CompletableDeferred<Unit>()
+        engine.gate = held
+        val export = launch {
+            val _ = service.translate(chapter, html("<p>가</p><p>나</p><p>다</p>"), Consent.FREE) { true }
         }
+        runCurrent()
+        val sentBefore = engine.requests.size
+
+        val _ = when (verb) {
+            "Retranslate" -> service.retranslate(EntryId.Novel(novel.id))
+            "Delete translation" -> service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+            else -> service.renew(listOf(translatedChapter(novel, chapter)))
+        }
+        engine.gate = null
+        held.complete(Unit)
+        export.join()
+
+        sentBefore shouldBe 1
+        engine.requests.size - sentBefore shouldBe 0
+    }
+
+    // Its first chunk's answer reached the cache, though no file yet, so only a new epoch makes it miss
+    @Test
+    fun `a chapter deleted while its first translation runs is sent whole when translated again`() = runTest {
+        preferences.chunkSize().set(1)
+        val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+        val held = CompletableDeferred<Unit>()
+        engine.stop = { engine.gate = held }
+        val first = launch { val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true } }
+        runCurrent()
+        val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+        engine.stop = {}
+        engine.gate = null
+        held.complete(Unit)
+        first.join()
+        engine.requests.clear()
+
+        val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
+
+        engine.requests.flatten() shouldContain "가"
+    }
+
+    // A folder gone lists no units file, so the cache rows go by the chapter they were stored for, and the deleted
+    // translation is not served from the cache and filed again
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    fun `a translation ended while its folder is gone is asked for again`(verb: String) = runTest {
+        folder.lost = true
+        val _ = translate()
+
+        when (verb) {
+            "Delete translation" -> {
+                val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
+            }
+            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
+            else -> service().renew(listOf(translatedChapter(novel, chapter)))
+        }
+        val _ = translate()
+
+        engine.requests.size shouldBe 2
+    }
+
+    // An answer from before keys were made from what is sent, which only the cache holds, is found by its old key and
+    // paid for nothing; once the chapter is translated again its old key is retired, so that answer is not found again
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    fun `an answer the cache kept under its old key is found once, and never after its chapter is ended`(verb: String) =
+        runTest {
+            folder.lost = true
+            val spec = (service().plan(chapter, html("<p>가</p><p>나</p>")) as ChapterTranslationService.Planned.Job).spec
+            cache.rows += spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }
+                .associate { ChapterTranslator.legacyKey(spec, it)!! to "old $it" }
+            val _ = translate()
+            val before = engine.requests.size
+
+            when (verb) {
+                "Delete translation" -> {
+                    val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
+                }
+                "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
+                else -> service().renew(listOf(translatedChapter(novel, chapter)))
+            }
+            val _ = translate()
+
+            (before to engine.requests.size) shouldBe (0 to 1)
+        }
+
+    // One never translated has nothing a new epoch would make miss, and a series with no folder must not gain one
+    @Test
+    fun `Delete translation on a chapter never translated gives it no epoch of its own`() = runTest {
+        service().forgetTranslated(listOf(translatedChapter(novel, chapter))) shouldBe true
+
+        settings.stored[novel.id]?.chapterEpochs.orEmpty() shouldBe emptyMap()
+        epochs.kept shouldBe emptyMap()
+    }
 
     @Test
     fun `a chapter the engine fails is translated by the backup engine, which the line names`() = runTest {
@@ -681,6 +784,28 @@ class ChapterTranslationServiceTest {
 
         translate().status shouldBe TranslationStatus.Translated("Backup", "ko", "en")
     }
+
+    // A backup that took any part of its job from the main engine would be asked, and keyed, as no plan on it is
+    @ParameterizedTest(name = "main reads a prompt {0}, backup {1}")
+    @CsvSource("true, false", "false, true", "true, true")
+    fun `a backup engine's job is the one a plan on that engine alone makes`(
+        mainPrompt: Boolean,
+        backupPrompt: Boolean,
+    ) =
+        runTest {
+            engine.takesPrompt = mainPrompt
+            preferences.engineChunkSize(10L).set(7)
+            preferences.engineContext(10L).set(1)
+            val second = Engine("Backup", cacheKey = "backup", id = 10L).apply { takesPrompt = backupPrompt }
+            backup = second
+            val withBackup = service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job
+            selected = second
+            backup = null
+
+            val alone = service().plan(chapter, html("<p>가</p>")) as ChapterTranslationService.Planned.Job
+
+            withBackup.spec.backup?.copy(stamp = 0) shouldBe alone.spec.copy(stamp = 0)
+        }
 
     // Three paragraphs and the chapter's name, at one a request globally; an engine's own count wins over it
     @ParameterizedTest(name = "{0}")
@@ -943,7 +1068,7 @@ class ChapterTranslationServiceTest {
     }
 
     @ParameterizedTest(name = "names apart {0}, named \"{1}\"")
-    @CsvSource("false, Chapter", "true, Chapter", "true, ' Chapter  '")
+    @CsvSource("false, Chapter", "true, Chapter", "true, ' Chapter  '", "false, ' Chapter  '")
     fun `a chapter that opens with its own heading sends the heading last`(apart: Boolean, name: String) = runTest {
         preferences.translateChapterNames().set(apart)
 
@@ -969,6 +1094,21 @@ class ChapterTranslationServiceTest {
         (engine.requests to engine.learning) shouldBe (names.requests to names.learning)
         title shouldBe "EN Chapter"
     }
+
+    // A name is sent as a line of the chapter is, so one with stray spaces is asked for and keyed as its line
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nameRequests")
+    fun `a chapter's name with stray spaces goes out as its line and comes back as its title`(names: NameRequests) =
+        runTest {
+            preferences.translateChapterNames().set(names.apart)
+
+            val title = service().translate(chapter.copy(name = " Chapter  "), html("<p>가</p><p>나</p>"), Consent.FREE) {
+                true
+            }.title
+
+            engine.requests shouldBe names.requests
+            title shouldBe "EN Chapter"
+        }
 
     class NameRequests(val apart: Boolean, val requests: List<List<String>>, val learning: List<Boolean>) {
         override fun toString() = if (apart) "names apart" else "names with the text"

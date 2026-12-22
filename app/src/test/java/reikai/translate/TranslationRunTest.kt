@@ -24,6 +24,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
@@ -81,7 +83,14 @@ class TranslationRunTest {
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) {
+            val _ = rows.keys.removeAll(keys.toSet())
+        }
         override suspend fun clear() = rows.clear()
     }
 
@@ -141,7 +150,7 @@ class TranslationRunTest {
 
         override fun hold() = source.take()
         override val plan = RunPlan(
-            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize)
+            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", chunkSize = chunkSize)
                 .let { spec -> spec.copy(backup = backup?.let { spec.copy(engine = it, engineKey = it.cacheKey) }) }
                 .stamped(stamp),
             inReadingLanguage,
@@ -310,7 +319,9 @@ class TranslationRunTest {
         finished: Boolean,
     ) = runTest {
         val subject = Subject(listOf("a"), stamp = storage.planStamp())
-        listOf(chapter).takeIf { renewed }?.let(storage::renewed)
+        if (renewed) {
+            val _ = storage.forget(listOf(chapter)) {}
+        }
 
         val _ = runs().run(subject, always)
 
@@ -425,10 +436,28 @@ class TranslationRunTest {
         )
     }
 
+    // Translate again leaves a chapter's plan key as it was, answers being keyed by what was sent, so a run begun after
+    // the stop must not join the stopped run's parts, which pay for nothing more
+    @Test
+    fun `a run begun after its chapter was stopped reads its own parts`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        val stale = async { runs.run(Subject(listOf("a")), always) }
+        runCurrent()
+        runs.stop { it.key == chapter.key }
+        val fresh = async { runs.run(Subject(listOf("a")), always) }
+        runCurrent()
+
+        engine.gate?.complete(Unit)
+        val _ = stale.await()
+
+        fresh.await().parts["a"] shouldBe PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name)
+    }
+
     @Test
     fun `a chapter renewed mid-run reads no further part, though its caller still wants it`() = runTest {
         val runs = runs()
-        engine.onRequest = { runs.stop(listOf(chapter.key)) }
+        engine.onRequest = { runs.stop { it.key == chapter.key } }
 
         val result = runs.run(Subject(listOf("a", "b")), always)
 

@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
@@ -84,7 +85,14 @@ class TranslationQueueTest {
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) {
+            val _ = rows.keys.removeAll(keys.toSet())
+        }
         override suspend fun clear() = rows.clear()
     }
 
@@ -163,7 +171,6 @@ class TranslationQueueTest {
             engineKey = engine.cacheKey,
             from = "ko",
             to = target,
-            epoch = "e",
             chunkSize = 2,
         )
     }

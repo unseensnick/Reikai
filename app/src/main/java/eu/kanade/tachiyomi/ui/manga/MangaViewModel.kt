@@ -1853,9 +1853,9 @@ class MangaViewModel(
 
     /** The selected chapters on the device written into [tree], each as a CBZ of its translated pages. */
     fun exportSelectedPages(tree: Uri) {
-        val ids = selectedChapterRows().filter { it.isDownloaded }.map { it.chapter.id }
+        val picked = selectedChapterRows().filter { it.isDownloaded }.map { it.chapter.toPicked() }
         toggleAllSelection(false)
-        if (ids.isEmpty()) {
+        if (picked.isEmpty()) {
             viewModelScope.launch {
                 snackbarHostState.showSnackbar(context.stringResource(MR.strings.translation_export_none_downloaded))
             }
@@ -1865,7 +1865,12 @@ class MangaViewModel(
             tree,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
         )
-        MangaPagesExportWorker.start(context, ids, tree)
+        // Each row as Translate queues it: a merged row's copy on the device, under which its translation is kept
+        val scope = mergeGroup.state.value.mergeScope
+        appScope.launchIO {
+            val ids = translationActions.translatedIn(StoredType.MANGA, picked, scope).map { it.id }.distinct()
+            MangaPagesExportWorker.start(context, ids, tree)
+        }
     }
     // RK <--
 

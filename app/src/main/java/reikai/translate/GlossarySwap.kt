@@ -13,7 +13,18 @@ import reikai.translate.engine.TagMarkup
  * and stays out of the cache key. An engine may change a spelling's case, so [restore] puts each spelling back
  * exactly, only in a unit where it was swapped in and no more times than it was.
  */
-class GlossarySwap private constructor(val text: String, private val swapped: Map<String, Int>) {
+class GlossarySwap private constructor(
+    val text: String,
+    private val swapped: Map<String, Int>,
+    private val used: Set<GlossaryTerm>,
+) {
+
+    /**
+     * The user's terms swapped into [text], as the part of its cache key a glossary change misses by. Read off the swap
+     * itself, so a term too short, inside a longer word, lost to a longer term or in a tag is never in it, and an edit
+     * to such a term re-asks nothing.
+     */
+    val keyPart: String get() = encoded(used.toList())
 
     /** [spacedTarget] is the answer's script: there a spelling is matched at its word edges, never inside a word. */
     fun restore(
@@ -39,10 +50,11 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
             val usable = terms.filter {
                 it.isUsers && it.source.length >= GlossaryTerm.MIN_SOURCE && it.source in unit
             }.sortedByDescending { it.source.length }
-            if (usable.isEmpty()) return GlossarySwap(unit, emptyMap())
+            if (usable.isEmpty()) return GlossarySwap(unit, emptyMap(), emptySet())
             val counts = mutableMapOf<String, Int>()
+            val used = mutableSetOf<GlossaryTerm>()
             val pattern = Regex(usable.joinToString("|") { edged(it.source, spacedSource) })
-            val byTerm = usable.associate { it.source to it.target }
+            val byTerm = usable.associateBy { it.source }
             val out = StringBuilder()
             var from = 0
             // Tags pass through untouched; only the text between them is swapped
@@ -50,15 +62,16 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
                 val end = m?.range?.first ?: unit.length
                 out.append(
                     pattern.replace(unit.substring(from, end)) { hit ->
-                        val target = byTerm.getValue(hit.value)
-                        counts[target] = counts.getOrDefault(target, 0) + 1
-                        target
+                        val term = byTerm.getValue(hit.value)
+                        counts[term.target] = counts.getOrDefault(term.target, 0) + 1
+                        used += term
+                        term.target
                     },
                 )
                 if (m != null) out.append(m.value)
                 from = m?.let { it.range.last + 1 } ?: unit.length
             }
-            return GlossarySwap(out.toString(), counts)
+            return GlossarySwap(out.toString(), counts, used)
         }
 
         /**
@@ -95,10 +108,10 @@ class GlossarySwap private constructor(val text: String, private val swapped: Ma
                 .map { it.source to it.target }
 
         /**
-         * The user's own terms [of] would swap in [unit], as the part of its cache key a glossary change misses by: a
-         * term too short or found only inside a longer word changes nothing there, so an edit to it re-asks nothing.
+         * The user's own terms [of] would swap in [unit] by the rule answers were keyed with before keys were made from
+         * what is sent, which met a term inside a longer one; only to find those answers again.
          */
-        fun keyPart(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): String = encoded(
+        fun legacyKeyPart(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): String = encoded(
             terms.filter {
                 it.isUsers && it.source.length >= GlossaryTerm.MIN_SOURCE && it.source in unit &&
                     Regex(edged(it.source, spacedSource)).containsMatchIn(unit)
