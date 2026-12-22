@@ -1,6 +1,9 @@
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -168,6 +171,29 @@ class ImageAnswersTest {
         }
 
         asked.size shouldBe times
+    }
+
+    // A run waiting on the question asked under the old settings is under them too: the answer was paid for once, so it
+    // gets nothing rather than paying again, and plans again under the new settings
+    @Test
+    fun `a run waiting on a question answered as the reader's settings changed pays nothing for it`() = runTest {
+        val paid = PaidRequests()
+        val held = CompletableDeferred<Unit>()
+        val owner = async {
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+                .of(ByteArray(1), "whole page", { it }) { held.await().let { "answer" }.also { asked += "1" } }
+        }
+        runCurrent()
+        val waiter = async {
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+                .of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "2" } }
+        }
+        runCurrent()
+
+        held.complete(Unit)
+        val _ = owner.await()
+
+        (waiter.await() to asked) shouldBe (null to listOf("1"))
     }
 
     // The reader's model switched while a question was out: its answer is the other model's, so a later run asks again

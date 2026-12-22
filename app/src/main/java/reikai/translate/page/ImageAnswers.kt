@@ -49,8 +49,9 @@ internal class ImageAnswers(
                 key,
                 cached = { kept(key, jpeg, question)?.takeIf { read(it) != null } },
                 takes = { read(it) != null },
-                // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep
-                keep = { answeredUnder() && session.put(mapOf(key to it), chapter, stamp) },
+                // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep; a run
+                // waiting on it is under them too, so it is told answered and pays nothing. A fence refusing it lets it go
+                keep = { !answeredUnder() || session.put(mapOf(key to it), chapter, stamp) },
                 chapter = chapter.key,
                 ask = ask,
             )
