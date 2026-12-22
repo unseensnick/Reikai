@@ -18,29 +18,29 @@ The ONNX telemetry provider removed from the merged manifest; the malformed key 
 
 - **2 and 22, answers kept as they land** (do together, same path). Take `spike/rc-2`'s `answerInBatches` and add: `one()` goes through the same loop as single-unit batches, so a unit already answered survives a failed neighbour; `translate` becomes final on a base so an engine supplies only its batches; storing happens as each batch lands, so a plain cancel keeps what was paid for; the loop is told its engine so `SpendGate.check(engine)` applies. Root cause 22 (keyed answers, only missing units asked again) plugs into the same loop once its spike reports.
 - **4, never pay twice.** Unit claims from `spike/rc-4`, plus the layer above it: part jobs in `TranslationRun` keyed without the backup and removed from the map before their results complete, `ShorterLines` and seam bands claimed the same way (this also closes root cause 18's new duplicate seam spend), and a unit that came back blank is not asked again by a waiting job.
-- **5, one key from what is sent.** The unit key and the manga page key are both derived from the built `TranslationRequest`, glossary list included (Open question 1), so no key restates the inputs.
+- **5, one key from what is sent.** The unit key and the manga page key are both derived from the built `TranslationRequest`, glossary list included (ruled: yes), so no key restates the inputs.
 - **9, consent.** The `Billing` that was shown is passed to the agree, in read aloud and the novel export; the payee digest is made only inside `Payees.of`.
 - **11, every verb reports.** `enqueue` reports a released hold apart from an already-queued one; the queue screen, `TranslationQueueSection` and the glossary's Retranslate go through `TranslationActions` and show their outcome; a click test per ask dialog.
 - **12, one judge at the cache.** Every image ask, the led reader and `ReadingCheck.transcribe` included, goes through `readAboutImage`; the raw-string ask is deleted.
-- **17, restarts by plan key.** Keep the spike's key compare, but a settings change first stops sending at once (the old per-chunk check) and the probe then decides restart or resume, so no request goes out under an old key; the probe reuses the chapter's prepared text; switch writers announce once per series write through one lock. Open question 4.
+- **17, restarts by plan key.** Keep the spike's key compare, but a settings change first stops sending at once (the old per-chunk check) and the probe then decides restart or resume, so no request goes out under an old key; the probe reuses the chapter's prepared text; switch writers announce once per series write through one lock. Ruled: from the next chapter.
 
 ### Wave 3, data (full treatment: spike branch, several skeptics)
 
 - **1, translations follow a moved chapter.** The spike's single move kernel, plus a per-chapter record of the address its answers were keyed under, kept in `translation_chapter` (column and migration), `series.json` and the backup, set on a move and cleared on a renewal; a pending-move table drained after commit and at start, so a kill mid-move replays; jobs on a moved chapter stopped before the carry.
 - **3, one invalidation.** The spike's `isCurrent`, but Delete renews from the database's epochs rather than the folder listing (the reviewer's regression on a missing folder); `renewEpoch` reachable only through the invalidation, chapter-name jobs included.
 - **6, three-way storage answers.** One three-way result for every `TranslationFiles` read and for `finish`, built like the spike's `KeptPage`; `dropFinished` and `renew` report an unreadable record; a queue file that fails to save is retried and reported, never held silently.
-- **8, one owner of a series' epochs.** Open question 2.
-- **10, glossary bounds.** The spike's `isStorable` for learned names and file imports; a migration removes stored learned rows that fail it; user terms restored from a backup or a migration are kept, and an edit never deletes a row whose replacement it refused. Open question 6.
+- **8, one owner of a series' epochs.** The database alone (ruled); series.json becomes a copy rewritten after each commit and read only when the database has no row, so the two-step sync and the synced cache go.
+- **10, glossary bounds.** The spike's `isStorable` for learned names and file imports; a migration removes stored learned rows that fail it; user terms restored from a backup or a migration are kept, and an edit never deletes a row whose replacement it refused. User terms unbounded (ruled).
 
 ### Wave 4, behaviour, speed and parity
 
 - **7, export reads what the reader shows.** One export kernel for both workers (lock, ids file written and pruned, Cancel, notices); the CBZ takes the run's own pages; `Off` means the same for both types.
-- **13** (whole): the glyph count sites keep counting the long-vowel mark; Open question 3.
+- **13** (whole): the glyph count sites keep counting the long-vowel mark; a handed-back Han name counts as answered on zh and ja (ruled).
 - **14** (whole): a passage is identified with its chapter's text; three device checks.
 - **15** (whole): the viewer subscribes undispatched; a page added and removed between reads is still redrawn.
 - **16** (whole): a cancelled download is re-read when it lands; a failed re-read never replaces the change's own result.
 - **18** (whole): batch grouping counts the seam bands.
-- **20** (whole): a read window is capped so the detector never shrinks it; the last two copies of reading order go through `Box.inReadingOrder` (Open question 5); `Planes` serves LaMa and manga-ocr too.
+- **20** (whole): a read window is capped so the detector never shrinks it; the last two copies of reading order go through `Box.inReadingOrder`; `Planes` serves LaMa and manga-ocr too.
 - **19**, the novel-only premises: fixed one by one from its list.
 
 ### Wave 5, tests and the rest
@@ -52,12 +52,7 @@ Root cause 21's tests, then the one-off defects not reached above. Then step 28,
 Each wave ends with one A22 pass over the checks its causes list (the spikes name 30, none run yet): the reader paths on Test Pages JA, KO and ZH and the murim chapter, the novel paths on the Syosetu chapter, and the queue, export and delete paths, on a benchmark build.
 ## Open questions
 
-1. **Should the unit key cover the glossary list an AI engine is sent?** (root cause 5, blocking wave 2's key work). Yes: editing a name always re-asks, at a one-time re-pay for chapters holding an inflected name; no: a stale paid answer can be kept after a glossary edit. Recommend yes, since a kept answer that ignores the user's edit is the worse waste.
-2. **Who owns a series' epochs?** (root cause 8, blocking). The database alone, with `series.json` rewritten from it after each commit and read only when the database has no row (a fresh install on a kept folder); or both kept in step as now, hardened (Clear marks the series behind, the cache keyed by folder, no folder write inside a transaction). Recommend the database alone: one owner removes the protocol instead of hardening it, and the folder still carries epochs to a new install.
-3. **Should a manga bubble whose answer hands back a Han name count as answered on a zh or ja target?** (root cause 13, non-blocking). Yes, as novels already do for under 20 letters; or no, as now (`先輩` handed back stays unanswered). Recommend yes, for parity and to stop a re-ask that cannot do better.
-4. **Should settings outside a chapter's plan key (learn names, chunk size, Check readings, instructions) apply from the next chapter instead of restarting a running one?** (root cause 17, non-blocking). Recommend yes: they do not change which answers are kept, so a restart only re-pays.
-5. **Should lettering order a tall and a flat caption by the shared reading-order rule?** (root cause 20, non-blocking). Recommend yes: one rule for every stage; it changes only that mixed pair.
-6. **Should user-entered glossary terms have a length bound?** (root cause 10, non-blocking). Recommend no: bound learned names and file imports only, and never drop a user's term on a restore.
+None open. Ruled by the owner on 2026-12-22, each as recommended: (1) the unit key covers the glossary list an AI engine is sent; (2) the database alone owns a series' epochs, with `series.json` rewritten from it after each commit and read only when the database has no row; (3) a manga answer that hands back a Han name counts as answered on a zh or ja target, as for novels; (4) settings outside the plan key apply from the next chapter; (5) lettering orders a mixed tall and flat pair by `Box.inReadingOrder`; (6) user-entered glossary terms get no length bound and are never dropped on a restore, while learned names and file imports are bounded.
 ## Device results
 
 On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
