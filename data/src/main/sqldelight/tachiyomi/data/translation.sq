@@ -75,14 +75,16 @@ CREATE TABLE translation_series(
 -- A chapter's own epoch, made when its translation was deleted before answers were keyed by what was sent; read only
 -- to find those answers, and RETIRED once Translate again or Delete ended them. By the chapter's url, as the storage
 -- folder and a backup know it.
--- keyed_as is the series address its answers were keyed under when a local move carried it from another series, null
--- where it is its own; a row for that alone has an empty epoch, which is none.
+-- keyed_as is the series address its answers were keyed under when a local move carried it from another series, and
+-- keyed_epoch the epoch they were keyed under there, null where it is its own; a row for that alone has an empty
+-- epoch, which is none.
 CREATE TABLE translation_chapter(
     content_type INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
     chapter_url TEXT NOT NULL,
     epoch TEXT NOT NULL,
     keyed_as TEXT,
+    keyed_epoch TEXT,
     PRIMARY KEY(content_type, entry_id, chapter_url)
 );
 
@@ -277,7 +279,7 @@ ON CONFLICT(content_type, entry_id) DO UPDATE SET
     page_kinds = coalesce(page_kinds, excluded.page_kinds);
 
 chapterEpochsOf:
-SELECT entry_id, chapter_url, epoch, keyed_as FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;
+SELECT entry_id, chapter_url, epoch, keyed_as, keyed_epoch FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;
 
 setChapterEpoch:
 INSERT OR REPLACE INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
@@ -289,11 +291,18 @@ INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
 VALUES (:contentType, :entryId, :url, :epoch)
 ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET epoch = excluded.epoch WHERE epoch = '';
 
--- Fills a chapter's keyed address where none is set (a restore, a local move), keeping any epoch it has.
+-- Fills a chapter's keyed address and epoch, together, where none is set (a restore, a local move), keeping any
+-- epoch of its own.
 fillKeyedAs:
-INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch, keyed_as)
-VALUES (:contentType, :entryId, :url, '', :keyedAs)
-ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET keyed_as = coalesce(keyed_as, excluded.keyed_as);
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch, keyed_as, keyed_epoch)
+VALUES (:contentType, :entryId, :url, '', :keyedAs, :keyedEpoch)
+ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET
+    keyed_as = coalesce(keyed_as, excluded.keyed_as),
+    keyed_epoch = CASE WHEN keyed_as IS NULL THEN excluded.keyed_epoch ELSE keyed_epoch END;
+
+-- A series' epoch, as a local move reads it before it carries a chapter away.
+seriesEpoch:
+SELECT epoch FROM translation_series WHERE content_type = :contentType AND entry_id = :entryId;
 
 -- Scope 0 is a scanlation group by name, 1 a chapter by url.
 fixesOf:

@@ -230,6 +230,8 @@ data class SeriesEpochs(
     val epoch: String? = null,
     val chapters: Map<String, String> = emptyMap(),
     val keyedAs: Map<String, String> = emptyMap(),
+    // The composed old epoch each of those chapters was keyed under in the series it came from
+    val keyedEpochs: Map<String, String> = emptyMap(),
 )
 
 /**

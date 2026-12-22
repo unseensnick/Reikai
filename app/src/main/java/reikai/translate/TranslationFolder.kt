@@ -17,6 +17,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import reikai.domain.entry.storedType
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.SET_ASIDE_SUFFIX
 import reikai.storage.copyVerified
@@ -411,14 +412,38 @@ class TranslationFolder(
             val keyed = moves.mapNotNull { (a, b) ->
                 (held.keyedAs[a.chapterUrl] ?: a.seriesUrl.takeIf { it != b.seriesUrl })?.let { b.chapterUrl to it }
             }.toMap()
-            if (moving.isEmpty() && keyed.isEmpty()) return true
-            val left = held.copy(chapters = held.chapters - urls.keys, keyedAs = held.keyedAs - urls.keys)
+            // With the epoch composed where it was keyed, since the new series' epochs key none of its old answers
+            val keyedEpochs = moves.mapNotNull { (a, b) ->
+                (
+                    held.keyedEpochs[a.chapterUrl] ?: EntryTranslationSettingsRepository.legacyEpochOf(
+                        held.epoch,
+                        held.chapters[a.chapterUrl],
+                    ).takeIf { a.seriesUrl != b.seriesUrl }
+                    )?.let { b.chapterUrl to it }
+            }.toMap()
+            if (moving.isEmpty() && keyed.isEmpty() && keyedEpochs.isEmpty()) return true
+            val left = held.copy(
+                chapters = held.chapters - urls.keys,
+                keyedAs = held.keyedAs - urls.keys,
+                keyedEpochs = held.keyedEpochs - urls.keys,
+            )
             if (same) {
-                return writeEpochs(from, left.copy(chapters = moving + left.chapters, keyedAs = keyed + left.keyedAs))
+                return writeEpochs(
+                    from,
+                    left.copy(
+                        chapters = moving + left.chapters,
+                        keyedAs = keyed + left.keyedAs,
+                        keyedEpochs = keyedEpochs + left.keyedEpochs,
+                    ),
+                )
             }
             val there = epochsIn(to) ?: return false
             // What the new place already records stays, as the database keeps its own
-            val arrived = there.copy(chapters = moving + there.chapters, keyedAs = keyed + there.keyedAs)
+            val arrived = there.copy(
+                chapters = moving + there.chapters,
+                keyedAs = keyed + there.keyedAs,
+                keyedEpochs = keyedEpochs + there.keyedEpochs,
+            )
             return writeEpochs(to, arrived).also { if (it) writeEpochs(from, left) }
         }
     }

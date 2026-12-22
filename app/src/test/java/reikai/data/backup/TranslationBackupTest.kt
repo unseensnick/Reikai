@@ -196,6 +196,7 @@ class TranslationBackupTest {
                     "/c" to "ce",
                 ),
                 "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH", mapOf("/c" to "/old"),
+                mapOf("/c" to "e/c"),
             )
         }
 
@@ -207,6 +208,7 @@ class TranslationBackupTest {
                     "/c" to "ce",
                 ),
                 "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH", mapOf("/c" to "/old"),
+                mapOf("/c" to "e/c"),
             ),
         )
     }
@@ -251,6 +253,7 @@ class TranslationBackupTest {
         @ProtoNumber(10) val folderBehind: Boolean,
         @ProtoNumber(11) val pageKinds: String,
         @ProtoNumber(12) val chapterKeyedAs: Map<String, String>,
+        @ProtoNumber(13) val chapterKeyedEpochs: Map<String, String>,
     )
 
     enum class WireType(val stored: StoredType) {

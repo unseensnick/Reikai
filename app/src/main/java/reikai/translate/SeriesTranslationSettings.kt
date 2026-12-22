@@ -59,13 +59,15 @@ class SeriesTranslationSettings(
         val held = SeriesEpochs(own?.epoch, own?.chapterEpochs.orEmpty())
         val matched = if (settings.isFolderBehind(series.storedType, series.rawId)) held over kept else kept over held
         // The database owns where a moved chapter was keyed; the folder's copy speaks only for a chapter it has no row of
-        val rows = held.chapters.keys + own?.chapterKeyedAs.orEmpty().keys
+        val rows = held.chapters.keys + own?.chapterKeyedAs.orEmpty().keys + own?.chapterKeyedEpochs.orEmpty().keys
         val keyedAs = own?.chapterKeyedAs.orEmpty() + kept.keyedAs.filterKeys { it !in rows }
+        val keyedEpochs = own?.chapterKeyedEpochs.orEmpty() + kept.keyedEpochs.filterKeys { it !in rows }
         // A retirement is the database's alone, so it wins over the folder's copy
-        if (held.epoch == RETIRED) return SeriesEpochs(RETIRED, keyedAs = keyedAs)
+        if (held.epoch == RETIRED) return SeriesEpochs(RETIRED, keyedAs = keyedAs, keyedEpochs = keyedEpochs)
         return matched.copy(
             chapters = matched.chapters + held.chapters.filterValues { it == RETIRED },
             keyedAs = keyedAs,
+            keyedEpochs = keyedEpochs,
         )
     }
 
@@ -113,10 +115,10 @@ class SeriesTranslationSettings(
          * was retired.
          */
         fun legacyEpochOf(epochs: SeriesEpochs, chapterUrl: String): String? {
-            val seriesEpoch = epochs.epoch ?: EntryTranslationSettingsRepository.FIRST_EPOCH
-            if (seriesEpoch == RETIRED) return null
-            val chapterEpoch = epochs.chapters[chapterUrl] ?: return seriesEpoch
-            return if (chapterEpoch == RETIRED) null else "$seriesEpoch/$chapterEpoch"
+            if (epochs.epoch == RETIRED) return null
+            // A chapter a local move carried in keeps the epoch it was keyed under where it came from
+            return epochs.keyedEpochs[chapterUrl]
+                ?: EntryTranslationSettingsRepository.legacyEpochOf(epochs.epoch, epochs.chapters[chapterUrl])
         }
     }
 }

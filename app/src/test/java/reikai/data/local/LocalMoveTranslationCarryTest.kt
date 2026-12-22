@@ -242,20 +242,30 @@ class LocalMoveTranslationCarryTest {
      * Organize files change; the move records the address it left, in the database and the folder's copy, so the old
      * key is still found where the chapter landed, through every later move.
      */
-    @ParameterizedTest(name = "{0}, {1}")
+    // Its series renewed before the upgrade (a Retranslate, an epoch of its own) keyed it apart from the series it joins
+    @ParameterizedTest(name = "{0}, {1}, series epoch {2}")
     @CsvSource(
-        "MANGA, REGROUPED",
-        "MANGA, RENAMED",
-        "NOVEL, REGROUPED",
-        "NOVEL, RENAMED",
+        "MANGA, REGROUPED, ''",
+        "MANGA, RENAMED, ''",
+        "NOVEL, REGROUPED, ''",
+        "NOVEL, RENAMED, ''",
+        "MANGA, REGROUPED, renewed",
+        "NOVEL, RENAMED, renewed",
     )
     fun `an answer stored before keys were made from what is sent is found where its chapter was moved`(
         type: Type,
         verb: Verb,
+        seriesEpoch: String,
     ) = runTest {
         type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
+        val _ = driver.execute(
+            null,
+            "INSERT INTO translation_series(content_type, entry_id, epoch) VALUES ($dbType, 2, '$seriesEpoch')",
+            0,
+        ).await()
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
-        val old = ChapterTranslator.legacyKey(spec(before).copy(legacyEpoch = ""), TEXT)!!
+        val old = ChapterTranslator.legacyKey(spec(before).copy(legacyEpoch = seriesEpoch), TEXT)!!
         folder.write(before, TO, mapOf(old to "Paid for"))
         val settings = SeriesTranslationSettings(
             EntryTranslationSettingsRepositoryImpl(database),

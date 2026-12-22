@@ -251,6 +251,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         val keyedBySeries = chaptersBySeries.mapValues { (_, rows) ->
             rows.mapNotNull { row -> row.keyed_as?.let { row.chapter_url to it } }.toMap()
         }
+        val keyedEpochsBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.mapNotNull { row -> row.keyed_epoch?.let { row.chapter_url to it } }.toMap()
+        }
         val fixesBySeries = queries.fixesOf(stored, ids) { seriesId, scope, key, fix ->
             Fix(seriesId, scope, key, fix == 1L)
         }.awaitAsList().groupBy { it.seriesId }
@@ -261,6 +264,7 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
             (settings[id] ?: EntryTranslationSettings()).copy(
                 chapterEpochs = epochsBySeries[id].orEmpty(),
                 chapterKeyedAs = keyedBySeries[id].orEmpty(),
+                chapterKeyedEpochs = keyedEpochsBySeries[id].orEmpty(),
                 groupFix = fixesOf(id, GROUP),
                 chapterFix = fixesOf(id, CHAPTER),
             )
@@ -274,7 +278,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
             afterCommit { restored.tryEmit(type to id) }
             val stored = type.toDbValue()
             settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(stored, id, url, epoch) }
-            settings.chapterKeyedAs.forEach { (url, keyedAs) -> queries.fillKeyedAs(stored, id, url, keyedAs) }
+            (settings.chapterKeyedAs.keys + settings.chapterKeyedEpochs.keys).forEach { url ->
+                queries.fillKeyedAs(stored, id, url, settings.chapterKeyedAs[url], settings.chapterKeyedEpochs[url])
+            }
             val fixes = settings.groupFix.map { Triple(GROUP, it.key, it.value) } +
                 settings.chapterFix.map { Triple(CHAPTER, it.key, it.value) }
             fixes.forEach { (scope, key, on) -> queries.restoreFix(stored, id, scope, key, on.toLong()) }

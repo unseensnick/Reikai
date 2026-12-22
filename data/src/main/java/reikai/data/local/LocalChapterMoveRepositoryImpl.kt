@@ -20,6 +20,7 @@ import reikai.domain.local.MovedChapterFiles
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.Local_move_pending
@@ -243,9 +244,11 @@ class LocalChapterMoveRepositoryImpl(
     private suspend fun moveChapter(type: StoredType, moved: MutableList<MovedChapter>, move: MovedChapter) {
         moved += move
         val (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) = move
+        // Read before the rows move: the epoch the chapter's old answers were keyed under where it is now
+        val keyedEpoch = keyedEpochOf(type, fromOwner, fromUrl)
         queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
         if (fromOwner == toOwner && fromUrl == toUrl) {
-            keepKeyedAs(type, move)
+            keepKeyedAs(type, move, keyedEpoch)
             return
         }
         val arriving = chapterIdAt(type, fromOwner, fromUrl)
@@ -268,7 +271,7 @@ class LocalChapterMoveRepositoryImpl(
         }
         queries.moveTranslationChapter(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
-        keepKeyedAs(type, move)
+        keepKeyedAs(type, move, keyedEpoch)
         val landed = chapterIdAt(type, toOwner, toUrl)
         if (arriving != null && landed != null) {
             queries.moveSegmentTags(toOwner, landed, type.toDbValue(), fromOwner, arriving)
@@ -283,9 +286,19 @@ class LocalChapterMoveRepositoryImpl(
     }
 
     // The chapter's answers stay keyed by the series address it first left, which a move into another series records
-    private suspend fun keepKeyedAs(type: StoredType, move: MovedChapter) {
+    private suspend fun keepKeyedAs(type: StoredType, move: MovedChapter, keyedEpoch: String?) {
         if (move.fromSeries == move.toSeries) return
-        database.translationQueries.fillKeyedAs(type.toDbValue(), move.toOwner, move.toUrl, move.fromSeries)
+        database.translationQueries.fillKeyedAs(type.toDbValue(), move.toOwner, move.toUrl, move.fromSeries, keyedEpoch)
+    }
+
+    // One it already carries from an earlier move first, else its series' epoch and its own composed
+    private suspend fun keyedEpochOf(type: StoredType, owner: Long, url: String): String? {
+        val translation = database.translationQueries
+        val row = translation.chapterEpochsOf(type.toDbValue(), listOf(owner)).awaitAsList()
+            .firstOrNull { it.chapter_url == url }
+        row?.keyed_epoch?.let { return it }
+        val seriesEpoch = translation.seriesEpoch(type.toDbValue(), owner).awaitAsOneOrNull()?.epoch
+        return EntryTranslationSettingsRepository.legacyEpochOf(seriesEpoch, row?.epoch)
     }
 
     private suspend fun chapterIdAt(type: StoredType, owner: Long, url: String): Long? = when (type) {

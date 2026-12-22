@@ -1,3 +1,7 @@
 -- The series address a chapter's answers were keyed under, where a local move carried it from another series: an
 -- answer from before keys were made from what is sent is found under it, and an AI engine's answers stay keyed by it.
 ALTER TABLE translation_chapter ADD COLUMN keyed_as TEXT;
+
+-- And the epoch its answers were keyed under there, composed of that series' epoch and the chapter's own as they stood
+-- at the move, since the new series' epochs key none of them.
+ALTER TABLE translation_chapter ADD COLUMN keyed_epoch TEXT;

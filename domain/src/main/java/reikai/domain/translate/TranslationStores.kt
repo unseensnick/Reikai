@@ -119,6 +119,17 @@ interface EntryTranslationSettingsRepository {
 
         /** An epoch whose answers Translate again or Delete translation ended, so none is looked up under it. */
         const val RETIRED = "retired"
+
+        /**
+         * The epoch a chapter's answers were keyed under before keys were made from what is sent, its series' [seriesEpoch]
+         * and its own [chapterEpoch] composed as a plan built it then; null where a retirement ended its lookup.
+         */
+        fun legacyEpochOf(seriesEpoch: String?, chapterEpoch: String?): String? {
+            val series = seriesEpoch ?: FIRST_EPOCH
+            if (series == RETIRED) return null
+            val own = chapterEpoch?.takeIf { it.isNotEmpty() } ?: return series
+            return if (own == RETIRED) null else "$series/$own"
+        }
     }
 
     /**
@@ -202,6 +213,8 @@ data class EntryTranslationSettings(
      * another series: its old answers are found under it, and an AI engine's stay keyed by it.
      */
     val chapterKeyedAs: Map<String, String> = emptyMap(),
+    /** The epoch those answers were keyed under, composed in the series a local move carried the chapter from. */
+    val chapterKeyedEpochs: Map<String, String> = emptyMap(),
 )
 
 /**

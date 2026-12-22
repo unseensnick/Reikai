@@ -213,11 +213,13 @@ class TranslationRepositoriesTest {
             EntryTranslationSettings(
                 chapterEpochs = mapOf("/b" to "theirs"),
                 chapterKeyedAs = mapOf("/a" to "theirs", "/b" to "theirs", "/c" to "theirs"),
+                chapterKeyedEpochs = mapOf("/a" to "theirs/a", "/b" to "theirs/b"),
             ),
         )
 
         val restored = settings.settingsOf(type, listOf(1L)).getValue(1L)
         restored.chapterKeyedAs shouldBe mapOf("/a" to "mine", "/b" to "theirs", "/c" to "theirs")
+        restored.chapterKeyedEpochs shouldBe mapOf("/b" to "theirs/b")
         restored.chapterEpochs shouldBe mapOf("/b" to "theirs", "/c" to RETIRED)
     }
 

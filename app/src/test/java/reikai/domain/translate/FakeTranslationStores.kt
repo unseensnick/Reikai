@@ -136,6 +136,7 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
             improvePromptId ?: settings.improvePromptId,
             pageKinds ?: settings.pageKinds,
             settings.chapterKeyedAs + chapterKeyedAs,
+            settings.chapterKeyedEpochs + chapterKeyedEpochs,
         )
     }
 
