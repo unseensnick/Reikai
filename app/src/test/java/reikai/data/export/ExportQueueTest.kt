@@ -1,4 +1,4 @@
-package reikai.novel.export
+package reikai.data.export
 
 import android.content.Context
 import io.kotest.matchers.shouldBe
@@ -14,14 +14,14 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.UUID
 
-/** Queueing an export: its novels are saved where its work reads them, and no other export's are lost meanwhile. */
-class EpubExportQueueTest {
+/** Queueing an export: its ids are saved where its work reads them, and no other export's are lost meanwhile. */
+class ExportQueueTest {
 
     @TempDir
     lateinit var dir: File
 
     private fun ids(noBackupDir: File) =
-        EpubExportIds(mockk<Context> { every { noBackupFilesDir } returns noBackupDir })
+        ExportIds(mockk<Context> { every { noBackupFilesDir } returns noBackupDir }, "test-export")
 
     /** WorkManager lists a request as unfinished only once its enqueue completes, and the next prune asks it. */
     @Test
@@ -33,14 +33,14 @@ class EpubExportQueueTest {
         val second = UUID.randomUUID()
 
         launch {
-            val _ = NovelEpubExportWorker.queueExport(ids, first, listOf(1L), { unfinished.toSet() }) {
+            val _ = ExportWork.EPUB.queue(ids, first, listOf(1L), { unfinished.toSet() }) {
                 firstEnqueued.await()
                 unfinished += first
             }
         }
         runCurrent()
         launch {
-            val _ = NovelEpubExportWorker.queueExport(ids, second, listOf(2L), { unfinished.toSet() }) {
+            val _ = ExportWork.EPUB.queue(ids, second, listOf(2L), { unfinished.toSet() }) {
                 unfinished +=
                     second
             }
@@ -58,7 +58,7 @@ class EpubExportQueueTest {
         val blocked = File(dir, "blocked").apply { writeText("") }
         var enqueued = false
 
-        val queued = NovelEpubExportWorker.queueExport(ids(blocked), UUID.randomUUID(), listOf(1L), { emptySet() }) {
+        val queued = ExportWork.EPUB.queue(ids(blocked), UUID.randomUUID(), listOf(1L), { emptySet() }) {
             enqueued = true
         }
 

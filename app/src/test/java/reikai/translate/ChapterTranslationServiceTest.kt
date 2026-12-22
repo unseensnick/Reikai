@@ -297,16 +297,22 @@ class ChapterTranslationServiceTest {
         translate().status shouldBe TranslationStatus.Original(Reason.NO_ENGINE)
     }
 
-    @ParameterizedTest(name = "engine reads prompts {0}: {1}")
-    @CsvSource("true, AsWritten", "false, Off")
-    fun `a novel already in the target language is shown as written, which only an engine reading prompts improves`(
+    // Whether an engine could improve it is the reader line's to say; the status says only that it needed no
+    // translation, which an export must tell apart from translation switched off
+    @ParameterizedTest(name = "engine reads prompts {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a novel already in the target language is shown as written, whichever engine is picked`(
         readsPrompts: Boolean,
-        shown: String,
     ) = runTest {
         preferences.targetLanguage().set("ko-KR")
         engine.takesPrompt = readsPrompts
 
-        (translate().status.toString() to engine.requests) shouldBe (shown to emptyList<List<String>>())
+        (translate().status.toString() to engine.requests) shouldBe ("AsWritten" to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a chapter with no text is told apart from translation switched off`() = runTest {
+        translate(html("<p><img src=\"a.png\"></p>")).status.toString() shouldBe "NoText"
     }
 
     @Test

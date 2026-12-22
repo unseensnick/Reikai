@@ -5,7 +5,6 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,9 +18,11 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.PromptStyle
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
+import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
 import reikai.translate.SeriesLanguage
 import reikai.translate.SeriesTranslationSettings
@@ -119,7 +120,7 @@ class MangaPageTranslatorTest {
 
         val plan = planned(true, true, null, "unused", "engine", languages = languages, manga = local)
 
-        plan shouldBe MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+        plan shouldBe MangaPageTranslator.Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
     }
 
     @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}, read by {4}: {5}")
@@ -190,16 +191,31 @@ class MangaPageTranslatorTest {
         (reader == "rewrite") shouldBe (plan.rewrite != null)
     }
 
-    // A plan recorded is its pages' newest, after which a run planned earlier keeps nothing; an export reading kept
-    // pages must not end a translation under way, so the count of records is the behaviour
-    @ParameterizedTest(name = "kept only {0}")
-    @ValueSource(booleans = [false, true])
-    fun `only a plan for translating supersedes a run planned before it`(keptOnly: Boolean) = runTest {
-        val storage = mockk<TranslationStorage>(relaxed = true)
+    // An export draws a paid page again after a draw change, as the reader does, and keeps it only under the chapter's
+    // newest plan; a plan the reader recorded before the change must not leave the export's draw kept nowhere
+    @Test
+    fun `a kept-only plan is its pages' newest, so a page it draws after a draw change is kept`() = runTest {
+        val storage = TranslationStorage(
+            mockk(),
+            object : TranslationFilesStub() {
+                override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+                override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+                override suspend fun writePage(
+                    chapter: TranslatedChapter,
+                    to: String,
+                    index: Int,
+                    key: String,
+                    bytes: ByteArray,
+                    isCurrent: () -> Boolean,
+                ) = if (isCurrent()) PageWrite.KEPT else PageWrite.SUPERSEDED
+            },
+        )
+        val _ = planned(true, true, null, "ja", "phone", storage = storage, eraseGrow = 2.0)
+        val export = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = true)
+            as MangaPageTranslator.Plan.Run
 
-        val _ = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = keptOnly)
-
-        verify(exactly = if (keptOnly) 0 else 1) { storage.planPages(any(), any(), any(), any()) }
+        storage.session().writePage(export.chapter, export.to, 0, "k", export.decision, byteArrayOf(1)) shouldBe
+            PageWrite.KEPT
     }
 
     // A whole-page reader is told the user's own prompt, its placeholders filled, but nothing for the built-in one left

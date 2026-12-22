@@ -341,6 +341,10 @@
         <item quantity="one">%d page translated</item>
         <item quantity="other">%d pages translated</item>
     </plurals>
+    <plurals name="translation_export_pages_failed">
+        <item quantity="one">Could not export %d chapter</item>
+        <item quantity="other">Could not export %d chapters</item>
+    </plurals>
     <plurals name="translation_not_downloaded">
         <item quantity="one">%d chapter not downloaded, so not queued</item>
         <item quantity="other">%d chapters not downloaded, so not queued</item>

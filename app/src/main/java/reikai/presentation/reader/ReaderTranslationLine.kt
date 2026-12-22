@@ -83,6 +83,7 @@ fun ReaderTranslationLine(
         } else {
             return
         }
+        TranslationStatus.NoText -> return
         TranslationStatus.Off ->
             // A series set to show its original says so, so it can be translated again from here
             if (ownTranslation == false) {

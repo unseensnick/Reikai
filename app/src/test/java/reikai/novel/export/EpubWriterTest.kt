@@ -27,6 +27,13 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 class EpubWriterTest {
 
+    private fun chapter(
+        title: String,
+        key: String,
+        localPicture: suspend (String) -> LocalNovelPicture? = { null },
+        html: suspend () -> String,
+    ) = ExportChapter(key, localPicture) { ExportText(html(), title) }
+
     private val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3)
     private val dataPng = "data:image/png;base64," + Base64.getEncoder().encodeToString(png)
 
@@ -39,11 +46,11 @@ class EpubWriterTest {
         identifier = "urn:reikai:novel:src:/test",
         cover = ExportPicture(png, "image/png"),
         chapters = listOf(
-            ExportChapter("Chapter 1", "c1") { "<p>One&nbsp;line<br>next</p><img src=\"$dataPng\" alt=\"pic\">" },
-            ExportChapter("Chapter 2", "c2") {
+            chapter("Chapter 1", "c1") { "<p>One&nbsp;line<br>next</p><img src=\"$dataPng\" alt=\"pic\">" },
+            chapter("Chapter 2", "c2") {
                 "<p onclick=\"x()\">Two</p><script>bad()</script><img src=\"$dataPng\">"
             },
-            ExportChapter("Chapter 3", "c3") { "<p>Three</p><img src=\"https://example.com/x.png\">" },
+            chapter("Chapter 3", "c3") { "<p>Three</p><img src=\"https://example.com/x.png\">" },
         ),
     )
 
@@ -126,7 +133,7 @@ class EpubWriterTest {
     fun `a local novel's chapter carries the pictures its book holds`() = runTest {
         val address = LocalNovelSource.pictureAddress("Saga", "Book.epub", "OEBPS/plate.png", 1)
         val chapter =
-            ExportChapter("Local", "l", { src -> LocalNovelPicture(png, "image/png").takeIf { src == address } }) {
+            chapter("Local", "l", { src -> LocalNovelPicture(png, "image/png").takeIf { src == address } }) {
                 "<p>Text</p><img src=\"$address\">"
             }
 
@@ -257,7 +264,7 @@ class EpubWriterTest {
     fun `a chapter whose own heading names it gets no second heading`() = runTest {
         val nested = book.copy(
             chapters = listOf(
-                ExportChapter("I", "i") {
+                chapter("I", "i") {
                     "<div><header><h2>I</h2></header><p>Text</p></div>"
                 },
             ),
@@ -298,7 +305,7 @@ class EpubWriterTest {
 
     private suspend fun writtenChapter(title: String, html: String): String {
         val out = ByteArrayOutputStream()
-        EpubWriter().write(book.copy(chapters = listOf(ExportChapter(title, "c") { html })), out)
+        EpubWriter().write(book.copy(chapters = listOf(chapter(title, "c") { html })), out)
         return ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
             val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
@@ -309,7 +316,7 @@ class EpubWriterTest {
     fun `a script address and foreign markup do not survive`() = runTest {
         val scripted = book.copy(
             chapters = listOf(
-                ExportChapter("I", "i") {
+                chapter("I", "i") {
                     "<p>Text</p><map><area href=\"javascript:alert(1)\"></map>" +
                         "<svg><set attributeName=\"href\" to=\"javascript:x\"/></svg>"
                 },
@@ -331,7 +338,7 @@ class EpubWriterTest {
 
     private suspend fun firstChapter(html: String): String {
         val out = ByteArrayOutputStream()
-        EpubWriter().write(book.copy(chapters = listOf(ExportChapter("I", "i") { html })), out)
+        EpubWriter().write(book.copy(chapters = listOf(chapter("I", "i") { html })), out)
         return ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
             val _ = generateSequence { zip.nextEntry }.first { it.name.startsWith("OEBPS/text/") }
             zip.readBytes().toString(Charsets.UTF_8)
@@ -402,10 +409,10 @@ class EpubWriterTest {
         val out = ByteArrayOutputStream()
         val chapters =
             listOf(
-                ExportChapter("Note", "note") {
+                chapter("Note", "note") {
                     "<p>Thanks.</p>"
                 },
-                ExportChapter("Chapter 1", "c1") { "<p>Text</p>" },
+                chapter("Chapter 1", "c1") { "<p>Text</p>" },
             )
         EpubWriter().write(book.copy(chapters = chapters), out)
         val files = LinkedHashMap<String, ByteArray>()
@@ -421,7 +428,7 @@ class EpubWriterTest {
     fun `a cancelled export reads no chapter after the cancel`() = runTest {
         var read = 0
         val chapters = List(3) {
-            ExportChapter("C$it", "c$it") {
+            chapter("C$it", "c$it") {
                 read++
                 "<p>x</p>"
             }
@@ -453,7 +460,7 @@ class EpubWriterTest {
 
     @Test
     fun `two chapters sharing a source address get files of their own`() = runTest {
-        val twins = List(2) { ExportChapter("C$it", "same") { "<p>x</p>" } }
+        val twins = List(2) { chapter("C$it", "same") { "<p>x</p>" } }
 
         written(book = book.copy(chapters = twins)).keys.count { it.startsWith("OEBPS/text/") } shouldBe 2
     }

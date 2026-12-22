@@ -331,14 +331,13 @@ class ChapterTranslationService(
             null
         }
         if (fix == null && sameLanguage(from, to)) {
-            val status = if (engine.takesPrompt) TranslationStatus.AsWritten else TranslationStatus.Off
-            return Planned.Skip(status, inReadingLanguage = true)
+            return Planned.Skip(TranslationStatus.AsWritten, inReadingLanguage = true)
         }
         val rewrite = fix != null
         val novelPrompt = fix ?: TranslationPlanning.prompt(global, novelSettings?.promptId)
         TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
-        if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
+        if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.NoText)
         // A chapter that is all such paragraphs still goes, its name its one unit, so it is marked translated
         val asWritten = if (rewrite) emptySet() else asWritten(segments.texts, from, to)
         // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it

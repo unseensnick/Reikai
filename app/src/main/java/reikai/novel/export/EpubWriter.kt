@@ -12,6 +12,7 @@ import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.content.RenderTarget
 import reikai.novel.content.anchorTarget
 import reikai.novel.local.LocalNovelPicture
+import reikai.translate.MACHINE_TRANSLATED_MARK
 import java.io.OutputStream
 import java.util.Base64
 import java.util.zip.CRC32
@@ -41,16 +42,18 @@ data class EpubExportBook(
 )
 
 /**
- * One chapter, its HTML read only when the writer reaches it, so a long novel is never held whole.
+ * One chapter, its text read only when the writer reaches it, so a long novel is never held whole.
  * [sourceKey] is the source chapter's own address, which names the chapter's file in the book. A local
  * novel's chapter names its pictures by its book's address, which [localPicture] reads in place of `data:`.
  */
 class ExportChapter(
-    val title: String,
     val sourceKey: String,
     val localPicture: suspend (address: String) -> LocalNovelPicture? = { null },
-    val html: suspend () -> String,
+    val text: suspend () -> ExportText,
 )
+
+/** A chapter's body HTML as the reader stores it, with the [title] it is listed and headed by, translated with it. */
+class ExportText(val html: String, val title: String)
 
 data class ExportPicture(val bytes: ByteArray, val mime: String)
 
@@ -81,31 +84,33 @@ class EpubWriter(private val includePictures: Boolean = true) {
                 val name = generateSequence(1) { it + 1 }
                     .map { if (it == 1) "$stem.xhtml" else "$stem-$it.xhtml" }
                     .first(taken::add)
-                val xhtml = chapterXhtml(chapter, book.language, pictures) { path, picture ->
+                val text = chapter.text()
+                val xhtml = chapterXhtml(chapter, text, book.language, pictures) { path, picture ->
                     zip.bytes("OEBPS/$path", picture.bytes)
                 }
                 zip.text("OEBPS/$name", xhtml)
                 onChapter(index + 1)
-                name
+                name to text.title
             }
             val cover = book.cover?.takeIf { includePictures }?.let { "images/cover.${extensionOf(it.mime)}" to it }
             cover?.let { (path, picture) -> zip.bytes("OEBPS/$path", picture.bytes) }
 
             zip.text("OEBPS/nav.xhtml", nav(book, files))
             zip.text("OEBPS/toc.ncx", ncx(book, files))
-            zip.text("OEBPS/content.opf", opf(book, files, pictures.values.toList(), cover))
+            zip.text("OEBPS/content.opf", opf(book, files.map { it.first }, pictures.values.toList(), cover))
         }
     }
 
     private suspend fun chapterXhtml(
         chapter: ExportChapter,
+        text: ExportText,
         language: String?,
         pictures: MutableMap<String, Pair<String, String>>,
         writePicture: (path: String, picture: ExportPicture) -> Unit,
     ): String {
         // The reader's own prune drops what runs; inline styles stay, since they are the book's formatting.
         val safe = NovelHtmlUtils.sanitizeForRender(
-            chapter.html(),
+            text.html,
             RenderTarget.WEB_VIEW,
             keepEmbeddedCss = true,
             keepEmbeddedJs = false,
@@ -183,23 +188,23 @@ class EpubWriter(private val includePictures: Boolean = true) {
         val html = document.child(0)
         html.attr("xmlns", XHTML_NS).attr("xmlns:epub", EPUB_NS).attr("xml:lang", language ?: UNDETERMINED)
         document.head().appendElement("meta").attr("charset", "utf-8")
-        document.head().appendElement("title").text(chapter.title)
+        document.head().appendElement("title").text(text.title)
         document.head().appendElement(
             "link",
         ).attr("rel", "stylesheet").attr("type", "text/css").attr("href", "../style.css")
         val section = document.body().appendElement("section").attr("epub:type", "chapter")
-        val spelledTitle = titleParagraph(body, chapter.title)
+        val spelledTitle = titleParagraph(body, text.title)
         spelledTitle?.tagName("h2")
-        if (spelledTitle == null && !startsWithHeading(body, chapter.title)) {
-            section.appendElement("h2").text(chapter.title)
+        if (spelledTitle == null && !startsWithHeading(body, text.title)) {
+            section.appendElement("h2").text(text.title)
         }
         section.insertChildren(section.childNodeSize(), body.childNodes().toList())
         return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml()
     }
 
-    private fun nav(book: EpubExportBook, files: List<String>): String {
-        val items = book.chapters.zip(files).joinToString("\n") { (chapter, file) ->
-            "      <li><a href=\"$file\">${escape(chapter.title)}</a></li>"
+    private fun nav(book: EpubExportBook, files: List<Pair<String, String>>): String {
+        val items = files.joinToString("\n") { (file, title) ->
+            "      <li><a href=\"$file\">${escape(title)}</a></li>"
         }
         return """$XML_HEADER<!DOCTYPE html>
 <html xmlns="$XHTML_NS" xmlns:epub="$EPUB_NS" xml:lang="${escape(book.language ?: UNDETERMINED)}">
@@ -216,10 +221,10 @@ $items
 """
     }
 
-    private fun ncx(book: EpubExportBook, files: List<String>): String {
-        val points = book.chapters.zip(files).mapIndexed { index, (chapter, file) ->
+    private fun ncx(book: EpubExportBook, files: List<Pair<String, String>>): String {
+        val points = files.mapIndexed { index, (file, title) ->
             """    <navPoint id="nav-${index + 1}" playOrder="${index + 1}">
-      <navLabel><text>${escape(chapter.title)}</text></navLabel>
+      <navLabel><text>${escape(title)}</text></navLabel>
       <content src="$file"/>
     </navPoint>"""
         }.joinToString("\n")
@@ -269,7 +274,7 @@ $points
                 add("""<dc:contributor id="translator-${index + 1}">${escape(engine)}</dc:contributor>""")
                 add("""<meta refines="#translator-${index + 1}" property="role" scheme="marc:relators">trl</meta>""")
             }
-            if (translators.isNotEmpty()) add("""<meta property="reikai:machine-translated">true</meta>""")
+            if (translators.isNotEmpty()) add("""<meta property="$MACHINE_TRANSLATED_MARK">true</meta>""")
             book.seriesPosition?.let { position ->
                 // EPUB 3's collection for EPUB 3 readers, Calibre's metas for Calibre and EPUB 2 readers.
                 val series = escape(book.title)
