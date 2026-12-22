@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.KeptPage
 import reikai.translate.KeptSeries
@@ -168,6 +169,9 @@ class MemoryTranslationCache : TranslationCacheRepository {
     private val owners = mutableMapOf<String, CachedChapter>()
 
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+
+    override suspend fun get(keys: Collection<String>, chapter: CachedChapter) =
+        rows.filterKeys { it in keys && owners[it] == chapter }
 
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         rows += entries

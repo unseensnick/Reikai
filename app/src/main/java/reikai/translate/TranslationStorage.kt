@@ -150,7 +150,10 @@ class TranslationStorage(
     }
 
     inner class Session internal constructor(private val since: Int) {
-        suspend fun get(keys: Collection<String>) = writing.withLock { cache.get(keys) }
+        /** [keys] as the cache holds them; only those stored for [chapter] where it is named. */
+        suspend fun get(keys: Collection<String>, chapter: TranslatedChapter? = null) = writing.withLock {
+            if (chapter == null) cache.get(keys) else cache.get(keys, chapter.cached)
+        }
 
         suspend fun read(chapter: TranslatedChapter, to: String) = writing.withLock { files.read(chapter, to) }
 

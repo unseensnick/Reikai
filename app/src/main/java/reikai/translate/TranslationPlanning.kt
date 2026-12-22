@@ -252,6 +252,7 @@ class TranslationPlanning(
     ): ChapterJobSpec {
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
+        val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
         val takesPrompt = selected.engine.takesPrompt
         val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
             .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
@@ -279,7 +280,8 @@ class TranslationPlanning(
             chunkSize = chunkOf(selected.engine, global),
             contextUnits = contextOf(selected.engine, global),
             nameUnit = nameUnit,
-            legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) },
+            legacyEpoch = legacyEpoch,
+            renewed = legacy != null && legacyEpoch == null,
         )
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }

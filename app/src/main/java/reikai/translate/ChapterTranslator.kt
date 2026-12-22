@@ -248,6 +248,11 @@ data class ChapterJobSpec(
      * a unit that misses its key is looked up under the old one ([ChapterTranslator.legacyKey]) and filed anew.
      */
     val legacyEpoch: String? = null,
+    /**
+     * Translated again or deleted since ([SeriesTranslationSettings.legacyEpochOf] retired): it takes only answers of its
+     * own, from its file or stored for it, never another chapter's for the same text, which it was asked anew for.
+     */
+    val renewed: Boolean = false,
 ) {
     /** This spec and its backup's, stamped [stamp]. */
     fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
@@ -536,6 +541,10 @@ class ChapterTranslator(
         private val fromOther = mutableSetOf<String>()
         val session = storage.session()
 
+        // A chapter translated again reads only what was stored for it, or a sibling's load would hand it the answers it
+        // was asked anew for
+        private val ownOnly = spec.chapter.takeIf { spec.renewed }
+
         /** Units the cache holds that the file did not, or that no read of the file showed. */
         var unfiled: Map<String, String> = emptyMap()
             private set
@@ -552,7 +561,7 @@ class ChapterTranslator(
             val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
                 texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } }
             }.toMap()
-            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys)
+            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, ownOnly)
             // Read even when the cache holds everything, as only the file shows what it still lacks
             val read = session.read(spec.chapter, spec.to)
             fileRead = read != null
@@ -596,7 +605,7 @@ class ChapterTranslator(
         /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */
         suspend fun refresh(texts: List<String>): Map<String, String> {
             val byKey = texts.associateBy(::keyOf)
-            val answers = answers(session.get(byKey.keys), byKey, spec).filter { (text, answer) ->
+            val answers = answers(session.get(byKey.keys, ownOnly), byKey, spec).filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) || answer == FALLBACK
             }
             add(answers)

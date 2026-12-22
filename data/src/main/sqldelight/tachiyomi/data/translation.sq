@@ -158,6 +158,11 @@ SELECT bytes FROM translation_segment_total WHERE id = 0;
 segments:
 SELECT key, translation FROM translation_segment WHERE key IN :keys;
 
+-- Of :keys, the rows last stored for one chapter, for a chapter translated again, which takes no other chapter's
+segmentsOf:
+SELECT key, translation FROM translation_segment
+WHERE key IN :keys AND content_type = :contentType AND entry_id = :entryId AND chapter_id = :chapterId;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 

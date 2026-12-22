@@ -356,6 +356,18 @@ class TranslationRepositoriesTest {
         database.translationQueries.total().awaitAsOne() shouldBe ("a".length + 3 + "b".length + 2).toLong()
     }
 
+    // A chapter translated again reads only rows last stored for it, so another chapter's of the same text is not taken
+    @Test
+    fun `a read for one chapter answers only the rows last stored for it`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val one = CachedChapter(StoredType.NOVELS, 1, 10)
+        cache.put(mapOf("own" to "O", "shared" to "S"), one)
+        cache.put(mapOf("shared" to "S"), CachedChapter(StoredType.NOVELS, 1, 11))
+        cache.put(mapOf("other type" to "T"), CachedChapter(StoredType.MANGA, 1, 10))
+
+        cache.get(listOf("own", "shared", "other type"), one) shouldBe mapOf("own" to "O")
+    }
+
     // Answers are keyed by what was sent, so a chapter's rows are found by the chapter they were stored for, a row no
     // units file lists included, and one stored again for another chapter, or for none, is found by the last chapter
     @Test

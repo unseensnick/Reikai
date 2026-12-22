@@ -723,6 +723,28 @@ class ChapterTranslationServiceTest {
         engine.requests.flatten() shouldContain "가"
     }
 
+    // Answers are keyed by what was sent, so another chapter of the same text stores the same key again; the chapter
+    // translated again takes none of it, as it asked for its own anew
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Delete translation", "Translate again"])
+    fun `a chapter translated again is asked anew for a paragraph another chapter stored meanwhile`(verb: String) =
+        runTest {
+            val sibling = chapter.copy(id = 11L, url = "/d")
+            val _ = translate(html("<p>가</p>"))
+            when (verb) {
+                "Delete translation" -> {
+                    val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
+                }
+                else -> service().renew(listOf(translatedChapter(novel, chapter)))
+            }
+            val _ = service().translate(sibling, html("<p>가</p>"), Consent.FREE) { true }
+            engine.requests.clear()
+
+            val _ = translate(html("<p>가</p>"))
+
+            engine.requests.flatten() shouldContain "가"
+        }
+
     // A folder gone lists no units file, so the cache rows go by the chapter they were stored for, and the deleted
     // translation is not served from the cache and filed again
     @ParameterizedTest(name = "{0}")

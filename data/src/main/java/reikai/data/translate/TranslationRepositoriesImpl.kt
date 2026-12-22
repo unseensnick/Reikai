@@ -34,6 +34,15 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         return found.associate { it.key to it.translation }
     }
 
+    override suspend fun get(keys: Collection<String>, chapter: CachedChapter): Map<String, String> {
+        if (keys.isEmpty()) return emptyMap()
+        val found = keys.chunked(MAX_VARIABLES).flatMap { chunk ->
+            queries.segmentsOf(chunk, chapter.type.toDbValue(), chapter.entryId, chapter.chapterId).awaitAsList()
+        }
+        found.map { it.key }.chunked(MAX_VARIABLES).forEach { queries.touch(System.currentTimeMillis(), it) }
+        return found.associate { it.key to it.translation }
+    }
+
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         if (entries.isEmpty()) return
         database.transaction {

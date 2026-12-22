@@ -36,6 +36,7 @@ class GatedImagesTest {
         var wanted = true
         val nothingStored = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
+            override suspend fun get(keys: Collection<String>, chapter: CachedChapter) = get(keys)
             override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
             override suspend fun forget(
                 keys: Collection<String>,
@@ -95,6 +96,7 @@ class GatedImagesTest {
         val rows = mutableMapOf<String, String>()
         val cache = object : TranslationCacheRepository {
             override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun get(keys: Collection<String>, chapter: CachedChapter) = get(keys)
             override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
             override suspend fun forget(
                 keys: Collection<String>,

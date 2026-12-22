@@ -386,6 +386,7 @@ class TranslationFolderSeriesTest {
 
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
+        override suspend fun get(keys: Collection<String>, chapter: CachedChapter) = get(keys)
         override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
         override suspend fun forget(
             keys: Collection<String>,
