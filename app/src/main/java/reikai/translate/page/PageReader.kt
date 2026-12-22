@@ -507,7 +507,11 @@ class PageReader(
                 // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
                 // with letters the read alone did not find (ハーッ read as ーー) goes as before
                 reply.verdict == RegionAnswer.NO_TEXT ->
-                    Alone(region.takeIf { MissedText.isLettering(reply.original) && !MissedText.hasOriginal(it.original) })
+                    Alone(
+                        region.takeIf {
+                            MissedText.isLettering(reply.original) && !MissedText.hasOriginal(it.original)
+                        },
+                    )
                 keepsOwn && !unanswered(region) -> Alone(region)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
