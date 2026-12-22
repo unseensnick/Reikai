@@ -581,18 +581,18 @@ Also add "names" to the object: the proper names the strings contain (characters
         private val idKey = Regex("""(?<!\\)"(\d+)"\s*:""")
 
         /**
-         * [texts] with a merge left unanswered, only where it is clear: every answer is kept unless an answer's length,
-         * at the batch's usual ratio, fits its own unit and the next one together clearly better than its own (and, with
-         * only the last ids missing, the answers after it fit the unit one further on), with the next unit long enough
-         * to tell. A merge missed costs a unit read twice; a correct answer thrown away is paid for again, so ties keep.
-         * Why: translation.md, "Engines".
+         * [texts] with a merge left unanswered: an answer whose length, at the batch's usual ratio, fits its own unit and
+         * the next together better than its own, the next long enough to tell. In place, a missed merge costs one unit
+         * read twice and a wrong call a paid answer, so it must be clear; numbered on (only the last ids missing, the
+         * answers after it fitting the unit one further on), a missed merge keeps every later answer one unit off, so
+         * fitting better by [CLEARLY] is enough. Why: translation.md, "Engines".
          */
         private fun withoutMerges(texts: List<String?>, sent: List<String>): List<String?> {
             val missing = texts.indices.filter { texts[it] == null }
             if (missing.isEmpty()) return texts
             val last = texts.indices.last - missing.size
             val numberedOn = missing == texts.indices.toList().takeLast(missing.size)
-            fun mergedFrom(i: Int, through: Int): Boolean {
+            fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {
                 val answer = texts[i] ?: return false
                 // A short next unit (うん, ……) changes too little to tell a merge from a long answer
                 if (i + 1 > texts.indices.last || sent[i + 1].length < maxOf(TELLS, sent[i].length / 2)) return false
@@ -609,19 +609,22 @@ Also add "names" to the object: the proper names the strings contain (characters
                         merged += off(it, sent[j + 1].length)
                     }
                 }
-                return 2 * merged < own && own - merged > CLEARLY
+                return own - merged > CLEARLY && (!clear || 2 * merged < own)
             }
             if (numberedOn) {
-                val from = (0..last).firstOrNull { mergedFrom(it, last) } ?: return texts
+                val from = (0..last).firstOrNull { mergedFrom(it, last, clear = false) } ?: return texts
                 return texts.mapIndexed { i, text -> text.takeIf { i < from } }
             }
-            return texts.mapIndexed { i, text -> text.takeUnless { i + 1 in missing && mergedFrom(i, i) } }
+            return texts.mapIndexed { i, text ->
+                text.takeUnless { i + 1 in missing && mergedFrom(i, i, clear = true) }
+            }
         }
 
         // The fewest characters a next unit needs before a merge with it can be told by length
         private const val TELLS = 4
 
-        // How much worse, as the log of a length ratio (about 1.65 times), an answer must fit its own unit to be a merge
+        // How much worse, as the log of a length ratio (about 1.65 times), an answer must fit its own unit to be a merge;
+        // in place it must also fit two units twice as closely
         private const val CLEARLY = 0.5
 
         /** Counts an answered request and the tokens its `usage` reports under the API's [prompt] and [answer]. */

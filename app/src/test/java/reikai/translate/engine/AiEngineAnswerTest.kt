@@ -97,9 +97,9 @@ class AiEngineAnswerTest {
         shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer(answer, listOf("a", "b", "c")) }
     }
 
-    // Every id answered is kept and a missing one is a gap. A merge is told only where the answer fits two units clearly
-    // better than its own: then it goes, and numbered on, every answer after it. Short units (うん, ……) tell nothing,
-    // so a unit dropped beside them, or an answer reading long before a gap, keeps every answer given
+    // Every id answered is kept and a missing one is a gap. A merge is told where the answer fits two units better than
+    // its own (clearly, in place): then it goes, and numbered on, every answer after it. Short units (うん, ……) tell
+    // nothing, so a unit dropped beside them, or an answer reading long before a gap, keeps every answer given
     enum class Gaps(val sent: List<String>, val given: Map<Int, String>, val read: List<String?>) {
         LAST_UNIT_DROPPED(KO, mapOf(1 to A, 2 to B, 3 to C, 4 to D), listOf(A, B, C, D, null)),
         A_UNIT_DROPPED_BETWEEN(KO, mapOf(1 to A, 2 to B, 4 to D, 5 to E), listOf(A, B, null, D, E)),
@@ -119,6 +119,19 @@ class AiEngineAnswerTest {
             listOf(RAIN, YES, DOTS, DOOR, ANSWERED),
             mapOf(1 to RAIN_EN, 2 to "Yeah, I guess.", 4 to DOOR_EN, 5 to "That was all I could say."),
             listOf(RAIN_EN, "Yeah, I guess.", null, DOOR_EN, "That was all I could say."),
+        ),
+
+        // Numbered on, every later answer would be kept one unit off, so the looser test applies: here an answer that
+        // fits two units not quite twice as well as its own still marks the merge
+        MERGED_THEN_NUMBERED_ON_MIXED(
+            listOf(YES, ANSWERED, DOOR, ASKED, RAIN),
+            mapOf(
+                1 to "Yeah.",
+                2 to "That was all I could say. $DOOR_EN",
+                3 to "Why are you here? she asked.",
+                4 to RAIN_EN,
+            ),
+            listOf("Yeah.", null, null, null, null),
         ),
         A_LONG_ANSWER_BEFORE_A_GAP(
             listOf(ASKED, ANSWERED, RAIN, DOOR),
