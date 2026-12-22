@@ -22,6 +22,7 @@ import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
+import tachiyomi.data.Local_move_pending
 
 @Inject
 @SingleIn(AppScope::class)
@@ -127,8 +128,15 @@ class LocalChapterMoveRepositoryImpl(
 
     override suspend fun replayCarries() = replaying.withLock {
         val pending = queries.pendingCarries().awaitAsList()
-        // A type's carries in the order written; a row goes only once its carry held, so a failed one is tried again
-        pending.groupBy { it.content_type }.forEach { (dbType, rows) ->
+        // In the order written, a run of one pair of folders at a time, since a later move may start where an earlier one
+        // ends; a row goes only once its carry held, and the first that fails stops the rest, which wait for it
+        val runs = pending.fold(mutableListOf<MutableList<Local_move_pending>>()) { runs, row ->
+            val last = runs.lastOrNull()?.last()
+            if (last != null && last.samePlaces(row)) runs.last() += row else runs += mutableListOf(row)
+            runs
+        }
+        for (rows in runs) {
+            val dbType = rows.first().content_type
             val type = StoredType.entries.first { it.toDbValue() == dbType }
             val moves = rows.map {
                 MovedChapter(it.from_owner, it.from_series, it.from_url, it.to_owner, it.to_series, it.to_url)
@@ -141,9 +149,14 @@ class LocalChapterMoveRepositoryImpl(
                 logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
                 false
             }
-            if (carried) queries.forgetPendingCarries(rows.map { it._id })
+            if (!carried) break
+            queries.forgetPendingCarries(rows.map { it._id })
         }
     }
+
+    private fun Local_move_pending.samePlaces(other: Local_move_pending) =
+        content_type == other.content_type && from_owner == other.from_owner && from_series == other.from_series &&
+            to_owner == other.to_owner && to_series == other.to_series
 
     private suspend fun writeOwners(dbType: Long, remove: List<VolumeOwner>, add: List<VolumeOwner>) {
         remove.forEach { ownerQueries.forget(dbType, it.folder, it.volume) }

@@ -162,6 +162,29 @@ class LocalMoveTranslationCarryTest {
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 
+    // A later move may start where an earlier one ends, so the carries replay in the order their moves were made
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `carries cut off are replayed in the order their moves were made`(type: Type) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val _ = folder.writePage(chapterAt(type.storedType, 2, "B", "B/c1"), TO, 0, PAGE_KEY, PAGE) { true }
+        var cutOff = true
+        val carry = TranslationMoveCarry(folder)
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+            !cutOff && carry.carry(kind, moved)
+        }
+        val back = SeriesRename(2, "Bee", "B", emptyMap())
+
+        moves.rename(type.storedType, TO_BEE, ::toBee)
+        moves.rename(type.storedType, back) { "B/" + it.substringAfter('/') }
+        moves.rename(type.storedType, TO_BEE, ::toBee)
+        cutOff = false
+        moves.replayCarries()
+
+        val after = Verb.RENAMED.landed(type.storedType)
+        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+    }
+
     enum class Verb(
         val run: suspend LocalChapterMoveRepositoryImpl.(StoredType) -> Unit,
         val landed: (StoredType) -> TranslatedChapter,
