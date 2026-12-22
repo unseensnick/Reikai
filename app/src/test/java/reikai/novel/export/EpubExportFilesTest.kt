@@ -57,6 +57,19 @@ class EpubExportFilesTest {
         book.readText() shouldBe "an older and much longer book"
     }
 
+    // The last step writes over the picked file itself, which a full disk or a lost provider can cut short
+    @Test
+    fun `a write over a picked file cut short puts the file back as it was`() = runTest {
+        shouldThrow<IOException> {
+            file.writeOrRestore(context) {
+                it.write("half".toByteArray())
+                throw IOException("No space left")
+            }
+        }
+
+        book.readText() shouldBe "an older and much longer book"
+    }
+
     @Test
     fun `a failed export into a newly created file leaves no file`() = runTest {
         book.writeText("")
@@ -155,6 +168,7 @@ class EpubExportFilesTest {
     class Documents : ContentProvider() {
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             val target = File(context!!.cacheDir, uri.lastPathSegment!!)
+            if (mode == "r") return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY)
             val flags = ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE
             return ParcelFileDescriptor.open(
                 target,

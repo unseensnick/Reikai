@@ -258,7 +258,8 @@ class NovelEpubExportWorker(
         val asked = inputData.getString(KEY_ASKED)
         val agreed = asked?.let(::Payees)
         val consent = if (exportMayPay(translation.payeesNow, agreed)) Consent.Agreed { agreed } else Consent.KeptOnly
-        return translation.translateInto(target, chapter, prepared, consent) { !isStopped }
+        // As the CBZ export does, a translation kept is exported while the engine's language model is away
+        return translation.translateInto(target, chapter, prepared, consent, checksReadiness = false) { !isStopped }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */

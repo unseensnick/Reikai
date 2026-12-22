@@ -455,6 +455,17 @@ class ChapterTranslationServiceTest {
             (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
     }
 
+    // An export of originals would replace an earlier one of the translation, as the manga export would not
+    @Test
+    fun `an export reads a stored translation while the engine's model is away`() = runTest {
+        val _ = translate()
+        engine.ready = Readiness.DOWNLOADING
+
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, false) { true }
+
+        result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
     @Test
     fun `a chapter whose series' folder epochs cannot be read is not paid for under the database's`() = runTest {
         epochs.kept[TranslatedSeries.novel(novel.id, novel.source, novel.url)] = null

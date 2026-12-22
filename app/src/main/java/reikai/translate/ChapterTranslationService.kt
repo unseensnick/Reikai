@@ -246,17 +246,21 @@ class ChapterTranslationService(
         prepared: NovelChapterContent,
         consent: Consent,
         wanted: () -> Boolean,
-    ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted)
+    ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted = wanted)
 
-    /** As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. */
+    /**
+     * As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. An
+     * export passes no [checksReadiness], so it reads what is kept while the engine's language model is away.
+     */
     suspend fun translateInto(
         to: String,
         chapter: NovelChapter,
         prepared: NovelChapterContent,
         consent: Consent,
+        checksReadiness: Boolean = true,
         wanted: () -> Boolean,
     ): Translation {
-        val plan = when (val planned = plan(chapter, prepared, to)) {
+        val plan = when (val planned = plan(chapter, prepared, to, checksReadiness)) {
             is Planned.Skip -> return if (planned.inReadingLanguage) {
                 respelled(chapter, prepared, to, planned.status)
             } else {
@@ -307,7 +311,16 @@ class ChapterTranslationService(
         }
     }
 
-    suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
+    /**
+     * What translating [chapter] into [to] would do. Without [checksReadiness] (an export) the engine's readiness is
+     * not asked, so no model download starts and what is kept is still read, as the manga export's kept-only plan does.
+     */
+    suspend fun plan(
+        chapter: NovelChapter,
+        prepared: NovelChapterContent,
+        to: String = targetLanguage(),
+        checksReadiness: Boolean = true,
+    ): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val global = planning.global()
         if (!global.isOn || !translates(novel.viewerFlags, global.translateNovels)) {
@@ -335,7 +348,7 @@ class ChapterTranslationService(
         }
         val rewrite = fix != null
         val novelPrompt = fix ?: TranslationPlanning.prompt(global, novelSettings?.promptId)
-        TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
+        if (checksReadiness) TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
         if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.NoText)
         // A chapter that is all such paragraphs still goes, its name its one unit, so it is marked translated

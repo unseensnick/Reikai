@@ -42,9 +42,31 @@ internal suspend fun UniFile.writeBookOver(context: Context, write: suspend (Out
             if (wasEmpty) delete()
             throw e
         }
-        writeOrDelete(context) { out -> whole.inputStream().use { it.copyTo(out) } }
+        writeOrRestore(context) { out -> whole.inputStream().use { it.copyTo(out) } }
     } finally {
         whole.delete()
+    }
+}
+
+/**
+ * Writes [this] from empty, putting back what it held when the write fails or is cancelled, or deleting it when it held
+ * nothing: a document cannot be renamed over, so its earlier contents wait in the cache meanwhile.
+ */
+internal suspend fun UniFile.writeOrRestore(context: Context, write: suspend (OutputStream) -> Unit) {
+    if (length() == 0L) return writeOrDelete(context, write)
+    val earlier = File.createTempFile("export", ".epub.old", context.cacheDir)
+    try {
+        // Copied whole before anything is truncated, so a failed copy leaves the file as it was
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read $uri")
+        input.use { from -> earlier.outputStream().use { from.copyTo(it) } }
+        try {
+            openTruncatingOutputStream(context).use { write(it) }
+        } catch (e: Throwable) {
+            openTruncatingOutputStream(context).use { out -> earlier.inputStream().use { it.copyTo(out) } }
+            throw e
+        }
+    } finally {
+        earlier.delete()
     }
 }
 
