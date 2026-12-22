@@ -929,7 +929,7 @@ class TranslationQueueTest {
 
     // Read as empty, the next save would replace every chapter the file holds
     @Test
-    fun `a saved queue that cannot be read is never saved over, and its chapters join the edits made meanwhile`() =
+    fun `a saved queue that cannot be read is never saved over, says so, and its chapters join the edits meanwhile`() =
         runTest {
             saved.tasks = listOf(QueueEntry(1, 1, 99, 9, state = QueueState.Failed.of(null)))
             saved.unreadable = true
@@ -938,12 +938,14 @@ class TranslationQueueTest {
             queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
             runCurrent()
             val whileUnreadable = saved.saves
+            val shownUnsaved = queue.notSaved.value
             saved.unreadable = false
             queue.enqueue(EntryId.Novel(1), listOf(20L to 2L))
             runCurrent()
 
-            whileUnreadable shouldBe 0
+            (whileUnreadable to shownUnsaved) shouldBe (0 to true)
             saved.tasks.map { it.chapterId }.sorted() shouldBe listOf(10L, 20L, 99L)
+            queue.notSaved.value shouldBe false
         }
 
     // Logged and dropped, a failed save left the queue unsaved with nothing showing it or trying again

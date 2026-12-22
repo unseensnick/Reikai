@@ -485,7 +485,11 @@ class TranslationQueue(
     // with it once it is read
     private suspend fun load() {
         if (loaded) return
-        val read = store.load() ?: return
+        // Edits meanwhile wait unsaved, which the queue shows until the file is read and they are saved with it
+        val read = store.load() ?: run {
+            notSaved.value = true
+            return
+        }
         val meanwhile = entries.value
         entries.value = saved(read).associateBy { it.key } + meanwhile
         nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
@@ -493,6 +497,8 @@ class TranslationQueue(
         if (meanwhile.isNotEmpty()) {
             unsaved = saved(entries.value.values)
             if (saver == null) saver = saveScope.launch { saveLatest() }
+        } else {
+            notSaved.value = false
         }
     }
 
