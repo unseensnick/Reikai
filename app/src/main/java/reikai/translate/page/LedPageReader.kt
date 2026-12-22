@@ -35,12 +35,12 @@ internal class LedPageReader(
             var replied = false
             val read = { reply: String ->
                 replied = true
-                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
+                reply.takeIf { it.isBlank() || MissedText.isLettering(it) }
             }
             val text = engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read)
             val unread = text == null && !replied
             if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
-            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            if (text != null && MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)

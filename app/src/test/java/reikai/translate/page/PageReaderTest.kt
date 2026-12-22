@@ -349,7 +349,9 @@ class PageReaderTest {
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
         a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
-        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope""",
+        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope
+        a real text, alone long marks    | ア             | ハーッ         | ーー! | Hola, Nope
+        long marks, nothing alone        | ア             | ーー!          | ''   | Hola""",
     )
     fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
         case: String,
@@ -766,7 +768,9 @@ class PageReaderTest {
         a sound effect read alone in part            | ko | 재잘     | false | 재채  | Hello, Chirp  | 1
         read alone in the other kana                 | ja | ハーッ   | false | はっ  | Hello, Chirp  | 1
         a misread the read alone corrects            | zh | 嗶！     | false | 嗡嗡  | Hello, Alone  | 1
-        a long vowel mark alone, the page writes one | ja | ハーッ   | false | ーー  | Hello         | 1
+        long vowel marks alone, lettering still      | ja | ハーッ   | false | ーー  | Hello, Chirp  | 1
+        middle dots alone, lettering still           | ja | ハーッ   | false | ・・・ | Hello, Chirp  | 1
+        long vowel marks on the art, nothing alone   | ja | ーー!    | false | ''    | Hello         | 1
         kana alone on a Chinese page                 | zh | 嗶！     | false | がっ  | Hello         | 1
         read alone garbled                           | ko | 재잘     | false | {     | Hello, Chirp  | 1
         a short line in a bubble                     | ko | 느~      | true  | ''    | Hello, Chirp  | 0

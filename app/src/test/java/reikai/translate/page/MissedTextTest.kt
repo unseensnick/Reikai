@@ -19,6 +19,8 @@ class MissedTextTest {
         "a glyph and a fifth above its text, '', 234, 264, true, false",
         "over bare art, '', 150, 200, true, false",
         "over bare art with an original, ドン, 150, 200, true, true",
+        "over bare art in long vowel marks, ーー!, 150, 200, true, true",
+        "over bare art in middle dots, ・・・, 150, 200, true, true",
         "on a page the detector found no text on, '', 150, 200, false, true",
     )
     fun `a region with no original and no text within a glyph of it was invented, and goes`(

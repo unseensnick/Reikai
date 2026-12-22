@@ -102,7 +102,7 @@ internal object MissedText {
         if (lines.isEmpty()) return regions
         val glyph = TextBlocks.glyphOf(lines)
         return regions.filter { r ->
-            hasOriginal(r.original) || r.box.inPixels(width, height).let { b ->
+            isLettering(r.original) || r.box.inPixels(width, height).let { b ->
                 // One more, as touching is strict, so a line exactly a glyph off counts as within it
                 val reach = glyph + 1
                 touches(Box(b.left - reach, b.top - reach, b.right + reach, b.bottom + reach), lines)
@@ -139,6 +139,13 @@ internal object MissedText {
      * is original at all is [hasOriginal]'s question, which those marks alone do not answer.
      */
     fun glyphsOf(text: String) = text.codePoints().filter(::isGlyph).count().toInt()
+
+    /**
+     * Whether [text] is lettering at all, by the glyphs [glyphsOf] counts: a scream drawn as ーー! or ・・・ is, though
+     * it holds no original to answer, so every read keeps or drops a block by this and asks [hasOriginal] only of what
+     * needs an answer.
+     */
+    fun isLettering(text: String) = text.codePoints().anyMatch(::isGlyph)
 
     fun isGlyph(codePoint: Int) = TargetScripts.isOriginal(codePoint) || UnicodeBlock.of(codePoint) in KANA_BLOCKS
 

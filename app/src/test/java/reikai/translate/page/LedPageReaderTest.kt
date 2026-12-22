@@ -86,6 +86,17 @@ class LedPageReaderTest {
         engine.asked shouldBe 2
     }
 
+    // A scream drawn as long vowel marks is lettering in the original though no script's, as the page read keeps it
+    @Test
+    fun `a block read as long vowel marks is kept on the first reply`() = runTest {
+        val engine = Turns("ーー!")
+
+        val read = read(engine)
+
+        read shouldBe listOf("ーー!")
+        engine.asked shouldBe 1
+    }
+
     // A block no reply came back for at all would leave its bubble unlettered on a page kept as done
     @Test
     fun `a block no reply came back for twice fails the page, and Retry asks it again`() = runTest {
