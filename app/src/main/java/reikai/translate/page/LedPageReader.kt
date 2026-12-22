@@ -32,15 +32,19 @@ internal class LedPageReader(
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
-            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, one cut
-            // off) is not kept and is asked once more, to a free engine; still unread, the page fails, so Retry asks it
-            // again rather than the page being kept with the block left out
+            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, English
+            // or a drawing read out) is not kept and is asked once more, to a free engine, then read as nothing. A block no
+            // reply came back for at all (cut off at the cap) fails the page, so Retry asks it rather than leave it out
             val jpeg = crop(image, block.box).jpeg
-            val read = { reply: String -> reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) } }
-            val text = engine.readAboutImage(jpeg, PROMPT, read)
-                ?: engine.readAboutImage(jpeg, PROMPT, read)
-                ?: throw TranslationFailure("A block could not be read twice", ErrorCode.BAD_ANSWER)
-            if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            var replied = false
+            val read = { reply: String ->
+                replied = true
+                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
+            }
+            val text = engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read)
+            val unread = text == null && !replied
+            if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
+            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)

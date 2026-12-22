@@ -37,13 +37,16 @@ class LedPageReaderTest {
         mockk(relaxed = true),
     )
 
-    // Answers each crop in turn
-    private class Turns(vararg answers: String) : ReadsImages {
+    // Answers each crop in turn; a null answer is one cut off at its length cap, which reads as no reply at all
+    private class Turns(vararg answers: String?) : ReadsImages {
         override val boxes = BoxStyle.PIXELS
         private val left = ArrayDeque(answers.toList())
         var asked = 0
 
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = left.removeFirst().also { asked++ }
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            asked++
+            return left.removeFirst() ?: throw TranslationFailure("cut off", TranslationResult.ErrorCode.BAD_ANSWER)
+        }
     }
 
     private val page = Raster(200, 200, IntArray(200 * 200) { -1 })
@@ -73,10 +76,22 @@ class LedPageReaderTest {
         engine.asked shouldBe 2
     }
 
-    // A block asked once and dropped would leave its bubble unlettered on a page kept as done
+    // English lettering, or a drawing, the detector took for text is read twice as no original: the block is dropped and
+    // the page drawn, never failed, or every Retry would pay for the crop again
     @Test
-    fun `a block no reply can be read from twice fails the page, and Retry asks it again`() = runTest {
-        val engine = Turns("I cannot read this image", "{\"tr", "お前")
+    fun `a block read twice as no original script is dropped, and the page drawn`() = runTest {
+        val engine = Turns("BANG!", "BANG!")
+
+        val read = read(engine)
+
+        read shouldBe emptyList()
+        engine.asked shouldBe 2
+    }
+
+    // A block no reply came back for at all would leave its bubble unlettered on a page kept as done
+    @Test
+    fun `a block no reply came back for twice fails the page, and Retry asks it again`() = runTest {
+        val engine = Turns(null, null, "お前")
 
         val first = runCatching { read(engine) }
         val retry = read(engine)
