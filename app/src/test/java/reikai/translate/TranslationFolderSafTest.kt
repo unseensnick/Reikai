@@ -2,6 +2,7 @@ package reikai.translate
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -208,8 +209,44 @@ class TranslationFolderSafTest {
         folder.read(chapter, "en") shouldBe emptyMap()
     }
 
+    // A carry answering true is forgotten, so a file it left behind would be paid for again under the new address
+    @Test
+    fun `a move whose file could not be copied answers false and carries it on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "createDocument" && target.name.startsWith(hashOf("/c"))) error("copy refused")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+    }
+
+    @Test
+    fun `a move whose target folder cannot be listed answers false`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        folder().write(TranslatedChapter(EntryId.Manga(1), 11, "2", "U", "D", "/d"), "en", mapOf("b" to "B"))
+        val target = tmp.root.resolve("translations/manga/2").listFiles()!!.single {
+            it.listFiles().orEmpty().any { file -> file.name.startsWith(hashOf("/d")) }
+        }
+        FakeSafProvider.listingFault = { parent -> ChildListingFault.Loading.takeIf { parent == target } }
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe false
+    }
+
     private companion object {
         val WRITES = setOf("createDocument", "renameDocument")
+
+        fun hashOf(address: String) = Hash.sha256(address).take(16)
     }
 
     @Test

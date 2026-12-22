@@ -325,11 +325,12 @@ class TranslationFolder(
                     else -> Places(found, seriesDir(to, make = true).dir ?: return@lockedBoth false)
                 }
                 val bases = pairs.associate { (a, b) -> fileBase(a) to fileBase(b) }
-                places.moveFiles(bases)
-                places.moveFinished(bases)
-                places.moveChapterEpochs(pairs.associate { (a, b) -> a.chapterUrl to b.chapterUrl })
+                // Each step is tried whatever the one before answered, so a retry finds less to carry
+                val files = places.moveFiles(bases)
+                val finished = places.moveFinished(bases)
+                val epochs = places.moveChapterEpochs(pairs.associate { (a, b) -> a.chapterUrl to b.chapterUrl })
                 finishedChanges.tryEmit(Unit)
-                true
+                files && finished && epochs
             }
         }.all { it }
 
@@ -352,10 +353,13 @@ class TranslationFolder(
     private inner class Places(val from: UniFile, val to: UniFile) {
         private val same = from === to
 
-        // A name the new place already holds is left where it was, so nothing kept there is replaced
-        fun moveFiles(bases: Map<String, String>) {
-            val taken = namesIn(to) ?: return
-            from.listOrNull(context).orEmpty().forEach { file ->
+        // A name the new place already holds is left where it was, so nothing kept there is replaced; false while a
+        // listing cannot be read or a file did not land, so the carry is kept and tried again
+        fun moveFiles(bases: Map<String, String>): Boolean {
+            val taken = namesIn(to) ?: return false
+            val listed = from.listOrNull(context) ?: return false
+            var whole = true
+            listed.forEach { file ->
                 val name = file.name ?: return@forEach
                 // By the hash a chapter's names start with, so a long series costs one lookup per file
                 val fromBase = name.substringBefore('.').takeIf { isChapterFile(it, name) } ?: return@forEach
@@ -373,40 +377,37 @@ class TranslationFolder(
                 if (done) {
                     namesIn(from)?.remove(name)
                     taken += moved
+                } else {
+                    whole = false
                 }
             }
+            return whole
         }
 
-        fun moveFinished(bases: Map<String, String>) {
-            namesIn(from)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { language ->
-                val held = finishedIn(from, language) ?: return@forEach
+        fun moveFinished(bases: Map<String, String>): Boolean {
+            val languages = namesIn(from)?.filter(::isFinishedFile)?.map(::languageOf) ?: return false
+            return languages.map { language ->
+                val held = finishedIn(from, language) ?: return@map false
                 val moving = bases.mapNotNull { (old, new) -> held[old]?.let { new to it } }.toMap()
-                if (moving.isEmpty()) return@forEach
+                if (moving.isEmpty()) return@map true
                 val left = held - bases.keys
-                if (same) {
-                    val _ = writeFinished(from, language, moving + left)
-                    return@forEach
-                }
-                val there = finishedIn(to, language) ?: return@forEach
-                if (writeFinished(to, language, moving + there)) {
-                    val _ = writeFinished(from, language, left)
-                }
-            }
+                if (same) return@map writeFinished(from, language, moving + left)
+                val there = finishedIn(to, language) ?: return@map false
+                // Once the new place holds them a mark left behind only costs space, as a retry would find them there
+                writeFinished(to, language, moving + there).also { if (it) writeFinished(from, language, left) }
+            }.all { it }
         }
 
         // The folder's copy of each chapter's own epoch, which the move's transaction already moved in the database
-        fun moveChapterEpochs(urls: Map<String, String>) {
-            val held = epochsIn(from) ?: return
+        fun moveChapterEpochs(urls: Map<String, String>): Boolean {
+            val held = epochsIn(from) ?: return false
             val moving = urls.mapNotNull { (old, new) -> held.chapters[old]?.let { new to it } }.toMap()
-            if (moving.isEmpty()) return
+            if (moving.isEmpty()) return true
             val left = held.copy(chapters = held.chapters - urls.keys)
-            if (same) {
-                val _ = writeEpochs(from, left.copy(chapters = moving + left.chapters))
-                return
-            }
-            val there = epochsIn(to) ?: return
-            if (writeEpochs(to, there.copy(chapters = moving + there.chapters))) {
-                val _ = writeEpochs(from, left)
+            if (same) return writeEpochs(from, left.copy(chapters = moving + left.chapters))
+            val there = epochsIn(to) ?: return false
+            return writeEpochs(to, there.copy(chapters = moving + there.chapters)).also {
+                if (it) writeEpochs(from, left)
             }
         }
     }
