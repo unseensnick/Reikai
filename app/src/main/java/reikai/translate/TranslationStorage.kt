@@ -183,8 +183,8 @@ class TranslationStorage(
 
         /**
          * Page [index] of [chapter] kept under [key], else under [legacy], its key from before pages were keyed by what
-         * was sent, which is then kept under [key] in its place, as it was paid for, while its run, planned at [stamp],
-         * [isCurrent]: a page read as Delete translation ran is never kept again after it.
+         * was sent, which is then kept under [key] in its place, as it was paid for, by [writePage]'s rules for a run planned
+         * at [stamp] under [decision]: one a delete or a later plan of the page replaced keeps nothing.
          */
         suspend fun readPage(
             chapter: TranslatedChapter,
@@ -193,10 +193,12 @@ class TranslationStorage(
             key: String,
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
+            decision: String = "",
         ) = files.readPage(chapter, to, index, key).orLegacy(legacy) { old ->
             files.readPage(chapter, to, index, old).also { found ->
                 found.fold({ it }, { null }, { null })?.let { bytes ->
-                    refile(chapter, stamp) { current -> files.writePage(chapter, to, index, key, bytes, current) }
+                    val _ =
+                        keepPage(chapter, to, stamp, decision) { files.writePage(chapter, to, index, key, bytes, it) }
                 }
             }
         }
@@ -220,21 +222,14 @@ class TranslationStorage(
             key: String,
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
+            decision: String = "",
         ) = files.readRecord(chapter, to, index, key).orLegacy(legacy) { old ->
             files.readRecord(chapter, to, index, old).also { found ->
                 found.fold({ it }, { null }, { null })?.let { bytes ->
-                    refile(chapter, stamp) { current -> files.writeRecord(chapter, to, index, key, bytes, current) }
+                    val _ =
+                        keepPage(chapter, to, stamp, decision) { files.writeRecord(chapter, to, index, key, bytes, it) }
                 }
             }
-        }
-
-        // A legacy file found is kept under its new key like any write, so a forget since its run was planned refuses it
-        private suspend fun refile(
-            chapter: TranslatedChapter,
-            stamp: Long,
-            write: suspend (isCurrent: () -> Boolean) -> PageWrite,
-        ) {
-            val _ = writing.withLock { write { isCurrent(chapter, stamp) } }
         }
 
         /** Keeps page [index]'s read record by [writePage]'s rules, so a superseded run keeps none. */

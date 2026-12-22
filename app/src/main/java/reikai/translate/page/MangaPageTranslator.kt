@@ -430,7 +430,7 @@ class MangaPageTranslator(
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
-        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp)
+        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp, run.decision)
 
     internal suspend fun read(
         run: Plan.Run,
@@ -742,12 +742,12 @@ class MangaPageTranslator(
     // A page's kept file or read record under its key, else its key from before, kept anew while [run] is current; null
     // where none is kept, a storage failure where the folder cannot tell, since read anew it would be paid for again
     private suspend fun TranslationStorage.Session.keptPage(run: Plan.Run, index: Int, key: String, legacy: String?) =
-        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp).fold({ it }, { null }, { throw unreadable() })
+        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp, run.decision)
+            .fold({ it }, { null }, { throw unreadable() })
 
     private suspend fun TranslationStorage.Session.keptRecord(run: Plan.Run, index: Int, key: String, legacy: String?) =
-        readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp).fold({
-            it
-        }, { null }, { throw unreadable() })
+        readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp, run.decision)
+            .fold({ it }, { null }, { throw unreadable() })
 
     private fun unreadable() = TranslationFailure("The storage folder could not be read", ErrorCode.STORAGE_FAILED)
 

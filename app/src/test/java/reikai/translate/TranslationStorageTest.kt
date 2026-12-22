@@ -132,6 +132,22 @@ class TranslationStorageTest {
             (calls - "delete") shouldBe listOfNotNull(kept)
         }
 
+    // Kept anew like any page write: a run a later plan of the page replaced writes nothing, or its stale page would
+    // replace the newer plan's
+    @ParameterizedTest(name = "planned as {0}")
+    @CsvSource("the page's newest plan, kept under new", "a plan since replaced,")
+    fun `a page found under its old key is kept anew only by the page's newest plan`(plan: String, kept: String?) =
+        runTest {
+            val stamp = storage.planStamp()
+            storage.planPages(chapter, "en", "older", stamp)
+            val newest = if (plan == "a plan since replaced") "newer" else "older"
+            storage.planPages(chapter, "en", newest, storage.planStamp())
+
+            val _ = storage.session().readPage(chapter, "en", 0, "new", "old", stamp, "older")
+
+            calls shouldBe listOfNotNull(kept)
+        }
+
     // A plan begun while a delete runs reads what the delete leaves, so what it keeps is current; one stamped in the
     // middle of the delete could read what it was removing and put it back
     @Test
