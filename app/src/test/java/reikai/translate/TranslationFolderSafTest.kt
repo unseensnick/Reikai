@@ -283,6 +283,25 @@ class TranslationFolderSafTest {
         folder().readPage(moved, "en", 0, "k").keptBytes()?.toList() shouldBe listOf<Byte>(1, 2)
     }
 
+    // A series renamed whole moves its folder by one rename, then each chapter whose own address changed: cut off between,
+    // the replay finds the folder under its new name and goes on there
+    @Test
+    fun `a series rename cut off after its folder moved renames its chapters on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith(hashOf("/d"))) error("rename cut off")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+    }
+
     @Test
     fun `a move whose target folder cannot be listed answers false`() = runTest {
         FakeSafProvider.install(context, tmp.root)

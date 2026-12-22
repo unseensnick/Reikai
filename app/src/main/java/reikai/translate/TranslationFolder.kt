@@ -308,13 +308,20 @@ class TranslationFolder(
         moves.groupBy { (from, to) -> from.owner to to.owner }.map { (owners, pairs) ->
             val (from, to) = owners
             lockedBoth(from, to) {
-                val found = when (val kept = seriesDir(from, make = false)) {
+                val kept = seriesDir(from, make = false)
+                // A series renamed whole whose folder took its new name before a kill: its chapters' own renames go on there
+                val resumed = kept == Lookup.Missing && from.series == to.series
+                val found = when (kept) {
                     is Lookup.Found -> kept.dir
-                    Lookup.Missing -> return@lockedBoth true
+                    Lookup.Missing -> when (val renamed = seriesDir(to, make = false).takeIf { resumed }) {
+                        is Lookup.Found -> renamed.dir
+                        Lookup.Unknown -> return@lockedBoth false
+                        Lookup.Missing, null -> return@lockedBoth true
+                    }
                     Lookup.Unknown -> return@lockedBoth false
                 }
                 val places = when {
-                    lockKey(from) == lockKey(to) -> Places(found, found)
+                    lockKey(from) == lockKey(to) || resumed -> Places(found, found)
                     from.series == to.series && seriesDir(to, make = false) == Lookup.Missing ->
                         renamedTo(found, to)?.let { Places(it, it) } ?: return@lockedBoth false
                     else -> Places(found, seriesDir(to, make = true).dir ?: return@lockedBoth false)
