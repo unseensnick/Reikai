@@ -141,12 +141,6 @@ interface TranslationFiles {
     suspend fun storedKeys(series: TranslatedSeries): Set<String>
 
     /**
-     * Of [chapters], those with a file or a finished mark in any language, and every one of a series whose folder is
-     * missing or cannot be read, since what it kept cannot be told.
-     */
-    suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter>
-
-    /**
      * Carries each chapter's stored translation from the address the first of its pair names to the second's: its files
      * in every language, its finished marks and its own old epoch. What the second already holds stays. False while a
      * folder cannot be read or made, so the carry is tried again.

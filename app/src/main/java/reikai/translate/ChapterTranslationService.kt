@@ -177,7 +177,6 @@ class ChapterTranslationService(
             runs.stop(reach::reaches)
         }
         val whole = when (reach) {
-            // Only chapters something may still be stored for, so a delete of chapters never translated writes nothing
             is Reach.Chapters -> storage.forget(
                 reach.chapters,
                 { kept ->

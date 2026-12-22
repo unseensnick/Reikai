@@ -36,8 +36,6 @@ class TranslationStorageTest {
             written += chapter
         }
 
-        override suspend fun keeping(chapters: List<TranslatedChapter>) = chapters.filter { it in written }
-
         override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean {
             calls += "move started"
             moving.await()
@@ -89,18 +87,13 @@ class TranslationStorageTest {
         calls shouldBe listOf("move started", "move ended", "delete")
     }
 
-    // Whether a chapter keeps anything is read under the lock the write takes, so a write landing as the delete begins
-    // still has its chapter's old lookup retired
+    // A run stopped before it kept a file may have left old answers in the cache alone, so every chapter the delete
+    // reaches has its old lookup retired, one the folder keeps nothing of included
     @Test
-    fun `a delete retires the chapters a write meanwhile gave something to keep`() = runTest {
+    fun `a delete retires every chapter it reaches, one with nothing kept too`() = runTest {
         val retired = mutableListOf<TranslatedChapter>()
-        launch { storage.session().write(chapter, "en", mapOf("k" to "v"), Long.MAX_VALUE) }
-        runCurrent()
-        launch { val _ = storage.forget(listOf(chapter), { retired += it }) {} }
-        runCurrent()
 
-        writing.complete(Unit)
-        runCurrent()
+        val _ = storage.forget(listOf(chapter), { retired += it }) {}
 
         retired shouldBe listOf(chapter)
     }

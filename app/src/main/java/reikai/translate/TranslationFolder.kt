@@ -299,17 +299,6 @@ class TranslationFolder(
             UNITS_FILE.matchEntire(name)?.groupValues?.get(1)?.let(ofChapter) == true && name.endsWith(JSON)
         }.flatMap { readFile(dir, it)?.keys.orEmpty() }.toSet()
 
-    override suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter> =
-        perSeries(chapters, missing = null, unknown = null) { dir, own ->
-            val names = namesIn(dir) ?: return@perSeries null
-            val finished =
-                names.filter(::isFinishedFile).map { finishedIn(dir, languageOf(it)) ?: return@perSeries null }
-            own.filter { chapter ->
-                val base = fileBase(chapter)
-                names.any { isChapterFile(base, it) } || finished.any { base in it }
-            }
-        }.zip(chapters.groupBy { lockKey(it.owner) }.values) { kept, own -> kept ?: own }.flatten()
-
     /**
      * Per pair of folders under both their locks; a series renamed whole moves its folder by one rename. False while a
      * folder cannot be read or made, so the move is carried again later; a series with no folder has nothing to carry.

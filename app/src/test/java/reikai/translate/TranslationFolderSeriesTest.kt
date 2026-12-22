@@ -88,30 +88,6 @@ class TranslationFolderSeriesTest {
             KeptSeries.UNKNOWN
     }
 
-    // What retires the old lookup on Delete translation: a chapter with nothing here has no answer to end, and one of
-    // a series whose folder is gone or unreadable may still have answers in the cache alone
-    @Test
-    fun `a chapter counts as kept by any file or finished mark of its own, and all where none can be told`() =
-        runTest {
-            val units = chapter(EntryId.Manga(1L))
-            val page = units.copy(chapterId = 8L, chapterUrl = "/c/2")
-            val marked = units.copy(chapterId = 9L, chapterUrl = "/c/3")
-            val nothing = units.copy(chapterId = 10L, chapterUrl = "/c/4")
-            val noFolder = units.copy(chapterId = 11L, seriesUrl = "/other")
-            folder.write(units, "en", mapOf("a" to "A"))
-            val _ = folder.writePage(page, "en", 0, "k", byteArrayOf(1)) { true }
-            val _ = folder.finish(marked, "ja", "Three")
-            val unreadable = mockk<StorageManager> {
-                every { getTranslationsDirectory() } returns null
-                every { changes } returns MutableSharedFlow()
-            }
-
-            newFolder().keeping(listOf(units, page, marked, nothing, noFolder)) shouldBe
-                listOf(units, page, marked, noFolder)
-            TranslationFolder(context = mockk(), storageManager = unreadable).keeping(listOf(nothing)) shouldBe
-                listOf(nothing)
-        }
-
     @Test
     fun `a manga's translations are kept apart from a novel's of the same source and title`() = runTest {
         val novel = chapter(EntryId.Novel(1L))

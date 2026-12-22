@@ -154,10 +154,6 @@ class ChapterTranslationServiceTest {
         }
         override suspend fun storedKeys(chapters: List<TranslatedChapter>) =
             chapters.flatMap { filed[it.chapterId].orEmpty() }.toSet()
-
-        // As the folder answers once it can be read: only a chapter something of its own was written for
-        override suspend fun keeping(chapters: List<TranslatedChapter>) =
-            if (lost) chapters else chapters.filter { it.chapterId in filed || it.chapterId in finished }
     }
 
     private val engine = Engine()
@@ -802,12 +798,14 @@ class ChapterTranslationServiceTest {
             (before to engine.requests.size) shouldBe (0 to 1)
         }
 
-    // One never translated has nothing a new epoch would make miss, and a series with no folder must not gain one
+    // One never translated may still have old answers in the cache alone, from a run stopped before it kept a file, so its
+    // old lookup is retired too; its series gains no folder
     @Test
-    fun `Delete translation on a chapter never translated gives it no epoch of its own`() = runTest {
+    fun `Delete translation on a chapter never translated retires its old lookup and makes no folder`() = runTest {
         service().forgetTranslated(listOf(translatedChapter(novel, chapter))) shouldBe true
 
-        settings.stored[novel.id]?.chapterEpochs.orEmpty() shouldBe emptyMap()
+        settings.stored[novel.id]?.chapterEpochs.orEmpty() shouldBe
+            mapOf(chapter.url to EntryTranslationSettingsRepository.RETIRED)
         epochs.kept shouldBe emptyMap()
     }
 

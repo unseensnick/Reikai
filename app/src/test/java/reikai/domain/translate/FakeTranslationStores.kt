@@ -260,9 +260,6 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun storedKeys(series: TranslatedSeries): Set<String> = emptySet()
 
-    // As a folder that cannot be read answers, so every chapter may keep something
-    override suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter> = chapters
-
     override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) = true
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false

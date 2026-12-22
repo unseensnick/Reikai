@@ -75,14 +75,14 @@ class TranslationStorage(
      * Ends [chapters]' stored translations for Translate again and Delete translation: every run planned before keeps
      * nothing more, [stop] is told under the same lock, then the cache rows their units files list or were stored for
      * go, and their files with them (units, pages, read records, finished marks). False when a file stays. Before all
-     * that, under the same lock, [retire] is handed those of [chapters] the folder keeps anything of, so a write landing
-     * meanwhile cannot slip past it.
+     * that, under the same lock, [retire] is handed every one of [chapters], since a run stopped before it kept a file
+     * may have left old answers in the cache alone.
      */
     suspend fun forget(
         chapters: List<TranslatedChapter>,
         retire: suspend (List<TranslatedChapter>) -> Unit = {},
         stop: () -> Unit,
-    ): Boolean = forgetting(chapters.map { it.key }, { retire(files.keeping(chapters)) }, stop) {
+    ): Boolean = forgetting(chapters.map { it.key }, { retire(chapters) }, stop) {
         val carried = chapters.groupBy {
             it.owner
         }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
