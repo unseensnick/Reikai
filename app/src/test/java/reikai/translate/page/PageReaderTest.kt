@@ -159,17 +159,25 @@ class PageReaderTest {
 
     // As on a real page, the detector ran one line from the bubble's text into the note's first row, and the note's
     // next line sits below it, beside the bubble
-    @ParameterizedTest(name = "original under the note {0}: {1}")
-    @CsvSource("true, BUBBLE.|NOTE.", "false, BUBBLE. NOTE.")
+    // A reply giving either box's English in another script than the target's is refused whole, as any region's is
+    @ParameterizedTest(name = "original under the note {0}, red {1}, blue {2}: {3}")
+    @CsvSource(
+        "true, NOTE., BUBBLE., BUBBLE.|NOTE.",
+        "false, NOTE., BUBBLE., BUBBLE. NOTE.",
+        "true, ノート。, BUBBLE., BUBBLE. NOTE.",
+        "true, NOTE., バブル。, BUBBLE. NOTE.",
+    )
     fun `a note beside a bubble on an overlaid page is read apart, unless it has no original to clean`(
         original: Boolean,
+        red: String,
+        blue: String,
         lettered: String,
     ) = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
             """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
             """{"english": "BUBBLE.", "box": [0, 0, 500, 500]}""",
-            """{"red": {"english": "NOTE.", "original": $original}, "blue": {"english": "BUBBLE."}}""",
+            """{"red": {"english": "$red", "original": $original}, "blue": {"english": "$blue"}}""",
         )
 
         val regions = read(engine, lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)))
@@ -1191,6 +1199,73 @@ class PageReaderTest {
         val other = read.filter { it.lettering != "Well" }
             .joinToString { it.lettering + if (it.drawing) ", note" else "" }
         (other to engine.readAgain) shouldBe (lettered to asked)
+    }
+
+    // Small print on the art (as above) asked to be read whole: the box it gives holds the line, and the close re-read of
+    // that box answers first; where that re-read gives nothing, the whole read's own answer is taken if it is one
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the close re-read answers                    | {"original": "中華民國萬歲", "translation": "ROC forever"} | 中華民國萬歲 | ROC forever, note
+        no close re-read, the whole read's answer    | {                                                        | Long live ROC | Long live ROC, note
+        no close re-read, the whole read untranslated | {                                                       | 中華民國萬歲 | ROC, note""",
+    )
+    fun `a drawing read whole takes the close re-read of its box, else the whole read's own answer`(
+        case: String,
+        reread: String,
+        translation: String,
+        lettered: String,
+    ) = runTest {
+        val speech = TextBlock(Box(100, 100, 140, 300), listOf(Box(100, 100, 120, 300), Box(120, 100, 140, 300)))
+        val line = Box(400, 600, 424, 608)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC"}]}""",
+            """{"box": [300, 400, 700, 600], "text": "中華民國萬歲", "translation": "$translation"}""",
+            reread,
+        )
+
+        val read = read(engine, PageMode.RAW, from = "zh", blocks = listOf(speech, TextBlock(line, listOf(line))))
+
+        read.filter { it.lettering != "Well" }.joinToString { it.lettering + if (it.drawing) ", note" else "" } shouldBe
+            lettered
+    }
+
+    // A squiggle on a Korean page read alone as kana is no text of the page's, a read that rightly finds nothing: it is
+    // kept, so the page read again asks it nothing more
+    @Test
+    fun `a mark read alone as no text of the page's is kept, and not asked again`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
+            """{"text": "ジ", "translation": "Alone"}""",
+        )
+        suspend fun run() = read(
+            GatedImages(
+                engine,
+                SpendGate({ true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+            ),
+            PageMode.RAW,
+            from = "ko",
+            blocks = listOf(speech, TextBlock(mark, listOf(mark))),
+        )
+        val _ = run()
+
+        val again = run()
+
+        again.joinToString { it.lettering } shouldBe "Hello"
+        engine.readAgain shouldBe 1
     }
 
     // Two blocks read as one caption, each read alone: the copy's garbled answer is not stored, so Retry asks it again

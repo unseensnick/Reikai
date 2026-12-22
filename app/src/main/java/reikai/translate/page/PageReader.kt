@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import reikai.translate.TargetScripts
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
@@ -695,9 +696,15 @@ class PageReader(
                 CROP_SIDE,
                 outlines = boxes,
             )
+            // The one judge for English lettering: a reply giving either box English in another script is refused whole,
+            // so it is neither lettered nor kept
             val (red, answer) = engine.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
                 AiEngine.answerObjectOrNull(reply)?.let { answer ->
-                    (answer["red"] as? JsonObject)?.let { it to answer }
+                    (answer["red"] as? JsonObject)?.takeIf {
+                        listOf(it, answer["blue"] as? JsonObject).none { box ->
+                            TargetScripts.foreignTo(box?.text("english").orEmpty(), to)
+                        }
+                    }?.let { it to answer }
                 }
             } ?: continue
             val english = red.text("english")
