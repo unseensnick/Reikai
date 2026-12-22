@@ -2258,6 +2258,7 @@
     <string name="character_pick">Related to</string>
     <string name="migration_notes_characters">Notes and characters</string>
     <string name="translation_queue_running">Translating chapters</string>
+    <string name="translation_queue_not_saved">The queue could not be saved, trying again</string>
     <string name="pref_category_translation">Translation</string>
     <string name="pref_category_translation_automatic">Automatic</string>
     <string name="translation_this_series">This series</string>

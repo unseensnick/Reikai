@@ -174,7 +174,7 @@ class NovelReaderViewModelHarness private constructor(
         store = object : TranslationQueueStore {
             override suspend fun load() = emptyList<QueueEntry>()
 
-            override suspend fun save(entries: List<QueueEntry>) = Unit
+            override suspend fun save(entries: List<QueueEntry>) = true
         },
         pausedFlag = MutableStateFlow(true),
         saveScope = appScope,

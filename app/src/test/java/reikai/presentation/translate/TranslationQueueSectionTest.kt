@@ -38,6 +38,7 @@ class TranslationQueueSectionTest {
                 ),
             )
             every { paused } returns MutableStateFlow(false)
+            every { notSaved } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -68,6 +69,7 @@ class TranslationQueueSectionTest {
             )
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
+            every { notSaved } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -78,5 +80,25 @@ class TranslationQueueSectionTest {
 
         compose.onNodeWithText("2 chapters left").assertExists()
         compose.onNodeWithText("1 chapter on hold").assertExists()
+    }
+
+    // A queue that could not be saved is lost at a restart, so it says so until a save lands
+    @Test
+    fun `a queue that could not be saved says so`() {
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns
+                MutableStateFlow(listOf(QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0)))
+            every { failed } returns MutableStateFlow(emptyList())
+            every { paused } returns MutableStateFlow(false)
+            every { notSaved } returns MutableStateFlow(true)
+        }
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
+
+        compose.setContent {
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+        }
+
+        compose.onNodeWithText("The queue could not be saved, trying again").assertExists()
     }
 }
