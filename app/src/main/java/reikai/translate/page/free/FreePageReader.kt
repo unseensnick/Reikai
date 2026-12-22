@@ -3,10 +3,10 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import reikai.translate.page.JAPANESE_TEXT
 import reikai.translate.page.PageRead
 import reikai.translate.page.PageReading
 import reikai.translate.page.PageRegion
+import reikai.translate.page.hasJapanese
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
@@ -21,8 +21,7 @@ import kotlin.coroutines.CoroutineContext
  * with no Japanese in its reading is art the detector took for text. The regions come back untranslated.
  */
 internal class FreePageReader(
-    private val detector: TextDetector,
-    private val bubbles: BubbleDetector,
+    private val detect: (Raster) -> Detection,
     private val ocr: MangaOcr,
 ) : PageReading {
 
@@ -35,7 +34,7 @@ internal class FreePageReader(
         val w = page.width
         val h = page.height
         val gray = page.gray()
-        val found = detector.detect(page, bubbles.detect(page).bubbles)
+        val found = detect(page)
         val regions = TextBlocks.of(gray, found.lines, found.bubbles, w, h).mapNotNull { block ->
             region(block, gray, w, h, context)
         }
@@ -47,7 +46,7 @@ internal class FreePageReader(
             context.ensureActive()
             ocr.read(gray, w, it)
         }
-        if (!JAPANESE_TEXT.containsMatchIn(text)) return null
+        if (!hasJapanese(text)) return null
         return PageRegion(block.box.onPage(w, h), original = text, lettering = "", letterBox = null)
     }
 
@@ -55,8 +54,7 @@ internal class FreePageReader(
         /** The reader over sessions [session] opens, about 120 MB held for the batch, and the files [fileOf] gives. */
         fun open(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File, threshold: Float) =
             FreePageReader(
-                TextDetector(session(PageModel.TEXT_DETECTOR), threshold),
-                BubbleDetector(session(PageModel.BUBBLE_DETECTOR)),
+                TextDetector.detecting(session, threshold),
                 MangaOcr.open(session, fileOf),
             )
     }

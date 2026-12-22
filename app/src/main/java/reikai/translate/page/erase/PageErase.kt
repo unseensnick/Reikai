@@ -868,7 +868,7 @@ class PageErase(
                 m += MaskOps.dilate(marks.maskOf(i), 7)
             }
         }
-        if (t.height > 1.5 * t.width) m = longColumnEnds(t, px, m)
+        if (t.isUpright) m = longColumnEnds(t, px, m)
         unlistedBubbles(m)
         m = Mask.of(width, height, m.win) { m[it] && !innerAll[it] }
         // Only the outline's ink that runs on past the box: a letter's stroke lying on the outline stops inside it
@@ -882,7 +882,7 @@ class PageErase(
         // A slanted line's box is as tall as its slant, so its short side sizes the English to the slant: with one held,
         // the glyph is at most the characters' pitch along the lines, their length over the original's characters. Not
         // a box read round all of its text: there the detector found only part of it, so the lines carry fewer
-        val chars = r.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(r.original)
         val size = if (chars > 0 && !r.whole && held.any { band(it) < SLANTED * side(it) }) {
             minOf(glyph, held.sumOf { hypot(line(it).width.toDouble(), line(it).height.toDouble()) } / chars)
         } else {
@@ -1058,7 +1058,7 @@ class PageErase(
             .filter { (_, it) -> px(it.box).let { p -> p.right > p.left && p.bottom > p.top } }
         // No original script and only its English again: lettering already in the reader's language (a sign, a "!")
         val kept = regions.filter { (_, it) ->
-            ORIGINAL.containsMatchIn(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
+            MissedText.hasOriginal(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
         val once = kept.filterIndexed { k, (_, r) ->
@@ -1207,7 +1207,6 @@ class PageErase(
 
         // Past the seam's dilation and its neighbour test round a joined bubble's shape
         private const val LOBE_REACH = 8
-        private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯豈-﫿ｦ-ﾟ]")
         private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
         /** NumPy's slice of [start] until [end] over an axis of [n]. */

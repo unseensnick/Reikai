@@ -502,6 +502,22 @@ class MangaPageTranslatorTest {
         MangaPageTranslator.drawFits(sizes, 512 * MB) shouldBe fits
     }
 
+    // Two slices of a strip in a heap their pixels alone just fit: the draw also lays each seam's band beside them and
+    // decodes a page beside the batch to cut one, so they are not grouped into one draw
+    @Test
+    fun `pages are grouped into one draw only with their seams' bands counted`() {
+        fun seam(key: String, atFoot: Boolean) = PageSeam(0, key, key, atFoot, { ByteArray(0) }, 900 to 3000)
+        val parts = listOf(
+            MangaPart(5, "k5", "r5", 900, 3000, listOf(seam("s45", false), seam("s56", true))) { ByteArray(0) },
+            MangaPart(6, "k6", "r6", 900, 3000, listOf(seam("s56", false), seam("s67", true))) { ByteArray(0) },
+        )
+        val sizes = parts.map { it.width to it.height }
+        val heap = MangaPageTranslator.drawBytes(sizes) + 128 * MB
+
+        (MangaPageTranslator.drawFits(sizes, heap) to MangaPageTranslator.drawsTogether(parts, heap)) shouldBe
+            (true to false)
+    }
+
     // A draw change draws again from the page's read record; a read change, or a new epoch, reads the page again
     @ParameterizedTest(name = "{0}: drawn again {1}, read again {2}")
     @CsvSource(

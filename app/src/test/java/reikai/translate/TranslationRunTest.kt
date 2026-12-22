@@ -263,6 +263,45 @@ class TranslationRunTest {
             announced shouldBe listOf(chapter.key)
         }
 
+    // A listener busy with the first finish, as a reader on the main thread or the queue's wake can be, misses none
+    @Test
+    fun `every chapter finished while a listener is busy is announced to it`() = runTest {
+        val runs = runs()
+        val busy = CompletableDeferred<Unit>()
+        val announced = mutableSetOf<ChapterKey>()
+        backgroundScope.launch {
+            runs.finished.collect {
+                busy.await()
+                announced += it
+            }
+        }
+        runCurrent()
+        val chapters = (1L..90L).map { chapter.copy(chapterId = 100 + it, chapterUrl = "/c$it") }
+
+        chapters.forEach { val _ = runs.run(Subject(listOf("a"), chapter = it), always) }
+        busy.complete(Unit)
+        runCurrent()
+
+        announced shouldBe chapters.map { it.key }.toSet()
+    }
+
+    // Translate again drops its finished mark, so the chapter's next whole run records it anew
+    @Test
+    fun `a chapter recorded finished again after its mark was dropped is announced again`() = runTest {
+        val runs = runs()
+        val announced = mutableListOf<ChapterKey>()
+        backgroundScope.launch { runs.finished.collect { announced += it } }
+        runCurrent()
+
+        val _ = runs.run(Subject(listOf("a")), always)
+        runCurrent()
+        folder.finished.clear()
+        val _ = runs.run(Subject(listOf("a")), always)
+        runCurrent()
+
+        announced shouldBe listOf(chapter.key, chapter.key)
+    }
+
     // Delete translation or Translate again renews a chapter's epochs while its run is under way
     @ParameterizedTest(name = "renewed after its plan began {0}: recorded finished {1}")
     @CsvSource("false, true", "true, false")

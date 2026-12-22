@@ -102,7 +102,7 @@ internal class MangaSubject(
 
     // Pages held through the models at once: as many as the heap holds, a tall strip often alone
     override fun joins(group: List<MangaPart>, part: MangaPart) =
-        MangaPageTranslator.drawFits((group + part).map { it.width to it.height })
+        MangaPageTranslator.drawsTogether(group + part)
 
     // A reader that translates as it reads sends only a cleaned page's rewrite, which goes as before
     override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
@@ -129,7 +129,7 @@ internal class MangaSubject(
     override fun units(read: PageRead): List<String> = when {
         read.recorded -> emptyList()
         !run.readsWhole -> read.regions.map { it.original }
-        run.rewrite == null || read.regions.any(MissedText::unanswered) -> emptyList()
+        run.rewrite == null || read.regions.any { MissedText.unanswered(it, run.to) } -> emptyList()
         else -> read.regions.map { it.lettering }
     }.filter { it.isNotBlank() }.distinct()
 

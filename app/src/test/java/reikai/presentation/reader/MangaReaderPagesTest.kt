@@ -310,6 +310,81 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // A burst larger than any fixed buffer, the viewer's collector unable to run until the burst is over
+    @Test
+    fun `a long chapter replanned to its originals draws every translated page again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 90)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val arrived = mutableSetOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        advanceUntilIdle()
+        coEvery { translator.plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+
+        arrived shouldBe chapter.pages!!.map(translation::idOf).toSet()
+        scope.cancel()
+    }
+
+    // The viewer's collector held on an earlier page while a page is shown and its chapter run again, so the page is
+    // added and taken back between two maps it reads: drawn again all the same, as a decode may hold its translation
+    @Test
+    fun `a page shown and run again while the viewer is busy is drawn again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translator = translator()
+        val translation = pages(translator, scope)
+        val first = chapter(pages = 1, id = 7)
+        val second = chapter(pages = 1, id = 8)
+        val busy = CompletableDeferred<Unit>()
+        val arrived = mutableListOf<PageId>()
+        scope.launch {
+            translation.arrived.collect {
+                arrived += it
+                busy.await()
+            }
+        }
+        advanceUntilIdle()
+        translation.follow(listOf(first)) { Manga.create() }
+        advanceUntilIdle()
+        translation.follow(listOf(first, second)) { Manga.create() }
+        advanceUntilIdle()
+        coEvery { translator.plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+        busy.complete(Unit)
+        advanceUntilIdle()
+
+        arrived.toSet() shouldBe setOf(PageId(7, 0), PageId(8, 0))
+        scope.cancel()
+    }
+
+    // As before the reader's pages were state: a page of a chapter out of reach is drawn again only when decoded again
+    @Test
+    fun `a chapter the reader moved away from asks no page of its to be drawn again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val left = chapter(pages = 1, id = 7)
+        translation.follow(listOf(left)) { Manga.create() }
+        advanceUntilIdle()
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        advanceUntilIdle()
+
+        translation.follow(listOf(chapter(pages = 1, id = 8))) { Manga.create() }
+        advanceUntilIdle()
+
+        (PageId(7, 0) in arrived) shouldBe false
+        scope.cancel()
+    }
+
     @Test
     fun `a chapter the reader moved away from is let go, its pages drawn as their originals again`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())

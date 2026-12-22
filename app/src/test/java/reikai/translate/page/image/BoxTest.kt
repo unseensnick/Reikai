@@ -115,4 +115,27 @@ class BoxTest {
 
         Box.smallestHolding(boxes, x, y)?.let(boxes::indexOf) shouldBe expected.takeIf { it >= 0 }
     }
+
+    // Two lines each, and the order they are read in by their index: columns go right to left, rows top to bottom
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "upright columns read right to left            | 10,0,20,60;40,0,50,60   | 1,0",
+            "lying rows read top to bottom                 | 0,40,60,50;0,10,60,20   | 1,0",
+            "half the lines upright reads as columns       | 10,0,20,60;30,70,90,80  | 1,0",
+            "a line 1.5 times as tall as wide is not upright | 10,0,20,15;40,30,50,45 | 0,1",
+        ],
+    )
+    fun `a block's lines read as columns when at least half stand over one and a half times as tall as wide`(
+        case: String,
+        lines: String,
+        order: String,
+    ) {
+        val boxes = lines.split(';').map { b ->
+            b.split(',').map { it.trim().toInt() }.let { Box(it[0], it[1], it[2], it[3]) }
+        }
+
+        Box.inReadingOrder(boxes).map(boxes::indexOf) shouldBe order.split(',').map { it.trim().toInt() }
+    }
 }

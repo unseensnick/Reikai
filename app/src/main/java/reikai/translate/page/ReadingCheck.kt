@@ -16,7 +16,7 @@ import java.io.File
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
  * ([ReadingVote]), or Korean against its own one, and a region they doubt read again by the engine from a close crop,
- * told nothing of what they read. Open for one page's votes, about 155 MB held until its step ends.
+ * told nothing of what they read. Open for one batch's votes, about 155 MB held until its step ends.
  */
 internal class ReadingCheck(
     private val recogniser: TextRecogniser,
@@ -32,7 +32,7 @@ internal class ReadingCheck(
      */
     fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box, first: String): (String) -> Int {
         val mine = linesIn(lines, box)
-        if (HANGUL.containsMatchIn(first)) {
+        if (MissedText.isKorean(first)) {
             val heard = korean?.read(page, mine) ?: return { 0 }
             return { reading -> ReadingVote.alone(reading, heard, first) }
         }
@@ -48,8 +48,6 @@ internal class ReadingCheck(
     companion object {
         // The detector's lines a box holds: those whose middle lies within it, give or take this many pixels
         private const val MARGIN = 8
-
-        private val HANGUL = Regex("[가-힯]")
 
         // As the spike read a doubted region again: a quarter of each side around it, at 800 px, with no box drawn
         private const val CLOSE_PAD = 10
@@ -76,17 +74,14 @@ internal class ReadingCheck(
                 AiEngine.spellings(terms)
 
         /**
-         * The check when [checks], or null when it is off or its files will not open, which never stops a page. An
-         * Error (out of memory) goes on: the page would only meet it again.
+         * The check, or null when its files will not open, which never stops a page. An Error (out of memory) goes on:
+         * the page would only meet it again.
          */
-        fun openIf(checks: Boolean, session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File): ReadingCheck? {
-            if (!checks) return null
-            return try {
-                open(session, fileOf)
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN) { "Check readings could not open: ${e.javaClass.simpleName}" }
-                null
-            }
+        fun opened(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File): ReadingCheck? = try {
+            open(session, fileOf)
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN) { "Check readings could not open: ${e.javaClass.simpleName}" }
+            null
         }
 
         // Counts only: a page's text never goes in the log

@@ -168,7 +168,7 @@ class ReadingCheckTest {
     @Test
     fun `an Error opening Check readings reaches the caller rather than reading the page unchecked`() {
         // An Error (out of memory) is no missing file: swallowed, the next page's models open into the same shortage
-        shouldThrow<OutOfMemoryError> { ReadingCheck.openIf(true, { throw OutOfMemoryError() }) { File("unused") } }
+        shouldThrow<OutOfMemoryError> { ReadingCheck.opened({ throw OutOfMemoryError() }) { File("unused") } }
     }
 
     // Through the run's gated asks and cache, so what a first run kept is what a second one reads

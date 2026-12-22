@@ -349,7 +349,10 @@ class PageReaderTest {
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
         a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
-        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope""",
+        a short text drawn twice         | アイ           | アイ           | ダメ | Hola, Nope
+        a real text, alone only marks    | ア             | ハーッ         | ーー! | Hola
+        long marks, alone long marks     | ア             | ーー!          | ーー! | Hola, Nope
+        long marks, nothing alone        | ア             | ーー!          | ''   | Hola""",
     )
     fun `text listed outside the blocks goes where it repeats a block or reads as nothing alone`(
         case: String,
@@ -766,6 +769,10 @@ class PageReaderTest {
         a sound effect read alone in part            | ko | 재잘     | false | 재채  | Hello, Chirp  | 1
         read alone in the other kana                 | ja | ハーッ   | false | はっ  | Hello, Chirp  | 1
         a misread the read alone corrects            | zh | 嗶！     | false | 嗡嗡  | Hello, Alone  | 1
+        a long vowel mark alone, the page writes one | ja | ハーッ   | false | ーー  | Hello         | 1
+        long vowel marks on the art read as marks    | ja | ーー!    | false | ーー  | Hello, Chirp  | 1
+        middle dots on the art read as marks         | ja | ・・・   | false | ・・・ | Hello, Chirp  | 1
+        long vowel marks on the art, nothing alone   | ja | ーー!    | false | ''    | Hello         | 1
         kana alone on a Chinese page                 | zh | 嗶！     | false | がっ  | Hello         | 1
         read alone garbled                           | ko | 재잘     | false | {     | Hello, Chirp  | 1
         a short line in a bubble                     | ko | 느~      | true  | ''    | Hello, Chirp  | 0
@@ -793,6 +800,73 @@ class PageReaderTest {
 
         read.joinToString { it.lettering } shouldBe lettering
         engine.readAgain shouldBe asked
+    }
+
+    // A short block on the art read alone as a kanji, on a page whose read wrote none: Japanese and Korean write Han
+    // too, so it is no mark of a foreign script
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a Japanese page read in kana | ja | ドキドキ   | ゴ
+        a Korean page read in Hangul | ko | 안녕하세요 | 쾅""",
+    )
+    fun `a short block on the art read alone in kanji stays on a page whose read wrote none`(
+        case: String,
+        from: String,
+        speech: String,
+        text: String,
+    ) = runTest {
+        val bubble = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$speech", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "$text", "translation": "Rumble"}]}""",
+            """{"text": "轟", "translation": "Alone"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, from = from, blocks = listOf(bubble, TextBlock(mark, listOf(mark))))
+
+        read.joinToString { it.lettering } shouldBe "Hello, Alone"
+    }
+
+    // The other side of that: a stroke read alone as 一 and answered with nothing passes only by Han being shared, so
+    // on a page whose read wrote no Han it is a mark, as kana alone would be on a Korean page
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        a Japanese page read in kana | ja | ドキドキ   | ゴ
+        a Korean page read in Hangul | ko | 안녕하세요 | 쾅""",
+    )
+    fun `a stroke read alone as a kanji that answers nothing goes from a page whose read wrote none`(
+        case: String,
+        from: String,
+        speech: String,
+        text: String,
+    ) = runTest {
+        val bubble = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$speech", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "$text", "translation": "Rumble"}]}""",
+            """{"text": "一", "translation": ""}""",
+        )
+
+        val read = read(engine, PageMode.RAW, from = from, blocks = listOf(bubble, TextBlock(mark, listOf(mark))))
+
+        read.joinToString { it.lettering } shouldBe "Hello"
+    }
+
+    // A bubble of long vowel marks is lettering in the original, though no script's: its English is lettered
+    @Test
+    fun `a bubble of long vowel marks keeps its English`() = runTest {
+        val bubble = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val engine = Numbered("""{"boxes": [{"n": 1, "text": "ーー!", "translation": "Ahhh!"}]}""")
+
+        val read = read(engine, PageMode.RAW, from = "ja", blocks = listOf(bubble))
+
+        read.joinToString { it.lettering } shouldBe "Ahhh!"
     }
 
     // As a short line in a detected bubble: a balloon the detector missed is speech too, never put to the mark question
@@ -871,6 +945,22 @@ class PageReaderTest {
         engine.readAgain shouldBe asked
     }
 
+    // Long vowel marks are glyphs of a line's length: a block one glyph big in a bubble, read as ドーーン, holds far less
+    // than its four glyphs need, so the crop round it (out 80 px each way) is asked for a box round all of its text
+    @Test
+    fun `a block read with long vowel marks is boxed round all of its text by every glyph it holds`() = runTest {
+        val glyph = Box(100, 100, 120, 120)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ドーーン", "translation": "Boom"}]}""",
+            """{"box": [100, 100, 900, 900]}""",
+        )
+        val bubble = TextBlock(glyph, listOf(glyph), bubble = Box(90, 90, 130, 130))
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(bubble))
+
+        read.single().whole shouldBe true
+    }
+
     // A title at 100..500 x 100..150, and a stroke of it the detector boxed apart, answered blank and read alone
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -918,7 +1008,8 @@ class PageReaderTest {
         Han on a page read in Han            | 攜手同心共渡難關 | 點     | true
         a sound effect in kana on a Han page | 攜手同心共渡難關 | ドーン | true
         Han on a page read in kana           | ドキドキする     | 何     | true
-        hiragana on a page read in katakana  | ドキドキ         | か     | true""",
+        hiragana on a page read in katakana  | ドキドキ         | か     | true
+        a long vowel mark, the page has one  | ドキドキー       | ー     | false""",
     )
     fun `one kana or Hangul character read alone in a script the page's read wrote none of is a mark, no region`(
         case: String,

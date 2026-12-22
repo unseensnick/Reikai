@@ -5,9 +5,12 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.data.novel.NovelChapterRepositoryImpl
@@ -129,7 +132,7 @@ class NovelPageFetcherTest {
         return NovelPageFetcher(
             novelRepo = mockk<NovelRepository> { coEvery { getById(1L) } returns novel },
             chapterRepo = mockk<NovelChapterRepository> {
-                coEvery { getById(7L) } returns chapter
+                coEvery { getById(any()) } answers { chapter.copy(id = firstArg()) }
                 coEvery { getByNovelId(1L) } returns emptyList()
             },
             sourceManager = mockk<NovelSourceManager>().also { coEvery { it.get("src") } returns source },
@@ -151,6 +154,27 @@ class NovelPageFetcherTest {
         val _ = fetcher.useForChapterText(7L, "https://src.example/1/7", "<html/>")
 
         announced.await() shouldBe 7L
+    }
+
+    // The reader is busy reloading the first while the rest land, as when pages are saved in quick turns
+    @Test
+    fun `every chapter a burst of saves replaced is announced, however far behind the reader is`() = runTest {
+        val fetcher = textFetcher({ "<p>Text</p>" })
+        val busy = CompletableDeferred<Unit>()
+        val announced = mutableListOf<Long>()
+        val reader = launch(start = CoroutineStart.UNDISPATCHED) {
+            fetcher.chapterSaved.collect {
+                announced += it
+                busy.await()
+            }
+        }
+
+        (1L..20L).forEach { val _ = fetcher.useForChapterText(it, "https://src.example/1/$it", "<html/>") }
+        busy.complete(Unit)
+        advanceUntilIdle()
+
+        announced.toSet() shouldBe (1L..20L).toSet()
+        reader.cancel()
     }
 
     @Test

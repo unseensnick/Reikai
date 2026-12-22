@@ -1,0 +1,487 @@
+@file:OptIn(EngineTransport::class)
+
+package reikai.translate.page
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkObject
+import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import reikai.domain.entry.EntryId
+import reikai.translate.Answered
+import reikai.translate.ChapterJobSpec
+import reikai.translate.KeptPage
+import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
+import reikai.translate.PartRead
+import reikai.translate.PartResult
+import reikai.translate.SpendGate
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.ReadsImages
+import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.Raster
+import reikai.translate.page.letter.LetterPainter
+import reikai.translate.page.model.PageModel
+import reikai.util.resetVirtualDispatchers
+import reikai.util.restubDefaultDispatcher
+import reikai.util.virtualDispatchers
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * How often a batch loads the phone's models and decodes its pages: once for the batch, a strip's seams and Check
+ * readings' votes included, since every session opens for one pipeline call's step and closes with it. ONNX Runtime
+ * has no desktop library, so the work on the models is stood in for where it starts and each start counted.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PhoneModelLoadsTest {
+
+    private val fileOf: (PageModel) -> File = { File(it.name) }
+
+    // Each open of Check readings' four recognisers, and each pipeline read and draw, which open their models anew
+    private var checkOpens = 0
+    private var reads = 0
+    private var draws = 0
+
+    // Each pipeline read of a seam band and whether each drawing may ask for shorter lines. Runs racing on one strip:
+    // a read call waits for its [hold], a band [failsBand]'s call reads fails as one that keeps nothing, a page in
+    // [failsPage] fails, and the read call [stalls] waits until cancelled with its due never done; each call's pixels
+    // are noted by call
+    private var bandReads = 0
+    private val shortens = mutableListOf<Boolean>()
+    private var readCalls = 0
+    private val holds = mutableMapOf<Int, CompletableDeferred<Unit>>()
+    private val pixels = mutableMapOf<Int, List<Long>>()
+    private var failsBand = 0
+    private val failsPage = mutableSetOf<Int>()
+    private var stalls = 0
+
+    // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
+    // [slowKeep]'s seam record waits for [keeping]
+    private var seamLook: CompletableDeferred<Unit>? = null
+    private var slowKeep: String? = null
+    private val keeping = CompletableDeferred<Unit>()
+
+    @Before
+    fun setUp() {
+        virtualDispatchers()
+        mockkObject(ReadingCheck.Companion)
+        every { ReadingCheck.opened(any(), any()) } answers {
+            checkOpens++
+            mockk { every { vote(any(), any(), any(), any(), any()) } returns { 0 } }
+        }
+        mockkObject(LetterPainter.Companion)
+        every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
+        every { LetterPainter.bundledDrawn(any()) } returns LetterPainter(Typeface.DEFAULT)
+        restubDefaultDispatcher()
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+        resetVirtualDispatchers()
+    }
+
+    @Test
+    fun `Check readings opens its recognisers once for a batch's votes, a strip's tiles included`() = runTest {
+        val phone = PhoneLock()
+        val pipeline = PagePipeline(
+            fileOf,
+            mockk(),
+            mockk(),
+            raw = true,
+            RegionKind.entries.toSet(),
+            phone,
+            HeapShares(Long.MAX_VALUE),
+        )
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = WORD
+        }
+        val reader = LedPageReader(engine.questions(), checks = true)
+        // One line of lettering in a bubble at the middle of each page or tile
+        val detecting: (session: (PageModel) -> ai.onnxruntime.OrtSession) -> (Raster) -> Detection = {
+            { page ->
+                val mid = page.height / 2
+                Detection(
+                    BooleanArray(page.width * page.height),
+                    listOf(Box(40, mid - 30, 60, mid + 30)),
+                    listOf(Box(20, mid - 50, 80, mid + 50)),
+                )
+            }
+        }
+        // A page, then a strip read as three tiles
+        val pages = listOf(white(100, 200), white(100, 500))
+
+        val read = pipeline.read(reader, detecting, 2, { 1L }, { pages[it] }, phone.due()) { false }
+
+        read.map { it.getOrThrow().regions.isNotEmpty() } shouldBe listOf(true, true)
+        checkOpens shouldBe 1
+    }
+
+    // Page records and files kept by index and key, as the folder keeps them
+    private val records = mutableMapOf<Pair<Int, String>, ByteArray>()
+    private val files = mutableMapOf<Pair<Int, String>, ByteArray>()
+    private val session = mockk<TranslationStorage.Session> {
+        coEvery { readRecord(any(), any(), any(), any()) } coAnswers {
+            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+            val look = seamLook?.takeIf { arg<String>(3) in seamRecords }
+            if (look != null) {
+                seamLook = null
+                look.await()
+            }
+            found
+        }
+        coEvery { writeRecord(any(), any(), any(), any(), any(), any()) } coAnswers {
+            if (arg<String>(3) == slowKeep) keeping.await()
+            records[arg<Int>(2) to arg<String>(3)] = arg(5)
+            PageWrite.KEPT
+        }
+        coEvery { readPage(any(), any(), any(), any()) } answers {
+            files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+        }
+        coEvery { writePage(any(), any(), any(), any(), any(), any()) } answers {
+            files[arg<Int>(2) to arg<String>(3)] = arg(5)
+            PageWrite.KEPT
+        }
+    }
+
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+
+    // The phone's own reader, which reads on the models alone
+    private val run = MangaPageTranslator.Plan.Run(
+        chapter,
+        "ja",
+        "en",
+        "Engine",
+        "",
+        DECISION,
+        ChapterJobSpec(chapter, emptyList(), mockk(relaxed = true), "engine", "ja", "en", "1"),
+    )
+
+    private val gate = SpendGate({ true }, mayPay = { true })
+
+    private fun translator() = MangaPageTranslator(
+        mockk(relaxed = true),
+        mockk(),
+        mockk(),
+        mockk(),
+        mockk { every { fileOf(any()) } answers { fileOf(firstArg()) } },
+        mockk(),
+        mockk(),
+        mockk(),
+        PaidRequests(),
+    )
+
+    // The pipeline MangaPageTranslator builds, each call counted: a read finds no text, a draw marks one pixel
+    private fun hold(call: Int) = CompletableDeferred<Unit>().also { holds[call] = it }
+
+    private fun countPipelineCalls() {
+        mockkConstructor(PagePipeline::class)
+        coEvery { anyConstructed<PagePipeline>().readOnPhone(any(), any(), any(), any(), any(), any()) } coAnswers {
+            reads++
+            val call = ++readCalls
+            val page = arg<suspend (Int) -> Raster>(3)
+            if (call == stalls) awaitCancellation()
+            arg<PhoneLock.Due>(4).done()
+            pixels[call] = List(arg<Int>(1)) { arg<(Int) -> Long>(2)(it) }
+            holds[call]?.await()
+            List(arg<Int>(1)) { i ->
+                val raster = page(i)
+                val band = raster.height != HEIGHT
+                if (band) bandReads++
+                // A strip page is told by its first pixel's gray, its index
+                if ((band && call == failsBand) || (!band && (raster.argb[0] and 0xFF) in failsPage)) {
+                    Result.failure(IllegalStateException("unread"))
+                } else {
+                    Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
+                }
+            }
+        }
+        coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
+            draws++
+            shortens += arg<List<PagePipeline.Drawing>>(1).map { it.shortens }
+            arg<List<PagePipeline.Drawing>>(1).map { drawing ->
+                val raster = drawing.raster()
+                val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
+                bitmap.setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
+                bitmap.setPixel(raster.width / 2, raster.height / 2, Color.RED)
+                Result.success(bitmap)
+            }
+        }
+        restubDefaultDispatcher()
+    }
+
+    // Three slices of one strip, each 100 x 500, each decode of a page noted by its index
+    private val decoded = mutableListOf<Int>()
+
+    private val seamRecords by lazy { strip().flatMap { part -> part.seams.map { it.record } }.toSet() }
+
+    private fun strip(): List<MangaPart> {
+        val images = List(3) { i ->
+            val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                setPixel(0, 0, Color.rgb(i, i, i))
+            }
+            ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.toByteArray()
+            }
+        }
+        val slices = List(3) { i ->
+            Slice("page $i", WIDTH to HEIGHT) {
+                decoded += i
+                images[i]
+            }
+        }
+        return List(3) { i ->
+            MangaPageTranslator.partOf(
+                DECISION,
+                DECISION,
+                i,
+                slices[i],
+                slices.getOrNull(i - 1),
+                slices.getOrNull(i + 1),
+            )
+        }
+    }
+
+    @Test
+    fun `a strip's seams are read in their pages' batch, one pipeline read, each page decoded once`() = runTest {
+        countPipelineCalls()
+        val parts = strip()
+
+        val read = translator().read(run, parts, session, gate) {}
+
+        read.all { it is PartRead.Ok } shouldBe true
+        assertSoftly {
+            reads shouldBe 1
+            decoded.sorted() shouldBe listOf(0, 1, 2)
+        }
+    }
+
+    // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
+    private suspend fun drawStrip(): List<PartResult> {
+        val parts = strip()
+        // Each seam's read kept, as the pages' read left it: a band of a width from each page
+        parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
+            records[seam.index to seam.record] =
+                PageRecord.encode(PageRead(emptyList(), BooleanArray(WIDTH * 2 * WIDTH)), WIDTH, 2 * WIDTH)
+        }
+        fun region(top: Float, bottom: Float) = PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, "", null)
+        val pages = parts.map { part ->
+            val crossing = part.seams.map { if (it.atFoot) region(0.95f, 1.05f) else region(-0.05f, 0.05f) }
+            Answered(
+                part,
+                PageRead(crossing + region(0.4f, 0.5f), BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
+            )
+        }
+        return translator().draw(run, pages, session, gate, { _, _ -> }) {}
+    }
+
+    @Test
+    fun `a strip's seam patches are drawn in their pages' draw, one pipeline draw, each page decoded once`() =
+        runTest {
+            countPipelineCalls()
+
+            val results = drawStrip()
+
+            results.all { it is PartResult.Whole } shouldBe true
+            assertSoftly {
+                draws shouldBe 1
+                decoded.sorted() shouldBe listOf(0, 1, 2)
+            }
+        }
+
+    // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it
+    // would fail both its pages
+    @Test
+    fun `a strip's seam patches are drawn with no line asked shorter, their pages' own lines are`() = runTest {
+        countPipelineCalls()
+
+        val _ = drawStrip()
+
+        shortens shouldBe listOf(true, true, true, false, false)
+    }
+
+    // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them
+    // and taken by the other, whichever comes to it first, so a paid engine is asked for its band once
+    @Test
+    fun `a seam band two runs reach at once is read once`() = runTest {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        val parts = strip()
+        val translator = translator()
+
+        val reads = listOf(listOf(parts[0]), listOf(parts[1])).map { batch ->
+            async { translator.read(run, batch, session, gate) {} }
+        }
+        advanceUntilIdle()
+        firstRead.complete(Unit)
+
+        reads.awaitAll().flatten().all { it is PartRead.Ok } shouldBe true
+        bandReads shouldBe 2
+    }
+
+    // A run that found no record, then lost the race to one that read and kept the band before it could claim it
+    @Test
+    fun `a band kept between the look for its record and the claim is taken, not read again`() = runTest {
+        countPipelineCalls()
+        val look = CompletableDeferred<Unit>()
+        seamLook = look
+        val parts = strip()
+        val translator = translator()
+        val late = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+
+        val first = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+        look.complete(Unit)
+
+        listOf(first, late).awaitAll().flatten().all { it is PartRead.Ok } shouldBe true
+        bandReads shouldBe 1
+    }
+
+    // The run holding a strip's two seams keeps the one the other run waits for, then is slow keeping its second
+    @Test
+    fun `a run waiting on a band another run reads waits only until that band is kept`() = runTest {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        val parts = strip()
+        slowKeep = parts[1].seams.single { it.atFoot }.record
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        advanceUntilIdle()
+
+        firstRead.complete(Unit)
+        advanceUntilIdle()
+
+        assertSoftly {
+            waiter.isCompleted shouldBe true
+            claimer.isCompleted shouldBe false
+        }
+        keeping.complete(Unit)
+        claimer.await()
+    }
+
+    // The band's claimer reads it and keeps nothing, so the run waiting on it reads it after all, its page read; the
+    // run's other band, below, is its own and read either way
+    @Test
+    fun `a band left unkept by its claimer is read again for a page of this run that was read`() = runTest {
+        bandReads(ownFailed = false) shouldBe 3
+    }
+
+    @Test
+    fun `a band left unkept by its claimer is not read again when this run's own page failed`() = runTest {
+        bandReads(ownFailed = true) shouldBe 2
+    }
+
+    private suspend fun TestScope.bandReads(ownFailed: Boolean): Int {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        failsBand = 1
+        if (ownFailed) failsPage += 1
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        advanceUntilIdle()
+
+        firstRead.complete(Unit)
+        awaitAll(claimer, waiter)
+        return bandReads
+    }
+
+    // A draw waits for every read due on the phone, so a band read again and then stopped must still let it go
+    @Test
+    fun `a band read again and stopped before its step lets the phone go to draws`() = runTest {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        failsBand = 1
+        stalls = 3
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
+        advanceUntilIdle()
+        firstRead.complete(Unit)
+        claimer.await()
+        advanceUntilIdle()
+        waiter.cancel()
+        advanceUntilIdle()
+
+        val phone = MangaPageTranslator::class.java.getDeclaredField("phone").apply { isAccessible = true }
+            .get(translator) as PhoneLock
+        val draw = async { phone.draw(HeapShares(Long.MAX_VALUE), 0L) {} }
+        advanceUntilIdle()
+
+        draw.isCompleted shouldBe true
+    }
+
+    // A band read again has no page of its batch decoded, so its own page is decoded to cut it beside the other's
+    @Test
+    fun `a band read again holds its share of the heap for both pages it is cut from`() = runTest {
+        val _ = bandReads(ownFailed = false)
+        val part = strip()[1]
+        val seam = part.seams.single { !it.atFoot }
+
+        pixels[3] shouldBe listOf(WIDTH.toLong() * MangaPageTranslator.bandOf(part, seam).second + 2L * WIDTH * HEIGHT)
+    }
+
+    // Two runs left waiting on a band whose claimer kept none both read it again: one claims it, the other takes it
+    @Test
+    fun `a band two waiting runs read again is read once`() = runTest {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        val retake = hold(4)
+        failsBand = 1
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiters = List(2) { async { translator.read(run, listOf(parts[1]), session, gate) {} } }
+        advanceUntilIdle()
+
+        firstRead.complete(Unit)
+        advanceUntilIdle()
+        retake.complete(Unit)
+        val _ = awaitAll(claimer, *waiters.toTypedArray())
+
+        bandReads shouldBe 3
+    }
+
+    private fun white(width: Int, height: Int) = Raster(width, height, IntArray(width * height) { Color.WHITE })
+
+    private companion object {
+        const val WORD = "ことば"
+        const val DECISION = "decision"
+        const val WIDTH = 100
+        const val HEIGHT = 500
+    }
+}

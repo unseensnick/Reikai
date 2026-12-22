@@ -7,8 +7,6 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
-import reikai.translate.page.model.PageModel
-import java.io.File
 
 /**
  * Reads pages led by the phone's text detector: its lines grouped into blocks as the free reader groups them, and each
@@ -18,8 +16,6 @@ import java.io.File
  * detector runs in its batch's step before any request, so the phone is free while the engine answers.
  */
 internal class LedPageReader(
-    private val phone: PhoneStep,
-    private val fileOf: (PageModel) -> File,
     private val engine: ImageQuestions,
     /** Check readings. */
     private val checks: Boolean,
@@ -39,31 +35,30 @@ internal class LedPageReader(
             var replied = false
             val read = { reply: String ->
                 replied = true
-                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
+                reply.takeIf { it.isBlank() || MissedText.isLettering(it) }
             }
             val text = engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read)
             val unread = text == null && !replied
             if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
-            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            if (text != null && MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)
         return object : Checking {
             override val read = unchecked
-            private var votes: List<(String) -> Int>? = null
+            override val votes = true
+            private var doubts: List<(String) -> Int>? = null
 
             // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
-            override suspend fun vote(raster: Raster) {
-                votes = phone.run { session ->
-                    ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
-                        val gray = raster.gray()
-                        texts.map { (block, text) -> check.vote(raster, gray, block.lines, block.box, text) }
-                    }
+            override fun vote(raster: Raster, check: () -> ReadingCheck?) {
+                doubts = check()?.let { opened ->
+                    val gray = raster.gray()
+                    texts.map { (block, text) -> opened.vote(raster, gray, block.lines, block.box, text) }
                 }
             }
 
             override suspend fun checked(raster: Raster) =
-                regionsOf(texts, votes, RasterPageImage(raster), w, h, unchecked.core)
+                regionsOf(texts, doubts, RasterPageImage(raster), w, h, unchecked.core)
         }
     }
 

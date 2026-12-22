@@ -2,9 +2,14 @@ package reikai.translate.page.free
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtSession
+import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.GREEN
+import reikai.translate.page.image.PLAIN_MEAN
+import reikai.translate.page.image.PLAIN_STD
+import reikai.translate.page.image.RED
 import reikai.translate.page.image.Raster
-import reikai.translate.page.image.resample
+import reikai.translate.page.image.normalisedPlanes
 
 /** comic-translate's RT-DETR detector ([reikai.translate.page.model.PageModel.BUBBLE_DETECTOR]): a page's bubbles. */
 internal class BubbleDetector(private val session: OrtSession) {
@@ -38,16 +43,8 @@ internal class BubbleDetector(private val session: OrtSession) {
          * [page] squeezed to [SIDE] square as three planes, red first, each 0 to 1, as the model was trained: resized
          * whole, never cropped, with Pillow's bilinear filter, which averages a shrunk page as the antialias does.
          */
-        fun input(page: Raster): FloatArray {
-            val area = SIDE * SIDE
-            val out = FloatArray(3 * area)
-            for ((c, shift) in intArrayOf(RED, GREEN, BLUE).withIndex()) {
-                val plane = IntArray(page.argb.size) { page.argb[it] shr shift and 0xFF }
-                val scaled = resample(plane, page.width, page.height, SIDE, SIDE, antialias = true)
-                for (i in scaled.indices) out[c * area + i] = scaled[i] / 255f
-            }
-            return out
-        }
+        fun input(page: Raster): FloatArray =
+            normalisedPlanes(page, SIDE, SIDE, intArrayOf(RED, GREEN, BLUE), antialias = true, PLAIN_MEAN, PLAIN_STD)
 
         /**
          * The answers of [kind] among the model's: [labels], [boxes] (x0, y0, x1, y1 in the page's pixels, as the model

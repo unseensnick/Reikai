@@ -1,13 +1,17 @@
 package reikai.translate.page.fill
 
+import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Components
+import reikai.translate.page.image.GREEN
 import reikai.translate.page.image.Inpaint
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
+import reikai.translate.page.image.RED
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.ShapeOps
 import reikai.translate.page.image.Smooth
+import reikai.translate.page.image.plane
 import reikai.translate.page.image.resizeArea
 import reikai.translate.page.image.resizeCubic
 import kotlin.math.abs
@@ -50,7 +54,7 @@ class PageFill(private val inpainter: Inpainter) {
         private val bounds = Box(0, 0, width, height)
         private val gray = page.gray()
         private val bubbles = Mask.page(width, height, BooleanArray(labels.size) { labels[it] != 0 })
-        private val original = Array(3) { c -> IntArray(page.argb.size) { page.argb[it] shr SHIFTS[c] and 0xFF } }
+        private val original = Array(3) { page.plane(SHIFTS[it]) }
         val planes = Array(3) { original[it].copyOf() }
         val hole = erase.copyOf()
 
@@ -58,7 +62,7 @@ class PageFill(private val inpainter: Inpainter) {
             width,
             height,
             IntArray(width * height) {
-                ALPHA or (planes[0][it] shl 16) or (planes[1][it] shl 8) or planes[2][it]
+                ALPHA or (planes[0][it] shl SHIFTS[0]) or (planes[1][it] shl SHIFTS[1]) or (planes[2][it] shl SHIFTS[2])
             },
         )
 
@@ -261,7 +265,7 @@ class PageFill(private val inpainter: Inpainter) {
     private class Group(var left: Int, var top: Int, var right: Int, var bottom: Int, val labels: MutableSet<Int>)
 
     private companion object {
-        val SHIFTS = intArrayOf(16, 8, 0)
+        val SHIFTS = intArrayOf(RED, GREEN, BLUE)
         const val ALPHA = 0xFF shl 24
 
         // Bubble paper: blended wide, and only where enough untouched paper is in reach

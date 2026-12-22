@@ -128,12 +128,8 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         return null
     }
 
-    // A caption's lines top first; its columns, as a bubble's, right to left
-    private fun inReadingOrder(a: Letter, b: Letter) = if (Letters.isTall(a.textBox) && Letters.isTall(b.textBox)) {
-        listOf(a, b).sortedBy { -it.textBox.left }
-    } else {
-        listOf(a, b).sortedBy { it.textBox.top }
-    }
+    // A caption's lines top first; its columns, as a bubble's, right to left, by the one reading order every stage takes
+    private fun inReadingOrder(a: Letter, b: Letter) = Box.inReadingOrder(listOf(a, b)) { it.textBox }
 
     // Of one size and neither a name plate's own row, which the plate keeps apart on purpose
     private fun oneCaption(a: Letter, b: Letter) = !a.ownSize && !b.ownSize &&

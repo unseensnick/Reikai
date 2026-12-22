@@ -33,6 +33,9 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val height get() = bottom - top
     val area get() = width * height
 
+    /** Whether this is a column of vertical text: over [UPRIGHT] times as tall as wide. */
+    val isUpright get() = height > UPRIGHT * width
+
     /** Grown by [dx] each side across and [dy] each side down, held to [within]. */
     fun grown(dx: Int, dy: Int = dx, within: Box) = Box(
         maxOf(within.left, left - dx),
@@ -91,6 +94,21 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         /** The smallest of [boxes] holding [x], [y], the first on a tie, or null when none does. */
         fun smallestHolding(boxes: List<Box>, x: Int, y: Int) =
             boxes.filter { it.holds(x, y) }.minByOrNull { it.area }
+
+        /**
+         * One block's [lines] as they are read: columns right to left when at least half stand upright, as Japanese
+         * runs, rows top to bottom otherwise. Check readings votes one recogniser's reading in this order against the
+         * other's, so both take it from here.
+         */
+        fun inReadingOrder(lines: List<Box>): List<Box> = inReadingOrder(lines) { it }
+
+        /** [items] in the reading order [inReadingOrder] gives the boxes [box] names. */
+        fun <T> inReadingOrder(items: List<T>, box: (T) -> Box): List<T> {
+            val vertical = items.count { box(it).isUpright } >= items.size / 2f
+            return if (vertical) items.sortedBy { -box(it).left } else items.sortedBy { box(it).top }
+        }
+
+        private const val UPRIGHT = 1.5f
     }
 }
 

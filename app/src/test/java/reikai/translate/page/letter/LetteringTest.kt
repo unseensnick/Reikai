@@ -45,6 +45,26 @@ class LetteringTest {
         lines.count { it.top + it.size * 1.12 > caption.textBox.top - 6 } shouldBe 0
     }
 
+    // Two parts of one caption on the art laid onto each other, one upright and one lying: lettered as one, in the
+    // reading order every stage takes (Box.inReadingOrder): columns right to left as half of them stand upright, so
+    // the lying part, further right, goes first though it starts lower
+    @Test
+    fun `a caption's upright and lying parts laid onto each other are lettered as one, in reading order`() {
+        val upright = Letter("first", Box(100, 100, 140, 300), 120.0, 200.0, 0, 0, 20.0)
+        val lying = Letter("second", Box(105, 180, 200, 220), 152.0, 200.0, 0, 0, 20.0)
+
+        val lines = lettering.lay(
+            listOf(upright, lying),
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        lines.joinToString(" ") { it.text } shouldBe "second first"
+    }
+
     /** A caption font twice as wide fits a caption smaller, and only a caption: speech keeps the lettering font. */
     @ParameterizedTest(name = "caption {0}")
     @CsvSource("true", "false")

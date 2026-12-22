@@ -19,6 +19,8 @@ class MissedTextTest {
         "a glyph and a fifth above its text, '', 234, 264, true, false",
         "over bare art, '', 150, 200, true, false",
         "over bare art with an original, ドン, 150, 200, true, true",
+        "over bare art in long vowel marks, ーー!, 150, 200, true, true",
+        "over bare art in middle dots, ・・・, 150, 200, true, true",
         "on a page the detector found no text on, '', 150, 200, false, true",
     )
     fun `a region with no original and no text within a glyph of it was invented, and goes`(
@@ -61,6 +63,43 @@ class MissedTextTest {
     )
     fun `lines read apart are joined as their script is written`(lines: String, joined: String) {
         MissedText.oneLine(lines.replace('/', '\n')) shouldBe joined
+    }
+
+    // By each letter's script: a mark every script shares (the long vowel mark, the middle dot) is no original text,
+    // and every form of kana, Han and Hangul is, half-width kana, compatibility jamo and ideographs past the BMP too
+    @ParameterizedTest(name = "{0}: original {1}, Korean {2}")
+    @CsvSource(
+        "ーー!, false, false",
+        "・・・, false, false",
+        "ドキドキ, true, false",
+        "どきどき, true, false",
+        "ﾄﾞｷ, true, false",
+        "轟, true, false",
+        "𠮟, true, false",
+        "ㅋㅋㅋ, true, true",
+        "재잘, true, true",
+        "Hey!, false, false",
+    )
+    fun `text is original by its letters' scripts`(text: String, original: Boolean, korean: Boolean) {
+        (MissedText.hasOriginal(text) to MissedText.isKorean(text)) shouldBe (original to korean)
+    }
+
+    // A geometry count, not the script question: the long vowel mark and the middle dot each take a glyph's place in a
+    // line. Only the blocks the recorded test pages size by count: an iteration mark, compatibility jamo, half-width
+    // kana and ideographs past the BMP are original letters none of them needs counted
+    @ParameterizedTest(name = "{0}: {1} glyphs")
+    @CsvSource(
+        "ドーン, 3", "ドーーン, 4", "ーー!, 2", "・・・, 3", "人々, 1", "𠮟る, 1", "ㅋㅋ, 0", "ｶﾞｯ, 0", "Hey!, 0",
+    )
+    fun `every glyph lettered in the original counts, marks no script owns included`(text: String, glyphs: Int) {
+        MissedText.glyphsOf(text) shouldBe glyphs
+    }
+
+    // Lettering is what holds a glyph or an original letter, so a bubble of ㅋㅋ, counted as no glyph, is still read
+    @ParameterizedTest(name = "{0}: lettering {1}")
+    @CsvSource("ーー!, true", "ㅋㅋ, true", "人々, true", "ｶﾞｯ, true", "Hey!, false", "！！, false")
+    fun `text is lettering by its glyphs or its original letters`(text: String, lettering: Boolean) {
+        MissedText.isLettering(text) shouldBe lettering
     }
 
     // Lines 8 wide, so a glyph is 8: a line 8 px past the first's right edge is a glyph apart and joins, 9 px past does not

@@ -310,7 +310,10 @@ open class WebGpuViewer(
 
     // RK --> a page drawn again as its translation lands, or as its original is shown again
     init {
-        scope.launch { activity.viewModel.pageTranslation.arrived.collect(::redraw) }
+        // Collecting from construction, so a page shown before the first dispatch is diffed rather than taken as the start
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            activity.viewModel.pageTranslation.arrived.collect(::redraw)
+        }
     }
 
     private fun redrawTranslated(page: ViewerReaderPage) = redraw(activity.viewModel.pageTranslation.idOf(page.page))

@@ -260,7 +260,7 @@ class PageReader(
         // is read alone too
         // The page's own scripts as its read wrote them, not the series' language: a Korean series on Detect is planned
         // as Japanese
-        val pageScripts = read.flatMap { scriptsOf(it.region.original) }.toSet()
+        val pageScripts = read.flatMap { TargetScripts.originalsOf(it.region.original) }.toSet()
         // Every region read alone under the alone question, so a re-read never asks it again; a mark read asks another
         // question, so a sound effect it left unanswered still takes its own answer
         val askedAlone = mutableSetOf<PageRegion>()
@@ -281,7 +281,7 @@ class PageReader(
             // A mark over the art answered as a few characters (느~ on a squiggle, ハーッ on a sound effect's strokes) is
             // read alone, asked to answer a mark as nothing
             // A copy read alone already answered for its own box, short or not
-            if (whole != null && written && !copied && r.onArt && MissedText.hasOriginal(whole.original) &&
+            if (whole != null && written && !copied && r.onArt && MissedText.isLettering(whole.original) &&
                 isShort(whole.original)
             ) {
                 markChecked(page, whole, 2 * pageGlyph, pageScripts, target)
@@ -306,7 +306,7 @@ class PageReader(
         // twice, one copy boxed, is no copy of a block's text
         val confirmed = outside.filter { o -> numbered.none { repeats(o.original, it.original) } }.mapNotNull { o ->
             if (written &&
-                MissedText.hasOriginal(o.original)
+                MissedText.isLettering(o.original)
             ) {
                 confirmed(page, o, 2 * pageGlyph, target)
             } else {
@@ -314,7 +314,7 @@ class PageReader(
             }
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
-        askedAlone += confirmed.filter { written && MissedText.hasOriginal(it.original) }
+        askedAlone += confirmed.filter { written && MissedText.isLettering(it.original) }
         val regions = (numbered + confirmed).mapNotNull { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
@@ -325,10 +325,12 @@ class PageReader(
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
             val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
             val read = if (asked) reread(page, region, 2 * pageGlyph, target) else region
+            // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
+            // and is erased under it; handed back as it was, the erase leaves it as drawn
             read.takeUnless {
                 (asked && isForeignMark(it.original, pageScripts)) ||
                     (it.original.isBlank() && it.lettering.isBlank()) ||
-                    (written && !MissedText.hasOriginal(it.original) && !(untranscribed && soundUntranscribed(it)))
+                    (written && !MissedText.isLettering(it.original) && !(untranscribed && soundUntranscribed(it)))
             }?.let { it to (blank || untranscribed) }
         }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
@@ -389,7 +391,7 @@ class PageReader(
      * one over [others], another block's text (the model boxed a neighbour).
      */
     private suspend fun wholeText(page: PageImage, region: PageRegion, glyph: Int, others: List<Box>): PageRegion {
-        val chars = region.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(region.original)
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
@@ -487,7 +489,7 @@ class PageReader(
     }
 
     /**
-     * [region] once read alone from its own box: null where that read finds no original text, answered by it where the
+     * [region] once read alone from its own box: null where that read finds no lettering, answered by it where the
      * page read left it unanswered or it [keepsOwn] not (a copy of another region's text), else as the page read answered
      * it, with the page's context.
      */
@@ -502,7 +504,14 @@ class PageReader(
         // was, unsettled, so Retry asks again rather than replaying it
         val alone = askAlone(page, region, margin, target) { reply ->
             when {
-                reply.verdict == RegionAnswer.NO_TEXT -> Alone(null)
+                // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
+                // with letters the read alone did not find (ハーッ read as ーー) goes as before
+                reply.verdict == RegionAnswer.NO_TEXT ->
+                    Alone(
+                        region.takeIf {
+                            MissedText.isLettering(reply.original) && !MissedText.hasOriginal(it.original)
+                        },
+                    )
                 keepsOwn && !unanswered(region) -> Alone(region)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
@@ -512,8 +521,8 @@ class PageReader(
 
     /**
      * [region], a few characters over the art, read alone by a question that answers a mark as nothing: null where that
-     * read finds no text in the page's own [scripts] (a squiggle, a stroke of a larger drawn word, kana on a Korean
-     * page), its own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page
+     * read finds no lettering, or an original not written on a page in [scripts] (a squiggle, a stroke of a larger
+     * drawn word, kana on a Korean page), its own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page
      * read answered it, with the page's context.
      */
     private suspend fun markChecked(
@@ -526,9 +535,16 @@ class PageReader(
         // A read that rightly finds nothing is kept, so it is not paid for again
         val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
             when {
-                scriptsOf(reply.original).none { it in scripts } -> Alone(null)
+                !MissedText.isLettering(reply.original) -> Alone(null)
+                // ーー or ・・・ is lettering of no script, so no page's scripts can call it foreign: it keeps a block of
+                // marks, never a reading with letters it lacks (a squiggle read as ハーッ)
+                !MissedText.hasOriginal(reply.original) -> Alone(region.takeIf { !MissedText.hasOriginal(it.original) })
+                !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
+                // Han passes on a page whose read wrote none only as a reading of its own: a stroke read as 一 and
+                // answered with nothing is a mark, as kana alone would be there
                 originals(reply.original).none { it in originals(region.original) } ->
                     reply.accepted?.let { Alone(region.answeredBy(it)) }
+                        ?: Alone(null).takeUnless { TargetScripts.originalsOf(reply.original).any { it in scripts } }
                 else -> Alone(region)
             }
         } ?: return region
@@ -543,7 +559,7 @@ class PageReader(
 
     // Its blocks hold far less than its original's characters need at [glyph]: part of its text, or none of it
     private fun holdsLittle(region: PageRegion, glyph: Int, w: Int, h: Int): Boolean {
-        val chars = region.original.count { MissedText.hasOriginal(it.toString()) }
+        val chars = MissedText.glyphsOf(region.original)
         return chars >= 2 && region.box.inPixels(w, h).area < SHORT_BOX * chars * glyph * glyph
     }
 
@@ -559,26 +575,14 @@ class PageReader(
     // [text] and [of] share a run as long as a repeat must be
     private fun sharesRun(text: String, of: String) = ReadingVote.longestRun(text, of) >= REPEAT_LEAST
 
-    // The original scripts [text] is written in, hiragana as katakana: both are kana
-    private fun scriptsOf(text: String) = text.codePoints().toArray()
-        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
-        .map {
-            Character.UnicodeScript.of(it).takeUnless { s -> s == Character.UnicodeScript.HIRAGANA }
-                ?: Character.UnicodeScript.KATAKANA
-        }
-        .toSet()
-
     // Too short to be told from a sound effect drawn twice
     private fun isShort(text: String) = ReadingVote.normalized(text).size < REPEAT_LEAST
 
     // One kana or Hangul character read alone in a script the page's read wrote none of is a mark, as [markChecked]
-    // judges one (カ on a Chinese page's gutter); longer, it may be a sound effect left in its own script. Han is never
-    // foreign, as Japanese and Korean write it too, and a page read into no original text has none to judge by
-    private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>): Boolean {
-        val own = scriptsOf(text)
-        return scripts.isNotEmpty() && ReadingVote.normalized(text).size == 1 &&
-            Character.UnicodeScript.HAN !in own && own.none { it in scripts }
-    }
+    // judges one (カ on a Chinese page's gutter); longer, it may be a sound effect left in its own script. A page read
+    // into no original text has none to judge by
+    private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>) = scripts.isNotEmpty() &&
+        ReadingVote.normalized(text).size == 1 && !TargetScripts.isWrittenOn(text, scripts)
 
     // The original script's characters in [text], as the vote compares them, katakana as hiragana (ドン read as どん)
     private fun originals(text: String) = ReadingVote.normalized(text)

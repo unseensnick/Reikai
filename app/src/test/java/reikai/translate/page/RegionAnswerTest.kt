@@ -18,7 +18,11 @@ class RegionAnswerTest {
             "先輩, 待って | Senpai, 待って | en | UNANSWERED",
             "先輩 | Senpai | en | ANSWERED",
             "... | ... | en | NO_TEXT",
-            "先輩 | 先輩 | ja | UNANSWERED",
+            "ーー! | ーー! | en | NO_TEXT",
+            "・・・ | ・・・ | en | NO_TEXT",
+            "先輩 | 先輩 | ja | ANSWERED",
+            "中村 | 中村 | zh | ANSWERED",
+            "ドキドキ | ドキドキ | zh | UNANSWERED",
             "せんぱい | 先輩 | ja | ANSWERED",
             "선배 | 先輩 | ja | ANSWERED",
             "선배 | 선배님 | ja | UNANSWERED",
@@ -36,17 +40,28 @@ class RegionAnswerTest {
         RegionAnswer.judge(original, answer, to) shouldBe judged
     }
 
-    // A leftover of the original's letters earns a read again, but only no answer at all keeps the page undrawn
-    @ParameterizedTest(name = "{0} answered {1}: missing {2}")
+    // A leftover of the original's letters earns a read again, but only no answer at all keeps the page undrawn; a Han
+    // name handed back is an answer on a page translated into a language written in Han, as for novels
+    @ParameterizedTest(name = "{0} answered {1} into {2}: missing {3}")
     @CsvSource(
         delimiter = '|',
-        value = ["先輩 | '' | true", "先輩 | 先輩 | true", "先輩, 待って | Senpai, 待って | false", "... | '' | false"],
+        value = [
+            "先輩 | '' | en | true",
+            "先輩 | 先輩 | en | true",
+            "中村 | 中村 | zh | false",
+            "先輩 | 先輩 | ja | false",
+            "ドキドキ | ドキドキ | zh | true",
+            "先輩, 待って | Senpai, 待って | en | false",
+            "... | '' | en | false",
+            "ーー! | ーー! | en | false",
+        ],
     )
     fun `only an answer that gives the original nothing keeps a page from being drawn`(
         original: String,
         answer: String,
+        to: String,
         missing: Boolean,
     ) {
-        RegionAnswer.missing(original, answer) shouldBe missing
+        RegionAnswer.missing(original, answer, to) shouldBe missing
     }
 }

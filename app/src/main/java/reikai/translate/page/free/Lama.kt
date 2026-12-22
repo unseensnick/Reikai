@@ -2,6 +2,9 @@ package reikai.translate.page.free
 
 import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.firstOutput
+import reikai.translate.page.image.PLAIN_MEAN
+import reikai.translate.page.image.PLAIN_STD
+import reikai.translate.page.image.normalised
 
 /**
  * LaMa tuned on manga, which draws the art back into a hole from what surrounds it. Its input size is left open, so
@@ -13,7 +16,7 @@ internal class Lama(private val session: OrtSession) {
     fun fill(planes: Array<IntArray>, hole: BooleanArray, width: Int, height: Int): Array<IntArray> {
         require(width % ALIGN == 0 && height % ALIGN == 0) { "patch $width x $height is not in steps of $ALIGN" }
         val area = width * height
-        val image = FloatArray(3 * area) { planes[it / area][it % area] / 255f }
+        val image = input(planes)
         val mask = FloatArray(area) { if (hole[it]) 1f else 0f }
         val (drawn, _) = Onnx.floats(image, 1, 3, height.toLong(), width.toLong()).use { i ->
             Onnx.floats(mask, 1, 1, height.toLong(), width.toLong()).use { m ->
@@ -26,5 +29,8 @@ internal class Lama(private val session: OrtSession) {
 
     companion object {
         const val ALIGN = 32
+
+        /** The red, green and blue [planes] as LaMa reads them, 0 to 1. */
+        fun input(planes: Array<IntArray>) = normalised(planes.asList(), PLAIN_MEAN, PLAIN_STD)
     }
 }

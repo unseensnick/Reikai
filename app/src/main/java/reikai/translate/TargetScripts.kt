@@ -3,8 +3,8 @@ package reikai.translate
 import java.lang.Character.UnicodeScript
 
 /**
- * Which scripts a target language is written in, so an answer can be told to still hold its source's letters: the
- * rule the novel echo check and the page reads' judge share.
+ * Which scripts a target language is written in, so an answer can be told to still hold its source's letters, and
+ * which letters are an original script's: the rules the novel echo check and every page read share.
  */
 object TargetScripts {
 
@@ -23,6 +23,23 @@ object TargetScripts {
         .groupBy(UnicodeScript::of)
         .filterKeys { it != UnicodeScript.COMMON && it != UnicodeScript.INHERITED }
         .mapValues { it.value.size }
+
+    /**
+     * The original scripts [text] holds, the ones a page is read and lettered over, by the letters [scriptsOf] counts:
+     * Han, Hangul, and kana as [UnicodeScript.KATAKANA], hiragana and katakana being one language's.
+     */
+    fun originalsOf(text: String): Set<UnicodeScript> = scriptsOf(text).keys.mapNotNullTo(HashSet(), ORIGINALS::get)
+
+    /** Whether [text] holds an original script a page in [scripts] writes: Han always, as ja, zh and ko all write it. */
+    fun isWrittenOn(text: String, scripts: Set<UnicodeScript>) =
+        originalsOf(text).any { it == UnicodeScript.HAN || it in scripts }
+
+    private val ORIGINALS = mapOf(
+        UnicodeScript.HAN to UnicodeScript.HAN,
+        UnicodeScript.HANGUL to UnicodeScript.HANGUL,
+        UnicodeScript.HIRAGANA to UnicodeScript.KATAKANA,
+        UnicodeScript.KATAKANA to UnicodeScript.KATAKANA,
+    )
 
     private fun writtenIn(to: String): Set<UnicodeScript> =
         NON_LATIN_TARGETS[to.substringBefore('-').lowercase()] ?: setOf(UnicodeScript.LATIN)
