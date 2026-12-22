@@ -1,5 +1,6 @@
 package reikai.translate.mlkit
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,6 +9,9 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import logcat.asLog
+import logcat.logcat
 
 /**
  * What a store of downloaded models on the device holds (files, languages), read when first asked and again after
@@ -34,10 +38,23 @@ class OnDeviceState<T : Any>(private val read: suspend () -> T) {
         held.compareAndSet(null, first)
     }
 
-    /** Runs [change] on the store, then reads it again, even when [change] failed or was cancelled part way. */
+    /**
+     * Runs [change] on the store, then reads it again, even when [change] failed or was cancelled part way. A read
+     * that fails keeps what was held, so it never replaces the change's own result or failure.
+     */
     suspend fun <R> changing(change: suspend () -> R): R = try {
         change()
     } finally {
-        withContext(NonCancellable) { reading.withLock { held.value = read() } }
+        withContext(NonCancellable) {
+            reading.withLock {
+                try {
+                    held.value = read()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN) { "Could not read the models on the device again: ${e.asLog()}" }
+                }
+            }
+        }
     }
 }

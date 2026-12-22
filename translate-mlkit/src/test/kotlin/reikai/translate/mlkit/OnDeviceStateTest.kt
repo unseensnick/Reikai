@@ -52,6 +52,22 @@ class OnDeviceStateTest {
         seen shouldBe listOf(setOf("en"), setOf("en", "ko"))
     }
 
+    // A landed download recorded as failed would wait out a cooldown, and a delete on the app scope would crash
+    @Test
+    fun `a read that fails after a change keeps the change's result and what was held`() = runTest {
+        var readable = true
+        val failing = OnDeviceState { if (readable) store else error("Unreadable") }
+        val _ = failing.current()
+        readable = false
+
+        val result = failing.changing {
+            store = store + "ko"
+            "landed"
+        }
+
+        (result to failing.value) shouldBe ("landed" to setOf("en"))
+    }
+
     @Test
     fun `a first read taken outside the state never replaces one a change made`() = runTest {
         state.changing { store = store + "ko" }
