@@ -256,7 +256,7 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean = false
 
-    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> = emptyMap()
+    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>? = emptyMap()
 
     override val finishedChanges: Flow<Unit> get() = emptyFlow()
 

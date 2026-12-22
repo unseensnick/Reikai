@@ -72,11 +72,11 @@ class TranslationFolder(
         writeFinished(dir, to, held + (base to shown))
     }
 
-    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =
-        perSeries(chapters, missing = emptyList(), unknown = emptyList()) { dir, own ->
-            val held = finishedIn(dir, to).orEmpty()
+    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>? =
+        perSeries(chapters, missing = emptyList(), unknown = null) { dir, own ->
+            val held = finishedIn(dir, to) ?: return@perSeries null
             own.mapNotNull { chapter -> held[fileBase(chapter)]?.let { chapter.chapterId to it } }
-        }.flatten().toMap()
+        }.takeIf { null !in it }?.filterNotNull()?.flatten()?.toMap()
 
     override suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? = locked(chapter.owner) {
         when (val found = seriesDir(chapter.owner, make = false)) {

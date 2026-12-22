@@ -70,7 +70,7 @@ class TranslationFolderListedFileTest(private val kind: Kind, private val vanish
             { it.startsWith("finished.") },
             { val _ = it.finish(CHAPTER, "en", "One") },
             { val _ = it.finish(OTHER, "en", "Two") },
-            { it.finished(listOf(CHAPTER, OTHER), "en").values.sorted().joinToString() },
+            { it.finished(listOf(CHAPTER, OTHER), "en").orEmpty().values.sorted().joinToString() },
         ),
     }
 

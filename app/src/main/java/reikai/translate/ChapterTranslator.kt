@@ -159,8 +159,11 @@ interface TranslationFiles {
      */
     suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean
 
-    /** Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none. */
-    suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>
+    /**
+     * Of [chapters], those recorded as translated whole into [to], each with its name translated, blank for none; null
+     * while a record could not be read, so which are finished cannot be told.
+     */
+    suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>?
 
     /** Fires when a record of chapters translated whole changes. */
     val finishedChanges: Flow<Unit>

@@ -314,7 +314,7 @@ class TranslationFolderSeriesTest {
         val fresh = newFolder()
         mapOf(
             "units" to fresh.read(manga, "en").orEmpty().isNotEmpty(),
-            "finished mark" to fresh.finished(listOf(manga), "en").isNotEmpty(),
+            "finished mark" to fresh.finished(listOf(manga), "en").orEmpty().isNotEmpty(),
             "page" to (fresh.readPage(manga, "en", 3, "k").keptBytes() != null),
             "read record" to (fresh.readRecord(manga, "en", 3, "r").keptBytes() != null),
         ).filterValues { it }.keys shouldBe emptySet()

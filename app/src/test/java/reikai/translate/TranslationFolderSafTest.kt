@@ -230,6 +230,18 @@ class TranslationFolderSafTest {
         folder().delete(listOf(chapter)) shouldBe false
     }
 
+    // Read as none, a record that cannot be read would clear the details list's marks with nothing to read it again
+    @Test
+    fun `a finished record that cannot be read answers that it cannot tell`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().finish(chapter, "en", "Name")
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.name.startsWith("finished.")) error("read refused")
+        }
+
+        folder().finished(listOf(chapter), "en") shouldBe null
+    }
+
     // A carry answering true is forgotten, so a file it left behind would be paid for again under the new address
     @Test
     fun `a move whose file could not be copied answers false and carries it on the next try`() = runTest {
