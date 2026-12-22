@@ -134,22 +134,28 @@ internal object MissedText {
     fun unanswered(region: PageRegion, to: String) = RegionAnswer.missing(region.original, region.lettering, to)
 
     /**
-     * The glyphs [text] is lettered in, one a character: an original script's letters, and the kana blocks' marks (ー,
-     * ・), no script's but each standing in a line as a glyph does. A count for sizing what is drawn; whether the text
-     * is original at all is [hasOriginal]'s question, which those marks alone do not answer.
+     * The glyphs [text] is lettered in, one a character: kana, the kana blocks' marks (ー, ・), CJK ideographs and Hangul
+     * syllables. A count for sizing what is drawn, held to the blocks the recorded test pages need counted (see
+     * manga-page-translation.md); whether the text is original is [hasOriginal]'s question, which marks do not answer.
      */
     fun glyphsOf(text: String) = text.codePoints().filter(::isGlyph).count().toInt()
 
     /**
-     * Whether [text] is lettering at all, by the glyphs [glyphsOf] counts: a scream drawn as ーー! or ・・・ is, though
-     * it holds no original to answer, so every read keeps or drops a block by this and asks [hasOriginal] only of what
-     * needs an answer.
+     * Whether [text] is lettering at all: an original letter, or a glyph [glyphsOf] counts. A scream drawn as ーー! or
+     * ・・・ is, though it holds no original to answer, so every read keeps or drops a block by this and asks
+     * [hasOriginal] only of what needs an answer.
      */
-    fun isLettering(text: String) = text.codePoints().anyMatch(::isGlyph)
+    fun isLettering(text: String) = hasOriginal(text) || text.codePoints().anyMatch(::isGlyph)
 
-    fun isGlyph(codePoint: Int) = TargetScripts.isOriginal(codePoint) || UnicodeBlock.of(codePoint) in KANA_BLOCKS
+    fun isGlyph(codePoint: Int) = UnicodeBlock.of(codePoint) in GLYPH_BLOCKS
 
-    private val KANA_BLOCKS = setOf(UnicodeBlock.HIRAGANA, UnicodeBlock.KATAKANA)
+    private val GLYPH_BLOCKS = setOf(
+        UnicodeBlock.HIRAGANA,
+        UnicodeBlock.KATAKANA,
+        UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS,
+        UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A,
+        UnicodeBlock.HANGUL_SYLLABLES,
+    )
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
     private const val STRAY = 4
     private const val NEAR = 3

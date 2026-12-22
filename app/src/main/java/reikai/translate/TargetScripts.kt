@@ -30,9 +30,6 @@ object TargetScripts {
      */
     fun originalsOf(text: String): Set<UnicodeScript> = scriptsOf(text).keys.mapNotNullTo(HashSet(), ORIGINALS::get)
 
-    /** Whether [codePoint] is a letter of an original script, one [originalsOf] counts. */
-    fun isOriginal(codePoint: Int) = Character.isLetter(codePoint) && UnicodeScript.of(codePoint) in ORIGINALS
-
     /** Whether [text] holds an original script a page in [scripts] writes: Han always, as ja, zh and ko all write it. */
     fun isWrittenOn(text: String, scripts: Set<UnicodeScript>) =
         originalsOf(text).any { it == UnicodeScript.HAN || it in scripts }
