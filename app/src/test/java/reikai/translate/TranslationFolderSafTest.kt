@@ -209,6 +209,27 @@ class TranslationFolderSafTest {
         folder.read(chapter, "en") shouldBe emptyMap()
     }
 
+    // A root the storage manager cannot hand over may still hold every file, read back once it can
+    @Test
+    fun `Clear translations is not reported done while the storage folder cannot be handed over`() = runTest {
+        val storage = mockk<StorageManager> { every { getTranslationsDirectory() } returns null }
+
+        TranslationFolder(context, storage).clearAll() shouldBe false
+    }
+
+    // A finished mark that stays shows the chapter translated in the details list though its files are gone
+    @Test
+    fun `Delete translation is not reported done while the chapter's finished mark stays`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        folder().finish(chapter, "en", "Name")
+        FakeSafProvider.onCall = { call, target ->
+            if (call in WRITES && target.name.startsWith("finished.")) error("write refused")
+        }
+
+        folder().delete(listOf(chapter)) shouldBe false
+    }
+
     // A carry answering true is forgotten, so a file it left behind would be paid for again under the new address
     @Test
     fun `a move whose file could not be copied answers false and carries it on the next try`() = runTest {

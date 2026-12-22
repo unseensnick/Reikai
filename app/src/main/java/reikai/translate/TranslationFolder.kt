@@ -221,8 +221,9 @@ class TranslationFolder(
 
     override suspend fun clearAll(): Boolean = withIOContext {
         val root = storageManager.getTranslationsDirectory()
-        // An unlistable folder or a file that stays is reported, since what is left is read back on the next open
-        val whole = root == null || root.listOrNull(context)?.map { it.delete() }?.all { it } == true
+        // An unlistable folder, a file that stays or a root that cannot be handed over is reported, since what is left is
+        // read back once it can be
+        val whole = root?.listOrNull(context)?.map { it.delete() }?.all { it } == true
         // Only once the files are gone, so nothing a list read meanwhile kept outlives the clear
         synchronized(dirs) { dirs.clear() }
         synchronized(absent) { absent.clear() }
@@ -244,8 +245,7 @@ class TranslationFolder(
                     file.name?.let { name -> bases.any { isChapterFile(it, name) } } == true
                 },
             )
-            unfinish(dir, bases)
-            whole
+            unfinish(dir, bases) && whole
         }.all { it }
 
     // A units file after what a write left beside it, and only once all of that went: one deleted with its `.old` left
@@ -428,12 +428,13 @@ class TranslationFolder(
         return replaceListed(dir, EPOCHS, bytes, "A series' epochs")
     }
 
-    // A whole set at once, since each record write lists the folder over SAF again
-    private fun unfinish(dir: UniFile, bases: Set<String>) {
-        namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { to ->
-            val held = finishedIn(dir, to) ?: return@forEach
-            if (bases.any { it in held }) writeFinished(dir, to, held - bases)
-        }
+    // A whole set at once, since each record write lists the folder over SAF again; false when a mark may remain
+    private fun unfinish(dir: UniFile, bases: Set<String>): Boolean {
+        val languages = namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf) ?: return false
+        return languages.map { to ->
+            val held = finishedIn(dir, to) ?: return@map false
+            bases.none { it in held } || writeFinished(dir, to, held - bases)
+        }.all { it }
     }
 
     /**
