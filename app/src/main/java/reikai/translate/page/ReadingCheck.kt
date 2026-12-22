@@ -16,7 +16,7 @@ import java.io.File
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
  * ([ReadingVote]), or Korean against its own one, and a region they doubt read again by the engine from a close crop,
- * told nothing of what they read. Open for one page's votes, about 155 MB held until its step ends.
+ * told nothing of what they read. Open for one batch's votes, about 155 MB held until its step ends.
  */
 internal class ReadingCheck(
     private val recogniser: TextRecogniser,
@@ -74,17 +74,14 @@ internal class ReadingCheck(
                 AiEngine.spellings(terms)
 
         /**
-         * The check when [checks], or null when it is off or its files will not open, which never stops a page. An
-         * Error (out of memory) goes on: the page would only meet it again.
+         * The check, or null when its files will not open, which never stops a page. An Error (out of memory) goes on:
+         * the page would only meet it again.
          */
-        fun openIf(checks: Boolean, session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File): ReadingCheck? {
-            if (!checks) return null
-            return try {
-                open(session, fileOf)
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN) { "Check readings could not open: ${e.javaClass.simpleName}" }
-                null
-            }
+        fun opened(session: (PageModel) -> OrtSession, fileOf: (PageModel) -> File): ReadingCheck? = try {
+            open(session, fileOf)
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN) { "Check readings could not open: ${e.javaClass.simpleName}" }
+            null
         }
 
         // Counts only: a page's text never goes in the log

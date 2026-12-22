@@ -52,21 +52,22 @@ internal class PagePipeline(
     private val captionPainter: LetterPainter = painter,
     /** How far the erase grows past the text, 1 as it always has. */
     private val eraseGrow: Double = 1.0,
-) : PhoneStep {
+) {
 
     /** One page to draw: its pixels, read again here, its regions with their English, and where its lettering is. */
     class Drawing(val raster: suspend () -> Raster, val regions: List<PageRegion>, val core: BooleanArray)
 
-    override suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
+    // A step on the phone, its sessions closed with it: the only way a read reaches a model, so none loads per page
+    private suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
         phone.step { sessions(block) }
 
     /**
      * Reads [count] pages by [reader], holding a share of the heap for all their [pixels]: every page decoded and its
      * lettering found by the detector [detecting] opens, in one step on the phone, so the batch's requests then go out
      * while another batch draws; [due] is done once that step ends. A failure that [ends] the batch is every later
-     * page's, unread. A page of one tile whose detection [asks] refuses is its detected text alone, asked nothing. Each
-     * page's votes are taken beside the later pages' requests, and its re-reads once every page is asked, so the model
-     * neither idles behind a draw holding the phone nor answers two requests at once.
+     * page's, unread. A page of one tile whose detection [asks] refuses is its detected text alone, asked nothing. Once
+     * every page is asked, the batch's votes are taken in one more step and its re-reads after it, so the model neither
+     * idles behind a draw holding the phone nor answers two requests at once, and Check readings loads once a batch.
      */
     suspend fun read(
         reader: DetectedReading,
@@ -86,31 +87,39 @@ internal class PagePipeline(
         } finally {
             due.done()
         }
-        coroutineScope {
-            val asked = pages(count, ends) { i ->
-                found[i].then { (raster, detected) ->
-                    val single = detected.singleOrNull()
-                    if (single != null &&
-                        !asks(i, single)
-                    ) {
-                        Checking.done(PageRead(emptyList(), single.core))
-                    } else {
-                        readTiles(reader, raster, detected)
-                    }.let { Triple(it, raster, async { attempt { it.vote(raster) } }) }
-                }
+        val asked = pages(count, ends) { i ->
+            found[i].then { (raster, detected) ->
+                val single = detected.singleOrNull()
+                if (single != null &&
+                    !asks(i, single)
+                ) {
+                    Checking.done(PageRead(emptyList(), single.core))
+                } else {
+                    readTiles(reader, raster, detected)
+                } to raster
             }
-            // A batch an engine's answer ended asks it nothing more, as before the votes were moved aside
-            val ended = asked.any { read -> (read.exceptionOrNull() as? Exception)?.let(ends) == true }
+        }
+        // A batch an engine's answer ended asks it nothing more, each read kept as first answered
+        if (asked.any { read -> (read.exceptionOrNull() as? Exception)?.let(ends) == true }) {
+            return@taking asked.map { read -> read.map { (checking, _) -> checking.read } }
+        }
+        val voted = votes(asked)
+        asked.zip(voted).map { (read, vote) ->
+            read.then { (checking, raster) ->
+                vote.getOrThrow()
+                checking.checked(raster)
+            }
+        }
+    }
+
+    // Every page's votes in one step, its recognisers opened at the first vote, rather than a step per page and tile
+    private suspend fun votes(asked: List<Result<Pair<Checking, Raster>>>): List<Result<Unit>> {
+        if (asked.none { it.getOrNull()?.first?.votes == true }) return asked.map { Result.success(Unit) }
+        return run { session ->
+            val check by lazy { ReadingCheck.opened(session, fileOf) }
             asked.map { read ->
-                read.then { (checking, raster, voted) ->
-                    if (ended) {
-                        voted.cancel()
-                        checking.read
-                    } else {
-                        voted.await().getOrThrow()
-                        checking.checked(raster)
-                    }
-                }
+                currentCoroutineContext().ensureActive()
+                read.then { (checking, raster) -> checking.vote(raster) { check } }
             }
         }
     }
@@ -175,8 +184,10 @@ internal class PagePipeline(
         return object : Checking {
             override val read get() = StripTiles.joined(reads.map { it.read }, tiles, width, height)
 
-            override suspend fun vote(raster: Raster) = reads.zip(rows).forEach { (read, tile) ->
-                read.vote(raster.rows(tile))
+            override val votes = reads.any { it.votes }
+
+            override fun vote(raster: Raster, check: () -> ReadingCheck?) = reads.zip(rows).forEach { (read, tile) ->
+                if (read.votes) read.vote(raster.rows(tile), check)
             }
 
             override suspend fun checked(raster: Raster) = StripTiles.joined(
@@ -355,15 +366,14 @@ internal class PagePipeline(
         /**
          * What a batch of pages of [pixels] holds of the heap while it is read: each page its pixels and the detector's
          * mask of its lettering (5 bytes a pixel) through every request, and the page in hand its working room (10): a
-         * strip's tile, the greys a reader groups lines or votes by, the masks lines are grouped into blocks by. A
-         * page's votes run beside the next page's request, so the largest page's again for its tile and greys (8).
+         * strip's tile, the greys a reader groups lines or votes by, the masks lines are grouped into blocks by.
+         * Votes take their own step once every request is answered, so a vote is the page in hand, never beside one.
          */
         fun readBytes(pixels: List<Long>): Long =
-            HELD_READ_BYTES * pixels.sum() + (WORK_READ_BYTES + VOTE_READ_BYTES) * pixels.max()
+            HELD_READ_BYTES * pixels.sum() + WORK_READ_BYTES * pixels.max()
 
         private const val HELD_READ_BYTES = 5L
         private const val WORK_READ_BYTES = 10L
-        private const val VOTE_READ_BYTES = 8L
 
         /**
          * [block] handed a way to open sessions through [open], every one it opened closed after it, whatever it ends

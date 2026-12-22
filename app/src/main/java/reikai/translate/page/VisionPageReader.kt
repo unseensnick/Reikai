@@ -5,8 +5,6 @@ import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
-import reikai.translate.page.model.PageModel
-import java.io.File
 
 /**
  * Reads pages with an engine that looks at images, through [PageReader], which translates as it reads. The phone's
@@ -14,8 +12,6 @@ import java.io.File
  * blocks [PageReader] numbers on a raw page, so the phone is free while the engine answers.
  */
 internal class VisionPageReader(
-    private val phone: PhoneStep,
-    private val fileOf: (PageModel) -> File,
     private val engine: ImageQuestions,
     private val mode: PageMode,
     /** The page's language, which decides whether a region with no original read was invented. */
@@ -44,17 +40,16 @@ internal class VisionPageReader(
         val lines = found.lines
         return object : Checking {
             override val read = read
-            private var votes: Map<Box, (String) -> Int>? = null
+            override val votes = true
+            private var doubts: Map<Box, (String) -> Int>? = null
 
             // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
-            override suspend fun vote(raster: Raster) {
-                votes = phone.run { session ->
-                    ReadingCheck.openIf(checks, session, fileOf)?.let { check ->
-                        val gray = raster.gray()
-                        regions.filter(ReadingCheck::isChecked).associate {
-                            val box = it.box.inPixels(raster.width, raster.height)
-                            box to check.vote(raster, gray, lines, box, it.original)
-                        }
+            override fun vote(raster: Raster, check: () -> ReadingCheck?) {
+                doubts = check()?.let { opened ->
+                    val gray = raster.gray()
+                    regions.filter(ReadingCheck::isChecked).associate {
+                        val box = it.box.inPixels(raster.width, raster.height)
+                        box to opened.vote(raster, gray, lines, box, it.original)
                     }
                 }
             }
@@ -62,7 +57,7 @@ internal class VisionPageReader(
             // A region whose original both recognisers doubt is read again, its English with it, since the first
             // English came from the doubted reading
             override suspend fun checked(raster: Raster): PageRead {
-                val votes = votes ?: return read
+                val votes = doubts ?: return read
                 val image = RasterPageImage(raster)
                 val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
                     ReadingCheck.retranslate(engine, image, it, target, to, terms, instructions)

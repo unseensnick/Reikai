@@ -150,7 +150,11 @@ class PagePipelineTest {
                     return object : Checking {
                         override val read = PageRead(emptyList(), found.core)
 
-                        override suspend fun vote(raster: Raster) = pipeline.run { events += "vote $i" }
+                        override val votes = true
+
+                        override fun vote(raster: Raster, check: () -> ReadingCheck?) {
+                            events += "vote $i"
+                        }
 
                         override suspend fun checked(raster: Raster): PageRead {
                             events += "again $i"
@@ -186,7 +190,9 @@ class PagePipelineTest {
                 return object : Checking {
                     override val read = PageRead(emptyList(), found.core)
 
-                    override suspend fun vote(raster: Raster) {
+                    override val votes = true
+
+                    override fun vote(raster: Raster, check: () -> ReadingCheck?) {
                         if (i == 2) error("vote failed")
                     }
 
@@ -214,7 +220,9 @@ class PagePipelineTest {
                 return object : Checking {
                     override val read = PageRead(emptyList(), found.core)
 
-                    override suspend fun vote(raster: Raster) = Unit
+                    override val votes = false
+
+                    override fun vote(raster: Raster, check: () -> ReadingCheck?) = Unit
 
                     override suspend fun checked(raster: Raster): PageRead {
                         again += i
@@ -235,11 +243,11 @@ class PagePipelineTest {
     }
 
     // A page read that waits on its engine, [request], then takes a step of its own on the phone
-    private class Waiting(private val phone: PhoneStep, private val request: CompletableDeferred<Unit>) :
+    private class Waiting(private val phone: PhoneLock, private val request: CompletableDeferred<Unit>) :
         DetectedReading, PageReading {
         override suspend fun read(page: Raster, found: Detection): Checking {
             request.await()
-            phone.run { }
+            phone.step { }
             return Checking.done(PageRead(emptyList(), found.core))
         }
 
@@ -256,7 +264,7 @@ class PagePipelineTest {
         ENGINE {
             override suspend fun read(test: PagePipelineTest, request: CompletableDeferred<Unit>) {
                 val pipeline = test.pipeline()
-                val waiting = Waiting(pipeline, request)
+                val waiting = Waiting(test.phone, request)
                 val _ = pipeline.read(waiting, test.detecting, 1, { 1L }, test.page, test.phone.due()) { false }
             }
         },
@@ -265,7 +273,7 @@ class PagePipelineTest {
         ON_PHONE {
             override suspend fun read(test: PagePipelineTest, request: CompletableDeferred<Unit>) {
                 val pipeline = test.pipeline()
-                val waiting = Waiting(pipeline, request)
+                val waiting = Waiting(test.phone, request)
                 val _ = pipeline.readOnPhone({ waiting }, 1, { 1L }, test.page, test.phone.due()) { false }
             }
         }, ;
@@ -284,7 +292,7 @@ class PagePipelineTest {
         runCurrent()
 
         var stepped = false
-        launch { pipeline().run { stepped = true } }
+        launch { phone.step { stepped = true } }
         runCurrent()
         val steppedDuringRequest = stepped
         request.complete(Unit)
@@ -300,7 +308,7 @@ class PagePipelineTest {
             val pipeline = pipeline(budget = PagePipeline.readBytes(listOf(100L)) * 3 / 2)
             val request = CompletableDeferred<Unit>()
             val engineRead = launch {
-                val _ = pipeline.read(Waiting(pipeline, request), detecting, 1, { 100L }, page, phone.due()) { false }
+                val _ = pipeline.read(Waiting(phone, request), detecting, 1, { 100L }, page, phone.due()) { false }
             }
             runCurrent()
             var phoneReadStarted = false
