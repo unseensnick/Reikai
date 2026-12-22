@@ -504,8 +504,10 @@ class PageReader(
         // was, unsettled, so Retry asks again rather than replaying it
         val alone = askAlone(page, region, margin, target) { reply ->
             when {
-                // Long vowel marks alone are lettering still, though no original to answer
-                reply.verdict == RegionAnswer.NO_TEXT -> Alone(region.takeIf { MissedText.isLettering(reply.original) })
+                // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
+                // with letters the read alone did not find (ハーッ read as ーー) goes as before
+                reply.verdict == RegionAnswer.NO_TEXT ->
+                    Alone(region.takeIf { MissedText.isLettering(reply.original) && !MissedText.hasOriginal(it.original) })
                 keepsOwn && !unanswered(region) -> Alone(region)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
@@ -530,8 +532,9 @@ class PageReader(
         val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
             when {
                 !MissedText.isLettering(reply.original) -> Alone(null)
-                // ーー or ・・・ is lettering of no script, so no page's scripts can call it foreign
-                !MissedText.hasOriginal(reply.original) -> Alone(region)
+                // ーー or ・・・ is lettering of no script, so no page's scripts can call it foreign: it keeps a block of
+                // marks, never a reading with letters it lacks (a squiggle read as ハーッ)
+                !MissedText.hasOriginal(reply.original) -> Alone(region.takeIf { !MissedText.hasOriginal(it.original) })
                 !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
                 // Han passes on a page whose read wrote none only as a reading of its own: a stroke read as 一 and
                 // answered with nothing is a mark, as kana alone would be there
