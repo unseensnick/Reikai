@@ -18,6 +18,8 @@ class RegionAnswerTest {
             "先輩, 待って | Senpai, 待って | en | UNANSWERED",
             "先輩 | Senpai | en | ANSWERED",
             "... | ... | en | NO_TEXT",
+            "ーー! | ーー! | en | NO_TEXT",
+            "・・・ | ・・・ | en | NO_TEXT",
             "先輩 | 先輩 | ja | UNANSWERED",
             "せんぱい | 先輩 | ja | ANSWERED",
             "선배 | 先輩 | ja | ANSWERED",
@@ -40,7 +42,13 @@ class RegionAnswerTest {
     @ParameterizedTest(name = "{0} answered {1}: missing {2}")
     @CsvSource(
         delimiter = '|',
-        value = ["先輩 | '' | true", "先輩 | 先輩 | true", "先輩, 待って | Senpai, 待って | false", "... | '' | false"],
+        value = [
+            "先輩 | '' | true",
+            "先輩 | 先輩 | true",
+            "先輩, 待って | Senpai, 待って | false",
+            "... | '' | false",
+            "ーー! | ーー! | false",
+        ],
     )
     fun `only an answer that gives the original nothing keeps a page from being drawn`(
         original: String,

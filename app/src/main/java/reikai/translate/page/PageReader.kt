@@ -260,7 +260,7 @@ class PageReader(
         // is read alone too
         // The page's own scripts as its read wrote them, not the series' language: a Korean series on Detect is planned
         // as Japanese
-        val pageScripts = read.flatMap { scriptsOf(it.region.original) }.toSet()
+        val pageScripts = read.flatMap { TargetScripts.originalsOf(it.region.original) }.toSet()
         // Every region read alone under the alone question, so a re-read never asks it again; a mark read asks another
         // question, so a sound effect it left unanswered still takes its own answer
         val askedAlone = mutableSetOf<PageRegion>()
@@ -512,7 +512,7 @@ class PageReader(
 
     /**
      * [region], a few characters over the art, read alone by a question that answers a mark as nothing: null where that
-     * read finds no text in the page's own [scripts] (a squiggle, a stroke of a larger drawn word, kana on a Korean
+     * read finds no text written on a page in [scripts] (a squiggle, a stroke of a larger drawn word, kana on a Korean
      * page), its own answer where it shares no character with the page read (嗡嗡 for a misread 嗶), else as the page
      * read answered it, with the page's context.
      */
@@ -526,7 +526,7 @@ class PageReader(
         // A read that rightly finds nothing is kept, so it is not paid for again
         val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
             when {
-                scriptsOf(reply.original).none { it in scripts } -> Alone(null)
+                !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
                 originals(reply.original).none { it in originals(region.original) } ->
                     reply.accepted?.let { Alone(region.answeredBy(it)) }
                 else -> Alone(region)
@@ -559,26 +559,14 @@ class PageReader(
     // [text] and [of] share a run as long as a repeat must be
     private fun sharesRun(text: String, of: String) = ReadingVote.longestRun(text, of) >= REPEAT_LEAST
 
-    // The original scripts [text] is written in, hiragana as katakana: both are kana
-    private fun scriptsOf(text: String) = text.codePoints().toArray()
-        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
-        .map {
-            Character.UnicodeScript.of(it).takeUnless { s -> s == Character.UnicodeScript.HIRAGANA }
-                ?: Character.UnicodeScript.KATAKANA
-        }
-        .toSet()
-
     // Too short to be told from a sound effect drawn twice
     private fun isShort(text: String) = ReadingVote.normalized(text).size < REPEAT_LEAST
 
     // One kana or Hangul character read alone in a script the page's read wrote none of is a mark, as [markChecked]
-    // judges one (カ on a Chinese page's gutter); longer, it may be a sound effect left in its own script. Han is never
-    // foreign, as Japanese and Korean write it too, and a page read into no original text has none to judge by
-    private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>): Boolean {
-        val own = scriptsOf(text)
-        return scripts.isNotEmpty() && ReadingVote.normalized(text).size == 1 &&
-            Character.UnicodeScript.HAN !in own && own.none { it in scripts }
-    }
+    // judges one (カ on a Chinese page's gutter); longer, it may be a sound effect left in its own script. A page read
+    // into no original text has none to judge by
+    private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>) = scripts.isNotEmpty() &&
+        ReadingVote.normalized(text).size == 1 && !TargetScripts.isWrittenOn(text, scripts)
 
     // The original script's characters in [text], as the vote compares them, katakana as hiragana (ドン read as どん)
     private fun originals(text: String) = ReadingVote.normalized(text)

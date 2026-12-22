@@ -63,6 +63,25 @@ class MissedTextTest {
         MissedText.oneLine(lines.replace('/', '\n')) shouldBe joined
     }
 
+    // By each letter's script: a mark every script shares (the long vowel mark, the middle dot) is no original text,
+    // and every form of kana, Han and Hangul is, half-width kana, compatibility jamo and ideographs past the BMP too
+    @ParameterizedTest(name = "{0}: original {1}, Korean {2}")
+    @CsvSource(
+        "ーー!, false, false",
+        "・・・, false, false",
+        "ドキドキ, true, false",
+        "どきどき, true, false",
+        "ﾄﾞｷ, true, false",
+        "轟, true, false",
+        "𠮟, true, false",
+        "ㅋㅋㅋ, true, true",
+        "재잘, true, true",
+        "Hey!, false, false",
+    )
+    fun `text is original by its letters' scripts`(text: String, original: Boolean, korean: Boolean) {
+        (MissedText.hasOriginal(text) to MissedText.isKorean(text)) shouldBe (original to korean)
+    }
+
     // Lines 8 wide, so a glyph is 8: a line 8 px past the first's right edge is a glyph apart and joins, 9 px past does not
     @ParameterizedTest(name = "second line at {0}: {1} block(s)")
     @CsvSource("116, 1", "117, 2")

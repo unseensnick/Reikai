@@ -3,10 +3,10 @@ package reikai.translate.page.free
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import reikai.translate.page.JAPANESE_TEXT
 import reikai.translate.page.PageRead
 import reikai.translate.page.PageReading
 import reikai.translate.page.PageRegion
+import reikai.translate.page.hasJapanese
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
@@ -47,7 +47,7 @@ internal class FreePageReader(
             context.ensureActive()
             ocr.read(gray, w, it)
         }
-        if (!JAPANESE_TEXT.containsMatchIn(text)) return null
+        if (!hasJapanese(text)) return null
         return PageRegion(block.box.onPage(w, h), original = text, lettering = "", letterBox = null)
     }
 

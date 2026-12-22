@@ -32,7 +32,7 @@ internal class ReadingCheck(
      */
     fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box, first: String): (String) -> Int {
         val mine = linesIn(lines, box)
-        if (HANGUL.containsMatchIn(first)) {
+        if (MissedText.isKorean(first)) {
             val heard = korean?.read(page, mine) ?: return { 0 }
             return { reading -> ReadingVote.alone(reading, heard, first) }
         }
@@ -48,8 +48,6 @@ internal class ReadingCheck(
     companion object {
         // The detector's lines a box holds: those whose middle lies within it, give or take this many pixels
         private const val MARGIN = 8
-
-        private val HANGUL = Regex("[가-힯]")
 
         // As the spike read a doubted region again: a quarter of each side around it, at 800 px, with no box drawn
         private const val CLOSE_PAD = 10

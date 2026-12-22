@@ -1058,7 +1058,7 @@ class PageErase(
             .filter { (_, it) -> px(it.box).let { p -> p.right > p.left && p.bottom > p.top } }
         // No original script and only its English again: lettering already in the reader's language (a sign, a "!")
         val kept = regions.filter { (_, it) ->
-            ORIGINAL.containsMatchIn(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
+            MissedText.hasOriginal(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
         val once = kept.filterIndexed { k, (_, r) ->
@@ -1207,7 +1207,6 @@ class PageErase(
 
         // Past the seam's dilation and its neighbour test round a joined bubble's shape
         private const val LOBE_REACH = 8
-        private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯豈-﫿ｦ-ﾟ]")
         private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
         /** NumPy's slice of [start] until [end] over an axis of [n]. */

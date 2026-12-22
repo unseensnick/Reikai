@@ -1,9 +1,11 @@
 package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
+import reikai.translate.TargetScripts
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
 import reikai.translate.page.model.PageModel
+import java.lang.Character.UnicodeScript
 
 /**
  * A page's regions, and the detector's mask of where its lettering is, which the erase reads; [recorded] when taken
@@ -11,8 +13,8 @@ import reikai.translate.page.model.PageModel
  */
 class PageRead(val regions: List<PageRegion>, val core: BooleanArray, val recorded: Boolean = false)
 
-/** Japanese in a reading: kana and the CJK ideographs. A reading with none is art the detector took for text. */
-internal val JAPANESE_TEXT = Regex("[぀-ヿ㐀-鿿]")
+/** Whether a reading holds Japanese, kana or CJK ideographs; one with none is art the detector took for text. */
+internal fun hasJapanese(text: String) = TargetScripts.originalsOf(text).any { it != UnicodeScript.HANGUL }
 
 /**
  * What reads pages with the phone's own models for [PagePipeline], over the sessions of the one step that holds the

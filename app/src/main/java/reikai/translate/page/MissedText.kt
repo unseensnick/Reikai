@@ -1,8 +1,10 @@
 package reikai.translate.page
 
+import reikai.translate.TargetScripts
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.TextBlocks
+import java.lang.Character.UnicodeScript
 
 /**
  * Text an overlaid page's whole read left out (the detector's blocks no region covers), and which text is in the
@@ -113,26 +115,24 @@ internal object MissedText {
     /** Whether [language] is written in the scripts [hasOriginal] reads, so a real region's original holds them. */
     fun isWrittenInOriginal(language: String) = language.substringBefore('-').lowercase() in ORIGINAL_LANGUAGES
 
-    /** Whether [text] holds characters of a script the pipeline letters over: kana, CJK ideographs or Hangul. */
-    fun hasOriginal(text: String) = ORIGINAL.containsMatchIn(text)
+    /** Whether [text] holds letters of a script the pipeline letters over ([TargetScripts.originalsOf]). */
+    fun hasOriginal(text: String) = TargetScripts.originalsOf(text).isNotEmpty()
 
     /**
      * [text]'s lines as one: run together, as Japanese and Chinese are written, but a space before a Korean line, since
      * Korean is lettered broken at its spaces.
      */
     fun oneLine(text: String): String = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        .reduceOrNull { a, b -> if (HANGUL.containsMatchIn(a) && HANGUL.matches(b.take(1))) "$a $b" else a + b }
+        .reduceOrNull { a, b -> if (isKorean(a) && isKorean(b.take(1))) "$a $b" else a + b }
         .orEmpty()
 
     /** Whether [text] holds Hangul, which only Korean is written in. */
-    fun isKorean(text: String) = HANGUL.containsMatchIn(text)
+    fun isKorean(text: String) = UnicodeScript.HANGUL in TargetScripts.originalsOf(text)
 
     /** Whether [region]'s original got no answer at all ([RegionAnswer.missing]). */
     fun unanswered(region: PageRegion) = RegionAnswer.missing(region.original, region.lettering)
 
     private val ORIGINAL_LANGUAGES = setOf("ja", "zh", "ko")
-    private val ORIGINAL = Regex("[぀-ヿ㐀-鿿가-힯]")
-    private val HANGUL = Regex("[가-힯]")
     private const val STRAY = 4
     private const val NEAR = 3
 }
