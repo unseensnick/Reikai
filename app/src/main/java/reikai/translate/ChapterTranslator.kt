@@ -576,7 +576,7 @@ class ChapterTranslator(
             val byKey = texts.associateBy(::keyOf)
             val byOtherKey = other?.let { spec -> texts.associateBy { unitKey(spec, it) } }.orEmpty()
             val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
-                texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } }
+                texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } } + rawName(sent)
             }.toMap()
             val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, ownOnly)
             // Read even when the cache holds everything, as only the file shows what it still lacks
@@ -617,6 +617,14 @@ class ChapterTranslator(
             }
             found += own + others
             fromOther += others.keys
+        }
+
+        // The chapter's name was sent and keyed as the source wrote it before it was sent as a line of its text, stray
+        // spaces and all, so its old answer is looked up under that too
+        private fun rawName(sent: ChapterJobSpec): List<Pair<String, String>> {
+            val chapter = sent.chapter
+            if (chapter.chapterName == chapter.nameLine || chapter.nameLine !in texts) return emptyList()
+            return listOfNotNull(legacyKey(sent, chapter.chapterName)?.let { it to unitKey(sent, chapter.nameLine) })
         }
 
         /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */

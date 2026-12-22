@@ -274,6 +274,21 @@ class ChapterTranslatorTest {
             old.units.map { ChapterTranslator.unitKey(old, it) }.toSet()
     }
 
+    // A name was keyed as the source wrote it before it was sent as a line of the chapter's text
+    @Test
+    fun `a name stored under its old key with stray spaces is found, not asked again`() = runTest {
+        val named = chapter.copy(chapterName = " Chapter  1 ")
+        val old = spec(
+            units = listOf(named.nameLine),
+        ).copy(chapter = named, legacyEpoch = "e", nameUnit = named.nameLine)
+        files.stored += ChapterTranslator.legacyKey(old, named.chapterName)!! to "Old name"
+
+        val result = translator().translate(old, always)
+
+        engine.requests shouldBe emptyList()
+        result.translations shouldBe mapOf(named.nameLine to "Old name")
+    }
+
     // Under another epoch, or one Translate again retired (no lookup at all), the old answer is not this chapter's now
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["another epoch", "retired"])
