@@ -2,16 +2,62 @@
 
 The work list from step 27 of [translation.md](translation.md): a read-only deep audit of the translation feature (372 files: the engines, the run and queue, page reading, erase, fill and lettering, storage, settings and strings, and the wiring into the readers, library, details and backup), run on `feat/0.6.0` at `72320c3ea3`. 331 agents in full mode: 195 finder tasks over 56 slices, 12 write/read pairs traced from both ends, 478 raw findings, 143 put to skeptics, 110 confirmed, 33 refuted (in the ledger, `bbe6bdee78`), 246 low findings listed unverified. Every task finished; the critic named five gaps (queue locking and a stop escaping a run, security on the settings screens and the custom engine's template, performance of the cache and the EPUB export, the page model files, and translation data across migrate, merge, removal and combine), each audited once more.
 
-Each finding is fixed by the usual bar: attacked again before any edit, a test that fails without the fix, a sweep for siblings, one skeptic. Tick it here with the commit. The order below is replaced by one built on the root causes once their spikes report.
+Each finding is fixed by the usual bar: attacked again before any edit, a test that fails without the fix, a sweep for siblings, one skeptic. Tick it here with the commit. The fix plan below is built on the root causes and their spikes.
 
-## Fix order
+## Fix plan
 
-1. **Security and privacy**, first: the ONNX telemetry provider runs on every cold start in every build (one manifest line removes it), and a malformed API key reaches logcat.
-2. **Paid requests and consent**: every path that pays twice or loses what was paid for, and the queue screen's Translate that does nothing on a paid chapter.
-3. **Data and storage**: deletes that leave copies, writes that land after a delete, renames that strand translations.
-4. **Wrong behaviour**, then **speed and memory** (the strip seams reloading LaMa per seam is the largest cost), then **manga and novel gaps**.
-5. **Tests**, then **duplicated, dead or overbuilt code**, folded into the fixes above where they touch the same files, otherwise last.
+Built on the root-cause spikes (19 run, `spike/rc-1` to `spike/rc-20`, 19 and 21 not spiked; root cause 22's spike running). Each spike reproduced its findings as failing tests on `7221037875`, applied the structural fix and ran the suite green (54 findings red then green, 2 still red, 7 not reproducible on the JVM, 3 not JVM-testable). A fresh reviewer then attacked each one. **The reviewers rated 7 causes fixed whole (3, 13, 14, 15, 16, 18, 20) and 12 partial**, including five the spikes had called whole (9, 10, 11, 12, 17). No spike was rated a band-aid.
 
+The spike branches are references, not merges. Each cause lands as its own change on the current tip by the usual bar (attacked again, failing test first, siblings swept, one skeptic; the full treatment for causes marked data), and the change closes every gap listed for it here. A cause whose fix would still leave a gap open goes back here with that gap, rather than landing part done.
+
+### Wave 1, security (one-off defects)
+
+The ONNX telemetry provider removed from the merged manifest; the malformed key kept out of logcat. No spike needed.
+
+### Wave 2, paid requests and consent
+
+- **2 and 22, answers kept as they land** (do together, same path). Take `spike/rc-2`'s `answerInBatches` and add: `one()` goes through the same loop as single-unit batches, so a unit already answered survives a failed neighbour; `translate` becomes final on a base so an engine supplies only its batches; storing happens as each batch lands, so a plain cancel keeps what was paid for; the loop is told its engine so `SpendGate.check(engine)` applies. Root cause 22 (keyed answers, only missing units asked again) plugs into the same loop once its spike reports.
+- **4, never pay twice.** Unit claims from `spike/rc-4`, plus the layer above it: part jobs in `TranslationRun` keyed without the backup and removed from the map before their results complete, `ShorterLines` and seam bands claimed the same way (this also closes root cause 18's new duplicate seam spend), and a unit that came back blank is not asked again by a waiting job.
+- **5, one key from what is sent.** The unit key and the manga page key are both derived from the built `TranslationRequest`, glossary list included (Open question 1), so no key restates the inputs.
+- **9, consent.** The `Billing` that was shown is passed to the agree, in read aloud and the novel export; the payee digest is made only inside `Payees.of`.
+- **11, every verb reports.** `enqueue` reports a released hold apart from an already-queued one; the queue screen, `TranslationQueueSection` and the glossary's Retranslate go through `TranslationActions` and show their outcome; a click test per ask dialog.
+- **12, one judge at the cache.** Every image ask, the led reader and `ReadingCheck.transcribe` included, goes through `readAboutImage`; the raw-string ask is deleted.
+- **17, restarts by plan key.** Keep the spike's key compare, but a settings change first stops sending at once (the old per-chunk check) and the probe then decides restart or resume, so no request goes out under an old key; the probe reuses the chapter's prepared text; switch writers announce once per series write through one lock. Open question 4.
+
+### Wave 3, data (full treatment: spike branch, several skeptics)
+
+- **1, translations follow a moved chapter.** The spike's single move kernel, plus a per-chapter record of the address its answers were keyed under, kept in `translation_chapter` (column and migration), `series.json` and the backup, set on a move and cleared on a renewal; a pending-move table drained after commit and at start, so a kill mid-move replays; jobs on a moved chapter stopped before the carry.
+- **3, one invalidation.** The spike's `isCurrent`, but Delete renews from the database's epochs rather than the folder listing (the reviewer's regression on a missing folder); `renewEpoch` reachable only through the invalidation, chapter-name jobs included.
+- **6, three-way storage answers.** One three-way result for every `TranslationFiles` read and for `finish`, built like the spike's `KeptPage`; `dropFinished` and `renew` report an unreadable record; a queue file that fails to save is retried and reported, never held silently.
+- **8, one owner of a series' epochs.** Open question 2.
+- **10, glossary bounds.** The spike's `isStorable` for learned names and file imports; a migration removes stored learned rows that fail it; user terms restored from a backup or a migration are kept, and an edit never deletes a row whose replacement it refused. Open question 6.
+
+### Wave 4, behaviour, speed and parity
+
+- **7, export reads what the reader shows.** One export kernel for both workers (lock, ids file written and pruned, Cancel, notices); the CBZ takes the run's own pages; `Off` means the same for both types.
+- **13** (whole): the glyph count sites keep counting the long-vowel mark; Open question 3.
+- **14** (whole): a passage is identified with its chapter's text; three device checks.
+- **15** (whole): the viewer subscribes undispatched; a page added and removed between reads is still redrawn.
+- **16** (whole): a cancelled download is re-read when it lands; a failed re-read never replaces the change's own result.
+- **18** (whole): batch grouping counts the seam bands.
+- **20** (whole): a read window is capped so the detector never shrinks it; the last two copies of reading order go through `Box.inReadingOrder` (Open question 5); `Planes` serves LaMa and manga-ocr too.
+- **19**, the novel-only premises: fixed one by one from its list.
+
+### Wave 5, tests and the rest
+
+Root cause 21's tests, then the one-off defects not reached above. Then step 28, the replay harness.
+
+### Device checks
+
+Each wave ends with one A22 pass over the checks its causes list (the spikes name 30, none run yet): the reader paths on Test Pages JA, KO and ZH and the murim chapter, the novel paths on the Syosetu chapter, and the queue, export and delete paths, on a benchmark build.
+## Open questions
+
+1. **Should the unit key cover the glossary list an AI engine is sent?** (root cause 5, blocking wave 2's key work). Yes: editing a name always re-asks, at a one-time re-pay for chapters holding an inflected name; no: a stale paid answer can be kept after a glossary edit. Recommend yes, since a kept answer that ignores the user's edit is the worse waste.
+2. **Who owns a series' epochs?** (root cause 8, blocking). The database alone, with `series.json` rewritten from it after each commit and read only when the database has no row (a fresh install on a kept folder); or both kept in step as now, hardened (Clear marks the series behind, the cache keyed by folder, no folder write inside a transaction). Recommend the database alone: one owner removes the protocol instead of hardening it, and the folder still carries epochs to a new install.
+3. **Should a manga bubble whose answer hands back a Han name count as answered on a zh or ja target?** (root cause 13, non-blocking). Yes, as novels already do for under 20 letters; or no, as now (`先輩` handed back stays unanswered). Recommend yes, for parity and to stop a re-ask that cannot do better.
+4. **Should settings outside a chapter's plan key (learn names, chunk size, Check readings, instructions) apply from the next chapter instead of restarting a running one?** (root cause 17, non-blocking). Recommend yes: they do not change which answers are kept, so a restart only re-pays.
+5. **Should lettering order a tall and a flat caption by the shared reading-order rule?** (root cause 20, non-blocking). Recommend yes: one rule for every stage; it changes only that mixed pair.
+6. **Should user-entered glossary terms have a length bound?** (root cause 10, non-blocking). Recommend no: bound learned names and file imports only, and never drop a user's term on a restore.
 ## Device results
 
 On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
