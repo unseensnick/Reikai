@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import android.graphics.Bitmap
@@ -28,11 +30,13 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PartRead
+import reikai.translate.PaidRequests
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
@@ -102,7 +106,7 @@ class PhoneModelLoadsTest {
 
             override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = WORD
         }
-        val reader = LedPageReader(engine, checks = true)
+        val reader = LedPageReader(engine.questions(), checks = true)
         // One line of lettering in a bubble at the middle of each page or tile
         val detecting: (session: (PageModel) -> ai.onnxruntime.OrtSession) -> (Raster) -> Detection = {
             { page ->
@@ -167,6 +171,7 @@ class PhoneModelLoadsTest {
         mockk(),
         mockk(),
         mockk(),
+        PaidRequests(),
     )
 
     // The pipeline MangaPageTranslator builds, each call counted: a read finds no text, a draw marks one pixel

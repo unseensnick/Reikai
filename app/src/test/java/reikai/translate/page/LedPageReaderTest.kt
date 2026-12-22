@@ -53,8 +53,6 @@ class LedPageReaderTest {
     private val found = Detection(BooleanArray(200 * 200), listOf(Box(60, 60, 140, 80)), emptyList())
 
     private suspend fun read(engine: ReadsImages) = LedPageReader(
-        mockk(),
-        { error("no model") },
         GatedImages(
             engine,
             SpendGate({
