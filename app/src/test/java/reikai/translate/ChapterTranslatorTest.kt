@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -31,6 +33,7 @@ import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslationResult.Translated
 import reikai.translate.engine.ContextUnit
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
@@ -56,6 +59,9 @@ class ChapterTranslatorTest {
         var dropTags = false
         var blanks = emptySet<String>()
         var echoes = emptySet<String>()
+
+        // Left out of the answer, as a model merging two sentences leaves one
+        var gaps = emptySet<String>()
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
         override var chargesPerUse = false
@@ -77,6 +83,7 @@ class ChapterTranslatorTest {
             if (fail) return TranslationResult.Error("down", failure)
             val answers = request.texts.map {
                 when {
+                    it in gaps -> null
                     it in blanks -> ""
                     it in echoes -> it
                     dropTags -> "EN " + TranslationSegments.plainOf(it)
@@ -136,8 +143,9 @@ class ChapterTranslatorTest {
     private val glossary = FakeGlossaryRepository()
 
     private val storage = TranslationStorage(cache, files)
+    private val paid = PaidRequests()
 
-    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
 
     private val always = TranslationCaller(Consent.FREE) { true }
 
@@ -302,7 +310,7 @@ class ChapterTranslatorTest {
 
     @ParameterizedTest(name = "stored before: {0}")
     @ValueSource(booleans = [false, true])
-    fun `a paragraph handed back untranslated counts as unanswered and is asked again`(storedBefore: Boolean) =
+    fun `a paragraph handed back untranslated counts as unanswered and is asked again once`(storedBefore: Boolean) =
         runTest {
             if (storedBefore) {
                 listOf("가", "나", "라").forEach { cache.rows[ChapterTranslator.unitKey(spec(), it)] = "EN $it" }
@@ -313,7 +321,7 @@ class ChapterTranslatorTest {
             val result = translator().translate(spec(), always)
 
             (result.shouldBeInstanceOf<Original>().reason to engine.requests.flatten().count { it == "다" }) shouldBe
-                (ChapterTranslationResult.Reason.INCOMPLETE to 1)
+                (ChapterTranslationResult.Reason.INCOMPLETE to 2)
         }
 
     private val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
@@ -698,6 +706,22 @@ class ChapterTranslatorTest {
             "검" to "EN 검",
         )
     }
+
+    @Test
+    fun `a unit left out of the answer is asked again once, with the chunk's other failures in one request`() =
+        runTest {
+            engine.dropTags = true
+            engine.gaps = setOf("가")
+
+            val result = translator().translate(spec(listOf("가", "그는 <b1>검</b1>을 들었다.", "나")), always)
+
+            engine.requests.take(2) shouldBe listOf(
+                listOf("가", "그는 <b1>검</b1>을 들었다."),
+                listOf("가", "그는 검을 들었다.", "검"),
+            )
+            engine.requests.count { "가" in it } shouldBe 2
+            result.shouldBeInstanceOf<Original>().translations.keys shouldNotContain "가"
+        }
 
     @Test
     fun `an engine that charges is not asked again for an answer that lost its tags, leaving the chapter incomplete`() =

@@ -1,6 +1,5 @@
 package reikai.translate.page
 
-import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -19,7 +18,7 @@ import java.io.File
 internal class LedPageReader(
     private val phone: PhoneStep,
     private val fileOf: (PageModel) -> File,
-    private val engine: ReadsImages,
+    private val engine: ImageQuestions,
     /** Check readings. */
     private val checks: Boolean,
 ) : DetectedReading {
@@ -31,8 +30,12 @@ internal class LedPageReader(
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
-            val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT)
-            if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal) is not
+            // kept and the block is asked again on Retry
+            val text = engine.readAboutImage(crop(image, block.box).jpeg, PROMPT) { reply ->
+                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
+            }
+            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)

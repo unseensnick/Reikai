@@ -36,8 +36,8 @@ class ClaudeEngine(
     override val credentials get() = Credentials(key = preferences.claudeApiKey().get())
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
-    override val maxBatchCount = 40
-    override val maxBatchChars = 6_000
+    override val batchCount = 40
+    override val batchChars = 6_000
 
     private val model get() = modelOf.get().ifBlank { DEFAULT_MODEL }
     override val cacheKey get() = "$id:$model"
@@ -81,7 +81,7 @@ class ClaudeEngine(
         // One user turn, the context first, so the context is read as text before the units rather than as a turn
         val content = listOfNotNull(
             AiEngine.contextOf(request.context)?.let { Block(text = it) },
-            Block(text = engineJson.encodeToString(texts)),
+            Block(text = AiEngine.contractInput(texts)),
         )
         val body = Body(
             model = model,
@@ -90,11 +90,12 @@ class ClaudeEngine(
             messages = listOf(Message("user", content)),
             outputConfig = Effort(EFFORT),
         )
-        return AiEngine.contractAnswer(textOf(http.call(this, post(engineJson.encodeToString(body)))), texts)
+        return AiEngine.contractAnswer(textOf(call(engineJson.encodeToString(body))), texts)
     }
 
     override val boxes = BoxStyle.PIXELS
 
+    @EngineTransport
     override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
         val body = buildJsonObject {
             put("model", model)
@@ -120,8 +121,11 @@ class ClaudeEngine(
             }
             putJsonObject("output_config") { put("effort", EFFORT) }
         }
-        return textOf(http.call(this, post(body.toString())))
+        return textOf(call(body.toString()))
     }
+
+    private suspend fun call(json: String) =
+        http.call(this, post(json)).also { AiEngine.meter(it, "input_tokens", "output_tokens") }
 
     private fun post(json: String) = Request.Builder()
         .url(URL)

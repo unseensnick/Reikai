@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
@@ -30,8 +32,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.library.StoredType
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.Ask
+import reikai.translate.ChapterKey
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -65,7 +71,7 @@ class TranslationEnginesTest {
     private fun request(vararg texts: String) = TranslationRequest(texts.toList(), "ko", "en")
 
     // Asked as a caller asks, its batches and re-asks included
-    private suspend fun TranslationEngine.asked(request: TranslationRequest) = translate(request)
+    private suspend fun TranslationEngine.asked(request: TranslationRequest) = PaidRequests().translate(this, request)
 
     // A Messages answer as Claude sends it, an empty thinking block before the text
     private fun claude(text: String) = buildJsonObject {
@@ -726,6 +732,36 @@ class TranslationEnginesTest {
         val result = AiEngine(http(), preferences).asked(request("가", "나"))
 
         (result to sent.size) shouldBe (TranslationResult.Success(listOf("A", "B")) to 3)
+    }
+
+    // Each API names a request's tokens its own way: OpenAI's prompt and completion, Claude's input and output
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["AI", "Claude"])
+    fun `the tokens an engine reports are counted toward the chapter it answered`(engine: String) = runTest(AGREED) {
+        preferences.aiPreset().set(AiPreset.OLLAMA.name)
+        preferences.claudeApiKey().set("ck")
+        answers += 200 to when (engine) {
+            "AI" ->
+                """{"choices":[{"message":{"content":"{\"translations\":[\"A\"]}"}}],""" +
+                    """"usage":{"prompt_tokens":120,"completion_tokens":30}}"""
+            else -> claude("""{"translations":["A"]}""").dropLast(1) +
+                ""","usage":{"input_tokens":120,"output_tokens":30}}"""
+        }
+        val asking = if (engine == "AI") AiEngine(http(), preferences) else ClaudeEngine(http(), preferences)
+        val chapter = ChapterKey(StoredType.NOVELS, 1)
+        val paid = PaidRequests()
+
+        val _ = paid.texts(
+            asking,
+            listOf(Ask("가", "가")),
+            { TranslationRequest(it, "ko", "en") },
+            { emptyMap() },
+            { _, answer -> answer },
+            {},
+            chapter = chapter,
+        )
+
+        paid.spend.value.getValue(chapter).let { it.promptTokens to it.answerTokens } shouldBe (120L to 30L)
     }
 
     // A model merging the first two units answers under the first id alone; the unit it left out is asked again alone

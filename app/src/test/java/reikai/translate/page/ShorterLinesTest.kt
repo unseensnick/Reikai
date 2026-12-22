@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
@@ -11,9 +13,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TranslationStorage
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
@@ -52,6 +56,7 @@ class ShorterLinesTest {
         }
 
     private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
+    private val paid = PaidRequests()
 
     private fun lines(
         engine: TranslationEngine,
@@ -59,7 +64,7 @@ class ShorterLinesTest {
         open: Boolean = true,
         keptOnly: Boolean = false,
     ) =
-        ShorterLines(engine, "en", storage.session(), SpendGate({ open }, keptOnly) { agreed })
+        ShorterLines(engine, "en", storage.session(), SpendGate({ open }, keptOnly) { agreed }, paid, null)
 
     @Test
     fun `the lines go in one request, each answered shorter`() = runTest {
@@ -135,13 +140,22 @@ class ShorterLinesTest {
         asked shouldBe emptyList()
     }
 
-    @Test
-    fun `an answer of another count fails rather than being matched to the lines by place`() = runTest {
-        val dropping = object : TranslationEngine by engine() {
-            override suspend fun translate(request: TranslationRequest) = TranslationResult.Success(listOf("Not h"))
+    // Matched to the lines by place, an answer of another count would letter one line's English in another's bubble; a
+    // free engine is asked each line alone instead, one that charges fails rather than being asked again
+    @ParameterizedTest(name = "engine charges {0}: requests {1}")
+    @CsvSource("false, 3", "true, 1")
+    fun `an answer of another count is matched to no line`(charges: Boolean, requests: Int) = runTest {
+        val dropping = object : TranslationEngine by engine(charges) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Success(listOf("Not h"))
+            }
         }
 
-        shouldThrow<TranslationFailure> { lines(dropping).of(listOf("Where did everyone go", "Not here either")) }
+        val shorter = runCatching { lines(dropping).of(listOf("Where did everyone go", "Not here either")) }
+
+        shorter.getOrNull() shouldBe listOf("Not h", "Not h").takeIf { !charges }
+        asked.size shouldBe requests
     }
 
     /** A stop (no error) ends the draw as stopped; a later batch failing ends it with the engine's own code. */

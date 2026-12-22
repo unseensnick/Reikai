@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.translate
 
 import io.kotest.matchers.shouldBe
@@ -15,6 +17,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationPlanning
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ListedModel
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine

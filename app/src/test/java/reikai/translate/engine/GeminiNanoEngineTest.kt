@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
@@ -17,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.reader.ChapterRetryCooldown.RETRY_COOLDOWN_MS
 import reikai.translate.ModelsState
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
@@ -169,5 +172,5 @@ class GeminiNanoEngineTest {
     }
 
     // Asked as a caller asks, a paragraph a request
-    private suspend fun TranslationEngine.asked(request: TranslationRequest) = translate(request)
+    private suspend fun TranslationEngine.asked(request: TranslationRequest) = PaidRequests().translate(this, request)
 }

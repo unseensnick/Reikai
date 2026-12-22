@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.reader
 
 import eu.kanade.tachiyomi.source.model.Page
@@ -46,6 +48,7 @@ import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
 import reikai.translate.ModelsState
+import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
@@ -63,6 +66,7 @@ import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -239,7 +243,7 @@ class MangaReaderPagesTest {
         }
 
     private fun TestScope.pages(translator: MangaPageTranslator, scope: CoroutineScope): MangaReaderPages {
-        val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+        val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(

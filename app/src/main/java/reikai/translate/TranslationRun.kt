@@ -35,7 +35,10 @@ data class RunPlan(
     val inReadingLanguage: Boolean,
     /** The chapter's name goes in a request of its own; otherwise it rides along as one of the units. */
     val namesApart: Boolean,
-    /** Everything that decides the parts' answers, so only runs answering alike share a part. */
+    /**
+     * What decides the parts' answers, so only runs answering alike share a part. Not the backup engine: a run joining
+     * a part lends it its own backup ([TranslationRun]), so two runs apart only by that never read a part twice.
+     */
     val key: String,
     /** The engine a part kept from before is shown as answered by, its answer's own engine not being kept. */
     val engine: String = text.engine.name,
@@ -211,6 +214,11 @@ class TranslationRun(
     private class PartJob {
         val callers = mutableSetOf<TranslationCaller>()
 
+        // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
+        // backup engines their plans name, the first of which answers what the main engine left
+        var joins = 0
+        val backups = mutableListOf<ChapterJobSpec>()
+
         // Done once its read and text are, with whether a part of its work ended the run there
         val read = CompletableDeferred<Boolean>()
 
@@ -382,6 +390,7 @@ class TranslationRun(
                 },
                 caller,
                 previous,
+                { subject.plan.text.backup },
             ) { ending ->
                 read(ending)
                 turn()
@@ -394,7 +403,13 @@ class TranslationRun(
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) start(subject, group.filterIndexed { i, _ -> keys[i] in fresh }, fresh, previous)
-            keys.map { jobs.getValue(it).also { job -> job.callers += caller } }
+            keys.map {
+                jobs.getValue(it).also { job ->
+                    job.callers += caller
+                    job.joins++
+                    subject.plan.text.backup?.let(job.backups::add)
+                }
+            }
         }
         // The parts this run started wait on its turn to be applied; a part joined goes in its own run's turn
         val mine = keys.indices.filter { keys[it] in started }.map(own::get)
@@ -421,20 +436,22 @@ class TranslationRun(
         own: Map<String, PartJob>,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ) {
-        val callers = {
-            synchronized(jobs) { if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers } }
-        }
         // A shared part pays an engine for any caller still wanting it that agreed to that engine
-        val gate = SpendGate({ callers().any { it.wanted() } }) { engine -> callers().any { it.mayPay(engine) } }
+        val gate = SpendGate({ anyCaller(subject, own) { it.wanted() } }) { engine ->
+            anyCaller(subject, own) { it.mayPay(engine) }
+        }
+        val backup = { synchronized(jobs) { own.values.firstNotNullOfOrNull { it.backups.firstOrNull() } } }
         // Released when the job ends, even one cancelled before it starts, since other runs may join it after this one
         val release = subject.hold()
         appScope.launch {
             try {
                 val caller = TranslationCaller(Consent.Shared(gate.mayPay), gate.isOpen)
-                val results = work(subject, parts, gate, caller, previous) { ending ->
+                val results = work(subject, parts, gate, caller, previous, backup) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
                 }
+                // Out of the map before its results, so a run arriving now starts a part of its own
+                leave(own)
                 own.values.zip(results).forEach { (job, result) -> job.result.complete(result) }
             } catch (e: Throwable) {
                 // Every caller gets the failure rather than waiting on a part that is gone, an error included
@@ -442,9 +459,37 @@ class TranslationRun(
                 if (e !is Exception || e is CancellationException) throw e
             } finally {
                 own.values.forEach { it.read.complete(false) }
-                synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
+                leave(own)
             }
         }.invokeOnCompletion { release() }
+    }
+
+    private fun leave(own: Map<String, PartJob>) =
+        synchronized(jobs) { own.forEach { (key, job) -> if (jobs[key] === job) jobs -= key } }
+
+    /**
+     * Whether a caller of [own] passes [test], read outside the lock as a caller's checks take locks of their own. None
+     * passing ends the parts, so they leave the map at once, unless a caller joined while they were read: that one is
+     * read too, rather than handed an end it did not cause. Every false verdict here ends the parts.
+     */
+    private fun anyCaller(
+        subject: TranslationSubject<*, *>,
+        own: Map<String, PartJob>,
+        test: (TranslationCaller) -> Boolean,
+    ): Boolean {
+        while (true) {
+            val (callers, joins) = synchronized(jobs) {
+                val callers = if (subject.plan.key in stopped) emptyList() else own.values.flatMap { it.callers }
+                callers to own.values.sumOf { it.joins }
+            }
+            if (callers.any(test)) return true
+            if (synchronized(jobs) {
+                    (own.values.sumOf { it.joins } == joins).also { if (it) leave(own) }
+                }
+            ) {
+                return false
+            }
+        }
     }
 
     private suspend fun <P, R> work(
@@ -453,6 +498,7 @@ class TranslationRun(
         gate: SpendGate,
         caller: TranslationCaller,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
+        backup: () -> ChapterJobSpec?,
         // Told when the parts are read and answered, then returns once they may be applied
         read: suspend (ending: Boolean) -> Unit,
     ): List<PartResult> {
@@ -468,7 +514,7 @@ class TranslationRun(
             (read as? PartRead.Ok)?.let {
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
-                Answered(part, it.read, text(subject.plan, units, lead, subject.from(it.read), caller))
+                Answered(part, it.read, text(subject.plan, units, lead, subject.from(it.read), caller, backup()))
                     .also { answered -> previous.set(part to leadOf(units, answered.result)) }
             }
         }
@@ -496,12 +542,13 @@ class TranslationRun(
         lead: List<ContextUnit>,
         from: String,
         caller: TranslationCaller,
+        backup: ChapterJobSpec?,
     ): PartResult {
         val spec = plan.text.copy(
             units = units,
             lead = lead,
             from = from,
-            backup = plan.text.backup?.copy(units = units, lead = lead, from = from),
+            backup = backup?.copy(units = units, lead = lead, from = from),
         )
         val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
         texts.update { it + keys.associateWith { spec.chapter.key } }

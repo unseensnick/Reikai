@@ -20,6 +20,7 @@ import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
+import reikai.translate.PaidRequests
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
@@ -445,6 +446,7 @@ class MangaPageTranslatorTest {
             mockk(),
             storage,
             glossary,
+            PaidRequests(),
         )
         val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
         return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)

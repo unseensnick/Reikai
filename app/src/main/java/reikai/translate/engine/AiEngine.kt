@@ -96,8 +96,8 @@ class AiEngine(
     }
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
-    override val maxBatchCount = 40
-    override val maxBatchChars = 6_000
+    override val batchCount = 40
+    override val batchChars = 6_000
 
     private val preset get() = AiPreset.entries.firstOrNull { it.name == presetOf.get() }
         ?: AiPreset.OPENAI
@@ -144,6 +144,7 @@ class AiEngine(
 
     override val boxes get() = boxStyleOf(model)
 
+    @EngineTransport
     override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
         chat(IMAGE_MAX_TOKENS) {
             putJsonArray("messages") {
@@ -195,10 +196,11 @@ class AiEngine(
         val messages = buildList {
             add(Message("system", instruction(request)))
             contextOf(request.context)?.let { add(Message("user", it)) }
-            add(Message("user", engineJson.encodeToString(texts)))
+            add(Message("user", contractInput(texts)))
         }
+        // A cut-off batch is not sent whole again here: its texts go to the one re-ask PaidRequests makes
         return contractAnswer(
-            chat(TEXT_MAX_TOKENS) {
+            chat(TEXT_MAX_TOKENS, capRetry = false) {
                 put("messages", engineJson.encodeToJsonElement(messages))
             },
             texts,
@@ -214,7 +216,11 @@ class AiEngine(
      * field (vLLM before about 0.18 takes no reasoning effort of none) is asked once more without it, through the
      * chat template's own switch where thinking is to be off, and is not sent it again.
      */
-    private suspend fun chat(maxTokens: Int, messages: JsonObjectBuilder.() -> Unit): String {
+    private suspend fun chat(
+        maxTokens: Int,
+        capRetry: Boolean = Spending.mayAskAgain(this),
+        messages: JsonObjectBuilder.() -> Unit,
+    ): String {
         val endpoint = endpoint()
         val effort = effort(endpoint)
         suspend fun ask(refused: Boolean): String {
@@ -235,7 +241,11 @@ class AiEngine(
             val call = endpoint.request("chat/completions")
                 .post(body.toString().toRequestBody(JSON_BODY))
                 .build()
-            return textOf(answerOf(Spending.mayAskAgain(this)) { http.call(this, call) })
+            return textOf(
+                answerOf(capRetry) {
+                    http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
+                },
+            )
         }
         val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
         if (effort == null || refusedThinking == server) return ask(refused = effort != null)
@@ -262,7 +272,7 @@ class AiEngine(
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
-The input is a JSON array of strings. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one translated string per input string, in the same order.
+The input is a JSON object of strings, each under its own id. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the translation of its own string. Never join two strings under one id, even where they read as one sentence.
 $TAGS
 A string already in the target language is returned unchanged."""
 
@@ -272,7 +282,7 @@ A string already in the target language is returned unchanged."""
          */
         const val REWRITE_CONTRACT = """
 
-The input is a JSON array of strings. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one rewritten string per input string, in the same order.
+The input is a JSON object of strings, each under its own id. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the rewrite of its own string. Never join two strings under one id, even where they read as one sentence.
 $TAGS"""
 
         /** How [spellings] starts, so a question can be told apart from the names it lists. */
@@ -318,7 +328,14 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }
 
-        // Any item: one that is not text fails the answer as unreadable when it is read (answerText)
+        /** As [answerObject], null where the answer holds no object to read. */
+        fun answerObjectOrNull(answerText: String, list: BareList? = null): JsonObject? = try {
+            answerObject(answerText, list)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
+        // Any item: one that is not text is read as that unit left unanswered (contractAnswer)
         private val translationList = BareList("translations") { true }
 
         // An answer whose first bracket opens a list that parses whole, of the items asked for; a list of anything else
@@ -535,16 +552,50 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }
 
+        /** [texts] as [CONTRACT] sends them, each under its id, so the answer names which one each translation is. */
+        fun contractInput(texts: List<String>): String =
+            engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
+
+        private fun idOf(index: Int) = (index + 1).toString()
+
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
-         * dropped, and the object between the first `{` and the last `}`, or a bare list of the translations, with
-         * the names [learnedNames] keeps against [sent].
+         * dropped, the object between the first `{` and the last `}`, and the names [learnedNames] keeps against [sent].
+         * Each of [sent] is read by its id, null where the model left it out. Ids it cannot be matched by make the
+         * answer unreadable: one never sent, or only the last ones missing, which is what merging two strings and
+         * numbering the rest again looks like. A list is read by position only where it holds one item per text.
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
             val answer = answerObject(answerText, translationList)
-            val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
-                .jsonArray.map { it.answerText() }
-            return Answer(translations, names = learnedNames(answer, sent.joinToString("\n")))
+            // A model may give the ids bare, without the object around them
+            val translations = answer["translations"]
+                ?: answer.takeIf { it.keys.any { key -> key.toIntOrNull() != null } }
+            val texts = when (translations) {
+                is JsonObject -> {
+                    val ids = sent.indices.map(::idOf)
+                    val given = translations.keys.filter { it.toIntOrNull() != null }
+                    require(given.all { it in ids }) { "The answer names a text that was not sent" }
+                    val missing = ids.filter { it !in given }
+                    require(missing.isEmpty() || missing != ids.takeLast(missing.size) || missing.size == ids.size) {
+                        "The answer leaves out only the last texts, as one numbered again after a merge does"
+                    }
+                    ids.map { translations[it]?.stringOrNull() }
+                }
+                is JsonArray -> translations.takeIf { it.size == sent.size }?.map { it.stringOrNull() }
+                else -> null
+            }
+            requireNotNull(texts) { "No translations in the answer" }
+            return Answer(texts, names = learnedNames(answer, sent.joinToString("\n")))
+        }
+
+        /** Counts the tokens an answer's `usage` reports under its API's own [prompt] and [answer] names. */
+        internal suspend fun meter(body: String, prompt: String, answer: String) {
+            val usage = runCatching { engineJson.parseToJsonElement(body).jsonObject["usage"] as? JsonObject }
+                .getOrNull() ?: return
+            metered(
+                (usage[prompt] as? JsonPrimitive)?.content?.toLongOrNull(),
+                (usage[answer] as? JsonPrimitive)?.content?.toLongOrNull(),
+            )
         }
     }
 }

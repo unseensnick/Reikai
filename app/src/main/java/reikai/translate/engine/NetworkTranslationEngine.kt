@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import reikai.translate.Stopped
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /** A JSON string's text, null for anything else: a JSON null is never read as the word "null". */
@@ -25,83 +24,36 @@ internal fun JsonElement.answerText(): String =
     requireNotNull(stringOrNull()) { "A translation in the answer is not text" }
 
 /**
- * What every network engine shares, so none has a rule of its own: batching by request size, the tags in the
- * engine's own markup ([tags]) and back, a batch answered with the wrong count or unreadably retried one unit at a
- * time, and every failure as a [TranslationResult.Error]. An engine only builds its request and reads its answer
- * ([send]).
+ * What every network engine shares, so none has a rule of its own: the tags in the engine's own markup ([tags]) and
+ * back, an answer of another length than was sent read as one no text can be matched to, and every failure as a
+ * [TranslationResult.Error]. An engine only builds its request and reads its answer ([send]); batching and asking
+ * again are [reikai.translate.PaidRequests]'.
  */
 abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : TranslationEngine {
 
     override val isOffline = false
 
-    protected abstract val maxBatchCount: Int
-    protected abstract val maxBatchChars: Int
-
-    /** One request's answer: a text per text sent, and the names it met. */
-    class Answer(val texts: List<String>, val names: List<LearnedName> = emptyList())
+    /** One request's answer: a text per text sent, null for one it left unanswered, and the names it met. */
+    class Answer(val texts: List<String?>, val names: List<LearnedName> = emptyList())
 
     /** [texts], already in this engine's markup, in one request. */
     protected abstract suspend fun send(texts: List<String>, request: TranslationRequest): Answer
 
-    override suspend fun translate(request: TranslationRequest): TranslationResult {
+    @EngineTransport
+    final override suspend fun translate(request: TranslationRequest): TranslationResult {
         if (!isConfigured()) return TranslationResult.Error("$name is not set up", ErrorCode.API_KEY_MISSING)
-        val answers = mutableListOf<Answer>()
-        // Each batch is paid for as it lands, so one failing, or nobody wanting the rest, keeps those before it
-        val failure = try {
-            TranslationHttp.batches(request.texts, maxBatchCount, maxBatchChars).forEach { batch ->
-                val sent = batch.map(::outgoing)
-                val answer = readable { send(sent, request) }?.takeIf { it.texts.size == sent.size }
-                    ?: one(sent, request)
-                answers += Answer(answer.texts.map(::incoming), answer.names)
-            }
-            null
-        } catch (e: Stopped) {
-            if (answers.isEmpty()) throw e
-            e
+        val sent = request.texts.map(::outgoing)
+        return try {
+            val answer = send(sent, request)
+            // Read by position, a list of another length says nothing of which text each item answers
+            require(answer.texts.size == sent.size) { "$name answered with the wrong number of texts" }
+            TranslationResult.Success(answer.texts.map { it?.let(::incoming) }, answer.names)
         } catch (e: TranslationFailure) {
             TranslationResult.Error(e.message.orEmpty(), e.code)
         } catch (e: IllegalArgumentException) {
             // A SerializationException too, which is one
             TranslationResult.Error(e.message.orEmpty(), ErrorCode.BAD_ANSWER)
         }
-        val texts = answers.flatMap { it.texts }
-        val names = answers.flatMap { it.names }.distinctBy { it.source }
-        return when {
-            failure == null -> TranslationResult.Success(texts, names)
-            failure is TranslationResult.Error && texts.isEmpty() -> failure
-            else -> TranslationResult.Partial(
-                texts + List(request.texts.size - texts.size) { null },
-                failure as? TranslationResult.Error,
-                names,
-            )
-        }
-    }
-
-    /** [send]'s answer, or null when it could not be read; a small model sometimes answers outside the contract. */
-    private inline fun readable(send: () -> Answer): Answer? = try {
-        send()
-    } catch (_: IllegalArgumentException) {
-        // A SerializationException too, which is one
-        null
-    }
-
-    /**
-     * A batch whose answer had the wrong count or could not be read, sent again a unit at a time; failed instead on an
-     * engine that charges, which is never asked again without a tap.
-     */
-    private suspend fun one(sent: List<String>, request: TranslationRequest): Answer {
-        val again = Spending.mayAskAgain(this)
-        if (!again) throw TranslationFailure("$name's answer could not be read", ErrorCode.BAD_ANSWER)
-        val answers = sent.map { text ->
-            send(listOf(text), request).takeIf { it.texts.size == 1 }
-                ?: throw TranslationFailure("$name answered with the wrong number of texts", ErrorCode.BAD_ANSWER)
-        }
-        return Answer(
-            answers.map {
-                it.texts.single()
-            },
-            answers.flatMap { it.names },
-        )
     }
 
     private fun outgoing(text: String) = when (tags) {

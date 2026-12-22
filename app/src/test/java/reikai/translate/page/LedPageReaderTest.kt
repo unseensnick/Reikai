@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
@@ -8,9 +10,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
@@ -46,7 +50,13 @@ class LedPageReaderTest {
     private suspend fun read(engine: ReadsImages) = LedPageReader(
         mockk(),
         { error("no model") },
-        GatedImages(engine, SpendGate({ true }) { true }, ImageAnswers(storage.session(), "reader", { true }) { true }),
+        GatedImages(
+            engine,
+            SpendGate({
+                true
+            }) { true },
+            ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+        ),
         checks = false,
     ).read(page, found).read.regions.map { it.original }
 

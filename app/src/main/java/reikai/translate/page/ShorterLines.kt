@@ -2,25 +2,29 @@ package reikai.translate.page
 
 import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.withContext
+import reikai.translate.Ask
+import reikai.translate.Asked
+import reikai.translate.ChapterKey
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
-import reikai.translate.engine.TranslationResult
-import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
- * Shorter English for the lines the lettering found cramped, asked of [engine], one that takes a prompt, in one request
- * through [gate], English to English as a rewrite. Each answer is kept in the session's cache, so a page drawn again
- * finds the same lines cramped and asks nothing again.
+ * Shorter English for the lines the lettering found cramped, asked of [engine], one that takes a prompt, through
+ * [paid] and [gate], English to English as a rewrite. Each answer is kept in the session's cache as it lands, so a page
+ * drawn again finds the same lines cramped and asks nothing again, and a line out for another page is waited for.
  */
 internal class ShorterLines(
     private val engine: TranslationEngine,
     private val to: String,
     private val session: TranslationStorage.Session,
     private val gate: SpendGate,
+    private val paid: PaidRequests,
+    private val chapter: ChapterKey?,
 ) {
     /** A tile with a [REFUSED] line: its page waits for Translate rather than be kept cramped. */
     class KeptOnly : Exception("Shorter lines are asked only once agreed")
@@ -28,52 +32,43 @@ internal class ShorterLines(
     /**
      * Each of [lines] shorter, or null where the engine's answer is no shorter or nobody agreed to pay it, or [REFUSED]
      * where none is kept under [SpendGate.keptOnly], which asks nothing. Throws [TranslationFailure] where it failed, so
-     * the pages holding the lines are drawn again rather than kept without them, and [Stopped] at a closed gate.
+     * the pages holding the lines are drawn again rather than kept without them, and [Stopped] at a closed gate; what
+     * was answered before either is kept.
      */
     suspend fun of(lines: List<String>): List<String?> {
-        val keys = lines.map { Hash.sha256(listOf(SHORTER, engine.cacheKey, PROMPT, to, it).joinToString("\u0000")) }
-        val kept = session.get(keys)
-        val asking = lines.indices.filter { keys[it] !in kept }
+        val asks = lines.map {
+            Ask(it, Hash.sha256(listOf(SHORTER, engine.cacheKey, PROMPT, to, it).joinToString("\u0000")))
+        }
         // Only the tiles holding such a line wait for Translate; the rest of the batch draws from what is kept
         if (gate.keptOnly) {
-            return lines.indices.map { i ->
-                if (i in
-                    asking
-                ) {
-                    REFUSED
-                } else {
-                    shorterOf(kept[keys[i]], lines[i])
-                }
-            }
+            val kept = session.get(asks.map { it.key })
+            return asks.map { if (it.key in kept) shorterOf(kept[it.key], it.text) else REFUSED }
         }
-        val answers = asked(asking.map { lines[it] })
-        // An answer no shorter is kept too, so the line is not asked again at the next draw
-        val answered = asking.indices.mapNotNull { k -> answers.getOrNull(k)?.let { keys[asking[k]] to it } }.toMap()
-        if (answered.isNotEmpty()) session.put(answered)
-        return lines.indices.map { i -> shorterOf(kept[keys[i]] ?: answered[keys[i]], lines[i]) }
+        val asked = withContext(gate) {
+            paid.texts(
+                engine,
+                asks,
+                { TranslationRequest(it, to, to, prompt = PROMPT) },
+                cached = { asks -> session.get(asks.map { it.key }).let { kept -> asks.associateWithKept(kept) } },
+                // An answer no shorter is kept too, so the line is not asked again at the next draw
+                judge = { _, answer -> answer },
+                store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }) },
+                chapter = chapter,
+            )
+        }
+        when (val end = asked.end) {
+            is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
+            is Asked.End.Stopped -> if (!end.notAgreed) throw Stopped()
+            else -> Unit
+        }
+        return asks.map { ask -> shorterOf(asked.answers[ask], ask.text) }
     }
+
+    private fun List<Ask>.associateWithKept(kept: Map<String, String>) =
+        filter { it.key in kept }.associateWith { kept.getValue(it.key) }
 
     private fun shorterOf(answer: String?, line: String) =
         answer?.trim()?.takeIf { it.isNotEmpty() && it.length < line.trim().length }
-
-    // One answer per text, or none at all where nobody agreed to pay the engine
-    private suspend fun asked(texts: List<String>): List<String?> {
-        if (texts.isEmpty()) return emptyList()
-        val result = try {
-            gate.check(engine)
-            withContext(gate) { engine.translate(TranslationRequest(texts, to, to, prompt = PROMPT)) }
-        } catch (e: Stopped) {
-            if (e.notAgreed) return emptyList()
-            throw e
-        }
-        val answers = when (result) {
-            is TranslationResult.Success -> result.texts
-            is TranslationResult.Partial -> result.texts.takeIf { it.none { t -> t == null } }
-            is TranslationResult.Error -> throw TranslationFailure(result.message, result.code)
-        }
-        return answers?.takeIf { it.size == texts.size }
-            ?: throw TranslationFailure("The lines were not all answered", ErrorCode.BAD_ANSWER)
-    }
 
     companion object {
         private const val SHORTER = "shorter"

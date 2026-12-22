@@ -40,6 +40,7 @@ import reikai.translate.GlossarySwap
 import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
@@ -98,6 +99,7 @@ class MangaPageTranslator(
     private val fonts: NovelFontManager,
     private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
+    private val paid: PaidRequests,
 ) {
 
     sealed interface Plan {
@@ -678,7 +680,13 @@ class MangaPageTranslator(
                 GatedImages(
                     it,
                     gate,
-                    ImageAnswers(session, run.readKey, { answeredUnder(engine, run.readerKey.orEmpty()) }) {
+                    ImageAnswers(
+                        session,
+                        run.readKey,
+                        paid,
+                        run.chapter.key,
+                        { answeredUnder(engine, run.readerKey.orEmpty()) },
+                    ) {
                         Spending.mayAskAgain(engine)
                     },
                 )
@@ -844,7 +852,7 @@ class MangaPageTranslator(
     }
 
     private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
-        run.shortens?.let { ShorterLines(it, run.to, session, gate)::of }
+        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter.key)::of }
 
     private suspend fun pipeline(run: Plan.Run): PagePipeline {
         val lettering = painter(run.font) { LetterPainter.bundled(context.assets) }

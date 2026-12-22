@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
@@ -32,6 +34,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -188,6 +191,7 @@ class TranslationRunTest {
     private val stored = mutableSetOf<String>()
     private val folder = Folder()
     private val storage = TranslationStorage(cache, folder)
+    private val paid = PaidRequests()
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
@@ -201,7 +205,7 @@ class TranslationRunTest {
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
-        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
         val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
         val names = ChapterNameTranslation(
             preferences,
@@ -575,7 +579,7 @@ class TranslationRunTest {
         val appScope = CoroutineScope(
             StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, _ -> },
         )
-        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null })
+        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null }, paid)
         val runs = TranslationRun(appScope, translator, storage, mockk())
         val subject = Subject(listOf("a"), readFails = OutOfMemoryError("page"))
 

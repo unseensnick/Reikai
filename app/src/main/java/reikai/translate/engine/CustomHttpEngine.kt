@@ -40,8 +40,8 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     private val filledFrom get() = if (isGet) preferences.customHttpUrl().get() else template
 
     // Only a request that carries every text can take a batch
-    override val maxBatchCount get() = if (TEXTS in filledFrom) 20 else 1
-    override val maxBatchChars = 6_000
+    override val batchCount get() = if (TEXTS in filledFrom) 20 else 1
+    override val batchChars = 6_000
 
     override val cacheKey get() =
         listOf(id, preferences.customHttpUrl().get(), template, preferences.customHttpPath().get()).joinToString(":")

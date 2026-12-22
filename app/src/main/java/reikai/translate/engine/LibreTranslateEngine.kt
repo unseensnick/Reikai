@@ -18,8 +18,8 @@ class LibreTranslateEngine(http: TranslationHttp, private val preferences: Trans
     override val name = "LibreTranslate"
     override val requiresApiKey = false
     override val tags = TagHandling.HTML
-    override val maxBatchCount = 50
-    override val maxBatchChars = 20_000
+    override val batchCount = 50
+    override val batchChars = 20_000
 
     override fun isConfigured() = isAddress(preferences.libreTranslateUrl().get())
 

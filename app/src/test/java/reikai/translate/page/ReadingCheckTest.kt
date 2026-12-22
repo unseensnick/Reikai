@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
@@ -8,9 +10,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -62,8 +66,8 @@ class ReadingCheckTest {
             ) { box ->
                 reread += box.top
                 when (box.top) {
-                    40 -> "サーファー" to "Surfer"
-                    200 -> "くやーっ!" to "Kuya-!"
+                    40 -> AcceptedAnswer.of("サーファー", "Surfer", "en")
+                    200 -> AcceptedAnswer.of("くやーっ!", "Kuya-!", "en")
                     else -> null
                 }
             }
@@ -94,9 +98,9 @@ class ReadingCheckTest {
         answer: String?,
         read: String?,
     ) = runTest {
-        val again = ReadingCheck.retranslate(Engine(answer), Page, Box(40, 40, 120, 80), "English", emptyList())
+        val again = retranslated(Engine(answer).questions(), Box(40, 40, 120, 80))
 
-        again?.let { (original, english) -> "$original=$english" }.orEmpty() shouldBe read.orEmpty()
+        again?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
     }
 
     @ParameterizedTest(name = "{0}")
@@ -157,7 +161,8 @@ class ReadingCheckTest {
         read: String?,
     ) =
         runTest {
-            ReadingCheck.transcribe(Engine(answer), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe read.orEmpty()
+            ReadingCheck.transcribe(Engine(answer).questions(), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe
+                read.orEmpty()
         }
 
     @Test
@@ -180,6 +185,8 @@ class ReadingCheckTest {
                 mockk(relaxed = true),
             ).session(),
             "reader",
+            PaidRequests(),
+            null,
             { true },
         ) { true },
     )
@@ -193,8 +200,8 @@ class ReadingCheckTest {
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = left.removeFirst().also { asked++ }
     }
 
-    private suspend fun retranslated(engine: ReadsImages, box: Box) =
-        ReadingCheck.retranslate(engine, Page, box, "English", emptyList())
+    private suspend fun retranslated(engine: ImageQuestions, box: Box) =
+        ReadingCheck.retranslate(engine, Page, box, "English", "en", emptyList())
 
     // A re-read the vote doubts less can still fail to answer: its translation the original handed back, still holding
     // kana in English, or a JSON null that would letter the word "null"
@@ -218,7 +225,7 @@ class ReadingCheckTest {
             Page.width,
             Page.height,
             vote = { { text -> if (text == "サイファー") 1 else 0 } },
-        ) { retranslated(Engine(answer), it) }
+        ) { retranslated(Engine(answer).questions(), it) }
 
         checked shouldBe listOf(doubted)
     }
@@ -239,7 +246,7 @@ class ReadingCheckTest {
 
         val read = listOf(1, 2).map { retranslated(gated(engine, rows), Box(40, 40, 120, 80)) }
 
-        read.map { it?.let { (original, english) -> "$original=$english" } } shouldBe
+        read.map { it?.let { a -> "${a.original}=${a.translation}" } } shouldBe
             listOf(null, "東京駅=Tokyo Station")
     }
 

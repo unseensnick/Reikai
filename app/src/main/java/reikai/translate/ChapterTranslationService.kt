@@ -373,7 +373,7 @@ class ChapterTranslationService(
             prompt = novelPrompt,
             rewrite = rewrite,
         ).stamped(own.stamp)
-        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.runKey)), segments, asWritten)
+        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)), segments, asWritten)
     }
 
     /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */

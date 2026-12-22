@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
@@ -14,9 +16,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
@@ -52,19 +56,13 @@ class PageReaderTest {
     }
 
     /** [inner], noting for each question asked after the page read whether its rule would keep a garbled reply. */
-    private class Ruled(private val inner: ReadsImages) : ReadsImages {
+    private class Ruled(private val inner: ReadsImages) : ImageQuestions {
         override val boxes = inner.boxes
         val keepsGarbled = mutableListOf<Boolean>()
 
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
-            // Asked with no rule, so any reply is kept for a later run
-            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += true
-            return inner.askAboutImage(jpeg, prompt)
-        }
-
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
-            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += usable("{")
-            return inner.askAboutImage(jpeg, prompt)
+        override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
+            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += read("{") != null
+            return read(inner.askAboutImage(jpeg, prompt))
         }
     }
 
@@ -108,6 +106,16 @@ class PageReaderTest {
 
     private suspend fun read(
         engine: ReadsImages,
+        mode: PageMode = PageMode.OVERLAID,
+        lines: List<Box> = emptyList(),
+        page: PageImage = Sheet(),
+        from: String = "ja",
+        blocks: List<TextBlock> = emptyList(),
+        instructions: String = "",
+    ) = read(engine.questions(), mode, lines, page, from, blocks, instructions)
+
+    private suspend fun read(
+        engine: ImageQuestions,
         mode: PageMode = PageMode.OVERLAID,
         lines: List<Box> = emptyList(),
         page: PageImage = Sheet(),
@@ -1090,7 +1098,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -1215,7 +1223,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             from = "zh",
@@ -1269,7 +1277,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -1300,7 +1308,7 @@ class PageReaderTest {
                 null
             }
 
-        PageReader(engine, { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         val (numbered, alone) = engine.prompts
@@ -1345,7 +1353,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),

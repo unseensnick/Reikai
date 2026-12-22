@@ -1,7 +1,6 @@
 package reikai.translate.page
 
 import reikai.translate.engine.LearnedName
-import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -17,7 +16,7 @@ import java.io.File
 internal class VisionPageReader(
     private val phone: PhoneStep,
     private val fileOf: (PageModel) -> File,
-    private val engine: ReadsImages,
+    private val engine: ImageQuestions,
     private val mode: PageMode,
     /** The page's language, which decides whether a region with no original read was invented. */
     private val from: String,
@@ -66,7 +65,7 @@ internal class VisionPageReader(
                 val votes = votes ?: return read
                 val image = RasterPageImage(raster)
                 val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
-                    ReadingCheck.retranslate(engine, image, it, target, terms, instructions)
+                    ReadingCheck.retranslate(engine, image, it, target, to, terms, instructions)
                 }
                 return PageRead(checked, read.core)
             }

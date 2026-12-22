@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.translate
 
 import android.content.Context
@@ -24,6 +26,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.EngineSetting
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ListedModel
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine

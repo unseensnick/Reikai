@@ -57,6 +57,7 @@ import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -393,10 +394,13 @@ data object SettingsTranslationScreen : SearchableSettings {
                 Readiness.DOWNLOADING -> downloading
                 Readiness.FAILED -> modelFailed
                 Readiness.UNSUPPORTED -> unsupported
+                // A tap's test of the engine itself: one sample, nothing looked up or kept
                 Readiness.READY -> when (
-                    val r = withContext(TESTED) { engine.translate(TranslationRequest(listOf(sample), "en", to)) }
+                    val r = withContext(TESTED) {
+                        context.appGraph.paidRequests.translate(engine, TranslationRequest(listOf(sample), "en", to))
+                    }
                 ) {
-                    is TranslationResult.Success -> r.texts.joinToString(" ")
+                    is TranslationResult.Success -> r.texts.singleOrNull() ?: reasons.getValue(ErrorCode.BAD_ANSWER)
                     is TranslationResult.Error -> "${reasons.getValue(r.code)}\n${r.message}"
                     // One sample sent once, so it lands whole or not at all
                     is TranslationResult.Partial ->
@@ -869,7 +873,11 @@ data object SettingsTranslationScreen : SearchableSettings {
             if (reads == null) {
                 noImages
             } else {
-                val said = withContext(TESTED) { reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT) }
+                // A tap's test of the engine itself, sent once and kept nowhere
+                val said = withContext(TESTED) {
+                    @OptIn(EngineTransport::class)
+                    reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT)
+                }
                 if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
             }
         }

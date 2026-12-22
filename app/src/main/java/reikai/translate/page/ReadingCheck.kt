@@ -2,11 +2,9 @@ package reikai.translate.page
 
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonPrimitive
 import logcat.LogPriority
 import logcat.logcat
 import reikai.translate.engine.AiEngine
-import reikai.translate.engine.ReadsImages
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -129,14 +127,15 @@ internal class ReadingCheck(
 
         /**
          * [regions] of a [width] by [height] page with each translated one whose original the [vote] doubts read
-         * [again], the original and English both replaced when the re-read is [better]; else it keeps its first.
+         * [again], the original and English both replaced when the re-read is accepted and [better]; else it keeps its
+         * first.
          */
         suspend fun checkedRegions(
             regions: List<PageRegion>,
             width: Int,
             height: Int,
             vote: (Box) -> (String) -> Int,
-            again: suspend (Box) -> Pair<String, String>?,
+            again: suspend (Box) -> AcceptedAnswer?,
         ): List<PageRegion> {
             val checked = regions.filter(::isChecked)
             var doubted = 0
@@ -146,9 +145,9 @@ internal class ReadingCheck(
                 val suspects = vote(box)
                 if (suspects(region.original) == 0) return@map region
                 doubted++
-                val (original, english) = again(box) ?: return@map region
-                if (!better(original, region.original, suspects)) return@map region
-                region.copy(original = original, lettering = english)
+                val answer = again(box) ?: return@map region
+                if (!better(answer.original, region.original, suspects)) return@map region
+                region.answeredBy(answer)
             }.also { logged(checked.size, doubted) }
         }
 
@@ -164,30 +163,31 @@ internal class ReadingCheck(
                 suspects(again) < suspects(first)
 
         /** The engine's second transcription of [box], or null when it reads no original text there or fails. */
-        suspend fun transcribe(engine: ReadsImages, image: PageImage, box: Box): String? = orNull {
-            MissedText.oneLine(engine.askAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE))
-                .takeIf { MissedText.hasOriginal(it) }
+        suspend fun transcribe(engine: ImageQuestions, image: PageImage, box: Box): String? = orNull {
+            // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
+            engine.readAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
+                MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
+            }
         }
 
-        /** The engine's second transcription of [box] with its translation into [target], or null as [transcribe]. */
+        /**
+         * The engine's second transcription of [box] with its translation into [target] (by its code, [to]), only where
+         * it answers the region; a reply that reads no original text is kept too, so it is not paid for again.
+         */
         suspend fun retranslate(
-            engine: ReadsImages,
+            engine: ImageQuestions,
             image: PageImage,
             box: Box,
             target: String,
+            to: String,
             terms: List<Pair<String, String>>,
             instructions: String = "",
-        ): Pair<String, String>? = orNull {
+        ): AcceptedAnswer? = orNull {
             val prompt = retranslate(target, terms, instructions)
-            val answer =
-                AiEngine.answerObject(engine.askAboutImage(closeCrop(image, box).jpeg, prompt, RegionAnswer::readable))
-            val original = (answer["original"] as? JsonPrimitive)?.content?.let(MissedText::oneLine)
-            val translation = (answer["translation"] as? JsonPrimitive)?.content?.trim()
-            if (original == null || !MissedText.hasOriginal(original) || translation.isNullOrBlank()) {
-                null
-            } else {
-                original to translation
-            }
+            engine.readAboutImage(closeCrop(image, box).jpeg, prompt) { reply ->
+                RegionReply.of(reply, to, "original", MissedText::oneLine)
+                    ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
+            }?.accepted
         }
 
         // A re-read is a second opinion, so one that fails keeps the first reading rather than failing the page

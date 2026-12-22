@@ -11,7 +11,6 @@ import kotlinx.serialization.json.intOrNull
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
-import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
@@ -135,7 +134,7 @@ enum class PageMode {
  * stays the first read's, since on a degraded crop the close-up can invent a sentence.
  */
 class PageReader(
-    private val engine: ReadsImages,
+    private val engine: ImageQuestions,
     private val textLines: PageTextLines,
     private val textBlocks: PageTextBlocks,
     /** The series' names, each source with its spelling, which a raw page's translations are told to use. */
@@ -159,25 +158,12 @@ class PageReader(
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
-        // A garbled answer is not kept, so Retry asks afresh rather than replaying it
-        val parses = { answer: String ->
-            runCatching { regionsIn(AiEngine.answerObject(answer, regionList)) }.isSuccess
-        }
-        val ask =
-            suspend {
-                regionsIn(
-                    AiEngine.answerObject(
-                        engine.askAboutImage(sent.jpeg, wholePrompt(sent), parses),
-                        regionList,
-                    ),
-                )
-            }
-        // A model sampling its answer can garble one; asked again, it usually answers whole
-        val answer = try {
-            ask()
-        } catch (_: IllegalArgumentException) {
-            ask()
-        }
+        val regionsOf = { reply: String -> AiEngine.answerObjectOrNull(reply, regionList)?.let(::regionsIn) }
+        // A model sampling its answer can garble one; asked again, it usually answers whole. A garbled answer is not
+        // kept, so Retry asks afresh rather than replaying it
+        val answer = engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
+            ?: engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
+            ?: throw IllegalArgumentException("A page read could not be read twice")
         val lines = textLines.of(page)
         val read = answer.mapNotNull { (it as? JsonObject)?.region(sent) }
         // Before anything is asked about them, so an invented region costs no further request
@@ -204,8 +190,8 @@ class PageReader(
         val prompt = numberedPrompt(target, sent)
         // A model sampling its answer can garble one; asked again, it usually answers whole. One unread is not kept, so
         // Retry asks twice afresh rather than replaying it
-        val answer = numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
-            ?: numberedAnswer(engine.askAboutImage(sent.jpeg, prompt) { numberedAnswer(it) != null })
+        val answer = engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
+            ?: engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
             ?: throw IllegalArgumentException("A page read could not be read twice")
         learn?.let { learned ->
             val originals = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
@@ -434,13 +420,9 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val text = engine.askAboutImage(crop.jpeg, prompt(crop), RegionAnswer::readable)
-        val answer = try {
-            AiEngine.answerObject(text)
-        } catch (_: IllegalArgumentException) {
-            return emptyList()
-        }
-        val inCrop = answer.boxIn(crop) ?: return emptyList()
+        val (inCrop, answer) = engine.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
+            AiEngine.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
+        } ?: return emptyList()
         val cw = cx1 - cx0
         val ch = cy1 - cy0
         val found = Box(
@@ -485,22 +467,17 @@ class PageReader(
                     o.overlaps(found) && o.shareIn(found) <= MOSTLY
                 }
                 if (!holds || crosses) return@firstNotNullOfOrNull null
-                val (original, lettering) = ReadingCheck.retranslate(engine, page, found, target, terms, instructions)
-                    ?: (answer.text("text").trim() to answer.text("translation").trim())
-                val whole = region.copy(
-                    box = found.onPage(w, h),
-                    original = original,
-                    lettering = lettering,
-                    whole = true,
-                )
+                val accepted = ReadingCheck.retranslate(engine, page, found, target, to, terms, instructions)
+                    ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
+                    ?: return@firstNotNullOfOrNull null
+                val whole = region.answeredBy(accepted).copy(box = found.onPage(w, h), whole = true)
                 val parts = others.filter {
                     it.box.inPixels(w, h).shareIn(found) > MOSTLY && originals(it.original).all { c ->
                         c in originals(whole.original)
                     }
                 }
                 val kept = (others - parts.toSet()).none { it.box.inPixels(w, h).overlaps(found) } &&
-                    characters(whole.original) >= characters(region.original) &&
-                    RegionAnswer.judge(whole.original, whole.lettering, to) == RegionAnswer.ANSWERED
+                    characters(whole.original) >= characters(region.original)
                 (whole to parts).takeIf { kept }
             } ?: continue
             read = read.mapNotNull { if (it === region) whole else it.takeUnless { o -> o in parts } }
@@ -520,26 +497,16 @@ class PageReader(
         target: String,
         keepsOwn: Boolean = true,
     ): PageRegion? {
-        // A copy's answer is stored for Retry only where it reads as nothing or answers the copy: a garbled one leaves the
-        // copied text, which Retry would otherwise replay
-        val asked = askAlone(page, region, margin, target) { a ->
-            (RegionAnswer.readable(a) && keepsOwn) || answeredBy(region, a) != null || runCatching {
-                !MissedText.hasOriginal(AiEngine.answerObject(a).text("text"))
-            }.getOrDefault(false)
-        }
-        val answer = try {
-            AiEngine.answerObject(asked)
-        } catch (_: IllegalArgumentException) {
-            return region
-        }
-        if (!MissedText.hasOriginal(answer.text("text"))) return null
-        return if (!keepsOwn ||
-            unanswered(region)
-        ) {
-            answeredBy(region, asked) ?: region
-        } else {
-            region
-        }
+        // A copy, or a region left unanswered, takes only an accepted answer; one that is not leaves the region as it
+        // was, unsettled, so Retry asks again rather than replaying it
+        val alone = askAlone(page, region, margin, target) { reply ->
+            when {
+                reply.verdict == RegionAnswer.NO_TEXT -> Alone(null)
+                keepsOwn && !unanswered(region) -> Alone(region)
+                else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
+            }
+        } ?: return region
+        return alone.region
     }
 
     /**
@@ -556,22 +523,22 @@ class PageReader(
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
-        val asked = askAlone(page, region, margin, target, missedPrompt(target, MARKS), RegionAnswer::readable)
-        val text = try {
-            AiEngine.answerObject(asked).text("text")
-        } catch (_: IllegalArgumentException) {
-            return region
-        }
-        if (scriptsOf(text).none { it in scripts }) return null
-        if (originals(text).none { it in originals(region.original) }) {
-            return answeredBy(region, asked)
-                ?: region
-        }
-        return region
+        val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
+            when {
+                scriptsOf(reply.original).none { it in scripts } -> Alone(null)
+                originals(reply.original).none { it in originals(region.original) } ->
+                    reply.accepted?.let { Alone(region.answeredBy(it)) }
+                else -> Alone(region)
+            }
+        } ?: return region
+        return alone.region
     }
 
     /** A numbered block's read: its region, the glyph of its lines, the other blocks' boxes, and whether it is on the art. */
     private class Read(val region: PageRegion, val glyph: Int, val others: List<Box>, val onArt: Boolean)
+
+    /** What a read alone settled a region as: what it became, or null where it goes. */
+    private class Alone(val region: PageRegion?)
 
     // Its blocks hold far less than its original's characters need at [glyph]: part of its text, or none of it
     private fun holdsLittle(region: PageRegion, glyph: Int, w: Int, h: Int): Boolean {
@@ -618,11 +585,8 @@ class PageReader(
         .map { if (it in KATAKANA) it - KANA_SHIFT else it }
         .toSet()
 
-    private fun numberedAnswer(text: String): JsonObject? = try {
-        AiEngine.answerObject(text).takeIf { it["boxes"] is JsonArray }
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    private fun numberedAnswer(text: String): JsonObject? =
+        AiEngine.answerObjectOrNull(text)?.takeIf { it["boxes"] is JsonArray }
 
     /**
      * The blocks read as one region each, in the order of their first: each answered as text, joined to those it
@@ -731,12 +695,11 @@ class PageReader(
                 CROP_SIDE,
                 outlines = boxes,
             )
-            val answer = try {
-                AiEngine.answerObject(engine.askAboutImage(crop.jpeg, SIDE_NOTE_PROMPT, RegionAnswer::readable))
-            } catch (_: IllegalArgumentException) {
-                continue
-            }
-            val red = answer["red"] as? JsonObject ?: continue
+            val (red, answer) = engine.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
+                AiEngine.answerObjectOrNull(reply)?.let { answer ->
+                    (answer["red"] as? JsonObject)?.let { it to answer }
+                }
+            } ?: continue
             val english = red.text("english")
             // English with no original under it is already clean: an English-only bubble beside a region stays
             if (!red.flag("original") || english.isBlank()) continue
@@ -749,42 +712,32 @@ class PageReader(
 
     /** [region] read again alone in a crop [margin] wider, or as it was when the answer cannot be used. */
     private suspend fun reread(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion {
-        // A region with original text that comes back unanswered is asked again on Retry, not replayed; one with none
-        // may rightly read as nothing, and is not paid for again
-        val needsAnswer = MissedText.hasOriginal(region.original)
-        val asked = askAlone(page, region, margin, target) { !needsAnswer || answeredBy(region, it) != null }
-        return answeredBy(region, asked) ?: region
+        // Only an accepted answer is taken; a region with no original may also rightly read as nothing, which is kept so
+        // it is not paid for again. Anything else, garbled or unanswered, is asked again on Retry, not replayed
+        return askAlone(page, region, margin, target) { reply ->
+            reply.accepted?.let(region::answeredBy)
+                ?: region.takeIf { reply.verdict == RegionAnswer.NO_TEXT && !MissedText.hasOriginal(region.original) }
+        } ?: region
     }
 
-    /** The answer to [region] asked about alone, boxed in a crop [margin] wider; [usable] decides what is kept. */
-    private suspend fun askAlone(
+    /**
+     * [region] asked about alone, boxed in a crop [margin] wider, its reply read as every region's is ([RegionReply]);
+     * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run.
+     */
+    private suspend fun <T : Any> askAlone(
         page: PageImage,
         region: PageRegion,
         margin: Int,
         target: String,
         prompt: String = missedPrompt(target),
-        usable: (String) -> Boolean,
-    ): String {
+        settles: (RegionReply) -> T?,
+    ): T? {
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
         val (left, top, right, bottom) = box.grown(margin, within = page.bounds)
         val crop = page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
-        return engine.askAboutImage(crop.jpeg, prompt, usable)
-    }
-
-    /**
-     * [region] as a re-read [asked] reads it, or null when the answer cannot be read, leaves it unanswered, or slips
-     * original characters into a target written in another script (陆续 in an English sentence).
-     */
-    private fun answeredBy(region: PageRegion, asked: String): PageRegion? {
-        val answer = try {
-            AiEngine.answerObject(asked)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        return region.copy(original = answer.text("text"), lettering = answer.text("translation"))
-            .takeIf { RegionAnswer.judge(it.original, it.lettering, to) == RegionAnswer.ANSWERED }
+        return engine.readAboutImage(crop.jpeg, prompt) { reply -> RegionReply.of(reply, to)?.let(settles) }
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
@@ -803,14 +756,11 @@ class PageReader(
         val cy1 = min(h.toFloat(), y1 + py).toInt()
         if (cx1 <= cx0 || cy1 <= cy0) return region
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
-        val text = engine.askAboutImage(crop.jpeg, closeUpPrompt(crop), RegionAnswer::readable)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves; a failed
         // request (a key refused, a rate limit) fails the page, as the next region's would fail too
-        val inCrop = try {
-            AiEngine.answerObject(text).boxIn(crop)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return region
+        val inCrop =
+            engine.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiEngine.answerObjectOrNull(it)?.boxIn(crop) }
+                ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()
         return region.copy(
@@ -1009,7 +959,7 @@ class PageReader(
  * An answer's regions, more than a page holds reading as garbled: each region lettered is asked about again on its own,
  * so a runaway list would be a request apiece.
  */
-private fun regionsIn(answer: JsonObject): List<JsonElement> =
-    (answer["regions"] as? JsonArray).orEmpty().also { require(it.size <= MAX_REGIONS) { "${it.size} regions" } }
+private fun regionsIn(answer: JsonObject): List<JsonElement>? =
+    (answer["regions"] as? JsonArray).orEmpty().takeIf { it.size <= MAX_REGIONS }
 
 private const val MAX_REGIONS = 100

@@ -64,6 +64,7 @@ import reikai.presentation.recents.NovelRecentsAdapter
 import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
+import reikai.translate.PaidRequests
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStorage
@@ -117,6 +118,7 @@ interface ReikaiGraph {
     // download reads too) and Clear translations
     val translationPreferences: TranslationPreferences
     val translationEngines: TranslationEngines
+    val paidRequests: PaidRequests
     val translationPlanning: TranslationPlanning
     val translationStorage: TranslationStorage
     val mlKitTranslator: MlKitTranslator

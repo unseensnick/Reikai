@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import io.kotest.assertions.withClue
@@ -36,6 +38,7 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -195,6 +198,7 @@ class TranslationQueueTest {
                 EchoedAnswers {
                     null
                 },
+                PaidRequests(),
             )
         return TranslationQueue(
             listOf(specs.subject(StoredType.NOVELS), specs.subject(StoredType.MANGA)),
@@ -668,7 +672,9 @@ class TranslationQueueTest {
     }
 
     @ParameterizedTest(name = "{0}, engine charges {1}: {2} requests")
-    @CsvSource("NETWORK_ERROR, false, 2", "NETWORK_ERROR, true, 1", "BAD_ANSWER, false, 1")
+    // An answer no unit can be matched to is asked again by the request path itself, a unit at a time (the chapter's
+    // first chunk, then its two units alone, ending it failed), never again by the queue
+    @CsvSource("NETWORK_ERROR, false, 2", "NETWORK_ERROR, true, 1", "BAD_ANSWER, false, 3")
     fun `only a network fault on an engine that does not charge is tried once more on its own`(
         code: TranslationResult.ErrorCode,
         charging: Boolean,

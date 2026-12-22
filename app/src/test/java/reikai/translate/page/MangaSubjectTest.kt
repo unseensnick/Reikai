@@ -23,6 +23,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SourceHold
@@ -102,7 +103,7 @@ class MangaSubjectTest {
         run,
         emptyFlow(),
         1,
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
+        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
         storage::session,
         source,
         shown = { _, _ -> },

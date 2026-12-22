@@ -88,6 +88,8 @@ class AiEngineAnswerTest {
             "merged then numbered again | {\"translations\": {\"1\": \"A B\", \"2\": \"C\"}}",
             "numbered from 0 | {\"translations\": {\"0\": \"A\", \"1\": \"B\", \"2\": \"C\"}}",
             "an id past the last | {\"translations\": {\"1\": \"A\", \"2\": \"B\", \"4\": \"C\"}}",
+            // One string split in two and the rest numbered on: nothing missing, one id too many
+            "split then numbered on | {\"translations\": {\"1\": \"A\", \"2\": \"A2\", \"3\": \"B\", \"4\": \"C\"}}",
         ],
     )
     fun `an answer whose ids cannot be matched to the units sent is unreadable`(case: String, answer: String) {

@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
@@ -45,6 +47,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationStatus.Reason
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
@@ -204,6 +207,7 @@ class ChapterTranslationServiceTest {
         EchoedAnswers {
             null
         },
+        PaidRequests(),
     ).let { translator ->
         service(translator)
     }

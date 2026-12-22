@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.reader
 
 import androidx.lifecycle.SavedStateHandle
@@ -35,6 +37,7 @@ import reikai.translate.Payees
 import reikai.translate.Replan
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
+import reikai.translate.engine.EngineTransport
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock

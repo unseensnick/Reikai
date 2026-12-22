@@ -1,9 +1,12 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine

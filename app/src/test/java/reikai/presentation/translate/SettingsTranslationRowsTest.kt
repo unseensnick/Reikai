@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.translate
 
 import android.content.Context
@@ -41,6 +43,7 @@ import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine

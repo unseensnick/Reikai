@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -27,6 +29,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.BrowseTitlesModel
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -115,6 +118,7 @@ class TitleTranslatorTest {
         novelSources,
         SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
         EchoedAnswers { null },
+        PaidRequests(),
     )
 
     @BeforeEach
@@ -148,9 +152,10 @@ class TitleTranslatorTest {
         (changes == 1) shouldBe stale
     }
 
+    // Asked again once in the same pass, as every unit a request leaves unanswered is, then left out
     @ParameterizedTest(name = "answered {0}, cached before: {1}")
     @CsvSource("untranslated, false", "untranslated, true", "blank, false", "blank, true")
-    fun `a title answered untranslated or blank is not shown and is asked again`(
+    fun `a title answered untranslated or blank is not shown and is asked again once`(
         answered: String,
         cachedBefore: Boolean,
     ) = runTest {
@@ -162,7 +167,7 @@ class TitleTranslatorTest {
 
         val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
 
-        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
+        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 2)
     }
 
     @Test
