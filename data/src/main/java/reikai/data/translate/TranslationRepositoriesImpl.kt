@@ -176,8 +176,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         if (urls == null) {
             queries.ensureSeries(type.toDbValue(), id)
             queries.setEpoch(retired, type.toDbValue(), id)
+            queries.retireKeyedEpochs(retired, type.toDbValue(), id)
         } else {
-            urls.forEach { queries.setChapterEpoch(type.toDbValue(), id, it, retired) }
+            urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
         }
     }
 

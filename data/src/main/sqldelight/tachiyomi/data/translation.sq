@@ -282,9 +282,19 @@ ON CONFLICT(content_type, entry_id) DO UPDATE SET
 chapterEpochsOf:
 SELECT entry_id, chapter_url, epoch, keyed_as, keyed_epoch FROM translation_chapter WHERE content_type = :contentType AND entry_id IN :entryIds;
 
-setChapterEpoch:
-INSERT OR REPLACE INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
-VALUES (:contentType, :entryId, :url, :epoch);
+-- Ends a chapter's old lookup, the one under where a local move carried it from too, keeping that address, which an
+-- AI engine's answers are keyed by and the folder's copy holds as well.
+retireChapterEpoch:
+INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
+VALUES (:contentType, :entryId, :url, :retired)
+ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET
+    epoch = excluded.epoch,
+    keyed_epoch = CASE WHEN keyed_epoch IS NULL THEN NULL ELSE excluded.epoch END;
+
+-- Ends the old lookup of every chapter of a series a local move carried in, as its own series epoch is retired.
+retireKeyedEpochs:
+UPDATE translation_chapter SET keyed_epoch = :retired
+WHERE content_type = :contentType AND entry_id = :entryId AND keyed_epoch IS NOT NULL;
 
 -- A restore fills only what the device has not set.
 restoreChapterEpoch:

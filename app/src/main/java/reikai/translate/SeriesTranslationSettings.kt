@@ -58,9 +58,11 @@ class SeriesTranslationSettings(
         val own = of(series)
         val held = SeriesEpochs(own?.epoch, own?.chapterEpochs.orEmpty())
         val matched = if (settings.isFolderBehind(series.storedType, series.rawId)) held over kept else kept over held
-        // The database owns where a moved chapter was keyed; the folder's copy speaks only for a chapter it has no row of
+        // The database owns where a moved chapter was keyed; nothing clears an address, so the folder's copy fills one the
+        // database lost, while its old epoch speaks only for a chapter the database has no row of, as a retirement is the
+        // database's alone
         val rows = held.chapters.keys + own?.chapterKeyedAs.orEmpty().keys + own?.chapterKeyedEpochs.orEmpty().keys
-        val keyedAs = own?.chapterKeyedAs.orEmpty() + kept.keyedAs.filterKeys { it !in rows }
+        val keyedAs = kept.keyedAs + own?.chapterKeyedAs.orEmpty()
         val keyedEpochs = own?.chapterKeyedEpochs.orEmpty() + kept.keyedEpochs.filterKeys { it !in rows }
         // A retirement is the database's alone, so it wins over the folder's copy
         if (held.epoch == RETIRED) return SeriesEpochs(RETIRED, keyedAs = keyedAs, keyedEpochs = keyedEpochs)
@@ -115,10 +117,11 @@ class SeriesTranslationSettings(
          * was retired.
          */
         fun legacyEpochOf(epochs: SeriesEpochs, chapterUrl: String): String? {
+            // A chapter a local move carried in keeps the epoch it was keyed under where it came from, whatever its new
+            // series' own; a retirement since marks that one too
+            epochs.keyedEpochs[chapterUrl]?.let { return it.takeIf { epoch -> epoch != RETIRED } }
             if (epochs.epoch == RETIRED) return null
-            // A chapter a local move carried in keeps the epoch it was keyed under where it came from
-            return epochs.keyedEpochs[chapterUrl]
-                ?: EntryTranslationSettingsRepository.legacyEpochOf(epochs.epoch, epochs.chapters[chapterUrl])
+            return EntryTranslationSettingsRepository.legacyEpochOf(epochs.epoch, epochs.chapters[chapterUrl])
         }
     }
 }

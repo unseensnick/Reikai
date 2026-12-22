@@ -284,6 +284,39 @@ class LocalMoveTranslationCarryTest {
         folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
     }
 
+    // The series it joins had Translate again before, which ends that series' own old lookup, never the one the chapter
+    // carries in from where it was keyed
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a chapter combined into a series translated again finds its answers from before the upgrade`(type: Type) =
+        runTest {
+            type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+            val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
+            val _ = driver.execute(
+                null,
+                "INSERT INTO translation_series(content_type, entry_id, epoch) VALUES ($dbType, 1, 'retired')",
+                0,
+            ).await()
+            val before = chapterAt(type.storedType, 2, "B", "B/c1")
+            val old = ChapterTranslator.legacyKey(spec(before).copy(legacyEpoch = ""), TEXT)!!
+            folder.write(before, TO, mapOf(old to "Paid for"))
+            val settings = SeriesTranslationSettings(
+                EntryTranslationSettingsRepositoryImpl(database),
+                folder,
+                PassThroughTransactions,
+            )
+
+            Verb.REGROUPED.run(repository(), type.storedType)
+            val after = Verb.REGROUPED.landed(type.storedType)
+            val legacy = settings.legacyEpochs(after.owner)!!
+            val planned = spec(after).copy(
+                legacyEpoch = SeriesTranslationSettings.legacyEpochOf(legacy, after.chapterUrl),
+                keyedAs = legacy.keyedAs[after.chapterUrl],
+            )
+
+            folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
+        }
+
     // The database is the owner; the folder's copy is read only where the database has lost the chapter's row
     @ParameterizedTest(name = "{0}")
     @CsvSource("MANGA", "NOVEL")
@@ -304,7 +337,8 @@ class LocalMoveTranslationCarryTest {
 
             owned shouldBe mapOf("B/c1" to "B")
             (kept to fromFolder) shouldBe (mapOf("B/c1" to "B") to mapOf("B/c1" to "B"))
-            settings.legacyEpochs(landed)!!.keyedAs shouldBe emptyMap()
+            // Retired, it keeps the address, as the folder's copy does, so its key never flips after a reinstall
+            settings.legacyEpochs(landed)!!.keyedAs shouldBe mapOf("B/c1" to "B")
         }
 
     enum class Verb(

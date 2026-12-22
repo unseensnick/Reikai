@@ -198,6 +198,29 @@ class TranslationRepositoriesTest {
             mapOf("/a" to mine, "/b" to "theirs")
     }
 
+    // A retirement ends the old lookup under where the chapter came from too, but keeps that address, which keys an AI
+    // engine's answers and which the folder's copy keeps as well, so a key never flips after a reinstall
+    @ParameterizedTest(name = "{0}, retired {1}")
+    @CsvSource("MANGA, chapter", "MANGA, series", "NOVELS, chapter", "NOVELS, series")
+    fun `a retirement keeps where a moved chapter was keyed and ends its old epoch`(type: StoredType, scope: String) =
+        runTest {
+            val settings = EntryTranslationSettingsRepositoryImpl(database)
+            settings.restore(
+                type,
+                1,
+                EntryTranslationSettings(
+                    chapterKeyedAs = mapOf("/a" to "/old"),
+                    chapterKeyedEpochs = mapOf("/a" to "e"),
+                ),
+            )
+
+            settings.retireEpochs(type, 1, listOf("/a").takeIf { scope == "chapter" })
+
+            val after = settings.settingsOf(type, listOf(1L)).getValue(1L)
+            (after.chapterKeyedAs to after.chapterKeyedEpochs) shouldBe
+                (mapOf("/a" to "/old") to mapOf("/a" to RETIRED))
+        }
+
     // Where a moved chapter was keyed rides its own row: filled where the device has none, beside an epoch either way,
     // and a row kept for it alone holds no epoch
     @ParameterizedTest

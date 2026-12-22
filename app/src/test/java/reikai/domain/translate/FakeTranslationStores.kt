@@ -79,12 +79,14 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
 
     override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = update(type, id) {
         val retired = EntryTranslationSettingsRepository.RETIRED
-        if (urls ==
-            null
-        ) {
-            copy(epoch = retired)
+        if (urls == null) {
+            copy(epoch = retired, chapterKeyedEpochs = chapterKeyedEpochs.mapValues { retired })
         } else {
-            copy(chapterEpochs = chapterEpochs + urls.associateWith { retired })
+            copy(
+                chapterEpochs = chapterEpochs + urls.associateWith { retired },
+                chapterKeyedEpochs = chapterKeyedEpochs +
+                    chapterKeyedEpochs.filterKeys { it in urls }.mapValues { retired },
+            )
         }
     }
 
