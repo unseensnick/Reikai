@@ -25,7 +25,10 @@ interface TranslationEngine {
     @EngineTransport
     suspend fun translate(request: TranslationRequest): TranslationResult.Sent
 
-    /** The most texts, and characters, one request may carry; [reikai.translate.PaidRequests] batches by them. */
+    /**
+     * The most texts, and characters, one request may carry; [reikai.translate.PaidRequests] batches by them. Unbounded
+     * only for an engine on the device; [NetworkTranslationEngine] makes each network engine set its own.
+     */
     val batchCount: Int get() = Int.MAX_VALUE
     val batchChars: Int get() = Int.MAX_VALUE
 

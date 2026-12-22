@@ -33,6 +33,10 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
 
     override val isOffline = false
 
+    // Required of every network engine: unbounded, a new one would send a whole chapter in one request
+    abstract override val batchCount: Int
+    abstract override val batchChars: Int
+
     /** One request's answer: a text per text sent, null for one it left unanswered, and the names it met. */
     class Answer(val texts: List<String?>, val names: List<LearnedName> = emptyList())
 
