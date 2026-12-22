@@ -30,10 +30,10 @@ internal class ShorterLines(
     class KeptOnly : Exception("Shorter lines are asked only once agreed")
 
     /**
-     * Each of [lines] shorter, or null where the engine's answer is no shorter or nobody agreed to pay it, or [REFUSED]
-     * where none is kept under [SpendGate.keptOnly], which asks nothing. Throws [TranslationFailure] where it failed, so
-     * the pages holding the lines are drawn again rather than kept without them, and [Stopped] at a closed gate; what
-     * was answered before either is kept.
+     * Each of [lines] shorter, or null where the engine's answer is no shorter, or [REFUSED] where nobody agreed to pay
+     * for one (or [SpendGate.keptOnly] asks nothing), so its page waits for Translate rather than be kept cramped.
+     * Throws [TranslationFailure] where it failed, so the pages holding the lines are drawn again rather than kept
+     * without them, and [Stopped] at a closed gate or once the engine's settings changed; what was answered is kept.
      */
     suspend fun of(lines: List<String>): List<String?> {
         val asks = lines.map {
@@ -56,12 +56,13 @@ internal class ShorterLines(
                 chapter = chapter,
             )
         }
-        when (val end = asked.end) {
+        val refused = when (val end = asked.end) {
             is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
-            is Asked.End.Stopped -> if (!end.notAgreed) throw Stopped()
-            else -> Unit
+            is Asked.End.Stopped -> if (end.notAgreed) REFUSED else throw Stopped()
+            Asked.End.SettingsChanged -> throw Stopped()
+            null -> null
         }
-        return asks.map { ask -> shorterOf(asked.answers[ask], ask.text) }
+        return asks.map { ask -> if (ask in asked.answers) shorterOf(asked.answers[ask], ask.text) else refused }
     }
 
     private fun List<Ask>.associateWithKept(kept: Map<String, String>) =

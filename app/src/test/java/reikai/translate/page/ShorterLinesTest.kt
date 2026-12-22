@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -96,12 +97,40 @@ class ShorterLinesTest {
         asked.size shouldBe 1
     }
 
-    @Test
-    fun `an engine that charges, with nobody agreed to pay it, is asked nothing`() = runTest {
-        val shorter = lines(engine(charges = true), agreed = false).of(listOf("Where did everyone go"))
+    /** How a call for two cramped lines, one request each, of an engine that charges, comes to an end. */
+    enum class End(val requests: Int, val lines: String) {
+        NEVER_AGREED(0, "refused|refused"),
+        AGREEMENT_WITHDRAWN_AFTER_THE_FIRST(1, "Where|refused"),
+        SETTINGS_CHANGED_DURING_THE_FIRST(1, "stopped"),
+    }
 
-        asked shouldBe emptyList()
-        shorter shouldBe listOf(null)
+    // Nobody agreeing to pay leaves a line to wait for Translate, as a kept-only draw does, never kept cramped for good;
+    // an answer under settings changed meanwhile is not this draw's, so the draw stops
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(End::class)
+    fun `a line nobody agreed to pay for waits for Translate, and a settings change stops the draw`(end: End) = runTest {
+        var agreed = end != End.NEVER_AGREED
+        var key = "engine"
+        val charging = object : TranslationEngine by engine(charges = true) {
+            override val batchCount = 1
+            override val cacheKey get() = key
+
+            override suspend fun translate(request: TranslationRequest): TranslationResult.Sent {
+                asked += request.texts
+                agreed = end != End.AGREEMENT_WITHDRAWN_AFTER_THE_FIRST
+                if (end == End.SETTINGS_CHANGED_DURING_THE_FIRST) key = "changed"
+                return TranslationResult.Success(request.texts.map { it.take(5) })
+            }
+        }
+        val gate = SpendGate({ true }) { agreed }
+
+        val both = listOf("Where did everyone go", "Not here either")
+
+        val shorter = runCatching { ShorterLines(charging, "en", storage.session(), gate, paid, null).of(both) }
+
+        asked.size shouldBe end.requests
+        val lines = shorter.getOrNull()?.joinToString("|") { it?.replace(ShorterLines.REFUSED, "refused").toString() }
+        (lines ?: "stopped".takeIf { shorter.exceptionOrNull() is Stopped }) shouldBe end.lines
     }
 
     /** A page redrawn from what is kept fails here, so it stays as it was rather than be kept with the line cramped. */
