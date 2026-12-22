@@ -247,7 +247,7 @@ fun LibraryBottomActionMenu(
     onUnmergeClicked: (() -> Unit)? = null,
     // RK: write the selected novels as EPUB files (only when every selected entry is a novel)
     onExportClicked: (() -> Unit)? = null,
-    // RK: queue the selected novels' chapters for translation (only when every selected entry is a novel)
+    // RK: queue the selected series' chapters for translation, manga and novels alike
     onTranslateClicked: (() -> Unit)? = null,
     // RK: combine local series into one with volumes; takes Merge's place, Merge moving into the overflow
     onCombineClicked: (() -> Unit)? = null,

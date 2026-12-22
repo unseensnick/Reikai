@@ -792,7 +792,7 @@ fun LibraryTab() {
                 },
             )
         }
-        // RK: the selected novels' chapters for translation, downloaded ones unless the box asks for all
+        // RK: the selected series' chapters for translation, downloaded ones unless the box asks for all
         is LibraryDialog.Translate -> LibraryTranslateDialog(
             downloaded = dialog.counts.downloaded,
             more = dialog.counts.notDownloaded,

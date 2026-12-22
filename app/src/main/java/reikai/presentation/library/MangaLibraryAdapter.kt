@@ -64,7 +64,7 @@ class MangaLibraryAdapter(
 
     override val contentType = ContentType.MANGA
 
-    override val translation = EntryLibraryTranslation(
+    override val translation = LibraryTranslation(
         StoredType.MANGA,
         translationActions,
         appScope,

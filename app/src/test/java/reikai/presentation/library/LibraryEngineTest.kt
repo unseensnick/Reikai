@@ -728,15 +728,6 @@ class LibraryEngineTest {
         }
     }
 
-    @ParameterizedTest(name = "the type translates {0}")
-    @ValueSource(booleans = [true, false])
-    fun `Translate is offered only where every selected type has a translation`(translates: Boolean) {
-        every { manga.translation } returns mockk<LibraryTranslation>().takeIf { translates }
-        engine.toggleSelection(bucket, m1)
-
-        engine.canTranslateSelection(ContentType.MANGA) shouldBe translates
-    }
-
     private fun translationCounting(answer: TranslateCounts, billed: Billing? = null) =
         mockk<LibraryTranslation>(relaxed = true) {
             coEvery { counts(any()) } returns answer

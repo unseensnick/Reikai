@@ -65,7 +65,7 @@ class NovelLibraryAdapter(
 
     override val contentType = ContentType.NOVELS
 
-    override val translation = EntryLibraryTranslation(
+    override val translation = LibraryTranslation(
         StoredType.NOVELS,
         translationActions,
         appScope,

@@ -103,6 +103,10 @@ Each manga and novel has its own **Translation** page, from the ⋮ menu on its 
 
 **Export as EPUB** on a translated novel can write the original, the translation, or both. A translated book says Translated in its file name and names the engine as its translator. An engine that charges asks before it translates any chapter for the export.
 
+**Export translated pages** on a manga's details page writes each selected downloaded chapter as a CBZ in the folder you pick, its pages as the reader shows them translated. It asks no engine and costs nothing: a page never translated stays as it was. Each file says Translated in its name and names the engine as its translator.
+
+For both, the finished notice counts the chapters left in their original, such as ones whose translation is switched off. An export that fails leaves an earlier one of the same name as it was.
+
 ## Costs
 
 An engine that charges per use never translates on its own: not on opening a chapter, not ahead, and not in the background. Tap **Translate** on the line in the reader, or queue chapters yourself, and it asks first.

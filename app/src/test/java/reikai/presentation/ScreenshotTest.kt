@@ -38,6 +38,7 @@ import reikai.presentation.reader.NeighbourChapterRetry
 import reikai.presentation.reader.settings.MangaSheetProbe
 import reikai.presentation.reader.settings.NovelSheetProbe
 import reikai.presentation.reader.settings.ReaderSettingsSheet
+import reikai.presentation.reader.settings.TranslationOn
 import reikai.presentation.recents.RecentsToolbar
 import reikai.presentation.settings.appearance.IconTile
 import reikai.util.LauncherIcon
@@ -182,7 +183,7 @@ class ScreenshotTest {
     fun `novel reader settings reading`() {
         show {
             val probe = NovelSheetProbe()
-            ReaderSettingsSheet(probe.pages(), false, {}, null, {}, {}, {}, translation = probe.translation)
+            ReaderSettingsSheet(probe.pages(), false, {}, null, {}, {}, {}, translation = TranslationOn)
         }
         capture()
     }

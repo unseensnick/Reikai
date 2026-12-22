@@ -153,7 +153,7 @@ class ReaderEngine(
      * The open series' translation while translation is switched on, null while off, which the line, the settings tab
      * and the progress follow, so the switch coming on reaches a reader opened with it off.
      */
-    val translation: StateFlow<ReaderTranslation?> = (provider.translation?.whileOn() ?: flowOf(null))
+    val translation: StateFlow<ReaderTranslation?> = provider.translation.whileOn()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** How far the loading chapter's translation has got, for a type that opens it translated, null while none runs. */

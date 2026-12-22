@@ -13,7 +13,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.translate.TranslationActions
 
-class EntryLibraryTranslationTest {
+class LibraryTranslationTest {
 
     @ParameterizedTest(name = "the delete {0}: failure reported {1}")
     @CsvSource("succeeds, false", "fails, true", "throws, true")
@@ -23,7 +23,7 @@ class EntryLibraryTranslationTest {
                 if (outcome == "throws") error("disk") else outcome == "succeeds"
             }
         }
-        val translation = EntryLibraryTranslation(
+        val translation = LibraryTranslation(
             StoredType.MANGA,
             actions,
             CoroutineScope(StandardTestDispatcher(testScheduler)),

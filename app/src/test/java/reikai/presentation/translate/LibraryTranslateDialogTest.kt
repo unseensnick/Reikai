@@ -38,7 +38,7 @@ class LibraryTranslateDialogTest {
         compose.onNodeWithText("Include chapters not downloaded (40 more)").performClick()
         compose.onNodeWithText("Translate 43 chapters?").assertExists()
         compose.onNodeWithText(
-            "These chapters are fetched from the source, and Claude charges for every one, so a whole novel can cost a lot",
+            "These chapters are fetched from the source, and Claude charges for every one, so a whole series can cost a lot",
         ).assertExists()
         compose.onNodeWithText("Translate").performClick()
 
