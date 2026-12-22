@@ -4,8 +4,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.cache.CoverCache
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import logcat.LogPriority
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.predictNovelFetchInterval
@@ -22,6 +23,7 @@ import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
 import reikai.novel.download.NovelChapterSaver
 import reikai.novel.download.NovelChapterSaver.SaveResult
 import reikai.novel.download.NovelDownloadManager
+import reikai.util.changedKeys
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -45,9 +47,11 @@ class NovelPageFetcher(
     private val filterChaptersForDownload: FilterNovelChaptersForDownload,
 ) {
 
+    // Each chapter whose text a page replaced since the process began, to how many times it was
+    private val saves = MutableStateFlow(emptyMap<Long, Int>())
+
     /** The chapters whose text a page just replaced, so a reader showing one reloads it, whenever the save lands. */
-    val chapterSaved: SharedFlow<Long>
-        field = MutableSharedFlow<Long>(extraBufferCapacity = 8)
+    val chapterSaved: Flow<Long> = saves.changedKeys()
 
     /** What a page can be used for on [novelId]'s source; empty when it takes no page. */
     suspend fun kinds(novelId: Long): Set<NovelPageKind> =
@@ -102,7 +106,9 @@ class NovelPageFetcher(
         val text = fetch.chapterText(chapter.url, url, html)
         if (text.isBlank()) return@attempt ChapterFromPage.NO_TEXT
         when (saver.save(novel, chapter, source, text)) {
-            SaveResult.SAVED -> ChapterFromPage.SAVED.also { chapterSaved.tryEmit(chapterId) }
+            SaveResult.SAVED -> ChapterFromPage.SAVED.also {
+                saves.update { it + (chapterId to (it[chapterId] ?: 0) + 1) }
+            }
             SaveResult.NAME_TAKEN -> ChapterFromPage.NAME_TAKEN
             SaveResult.FAILED -> ChapterFromPage.UNREADABLE
         }
