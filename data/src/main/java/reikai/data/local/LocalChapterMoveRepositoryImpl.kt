@@ -139,9 +139,7 @@ class LocalChapterMoveRepositoryImpl(
         for (rows in runs) {
             val dbType = rows.first().content_type
             val type = StoredType.entries.first { it.toDbValue() == dbType }
-            val moves = rows.map {
-                MovedChapter(it.from_owner, it.from_series, it.from_url, it.to_owner, it.to_series, it.to_url)
-            }
+            val moves = rows.map { it.toMoved() }
             val carried = try {
                 movedFiles.carry(type, moves)
             } catch (e: Exception) {

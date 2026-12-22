@@ -110,7 +110,7 @@ class TranslationStorage(
     // are deleted with theirs, or a later replay would bring the deleted translation back
     private suspend fun dropCarries(owner: TranslatedSeries, urls: List<String>?): List<TranslatedChapter> =
         pending.dropLeadingTo(owner.series.storedType, owner.series.rawId, urls).map {
-            TranslatedSeries.local(owner.series.storedType, it.fromOwner, it.fromSeries).chapter(0L, "", it.fromUrl)
+            it.from(owner.series.storedType)
         }
 
     /**
@@ -120,8 +120,7 @@ class TranslationStorage(
     suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean = writing.withLock {
         files.move(
             moved.map {
-                TranslatedSeries.local(type, it.fromOwner, it.fromSeries).chapter(0L, "", it.fromUrl) to
-                    TranslatedSeries.local(type, it.toOwner, it.toSeries).chapter(0L, "", it.toUrl)
+                it.from(type) to it.to(type)
             },
         )
     }
@@ -140,9 +139,6 @@ class TranslationStorage(
             keys.forEach { key -> forgotten[key] = stamp }
         }
     }
-
-    /** Of [chapters], those the storage folder keeps anything of, every one of a series whose folder cannot vouch. */
-    suspend fun keeping(chapters: List<TranslatedChapter>): List<TranslatedChapter> = files.keeping(chapters)
 
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
@@ -280,3 +276,9 @@ class TranslationStorage(
             generation == since && stamp > forgottenAt(chapter)
     }
 }
+
+// A local move's chapter where it was and where it went, as the storage folder finds them; its id and name name no file
+private fun MovedChapter.from(type: StoredType) =
+    TranslatedSeries.local(type, fromOwner, fromSeries).chapter(0L, "", fromUrl)
+
+private fun MovedChapter.to(type: StoredType) = TranslatedSeries.local(type, toOwner, toSeries).chapter(0L, "", toUrl)

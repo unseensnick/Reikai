@@ -30,9 +30,12 @@ class PendingCarriesImpl(private val database: Database) : PendingCarries {
                 into = rows.filter { row -> row !in chain && into.any { it.startsWhere(row) } }
             }
             if (chain.isNotEmpty()) queries.forgetPendingCarries(chain.map { it._id })
-            chain.map { MovedChapter(it.from_owner, it.from_series, it.from_url, it.to_owner, it.to_series, it.to_url) }
+            chain.map { it.toMoved() }
         }
 
     private fun Local_move_pending.startsWhere(earlier: Local_move_pending) =
         from_owner == earlier.to_owner && from_series == earlier.to_series && from_url == earlier.to_url
 }
+
+/** A pending carry's row as the move it records. */
+internal fun Local_move_pending.toMoved() = MovedChapter(from_owner, from_series, from_url, to_owner, to_series, to_url)
