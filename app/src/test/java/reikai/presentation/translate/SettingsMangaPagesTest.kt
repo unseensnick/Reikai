@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
@@ -25,9 +26,10 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
-import reikai.translate.ModelsState
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.page.model.FolderListing
+import reikai.translate.page.model.PageModel
 import reikai.translate.page.model.PageModels
 
 /** Turning manga pages on asks before the page models download, and turns on only with the answer. */
@@ -40,6 +42,7 @@ class SettingsMangaPagesTest {
     private val models = mockk<PageModels>(relaxed = true) {
         every { missingBytes() } returns 390_000_000L
         every { checkMissingBytes() } returns 133_000_000L
+        every { onDisk } returns flowOf(PageModels.OnDisk(FolderListing(emptyMap())))
     }
 
     private class Graphed(base: Context, models: PageModels) :
@@ -127,10 +130,8 @@ class SettingsMangaPagesTest {
     @Test
     fun `Check page readings stops saying its models are missing once a download lands them`() {
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { pageCheckReadings().set(true) }
-        val download = MutableStateFlow(ModelsState.DOWNLOADING)
-        var landed = false
-        every { models.state } returns download
-        every { models.checksReady() } answers { landed }
+        val onDisk = MutableStateFlow(PageModels.OnDisk(FolderListing(emptyMap())))
+        every { models.onDisk } returns onDisk
         var item: Preference.PreferenceItem.SwitchPreference? = null
         compose.setContent {
             CompositionLocalProvider(
@@ -144,8 +145,7 @@ class SettingsMangaPagesTest {
         }
         compose.waitUntil { item?.subtitle?.startsWith("Its models") == true }
 
-        landed = true
-        download.value = ModelsState.READY
+        onDisk.value = PageModels.OnDisk(FolderListing(PageModel.entries.associate { it.fileName to it.bytes }))
 
         compose.waitUntil { item?.subtitle?.startsWith("Its models") == false }
     }

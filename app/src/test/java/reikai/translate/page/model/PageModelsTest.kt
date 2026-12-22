@@ -2,6 +2,7 @@ package reikai.translate.page.model
 
 import android.content.Context
 import androidx.work.WorkInfo
+import eu.kanade.tachiyomi.network.NetworkHelper
 import io.kotest.matchers.shouldBe
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -10,7 +11,16 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -18,6 +28,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ModelsState
+import reikai.translate.TranslationPlanning.PageReaderSetup
 import java.io.File
 
 /**
@@ -78,7 +89,7 @@ class PageModelsTest {
         missing: String,
         ready: Boolean,
         koreanUnchecked: Boolean,
-    ) {
+    ) = runTest {
         val models = models()
         PageModel.entries.filter { it.name != missing }.forEach { model ->
             models.fileOf(model).apply { parentFile.mkdirs() }.let {
@@ -86,27 +97,76 @@ class PageModelsTest {
             }
         }
 
-        (models.checksReady() to models.koreanCheckMissing()) shouldBe (ready to koreanUnchecked)
+        val onDisk = models.onDisk.first()
+
+        (onDisk.checksReady to onDisk.koreanCheckMissing) shouldBe (ready to koreanUnchecked)
     }
 
-    // Read once, as a tap planning a chapter asks: models landing since are seen only once read again, as a download
-    // or a delete does on its way out
-    @ParameterizedTest(name = "read again {0}: ready {1}")
-    @CsvSource("false, false", "true, true")
-    fun `whether checks run is read from the disk once, and again only after the models change`(
-        readAgain: Boolean,
-        ready: Boolean,
-    ) {
+    // Read once, as a tap planning a chapter asks, so the tap reads memory; a download or a delete reads it again
+    @Test
+    fun `whether checks run is read from the disk once, not on every ask`() {
         val models = models()
-        val _ = models.checksReady()
-        PageModel.entries.forEach { model ->
-            models.fileOf(model).apply { parentFile.mkdirs() }.let {
-                java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(model.bytes) }
-            }
-        }
-        mapOf(true to models::refreshCheckFiles, false to {}).getValue(readAgain)()
+        val before = models.checksReady()
+        models.landAll()
 
-        models.checksReady() shouldBe ready
+        (before to models.checksReady()) shouldBe (false to false)
+    }
+
+    // The settings row asks before the models land; a run that ends any way at all, the user's Cancel included,
+    // leaves what it landed seen by the next tap's plan
+    @ParameterizedTest(name = "cancelled {0}")
+    @CsvSource("false", "true")
+    fun `whether checks run is read again once a download ends, cancelled or not`(cancelled: Boolean) = runTest {
+        lateinit var run: Job
+        val models = models {
+            landAll()
+            if (cancelled) run.cancel()
+        }
+        val before = models.checksReady()
+
+        run = launch { val _ = models.fetch(PageReaderSetup.Phone) { _, _ -> } }
+        run.join()
+
+        (before to models.checksReady()) shouldBe (false to true)
+    }
+
+    @Test
+    fun `whether checks run is read again once the models are deleted`() = runTest {
+        mockkObject(PageModelWorker.Companion)
+        try {
+            coEvery { PageModelWorker.stop(any()) } just Runs
+            val models = models()
+            models.landAll()
+            val before = models.checksReady()
+
+            models.delete()
+
+            (before to models.checksReady()) shouldBe (true to false)
+        } finally {
+            unmockkObject(PageModelWorker.Companion)
+        }
+    }
+
+    // A delete with no download under way moves no run, so only the folder can tell the queue and the plan
+    @Test
+    fun `what waits on the models sees them deleted with no download under way`() = runTest {
+        mockkObject(PageModelWorker.Companion)
+        try {
+            every { PageModelWorker.runs(any()) } returns flowOf(emptyList())
+            coEvery { PageModelWorker.stop(any()) } just Runs
+            val models = models()
+            models.landAll()
+            val seen = Channel<ModelsState>(Channel.UNLIMITED)
+            val watching = launch { models.state.collect(seen::send) }
+            val before = seen.receive()
+
+            models.delete()
+
+            (before to seen.receive()) shouldBe (ModelsState.READY to ModelsState.MISSING)
+            watching.cancel()
+        } finally {
+            unmockkObject(PageModelWorker.Companion)
+        }
     }
 
     @Test
@@ -131,8 +191,23 @@ class PageModelsTest {
         }
     }
 
-    private fun models(): PageModels {
+    /** Page models whose every request runs [served] and then finds nothing, so a test lands the files itself. */
+    private fun models(served: PageModels.() -> Unit = {}): PageModels {
         val context = mockk<Context> { every { noBackupFilesDir } returns dir }
-        return PageModels(context, { mockk() }, TranslationPreferences(EmittingPreferenceStore()))
+        lateinit var models: PageModels
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            models.served()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                .body("".toResponseBody()).build()
+        }.build()
+        val network = mockk<NetworkHelper> { every { this@mockk.client } returns client }
+        models = PageModels(context, { network }, TranslationPreferences(EmittingPreferenceStore()))
+        return models
+    }
+
+    private fun PageModels.landAll() = PageModel.entries.forEach { model ->
+        fileOf(model).apply { parentFile.mkdirs() }.let {
+            java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(model.bytes) }
+        }
     }
 }

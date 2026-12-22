@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -45,8 +46,13 @@ class MlKitTranslator(scope: CoroutineScope) {
 
     fun supports(language: String): Boolean = TranslateLanguage.fromLanguageTag(language) != null
 
-    /** The ML Kit codes of the models on the device. */
-    suspend fun downloaded(): Set<String> =
+    // ML Kit reports no change, so every download and delete goes through it
+    private val onDevice = OnDeviceState(::downloaded)
+
+    /** The ML Kit codes of the models on the device, then after each download or delete however it ends. */
+    val downloadedModels: Flow<Set<String>> get() = onDevice.changes
+
+    private suspend fun downloaded(): Set<String> =
         RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java).await()
             .mapTo(mutableSetOf()) { it.language }
 
@@ -56,13 +62,17 @@ class MlKitTranslator(scope: CoroutineScope) {
     suspend fun download(language: String, wifiOnly: Boolean) {
         val code = TranslateLanguage.fromLanguageTag(language) ?: error("Not translatable on the device: $language")
         val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-        RemoteModelManager.getInstance().download(TranslateRemoteModel.Builder(code).build(), conditions).await()
+        onDevice.changing {
+            RemoteModelManager.getInstance().download(TranslateRemoteModel.Builder(code).build(), conditions).await()
+        }
     }
 
     suspend fun delete(language: String) {
         val code = TranslateLanguage.fromLanguageTag(language) ?: return
         translators.drop { code in it.toList() }
-        RemoteModelManager.getInstance().deleteDownloadedModel(TranslateRemoteModel.Builder(code).build()).await()
+        onDevice.changing {
+            RemoteModelManager.getInstance().deleteDownloadedModel(TranslateRemoteModel.Builder(code).build()).await()
+        }
     }
 
     /** [texts] translated together, in flight at once, as the measured 0.54 s against 0.94 s one by one. */

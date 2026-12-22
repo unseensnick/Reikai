@@ -80,11 +80,11 @@ class ModelDownloaderTest {
     fun `deleting the models frees their bytes and leaves them to fetch again`() = runTest {
         val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
         val _ = downloader.fetch(listOf(model))
-        val held = downloader.bytesOnDisk()
+        val held = downloader.listing().bytes
 
         val deleted = downloader.deleteAll()
 
-        listOf(held, downloader.bytesOnDisk(), downloader.missingBytes(listOf(model))) shouldBe
+        listOf(held, downloader.listing().bytes, downloader.missingBytes(listOf(model))) shouldBe
             listOf(model.bytes, 0L, model.bytes)
         deleted shouldBe true
     }
