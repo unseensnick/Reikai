@@ -455,6 +455,23 @@ class TranslationRunTest {
         fresh.await().parts["a"] shouldBe PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name)
     }
 
+    // Its part asks one unit at a time, so a run that joined the stopped part would be cut off at the next request
+    @Test
+    fun `a run begun after its chapter was stopped is not cut off with the stopped run's part`() = runTest {
+        val runs = runs()
+        engine.gate = CompletableDeferred()
+        val stale = async { runs.run(Subject(listOf("a"), chunkSize = 1), always) }
+        runCurrent()
+        runs.stop { it.key == chapter.key }
+        val fresh = async { runs.run(Subject(listOf("a"), chunkSize = 1), always) }
+        runCurrent()
+
+        engine.gate?.complete(Unit)
+        val _ = stale.await()
+
+        fresh.await().parts["a"] shouldBe PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name)
+    }
+
     @Test
     fun `a chapter renewed mid-run reads no further part, though its caller still wants it`() = runTest {
         val runs = runs()
