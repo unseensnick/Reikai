@@ -4,10 +4,10 @@ import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.withContext
 import reikai.translate.Ask
 import reikai.translate.Asked
-import reikai.translate.ChapterKey
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
+import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
@@ -25,7 +25,10 @@ internal class ShorterLines(
     private val session: TranslationStorage.Session,
     private val gate: SpendGate,
     private val paid: PaidRequests,
-    private val chapter: ChapterKey?,
+    /** The chapter the lines are kept for, so Delete translation finds them, and its spend counted under. */
+    private val chapter: TranslatedChapter,
+    /** The stamp its run was planned at: a line answered after Translate again or Delete translation is not kept. */
+    private val stamp: Long,
 ) {
     /** A tile with a [REFUSED] line: its page waits for Translate rather than be kept cramped. */
     class KeptOnly : Exception("Shorter lines are asked only once agreed")
@@ -53,8 +56,8 @@ internal class ShorterLines(
                 cached = { asks -> session.get(asks.map { it.key }).let { kept -> asks.associateWithKept(kept) } },
                 // An answer no shorter is kept too, so the line is not asked again at the next draw
                 judge = { _, answer -> answer },
-                store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }) },
-                chapter = chapter,
+                store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }, chapter, stamp) },
+                chapter = chapter.key,
             )
         }
         val missing = when (val end = asked.end) {

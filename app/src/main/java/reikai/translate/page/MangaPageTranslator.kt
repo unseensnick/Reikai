@@ -1064,7 +1064,7 @@ class MangaPageTranslator(
     }
 
     private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
-        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter.key)::of }
+        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter, run.text.stamp)::of }
 
     private suspend fun pipeline(run: Plan.Run): PagePipeline {
         val lettering = painter(run.font) { LetterPainter.bundled(context.assets) }

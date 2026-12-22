@@ -74,8 +74,16 @@ class ShorterLinesTest {
         agreed: Boolean = true,
         open: Boolean = true,
         keptOnly: Boolean = false,
-    ) =
-        ShorterLines(engine, "en", storage.session(), SpendGate({ open }, keptOnly) { agreed }, paid, null)
+        stamp: Long = Long.MAX_VALUE,
+    ) = ShorterLines(
+        engine,
+        "en",
+        storage.session(),
+        SpendGate({ open }, keptOnly) { agreed },
+        paid,
+        IMAGE_CHAPTER,
+        stamp,
+    )
 
     @Test
     fun `the lines go in one request, each answered shorter`() = runTest {
@@ -93,6 +101,19 @@ class ShorterLinesTest {
 
         asked shouldBe listOf(listOf("Where did everyone go"), listOf("Not here either"))
         shorter shouldBe listOf("Where", "Not h")
+    }
+
+    // Kept as the chapter's, through the fence every write takes, so Delete translation or Translate again during the
+    // request keeps nothing of it, and the next draw asks again
+    @Test
+    fun `a line answered after the chapter's translation was deleted is not kept`() = runTest {
+        val stamp = storage.planStamp()
+        val _ = storage.forget(listOf(IMAGE_CHAPTER)) {}
+        val _ = lines(engine(), stamp = stamp).of(listOf("Where did everyone go"))
+
+        val _ = lines(engine()).of(listOf("Where did everyone go"))
+
+        asked shouldBe listOf(listOf("Where did everyone go"), listOf("Where did everyone go"))
     }
 
     @ParameterizedTest(name = "answered {0}: used {1}")
@@ -138,7 +159,9 @@ class ShorterLinesTest {
 
         val both = listOf("Where did everyone go", "Not here either")
 
-        val shorter = runCatching { ShorterLines(charging, "en", storage.session(), gate, paid, null).of(both) }
+        val shorter = runCatching {
+            ShorterLines(charging, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE).of(both)
+        }
 
         asked.size shouldBe end.requests
         val lines = shorter.getOrNull()?.joinToString("|") { it?.replace(ShorterLines.REFUSED, "refused").toString() }
@@ -223,7 +246,8 @@ class ShorterLinesTest {
         val both = listOf("Where did everyone go", "Not here either")
 
         val thrown = runCatching {
-            ShorterLines(cutShort, "en", storage.session(), SpendGate({ open }) { true }, paid, null).of(both)
+            val gate = SpendGate({ open }) { true }
+            ShorterLines(cutShort, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE).of(both)
         }.exceptionOrNull()
         asked.clear()
         val again = lines(engine()).of(both)
