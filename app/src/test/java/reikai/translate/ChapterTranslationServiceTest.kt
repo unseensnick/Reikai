@@ -417,6 +417,7 @@ class ChapterTranslationServiceTest {
         (result.status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
         result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
+        result.answeredBy shouldBe "Engine"
     }
 
     @Test

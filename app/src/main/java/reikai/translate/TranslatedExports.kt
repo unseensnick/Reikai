@@ -26,17 +26,18 @@ enum class ExportedAs {
 
     companion object {
         /**
-         * [status] as an export takes it. A translation that could not be read throws, so the book fails and an earlier
-         * export under its name stays, rather than be replaced by one in the original.
+         * [status] as an export takes it, [shown] for a chapter the reader shows answers in, as it shows one partly
+         * translated (not asked further, or left incomplete) with what is stored. A translation that could not be read
+         * throws, so the book fails and an earlier export under its name stays, rather than be replaced by originals.
          */
-        fun of(status: TranslationStatus): ExportedAs = when (status) {
+        fun of(status: TranslationStatus, shown: Boolean = false): ExportedAs = when (status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> TRANSLATION
             TranslationStatus.AsWritten, TranslationStatus.NoText -> AS_WRITTEN
             TranslationStatus.Off -> ORIGINAL
-            is TranslationStatus.Original -> if (status.error == ErrorCode.STORAGE_FAILED) {
-                throw UnreadableTranslation()
-            } else {
-                ORIGINAL
+            is TranslationStatus.Original -> when {
+                status.error == ErrorCode.STORAGE_FAILED -> throw UnreadableTranslation()
+                shown -> TRANSLATION
+                else -> ORIGINAL
             }
         }
     }

@@ -52,6 +52,18 @@ class TranslatedExportTest {
         (text.html to export.untranslated) shouldBe ("<p>stored</p>" to 1)
     }
 
+    // The reader shows what is stored of a chapter not asked further, as the CBZ keeps its translated pages
+    @Test
+    fun `a chapter shown partly translated is written as shown and credited`() {
+        val export = TranslatedExport(withOriginals = false)
+        val partly = result(TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)).copy(answeredBy = "Engine")
+
+        val text = export.text("c", "<p>stored</p>", partly, "en")
+
+        (text.html to export.untranslated to export.credits.translators) shouldBe
+            (translated.text to 0 to listOf("Engine"))
+    }
+
     companion object {
         @JvmStatic
         fun originalsShown() = listOf(

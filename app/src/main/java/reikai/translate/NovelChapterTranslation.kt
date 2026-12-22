@@ -144,6 +144,11 @@ interface NovelChapterTranslation {
         val title: String? = null,
         /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
         val names: List<GlossaryTerm> = emptyList(),
+        /**
+         * The engines whose answers [content] shows, joined as a status names them; null for a chapter shown as it was
+         * written. Set on a chapter shown partly translated too, whose [status] is an [TranslationStatus.Original].
+         */
+        val answeredBy: String? = null,
     ) {
         /**
          * This with each original above its translation, the reader's bilingual view and an export of both alike, marked

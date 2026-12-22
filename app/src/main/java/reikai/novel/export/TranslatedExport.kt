@@ -20,12 +20,13 @@ internal class TranslatedExport(private val withOriginals: Boolean) {
 
     /** Chapter [name] as [result] gives it, [stored] being its text as downloaded, for a book in [target]. */
     fun text(name: String, stored: String, result: NovelChapterTranslation.Translation, target: String): ExportText =
-        when (ExportedAs.of(result.status)) {
+        when (ExportedAs.of(result.status, shown = result.answeredBy != null)) {
             ExportedAs.TRANSLATION -> {
                 when (val status = result.status) {
                     is TranslationStatus.Translated -> credits.credit(status.engine)
                     is TranslationStatus.Polished -> credits.credit(status.engine)
-                    else -> Unit
+                    // Shown partly translated, as the reader shows it
+                    else -> result.answeredBy?.let(credits::credit)
                 }
                 val shown = if (withOriginals) result.withOriginals() else result
                 ExportText(shown.content.text, result.title ?: name)

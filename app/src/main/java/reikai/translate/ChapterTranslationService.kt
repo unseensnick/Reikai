@@ -281,7 +281,20 @@ class ChapterTranslationService(
         } else {
             rebuilt.html
         }
-        return Translation(NovelChapterContent(html, isPlainText = false), status, rebuilt.originals, title)
+        // Units are keyed by the engine that answered them, so a chapter shown partly translated was answered by these
+        val answeredBy = when (status) {
+            is TranslationStatus.Translated -> status.engine
+            is TranslationStatus.Polished -> status.engine
+            else -> listOfNotNull(plan.spec.engine.name, plan.spec.backup?.engine?.name).distinct()
+                .joinToString(TranslationPlanning.BILLED_TOGETHER)
+        }
+        return Translation(
+            NovelChapterContent(html, isPlainText = false),
+            status,
+            rebuilt.originals,
+            title,
+            answeredBy = answeredBy,
+        )
     }
 
     /** [plan]'s chapter through its run, the reader's and the queue's alike, its name among the answers once whole. */
