@@ -461,9 +461,21 @@ class ChapterTranslationServiceTest {
         val _ = translate()
         engine.ready = Readiness.DOWNLOADING
 
-        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, false) { true }
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, true) { true }
 
         result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
+    // A caller that may pay would otherwise send the chapter to an engine with no model, whose failure a paid backup
+    // then answers
+    @Test
+    fun `an export whose engine's model is away asks for nothing, though it may pay`() = runTest {
+        engine.ready = Readiness.DOWNLOADING
+
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE, true) { true }
+
+        (result.status to engine.requests) shouldBe
+            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
     }
 
     @Test
