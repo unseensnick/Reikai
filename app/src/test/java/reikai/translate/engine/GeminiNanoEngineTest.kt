@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
@@ -11,11 +13,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.reader.ChapterRetryCooldown.RETRY_COOLDOWN_MS
+import reikai.translate.Ask
+import reikai.translate.Asked
 import reikai.translate.ModelsState
+import reikai.translate.PaidRequests
+import reikai.translate.SpendGate
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.NanoStatus
 
@@ -128,5 +135,45 @@ class GeminiNanoEngineTest {
         runCurrent()
 
         (downloadedBefore to engine.models.value) shouldBe (followed to ModelsState.READY)
+    }
+
+    @Test
+    fun `a paragraph AICore refuses keeps the paragraphs it answered before it`() = runTest {
+        val nano = mockk<GeminiNano> {
+            coEvery { generate(any()) } coAnswers {
+                val text = firstArg<String>().substringAfterLast("\n")
+                if (text == "다") throw IllegalStateException("AICore is busy") else text
+            }
+        }
+        val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
+
+        val kept = engine.kept(TranslationRequest(listOf("가", "나", "다", "라"), "ko", "en"))
+
+        kept shouldBe (listOf("가", "나", null, null) to Asked.End.Failed(TranslationResult.Error("AICore is busy")))
+    }
+
+    @Test
+    fun `a stop between paragraphs asks no more and keeps what was answered`() = runTest {
+        var open = true
+        val nano = mockk<GeminiNano> {
+            coEvery { generate(any()) } coAnswers {
+                open = false
+                firstArg<String>().substringAfterLast("\n")
+            }
+        }
+        val engine = GeminiNanoEngine(nano, backgroundScope, {}) { 0L }
+
+        val kept = withContext(SpendGate({ open }) { true }) {
+            engine.kept(TranslationRequest(listOf("가", "나"), "ko", "en"))
+        }
+
+        kept shouldBe (listOf("가", null) to Asked.End.Stopped(notAgreed = false))
+    }
+
+    // Asked as a caller asks, a paragraph a request: each text as kept, and how the call ended
+    private suspend fun TranslationEngine.kept(request: TranslationRequest): Pair<List<String?>, Asked.End?> {
+        val asks = request.texts.map { Ask(it, it) }
+        val asked = PaidRequests().texts(this, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        return asks.map { asked.answers[it] } to asked.end
     }
 }

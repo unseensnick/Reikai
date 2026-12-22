@@ -1,0 +1,296 @@
+@file:OptIn(EngineTransport::class)
+
+package reikai.translate
+
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.library.StoredType
+import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.metered
+
+/** The one path every engine request takes, over a fake engine answering one text a request. */
+class PaidRequestsTest {
+
+    private class Engine(
+        override val chargesPerUse: Boolean = false,
+        override val id: Long = 1L,
+        override var cacheKey: String = "engine",
+        private val prefix: String = "EN",
+    ) : TranslationEngine {
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isOffline = true
+        override val tags = TagHandling.AS_WRITTEN
+        override val batchCount = 1
+        val requests = mutableListOf<List<String>>()
+        var gaps = emptySet<String>()
+
+        // Each request's answer in turn; past the script, every text answered but [gaps]
+        val script = ArrayDeque<suspend (List<String>) -> TranslationResult>()
+
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            requests += request.texts
+            // As an AI server reports a request's tokens
+            metered(10, 5)
+            script.removeFirstOrNull()?.let { return it(request.texts) }
+            return TranslationResult.Success(
+                request.texts.map { it.takeIf { _ -> it !in gaps }?.let { t -> "$prefix $t" } },
+            )
+        }
+    }
+
+    private val chapter = ChapterKey(StoredType.NOVELS, 1)
+    private val kept = mutableMapOf<String, String>()
+
+    private suspend fun PaidRequests.ask(
+        engine: TranslationEngine,
+        vararg texts: String,
+        judge: suspend (Ask, String) -> String? = { _, answer -> answer },
+        store: suspend (Map<Ask, String>) -> Unit = { answers -> answers.forEach { (ask, a) -> kept[ask.key] = a } },
+        under: String = engine.cacheKey,
+    ) = texts(
+        engine,
+        texts.map { Ask(it, "key $it") },
+        { TranslationRequest(it, "ko", "en") },
+        cached = { asks -> asks.filter { it.key in kept }.associateWith { kept.getValue(it.key) } },
+        judge = judge,
+        store = store,
+        chapter = chapter,
+        under = under,
+    )
+
+    // 가 kept, 나 answered, 다 left out and asked again once: three requests, of three units, one of them a re-ask
+    @Test
+    fun `a chapter's spend counts requests, units sent, kept units, re-asks and the tokens engines report`() = runTest {
+        val paid = PaidRequests()
+        val engine = Engine().apply { gaps = setOf("다") }
+        kept["key 가"] = "EN 가"
+        val _ = paid.ask(engine, "가", "나", "다")
+
+        paid.spend.value[chapter] shouldBe Spend(
+            requests = 3,
+            units = 3,
+            cached = 1,
+            reasked = 1,
+            promptTokens = 30,
+            answerTokens = 15,
+        )
+    }
+
+    // An engine with no HTTP layer of its own is still refused at the next request once nobody agreed to pay it
+    @Test
+    fun `an engine that starts charging mid-call is sent nothing more until a tap agrees to it`() = runTest {
+        val engine = Engine(chargesPerUse = true)
+        var agreed = true
+        val gate = SpendGate({ true }) { agreed }
+
+        val asked = withContext(gate) {
+            PaidRequests().texts(
+                engine,
+                listOf(Ask("가", "가"), Ask("나", "나")),
+                { TranslationRequest(it, "ko", "en") },
+                cached = { emptyMap() },
+                judge = { _, answer -> answer.also { agreed = false } },
+                store = {},
+            )
+        }
+
+        engine.requests shouldBe listOf(listOf("가"))
+        asked.end shouldBe Asked.End.Stopped(notAgreed = true)
+    }
+
+    // The server answered, and was paid, before the engine found the answer cut off or garbled
+    @Test
+    fun `a question the server answered counts toward the chapter's spend even when its answer cannot be read`() =
+        runTest {
+            val paid = PaidRequests()
+
+            val _ = runCatching {
+                paid.question("q", { null }, { true }, {}, chapter) {
+                    metered(10, 5)
+                    throw TranslationFailure("cut off", ErrorCode.BAD_ANSWER)
+                }
+            }
+
+            paid.spend.value[chapter] shouldBe Spend(requests = 1, units = 1, promptTokens = 10, answerTokens = 5)
+        }
+
+    /** How the call that owns a text's claim ends while a second call waits on it. */
+    enum class OwnerEnd(val waiterAsks: Boolean) {
+        ANSWERED(false),
+        NETWORK_ERROR(true),
+        DECLINED(true),
+        UNREADABLE_ON_A_CHARGING_ENGINE(true),
+        CANCELLED(true),
+    }
+
+    // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter
+    // claim it and ask, since nothing was kept for it to read
+    @ParameterizedTest(name = "owner {0}")
+    @EnumSource(OwnerEnd::class)
+    fun `a waiting call asks a text itself exactly when its owner kept no answer for it`(end: OwnerEnd) = runTest {
+        val paid = PaidRequests()
+        val engine = Engine(chargesPerUse = end == OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE)
+        val held = CompletableDeferred<Unit>()
+        engine.script += { texts ->
+            held.await()
+            when (end) {
+                OwnerEnd.ANSWERED, OwnerEnd.CANCELLED -> TranslationResult.Success(texts.map { "EN $it" })
+                OwnerEnd.NETWORK_ERROR -> TranslationResult.Error("down", ErrorCode.NETWORK_ERROR)
+                OwnerEnd.DECLINED -> TranslationResult.Error("no", ErrorCode.DECLINED)
+                OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE -> TranslationResult.Error("?", ErrorCode.BAD_ANSWER)
+            }
+        }
+        val owner = async { paid.ask(engine, "가") }
+        runCurrent()
+        val waiter = async { paid.ask(engine, "가") }
+        runCurrent()
+
+        if (end == OwnerEnd.CANCELLED) owner.cancel() else held.complete(Unit)
+        val asked = waiter.await()
+
+        asked.answers.values.toList() shouldBe listOf("EN 가")
+        engine.requests.size shouldBe if (end.waiterAsks) 2 else 1
+    }
+
+    // Kept under NonCancellable: what was paid for lands even when its call is cancelled as it is being kept
+    @Test
+    fun `an answer cancelled while it is being kept is kept, and a waiting call reads it back`() = runTest {
+        val paid = PaidRequests()
+        val engine = Engine()
+        val keeping = CompletableDeferred<Unit>()
+        val owner = async {
+            paid.ask(engine, "가", store = { answers ->
+                keeping.await()
+                answers.forEach { (ask, a) -> kept[ask.key] = a }
+            })
+        }
+        runCurrent()
+        val waiter = async { paid.ask(engine, "가") }
+        runCurrent()
+
+        owner.cancel()
+        keeping.complete(Unit)
+        val asked = waiter.await()
+
+        kept["key 가"] shouldBe "EN 가"
+        asked.answers.values.toList() shouldBe listOf("EN 가")
+        engine.requests.size shouldBe 1
+    }
+
+    // The owner's claim lasts through its one re-ask, so a call needing the text meanwhile waits for the second answer
+    @Test
+    fun `a text whose answer was refused is let go only after its owner asked it again`() = runTest {
+        val paid = PaidRequests()
+        val engine = Engine()
+        val held = CompletableDeferred<Unit>()
+        val reasked = CompletableDeferred<Unit>()
+        engine.script += { texts ->
+            held.await()
+            TranslationResult.Success(texts.map { "garbled" })
+        }
+        engine.script += { texts ->
+            reasked.await()
+            TranslationResult.Success(texts.map { "EN $it" })
+        }
+        val judge: suspend (Ask, String) -> String? = { _, answer -> answer.takeIf { it != "garbled" } }
+        val owner = async { paid.ask(engine, "가", judge = judge) }
+        runCurrent()
+        val waiter = async { paid.ask(engine, "가", judge = judge) }
+        runCurrent()
+
+        held.complete(Unit)
+        runCurrent()
+        reasked.complete(Unit)
+        val _ = owner.await()
+        val asked = waiter.await()
+
+        asked.answers.values.toList() shouldBe listOf("EN 가")
+        engine.requests.size shouldBe 2
+    }
+
+    // A text refused after its owner's re-ask was asked as often as a run asks it: a waiter takes nothing, pays nothing
+    @Test
+    fun `a text still refused after its owner's re-ask is not paid for again by a waiting call`() = runTest {
+        val paid = PaidRequests()
+        val engine = Engine()
+        val held = CompletableDeferred<Unit>()
+        engine.script += { texts ->
+            held.await()
+            TranslationResult.Success(texts.map { "garbled" })
+        }
+        engine.script += { texts -> TranslationResult.Success(texts.map { "garbled" }) }
+        val judge: suspend (Ask, String) -> String? = { _, answer -> answer.takeIf { it != "garbled" } }
+        val owner = async { paid.ask(engine, "가", judge = judge) }
+        runCurrent()
+        val waiter = async { paid.ask(engine, "가", judge = judge) }
+        runCurrent()
+
+        held.complete(Unit)
+        val _ = owner.await()
+        val asked = waiter.await()
+
+        asked.answers shouldBe emptyMap()
+        engine.requests.size shouldBe 2
+    }
+
+    // A batch answered under settings changed meanwhile is not this key's, so a waiter is not told it was asked; and
+    // once the settings changed, nothing more is sent under the old key
+    @Test
+    fun `a batch dropped as answered under changed settings lets its texts go unasked`() = runTest {
+        val paid = PaidRequests()
+        val engine = Engine()
+        val held = CompletableDeferred<Unit>()
+        engine.script += { texts ->
+            held.await()
+            engine.cacheKey = "changed"
+            TranslationResult.Success(texts.map { "EN $it" })
+        }
+        val owner = async { paid.ask(engine, "가", under = "engine") }
+        runCurrent()
+        val waiter = async { paid.ask(engine, "가", under = "engine") }
+        runCurrent()
+
+        held.complete(Unit)
+        val _ = owner.await()
+        val asked = waiter.await()
+
+        asked.end shouldBe Asked.End.SettingsChanged
+        engine.requests.size shouldBe 1
+    }
+
+    // Settings' test taps of two engines at once, each with the same sample: each gets its own engine's answer
+    @Test
+    fun `two engines tested at once with one sample each answer for themselves`() = runTest {
+        val paid = PaidRequests()
+        val first = Engine()
+        val second = Engine(id = 2L, cacheKey = "second", prefix = "SECOND")
+        val held = CompletableDeferred<Unit>()
+        first.script += { texts ->
+            held.await()
+            TranslationResult.Success(texts.map { "EN $it" })
+        }
+        val one = async { paid.translate(first, TranslationRequest(listOf("sample"), "en", "ko")) }
+        runCurrent()
+        val two = async { paid.translate(second, TranslationRequest(listOf("sample"), "en", "ko")) }
+        runCurrent()
+
+        held.complete(Unit)
+
+        one.await() shouldBe TranslationResult.Success(listOf("EN sample"))
+        two.await() shouldBe TranslationResult.Success(listOf("SECOND sample"))
+    }
+}

@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
@@ -14,9 +16,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
@@ -52,19 +56,13 @@ class PageReaderTest {
     }
 
     /** [inner], noting for each question asked after the page read whether its rule would keep a garbled reply. */
-    private class Ruled(private val inner: ReadsImages) : ReadsImages {
+    private class Ruled(private val inner: ReadsImages) : ImageQuestions {
         override val boxes = inner.boxes
         val keepsGarbled = mutableListOf<Boolean>()
 
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
-            // Asked with no rule, so any reply is kept for a later run
-            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += true
-            return inner.askAboutImage(jpeg, prompt)
-        }
-
-        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
-            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += usable("{")
-            return inner.askAboutImage(jpeg, prompt)
+        override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
+            if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += read("{") != null
+            return read(inner.askAboutImage(jpeg, prompt))
         }
     }
 
@@ -114,6 +112,16 @@ class PageReaderTest {
         from: String = "ja",
         blocks: List<TextBlock> = emptyList(),
         instructions: String = "",
+    ) = read(engine.questions(), mode, lines, page, from, blocks, instructions)
+
+    private suspend fun read(
+        engine: ImageQuestions,
+        mode: PageMode = PageMode.OVERLAID,
+        lines: List<Box> = emptyList(),
+        page: PageImage = Sheet(),
+        from: String = "ja",
+        blocks: List<TextBlock> = emptyList(),
+        instructions: String = "",
     ) = PageReader(engine, {
         lines
     }, { blocks }, to = "es", instructions = instructions).read(page, mode, from, "Spanish")
@@ -151,17 +159,25 @@ class PageReaderTest {
 
     // As on a real page, the detector ran one line from the bubble's text into the note's first row, and the note's
     // next line sits below it, beside the bubble
-    @ParameterizedTest(name = "original under the note {0}: {1}")
-    @CsvSource("true, BUBBLE.|NOTE.", "false, BUBBLE. NOTE.")
+    // A reply giving either box's English in another script than the target's is refused whole, as any region's is
+    @ParameterizedTest(name = "original under the note {0}, red {1}, blue {2}: {3}")
+    @CsvSource(
+        "true, NOTE., BUBBLE., BUBBLE.|NOTE.",
+        "false, NOTE., BUBBLE., BUBBLE. NOTE.",
+        "true, ノート。, BUBBLE., BUBBLE. NOTE.",
+        "true, NOTE., バブル。, BUBBLE. NOTE.",
+    )
     fun `a note beside a bubble on an overlaid page is read apart, unless it has no original to clean`(
         original: Boolean,
+        red: String,
+        blue: String,
         lettered: String,
     ) = runTest {
         val engine = Engine(
             BoxStyle.XY_1000,
             """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
             """{"english": "BUBBLE.", "box": [0, 0, 500, 500]}""",
-            """{"red": {"english": "NOTE.", "original": $original}, "blue": {"english": "BUBBLE."}}""",
+            """{"red": {"english": "$red", "original": $original}, "blue": {"english": "$blue"}}""",
         )
 
         val regions = read(engine, lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)))
@@ -1090,7 +1106,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),
@@ -1185,6 +1201,73 @@ class PageReaderTest {
         (other to engine.readAgain) shouldBe (lettered to asked)
     }
 
+    // Small print on the art (as above) asked to be read whole: the box it gives holds the line, and the close re-read of
+    // that box answers first; where that re-read gives nothing, the whole read's own answer is taken if it is one
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        re-read answers | {"original": "中華民國萬歲", "translation": "ROC forever"} | 中華民國萬歲 | ROC forever, note
+        whole read's answer | { | Long live ROC | Long live ROC, note
+        whole read untranslated | { | 中華民國萬歲 | ROC, note""",
+    )
+    fun `a drawing read whole takes the close re-read of its box, else the whole read's own answer`(
+        case: String,
+        reread: String,
+        translation: String,
+        lettered: String,
+    ) = runTest {
+        val speech = TextBlock(Box(100, 100, 140, 300), listOf(Box(100, 100, 120, 300), Box(120, 100, 140, 300)))
+        val line = Box(400, 600, 424, 608)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "君はこの數字", "translation": "Well"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC"}]}""",
+            """{"box": [300, 400, 700, 600], "text": "中華民國萬歲", "translation": "$translation"}""",
+            reread,
+        )
+
+        val read = read(engine, PageMode.RAW, from = "zh", blocks = listOf(speech, TextBlock(line, listOf(line))))
+
+        read.filter { it.lettering != "Well" }.joinToString { it.lettering + if (it.drawing) ", note" else "" } shouldBe
+            lettered
+    }
+
+    // A squiggle on a Korean page read alone as kana is no text of the page's, a read that rightly finds nothing: it is
+    // kept, so the page read again asks it nothing more
+    @Test
+    fun `a mark read alone as no text of the page's is kept, and not asked again`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
+            """{"text": "ジ", "translation": "Alone"}""",
+        )
+        suspend fun run() = read(
+            GatedImages(
+                engine,
+                SpendGate({ true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+            ),
+            PageMode.RAW,
+            from = "ko",
+            blocks = listOf(speech, TextBlock(mark, listOf(mark))),
+        )
+        val _ = run()
+
+        val again = run()
+
+        again.joinToString { it.lettering } shouldBe "Hello"
+        engine.readAgain shouldBe 1
+    }
+
     // Two blocks read as one caption, each read alone: the copy's garbled answer is not stored, so Retry asks it again
     @Test
     fun `Retry asks again a copy whose read alone came back garbled`() = runTest {
@@ -1215,7 +1298,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             from = "zh",
@@ -1227,6 +1310,59 @@ class PageReaderTest {
         val again = run()
 
         (again.joinToString { it.lettering } to asked) shouldBe ("Please, Hurry" to listOf("Read"))
+    }
+
+    // A read alone that leaves its region without an answer is not kept, so Retry asks it again rather than replaying
+    // it: a block answered blank read into a garbled reply, and text outside the blocks read alone still untranslated
+    enum class Unanswered(val page: String, val first: String, val then: String, val lettered: String) {
+        BLANK_BLOCK_GARBLED(
+            """{"boxes": [{"n": 1, "text": "", "translation": ""}]}""",
+            "I cannot read this",
+            """{"text": "お前", "translation": "You"}""",
+            "You",
+        ),
+        OUTSIDE_LEFT_UNTRANSLATED(
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "Tú"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": ""}]}""",
+            """{"text": "ダメ", "translation": ""}""",
+            """{"text": "ダメ", "translation": "No"}""",
+            "Tú, No",
+        ),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Unanswered::class)
+    fun `Retry asks again a region whose read alone left it unanswered`(case: Unanswered) = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val engine = Numbered(case.page, case.first, case.then)
+        val asked = mutableListOf<String>()
+        val counted = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                engine.askAboutImage(jpeg, prompt).also { asked += prompt.substringBefore(' ') }
+        }
+        suspend fun run() = read(
+            GatedImages(
+                counted,
+                SpendGate({
+                    true
+                }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
+            ),
+            PageMode.RAW,
+            blocks = BLOCKS.take(1),
+        )
+        val _ = run()
+        asked.clear()
+
+        val again = run()
+
+        (again.joinToString { it.lettering } to asked) shouldBe (case.lettered to listOf("Read"))
     }
 
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the
@@ -1247,7 +1383,7 @@ class PageReaderTest {
                 null
             }
 
-        PageReader(engine, { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         val (numbered, alone) = engine.prompts
@@ -1292,7 +1428,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), "reader", { true }) { true },
+                ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true },
             ),
             PageMode.RAW,
             blocks = BLOCKS.take(1),

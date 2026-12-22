@@ -75,6 +75,10 @@ class GeminiNanoEngine(
         NanoStatus.UNAVAILABLE -> Readiness.UNSUPPORTED
     }
 
+    // One paragraph a request, so a paragraph AICore refuses costs none of those it answered before
+    override val batchCount = 1
+
+    @EngineTransport
     override suspend fun translate(request: TranslationRequest): TranslationResult = try {
         TranslationResult.Success(request.texts.map { text -> if (text.isBlank()) text else ask(text, request) })
     } catch (e: CancellationException) {

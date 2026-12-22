@@ -126,6 +126,7 @@ class PageReaderSetupTest(private val choice: Choice) {
             mockk(),
             mockk(relaxed = true),
             glossary,
+            PaidRequests(),
         )
         val manga = mockk<QueueSubject> {
             every { type } returns StoredType.MANGA

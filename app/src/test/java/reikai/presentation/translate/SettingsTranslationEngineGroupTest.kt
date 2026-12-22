@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.presentation.translate
 
 import android.content.Context
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.kotest.matchers.shouldBe
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
@@ -27,11 +30,13 @@ import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.PaidRequests
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.ClaudeEngine
 import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.DeepLEngine
 import reikai.translate.engine.EngineSetting
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.GoogleCloudEngine
 import reikai.translate.engine.GoogleFreeEngine
 import reikai.translate.engine.LibreTranslateEngine
@@ -163,7 +168,8 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
     private class Graphed(base: Context) :
         ContextWrapper(base),
         GraphProvider<AppGraph> {
-        override val graph: AppGraph = mockk(relaxed = true)
+        // The real request path, so a test tap reaches the engine as a tap does
+        override val graph: AppGraph = mockk(relaxed = true) { every { paidRequests } returns PaidRequests() }
 
         override fun getApplicationContext(): Context = this
     }

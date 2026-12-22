@@ -225,11 +225,8 @@ data class ChapterJobSpec(
         .joinToString("|") + "|" + Hash.sha256(units.joinToString("\n")) + "|" +
         GlossarySwap.keyPart(units.joinToString("\n"), terms, TranslationSegments.isSpaced(from))
 
-    /** The backup engine as a run's key names it, so a plan with a backup never joins a run planned without one. */
-    val backupKey: String get() = backup?.let { "|" + it.engineKey }.orEmpty()
-
-    /** The run this spec plans, its backup engine named ([backupKey]). */
-    val runKey: String get() = jobKey + backupKey
+    /** The job answering this spec beside [other], the chapter's other engine, whose answers it reads too. */
+    internal fun keyWith(other: ChapterJobSpec?) = jobKey + other?.let { "|" + it.engineKey }.orEmpty()
 
     companion object {
         const val DEFAULT_CHUNK = 20
@@ -286,6 +283,7 @@ class ChapterTranslator(
     private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
     private val echoes: EchoedAnswers,
+    private val paid: PaidRequests,
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
@@ -296,6 +294,9 @@ class ChapterTranslator(
     private class Job(val spec: ChapterJobSpec, val other: ChapterJobSpec?, val key: String) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
+
+        // Under [jobs]: how many callers have joined, so a verdict on its callers knows whether one came meanwhile
+        var joins = 0
 
         // Its chapter's translation was deleted: it sends nothing more, and stores nothing it was sent
         @Volatile var stopped = false
@@ -347,9 +348,12 @@ class ChapterTranslator(
             }
         }
         // The other engine too, so a caller whose plan has a backup never joins a job that cannot see its answers
-        val key = spec.jobKey + other?.let { "|" + it.engineKey }.orEmpty()
+        val key = spec.keyWith(other)
         val job = synchronized(jobs) {
-            jobs.getOrPut(key) { Job(spec, other, key).also { start(it) } }.also { it.callers += caller }
+            jobs.getOrPut(key) { Job(spec, other, key).also { start(it) } }.also {
+                it.callers += caller
+                it.joins++
+            }
         }
         try {
             return job.result.await()
@@ -366,26 +370,39 @@ class ChapterTranslator(
                 // Every caller gets the failure rather than waiting on a job that is gone, an error included
                 job.result.completeExceptionally(e)
                 if (e !is Exception || e is CancellationException) throw e
-            } finally {
-                synchronized(jobs) { if (jobs[job.key] === job) jobs -= job.key }
             }
         }
     }
 
-    private fun wanted(job: Job) = !job.stopped && synchronized(jobs) { job.callers.toList() }.any { it.wanted() }
+    private fun leave(job: Job) = synchronized(jobs) { if (jobs[job.key] === job) jobs -= job.key }
+
+    /**
+     * Whether a caller of [job] passes [test], read outside the lock since a caller's checks may take locks of their
+     * own. None passing ends the job, so it leaves the map at once, unless a caller joined while they were read: that
+     * one is read too, rather than handed an end it did not cause. Every false verdict here ends the job.
+     */
+    private fun anyCaller(job: Job, test: (TranslationCaller) -> Boolean): Boolean {
+        while (true) {
+            val (callers, joins) = synchronized(jobs) { job.callers.toList() to job.joins }
+            if (!job.stopped && callers.any(test)) return true
+            if (synchronized(jobs) { (job.joins == joins).also { if (it) leave(job) } }) return false
+        }
+    }
+
+    private fun wanted(job: Job) = anyCaller(job) { it.wanted() }
 
     // A shared job pays an engine for any caller still wanting it that agreed to that engine
-    private fun gateOf(job: Job) = SpendGate({ wanted(job) }) { engine ->
-        !job.stopped && synchronized(jobs) { job.callers.toList() }.any { it.mayPay(engine) }
-    }
+    private fun gateOf(job: Job) = SpendGate({ wanted(job) }) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
-        val stored = Stored(spec, job.other).also { it.load() }
+        val stored = Stored(spec, job.other)
         // By the session each chunk was sent in, so a clear drops what was answered before it and keeps what after
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
+            stored.load()
             val missing = spec.units.filter { !stored.has(it) }
+            paid.found(spec.chapter.key, spec.units.size - missing.size)
             // The folder may hold what the cache lost, so nothing is sent while it cannot be read
             if (missing.isNotEmpty() && !stored.fileRead) {
                 return ChapterTranslationResult.Original(
@@ -400,31 +417,15 @@ class ChapterTranslator(
                 if (!wanted(job)) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
-                val session = storage.session()
-                val request = Chunk(spec, chunk, stored.contextBefore(chunk.first()), gateOf(job))
-                // What landed before a failure or a stop was paid for, so it is stored before the job ends
-                val answered = echoes.dropFrom(request.send(), spec.from, spec.to, spec::sentAs)
-                // The engine reads its settings as it sends, so one changed since the job began answered under another
-                // key; those answers are not this job's to store
-                if (!answeredUnder(spec.engine, spec.engineKey)) {
-                    return ChapterTranslationResult.Original(
-                        ChapterTranslationResult.Reason.SETTINGS_CHANGED,
-                        stored.byText(),
-                    )
-                }
-                val entries = answered.mapKeys { (text, _) -> stored.keyOf(text) }
+                val request = Chunk(job, chunk, stored, storage.session(), fresh)
+                // Each request's answers are stored as it lands, so a failure, a stop or a cancel keeps what was paid for
+                val ended = request.send()
                 if (job.stopped) {
                     return ChapterTranslationResult.Original(ChapterTranslationResult.Reason.STOPPED, stored.byText())
                 }
-                // A chunk that failed with nothing landed writes nothing, not an empty file
-                if (entries.isNotEmpty()) {
-                    session.put(entries)
-                    fresh.getOrPut(session, ::mutableMapOf) += entries
-                }
-                stored.add(answered)
                 done += chunk.count(stored::has)
                 report(spec, done)
-                request.ended?.let { return ChapterTranslationResult.Original(it, stored.byText(), request.error) }
+                ended?.let { return ChapterTranslationResult.Original(it, stored.byText(), request.error) }
             }
             // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
             // finished translation, and handed to the backup engine for those alone
@@ -433,6 +434,8 @@ class ChapterTranslator(
             }
             return ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
         } finally {
+            // Its end decided, it takes no caller while it files, so one coming now starts a job of its own
+            leave(job)
             progress.update { it - spec.jobKey }
             withContext(NonCancellable) {
                 // What the cache alone holds goes into the file too, a chapter needing no request included, and under
@@ -485,22 +488,14 @@ class ChapterTranslator(
             // Unread, the file may already hold them, and filing waits for a read that can tell
             if (fromFile.isNotEmpty()) session.put(fromFile)
             val all = cached + fromFile
-
-            // One stored before echoes were caught reads as unanswered, so the line is asked again
-            suspend fun answers(byKeyOf: Map<String, String>, sent: ChapterJobSpec) = echoes.dropFrom(
-                all.filterKeys { it in byKeyOf }.mapKeys { (key, _) -> byKeyOf.getValue(key) },
-                spec.from,
-                spec.to,
-                sent::sentAs,
-            )
-            val own = answers(byKey, spec)
+            val own = answers(all, byKey, spec)
             // By whether its own answer is usable, not whether one is stored: a fallback marker whose plain run was an
             // echo answers nothing, and the other engine's whole answer stands in for it
             val usable = own.filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) ||
                     plainCovered(text, own)
             }
-            val otherAnswers = other?.let { answers(byOtherKey, it) }.orEmpty()
+            val otherAnswers = other?.let { answers(all, byOtherKey, it) }.orEmpty()
             val others = otherAnswers.filterKeys { it !in usable }
             // Only what passed the echo check, so an echo stored before it was caught is never filed
             unfiled = if (read == null) {
@@ -514,6 +509,25 @@ class ChapterTranslator(
             found += own + others
             fromOther += others.keys
         }
+
+        /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */
+        suspend fun refresh(texts: List<String>): Map<String, String> {
+            val byKey = texts.associateBy(::keyOf)
+            val answers = answers(session.get(byKey.keys), byKey, spec).filter { (text, answer) ->
+                TranslationSegments.accepts(text, answer) || answer == FALLBACK
+            }
+            add(answers)
+            return answers
+        }
+
+        // One stored before echoes were caught reads as unanswered, so the line is asked again
+        private suspend fun answers(stored: Map<String, String>, byKeyOf: Map<String, String>, sent: ChapterJobSpec) =
+            echoes.dropFrom(
+                stored.filterKeys { it in byKeyOf }.mapKeys { (key, _) -> byKeyOf.getValue(key) },
+                spec.from,
+                spec.to,
+                sent::sentAs,
+            )
 
         /** The engines whose answers make up the chapter, its own first, joined as the ask joins them. */
         fun answeredBy(): String {
@@ -562,117 +576,113 @@ class ChapterTranslator(
         TranslationSegments.plainOf(unit) in found
 
     /**
-     * One chunk's request, with the kernel's tags kept where the engine keeps them and the fallback where not. A free
-     * engine's unit whose tags came back broken is asked again alone, then plain; an engine that charges is asked
-     * nothing again without a tap, so the unit is left unanswered and the chapter incomplete. Every request goes
-     * through [gate], and none is sent once one failed or was stopped.
+     * One chunk, sent through [PaidRequests] with the kernel's tags kept where the engine keeps them and the fallback
+     * where not. Whatever a unit failed by (left out, its tags broken, blank, an echo), it is asked again once with the
+     * chunk's other failures, a unit whose tags broke as its plain text and runs; an engine that charges is asked
+     * nothing again without a tap, so the unit is left unanswered and the chapter incomplete.
      */
     private inner class Chunk(
-        val spec: ChapterJobSpec,
+        val job: Job,
         val units: List<String>,
-        val context: List<ContextUnit>,
-        val gate: SpendGate,
+        val stored: Stored,
+        val session: TranslationStorage.Session,
+        val fresh: MutableMap<TranslationStorage.Session, MutableMap<String, String>>,
     ) {
+        private val spec = job.spec
         private val spaced = TranslationSegments.isSpaced(spec.from)
         private val spacedTarget = TranslationSegments.isSpaced(spec.to)
+        private val context = stored.contextBefore(units.first())
+        private val tagged = spec.engine.tags != TagHandling.NONE
 
-        // Read as each unit is asked, as the engines read it: a key typed mid-chunk makes the engine charge
-        private val reasks get() = Spending.mayAskAgain(spec.engine)
+        // The tagged units sent plain and run by run, each answered so once its plain run lands
+        private val fellBack = if (tagged) mutableListOf() else units.toMutableList()
 
         /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null
             private set
 
-        /** How the chunk ended short: the engine failing, or nobody wanting it any more; null if it was sent whole. */
-        var ended: ChapterTranslationResult.Reason? = null
-            private set
-
-        /** Each unit's answer by text, its fallback pieces included, for what landed. */
-        suspend fun send(): Map<String, String> {
-            if (spec.engine.tags == TagHandling.NONE) return fallback(units)
-            val answers = request(units)
-            val out = mutableMapOf<String, String>()
-            val untagged = mutableListOf<String>()
-            units.forEachIndexed { i, unit ->
-                val first = answers[i] ?: return@forEachIndexed
-                // One retry of the unit alone before its tags are given up on
-                val answer = first.takeIf { TranslationSegments.accepts(unit, it) }
-                    ?: retried(unit)?.takeIf { TranslationSegments.accepts(unit, it) }
-                if (answer != null) {
-                    out[unit] = answer
-                } else if (reasks) {
-                    untagged += unit
+        /** How the chunk ended short, null where it was sent whole. */
+        suspend fun send(): ChapterTranslationResult.Reason? {
+            val asks = (if (tagged) units else pieces(units)).map(::askOf)
+            val asked = withContext(gateOf(job)) {
+                paid.texts(
+                    spec.engine,
+                    asks,
+                    ::requestOf,
+                    cached = { asks -> stored.refresh(asks.map { it.text }).mapKeys { (text, _) -> askOf(text) } },
+                    judge = ::judged,
+                    store = ::keep,
+                    again = { ask, answer ->
+                        // Tags that broke once are not risked again: the plain text and its runs carry none to break
+                        if (answer != null && tagged && ask.text in units) {
+                            fellBack += ask.text
+                            pieces(listOf(ask.text)).map(::askOf)
+                        } else {
+                            listOf(ask)
+                        }
+                    },
+                    chapter = spec.chapter.key,
+                    under = spec.engineKey,
+                )
+            }
+            if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size)
+            // A tagged unit whose plain run landed is answered so, its runs stored under keys of their own; a piece
+            // answered blank is left unstored, so its words show and it is asked again in a later run
+            val plainly = fellBack.filter {
+                TranslationSegments.plainOf(it).let { plain ->
+                    plain != it &&
+                        stored.has(plain)
                 }
             }
-            if (untagged.isNotEmpty()) out += fallback(untagged)
-            return out
-        }
-
-        private suspend fun retried(unit: String) = if (reasks) request(listOf(unit)).single() else null
-
-        /** [units] answered plain and run by run, each tagged unit whose plain run landed stored as answered so. */
-        private suspend fun fallback(units: List<String>): Map<String, String> {
-            val pieces = units.flatMap(TranslationSegments::fallbackTexts).distinct()
-            // A piece answered blank is left unstored, so its words show and it is asked again
-            val out = pieces.zip(request(pieces)).mapNotNull { (piece, answer) ->
-                answer?.takeIf { TranslationSegments.accepts(piece, it) }?.let { piece to it }
-            }.toMap().toMutableMap()
-            units.filter { TranslationSegments.plainOf(it).let { plain -> plain != it && plain in out } }
-                .forEach { out[it] = FALLBACK }
-            return out
-        }
-
-        // Each text's answer, null for one that did not land
-        // Refused, not stopped, where the work is still wanted but nobody agreed to the engine it now charges for
-        private fun cutShort() = if (gate.isOpen() && spec.engine.chargesPerUse && !gate.mayPay(spec.engine)) {
-            ChapterTranslationResult.Reason.NOT_ASKED
-        } else {
-            ChapterTranslationResult.Reason.STOPPED
-        }
-
-        private suspend fun request(texts: List<String>): List<String?> {
-            if (texts.isEmpty()) return emptyList()
-            if (ended != null) return texts.map { null }
-            val swaps = texts.map { GlossarySwap.of(it, spec.terms, spaced) }
-            val prompted = spec.engine.takesPrompt
-            val result = try {
-                withContext(gate) {
-                    gate.check(spec.engine)
-                    spec.engine.translate(
-                        TranslationRequest(
-                            texts = swaps.map { it.text },
-                            from = spec.from,
-                            to = spec.to,
-                            context = context,
-                            prompt = spec.prompt,
-                            terms = if (prompted) GlossarySwap.listed(texts, spec.terms) else emptyList(),
-                            learnNames = prompted && spec.learnNames,
-                        ),
-                    )
-                }
-            } catch (e: Stopped) {
-                ended = if (e.notAgreed) {
+            if (plainly.isNotEmpty() && !job.stopped && asked.end != Asked.End.SettingsChanged) {
+                keep(plainly.associate { askOf(it) to FALLBACK })
+            }
+            return when (val end = asked.end) {
+                null -> null
+                is Asked.End.Stopped -> if (end.notAgreed) {
                     ChapterTranslationResult.Reason.NOT_ASKED
                 } else {
                     ChapterTranslationResult.Reason.STOPPED
                 }
-                return texts.map { null }
+                is Asked.End.Failed -> {
+                    error = end.error.code
+                    // The code only: a server's own text can echo what it was sent, the key included
+                    logcat(LogPriority.WARN) { "${spec.engine.name} failed (${end.error.code})" }
+                    ChapterTranslationResult.Reason.ENGINE_FAILED
+                }
+                Asked.End.SettingsChanged -> ChapterTranslationResult.Reason.SETTINGS_CHANGED
             }
-            val (answers, names, failure) = when (result) {
-                is TranslationResult.Success -> Triple(result.texts, result.names, null)
-                is TranslationResult.Partial -> Triple(result.texts, result.names, result.error)
-                is TranslationResult.Error -> Triple(texts.map { null }, emptyList(), result)
-            }
-            // Cut short with no error: stopped, or refused by the gate after a batch landed
-            if (result is TranslationResult.Partial && failure == null) ended = cutShort()
-            if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, names, texts.size)
-            if (failure != null) {
-                ended = ChapterTranslationResult.Reason.ENGINE_FAILED
-                error = failure.code
-                // The code only: a server's own text can echo what it was sent, the key included
-                logcat(LogPriority.WARN) { "${spec.engine.name} failed (${failure.code})" }
-            }
-            return answers.zip(swaps) { answer, swap -> answer?.let { swap.restore(it, spacedTarget) } }
+        }
+
+        private fun askOf(text: String) = Ask(text, stored.keyOf(text))
+
+        private fun pieces(units: List<String>) = units.flatMap(TranslationSegments::fallbackTexts).distinct()
+
+        private fun requestOf(texts: List<String>) = TranslationRequest(
+            texts = texts.map { GlossarySwap.of(it, spec.terms, spaced).text },
+            from = spec.from,
+            to = spec.to,
+            context = context,
+            prompt = spec.prompt,
+            terms = if (spec.engine.takesPrompt) GlossarySwap.listed(texts, spec.terms) else emptyList(),
+            learnNames = spec.engine.takesPrompt && spec.learnNames,
+        )
+
+        // The glossary's names swapped back, then kept only where it answers its text: its tags whole, words where it
+        // has words, and not its text handed back untranslated
+        private suspend fun judged(ask: Ask, answer: String): String? {
+            val restored = GlossarySwap.of(ask.text, spec.terms, spaced).restore(answer, spacedTarget)
+            if (!TranslationSegments.accepts(ask.text, restored)) return null
+            return echoes.dropFrom(mapOf(ask.text to restored), spec.from, spec.to, spec::sentAs)[ask.text]
+        }
+
+        // Nothing once the chapter's translation is deleted: what it was sent is not stored
+        private suspend fun keep(answers: Map<Ask, String>) {
+            if (job.stopped) return
+            val entries = answers.mapKeys { (ask, _) -> ask.key }
+            session.put(entries)
+            fresh.getOrPut(session, ::mutableMapOf) += entries
+            stored.add(answers.mapKeys { (ask, _) -> ask.text })
         }
     }
 

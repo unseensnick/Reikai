@@ -23,6 +23,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SourceHold
@@ -102,7 +103,7 @@ class MangaSubjectTest {
         run,
         emptyFlow(),
         1,
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk()),
+        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
         storage::session,
         source,
         shown = { _, _ -> },
@@ -419,11 +420,11 @@ class MangaSubjectTest {
         }
 
     @Test
-    fun `a page run planned with a backup engine runs apart from one planned without`() {
+    fun `a page run planned with a backup engine shares its pages with one planned without`() {
         val text = run("phone").text
         val withBackup = run("phone").copy(text = text.copy(backup = text.copy(engineKey = "backup")))
 
-        (subject("phone", run = withBackup).plan.key == subject("phone").plan.key) shouldBe false
+        (subject("phone", run = withBackup).plan.key == subject("phone").plan.key) shouldBe true
     }
 
     @Test

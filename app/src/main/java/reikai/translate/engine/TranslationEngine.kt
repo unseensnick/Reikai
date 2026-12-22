@@ -17,7 +17,20 @@ interface TranslationEngine {
     /** How a unit's numbered tags travel through this engine. */
     val tags: TagHandling
 
+    /**
+     * One request of [request]'s texts, sent once: a text it left unanswered is null in the answer, and one it cannot
+     * attribute to its texts is a [TranslationResult.ErrorCode.BAD_ANSWER]. Asking again, batching and keeping are
+     * [reikai.translate.PaidRequests]', the only caller.
+     */
+    @EngineTransport
     suspend fun translate(request: TranslationRequest): TranslationResult
+
+    /**
+     * The most texts, and characters, one request may carry; [reikai.translate.PaidRequests] batches by them. Unbounded
+     * only for an engine on the device; [NetworkTranslationEngine] makes each network engine set its own.
+     */
+    val batchCount: Int get() = Int.MAX_VALUE
+    val batchChars: Int get() = Int.MAX_VALUE
 
     /** Whether [from] into [to] can be translated now; an engine with models to fetch starts fetching them. */
     suspend fun readiness(from: String, to: String): Readiness = Readiness.READY
@@ -101,23 +114,15 @@ data class TranslationRequest(
 /** A proper name an AI engine met, as [source] spelling, its [target] spelling and its kind. */
 data class LearnedName(val source: String, val target: String, val kind: String)
 
+/** One request's answer, whole or failed; keeping what landed across several is [reikai.translate.PaidRequests]'. */
 sealed interface TranslationResult {
+    /** Every text asked, null for one the engine left unanswered (a model merging two sentences into one). */
     data class Success(
-        val texts: List<String>,
+        val texts: List<String?>,
         val names: List<LearnedName> = emptyList(),
     ) : TranslationResult
 
     data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
-
-    /**
-     * Some of the texts answered, null for the rest, which [error] left, or nobody wanting them any more when it is
-     * null. What was answered was paid for, so it is kept.
-     */
-    data class Partial(
-        val texts: List<String?>,
-        val error: Error?,
-        val names: List<LearnedName> = emptyList(),
-    ) : TranslationResult
 
     enum class ErrorCode {
         UNKNOWN,

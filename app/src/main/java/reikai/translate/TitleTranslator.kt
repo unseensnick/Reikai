@@ -43,6 +43,7 @@ class TitleTranslator(
     private val novelSources: NovelSourceManager,
     private val seriesSettings: SeriesTranslationSettings,
     private val echoes: EchoedAnswers,
+    private val paid: PaidRequests,
 ) {
     /** The engine browse titles are translated by ([TranslationPlanning.Global.titles]). Off Main: it may build them. */
     fun freeEngine(): TranslationEngine? = planning.global().titles?.engine
@@ -87,38 +88,32 @@ class TitleTranslator(
         if (engine.readiness(from, to) != Readiness.READY) return Answers(emptyMap())
         val wanted = texts.filter { it.isNotBlank() }.distinct()
         val engineKey = engine.cacheKey
-        val keys = wanted.associateWith {
-            listOf("title", engineKey, from, to, Hash.sha256(it)).joinToString("|")
-        }
+        val asks = wanted.map { Ask(it, listOf("title", engineKey, from, to, Hash.sha256(it)).joinToString("|")) }
         val session = storage.session()
-        val stored = session.get(keys.values)
-        // One cached before echoes were caught reads as unanswered, so the title is asked again
-        val cached = wanted.mapNotNull { text -> stored[keys.getValue(text)]?.let { text to it } }.toMap()
-        val found = answered(cached, from, to)
-        val missing = wanted.filter { it !in found }
-        if (missing.isEmpty()) return Answers(found)
-        // A batch that landed before a later one failed was paid for, so it is kept too
         // Asked under no consent, so an engine that charges is refused at the HTTP layer rather than paid
-        val result = try {
-            engine.translate(TranslationRequest(missing, from, to))
-        } catch (e: Stopped) {
-            if (!e.notAgreed) throw e
-            return Answers(found)
-        }
-        val (texts, error) = when (result) {
-            is TranslationResult.Success -> result.texts to null
-            is TranslationResult.Partial -> result.texts to result.error?.code
-            is TranslationResult.Error -> return Answers(found, result.code)
-        }
-        // Answered under settings changed meanwhile: not this batch's to store or show
-        if (!answeredUnder(engine, engineKey)) return Answers(found, error)
-        val landed = missing.zip(texts).mapNotNull { (text, answer) -> answer?.let { text to it } }.toMap()
-        val answered = answered(landed, from, to)
-        session.put(answered.mapKeys { (text, _) -> keys.getValue(text) })
-        return Answers(found + answered, error)
+        val asked = paid.texts(
+            engine,
+            asks,
+            { TranslationRequest(it, from, to) },
+            // One cached before echoes were caught reads as unanswered, so the title is asked again
+            cached = { asks ->
+                val stored = session.get(asks.map { it.key })
+                answered(asks.mapNotNull { ask -> stored[ask.key]?.let { ask to it } }.toMap(), from, to)
+            },
+            judge = { ask, answer -> answered(mapOf(ask to answer), from, to)[ask] },
+            store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }) },
+            under = engineKey,
+        )
+        val error = (asked.end as? Asked.End.Failed)?.error?.code
+        if ((asked.end as? Asked.End.Stopped)?.notAgreed == false) throw Stopped()
+        return Answers(asked.answers.mapKeys { (ask, _) -> ask.text }, error)
     }
 
     /** [answers] that answer their text: none blank where it has words, none its text handed back untranslated. */
-    private suspend fun answered(answers: Map<String, String>, from: String, to: String) =
-        echoes.dropFrom(answers.filter { (text, answer) -> TranslationSegments.answers(text, answer) }, from, to)
+    private suspend fun answered(answers: Map<Ask, String>, from: String, to: String): Map<Ask, String> {
+        val byText = answers.filter { (ask, answer) -> TranslationSegments.answers(ask.text, answer) }
+            .mapKeys { (ask, _) -> ask.text }
+        val kept = echoes.dropFrom(byText, from, to)
+        return answers.filterKeys { it.text in kept }
+    }
 }

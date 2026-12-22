@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe

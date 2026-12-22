@@ -1,12 +1,20 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
+import reikai.translate.SpendGate
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -58,8 +66,8 @@ class ReadingCheckTest {
             ) { box ->
                 reread += box.top
                 when (box.top) {
-                    40 -> "サーファー" to "Surfer"
-                    200 -> "くやーっ!" to "Kuya-!"
+                    40 -> AcceptedAnswer.of("サーファー", "Surfer", "en")
+                    200 -> AcceptedAnswer.of("くやーっ!", "Kuya-!", "en")
                     else -> null
                 }
             }
@@ -90,9 +98,9 @@ class ReadingCheckTest {
         answer: String?,
         read: String?,
     ) = runTest {
-        val again = ReadingCheck.retranslate(Engine(answer), Page, Box(40, 40, 120, 80), "English", emptyList())
+        val again = retranslated(Engine(answer).questions(), Box(40, 40, 120, 80))
 
-        again?.let { (original, english) -> "$original=$english" }.orEmpty() shouldBe read.orEmpty()
+        again?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
     }
 
     @ParameterizedTest(name = "{0}")
@@ -153,12 +161,103 @@ class ReadingCheckTest {
         read: String?,
     ) =
         runTest {
-            ReadingCheck.transcribe(Engine(answer), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe read.orEmpty()
+            ReadingCheck.transcribe(Engine(answer).questions(), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe
+                read.orEmpty()
         }
 
     @Test
     fun `an Error opening Check readings reaches the caller rather than reading the page unchecked`() {
         // An Error (out of memory) is no missing file: swallowed, the next page's models open into the same shortage
         shouldThrow<OutOfMemoryError> { ReadingCheck.openIf(true, { throw OutOfMemoryError() }) { File("unused") } }
+    }
+
+    // Through the run's gated asks and cache, so what a first run kept is what a second one reads
+    private fun gated(engine: ReadsImages, rows: MutableMap<String, String>) = GatedImages(
+        engine,
+        SpendGate({ true }) { true },
+        ImageAnswers(
+            TranslationStorage(
+                object : TranslationCacheRepository {
+                    override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+                    override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+                    override suspend fun clear() = rows.clear()
+                },
+                mockk(relaxed = true),
+            ).session(),
+            "reader",
+            PaidRequests(),
+            null,
+            { true },
+        ) { true },
+    )
+
+    // Answers each question in turn
+    private class Turns(vararg answers: String) : ReadsImages {
+        override val boxes = BoxStyle.PIXELS
+        private val left = ArrayDeque(answers.toList())
+        var asked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = left.removeFirst().also { asked++ }
+    }
+
+    private suspend fun retranslated(engine: ImageQuestions, box: Box) =
+        ReadingCheck.retranslate(engine, Page, box, "English", "en", emptyList())
+
+    // A re-read the vote doubts less can still fail to answer: its translation the original handed back, still holding
+    // kana in English, or a JSON null that would letter the word "null"
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "the original handed back | {\"original\": \"サーファー\", \"translation\": \"サーファー\"}",
+            "English holding kana | {\"original\": \"サーファー\", \"translation\": \"Surfer サーファー\"}",
+            "a null translation | {\"original\": \"サーファー\", \"translation\": null}",
+        ],
+    )
+    fun `a doubted region keeps its first answer over a re-read that does not answer it`(
+        case: String,
+        answer: String,
+    ) = runTest {
+        val doubted = region(0.1f, "サイファー", "Cipher")
+
+        val checked = ReadingCheck.checkedRegions(
+            listOf(doubted),
+            Page.width,
+            Page.height,
+            vote = { { text -> if (text == "サイファー") 1 else 0 } },
+        ) { retranslated(Engine(answer).questions(), it) }
+
+        checked shouldBe listOf(doubted)
+    }
+
+    // The same failed answers, paid for, are not kept: Retry asks the re-read again rather than replaying them
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "the original handed back | {\"original\": \"東京駅\", \"translation\": \"東京駅\"}",
+            "a null translation | {\"original\": \"東京駅\", \"translation\": null}",
+            "not JSON | I cannot read this",
+        ],
+    )
+    fun `a re-read that does not answer is asked again on Retry`(case: String, first: String) = runTest {
+        val rows = mutableMapOf<String, String>()
+        val engine = Turns(first, """{"original": "東京駅", "translation": "Tokyo Station"}""")
+
+        val read = listOf(1, 2).map { retranslated(gated(engine, rows), Box(40, 40, 120, 80)) }
+
+        read.map { it?.let { a -> "${a.original}=${a.translation}" } } shouldBe
+            listOf(null, "東京駅=Tokyo Station")
+    }
+
+    // A refusal reads no original, so the check keeps the first reading, and Retry asks the re-read again
+    @Test
+    fun `a transcription re-read that reads no original is asked again on Retry`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val engine = Turns("I cannot read this", "東京駅")
+
+        val read = listOf(1, 2).map { ReadingCheck.transcribe(gated(engine, rows), Page, Box(40, 40, 120, 80)) }
+
+        read shouldBe listOf(null, "東京駅")
     }
 }

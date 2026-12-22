@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -27,6 +29,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.BrowseTitlesModel
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -47,8 +50,9 @@ class TitleTranslatorTest {
         var readiness = Readiness.READY
         var fail = false
 
-        // Titles from which the engine fails, those before them answered, as a later batch failing does
+        // The title whose request fails, each title then sent alone, as a later batch failing does
         var failsFrom: String? = null
+        override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -63,20 +67,13 @@ class TitleTranslatorTest {
             requests += request.texts
             gate?.await()
             switchedTo?.let { cacheKey = it }
-            if (fail) return TranslationResult.Error("down")
+            if (fail || failsFrom in request.texts) return TranslationResult.Error("down")
             val answers = request.texts.map {
                 when (it) {
                     in echoes -> it
                     in blanks -> ""
                     else -> "${request.to.uppercase()} $it"
                 }
-            }
-            val failing = request.texts.indexOf(failsFrom)
-            if (failing >= 0) {
-                return TranslationResult.Partial(
-                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
-                    TranslationResult.Error("down"),
-                )
             }
             return TranslationResult.Success(answers)
         }
@@ -115,6 +112,7 @@ class TitleTranslatorTest {
         novelSources,
         SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
         EchoedAnswers { null },
+        PaidRequests(),
     )
 
     @BeforeEach
@@ -148,9 +146,10 @@ class TitleTranslatorTest {
         (changes == 1) shouldBe stale
     }
 
+    // Asked again once in the same pass, as every unit a request leaves unanswered is, then left out
     @ParameterizedTest(name = "answered {0}, cached before: {1}")
     @CsvSource("untranslated, false", "untranslated, true", "blank, false", "blank, true")
-    fun `a title answered untranslated or blank is not shown and is asked again`(
+    fun `a title answered untranslated or blank is not shown and is asked again once`(
         answered: String,
         cachedBefore: Boolean,
     ) = runTest {
@@ -162,7 +161,7 @@ class TitleTranslatorTest {
 
         val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
 
-        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 1)
+        (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 2)
     }
 
     @Test

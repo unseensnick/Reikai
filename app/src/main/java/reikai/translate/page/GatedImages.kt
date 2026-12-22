@@ -1,25 +1,45 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import kotlinx.coroutines.withContext
 import reikai.translate.SpendGate
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 
 /**
+ * Questions about a page's images as a reader asks them, each answer read by the asker's one rule ([readAboutImage]).
+ * The only implementation is [GatedImages], so no reader holds an engine it could ask past the gate, the cache and the
+ * claims.
+ */
+interface ImageQuestions {
+    /** How the model in use gives a box on an image ([ReadsImages.boxes]). */
+    val boxes: BoxStyle
+
+    /**
+     * The answer to [prompt] about [jpeg] as [read] makes it out, null where [read] makes nothing of it. Only an answer
+     * [read] makes something of is kept for a later run, and the caller never sees the reply itself, so what is kept
+     * and what is taken are one reading and cannot drift apart.
+     */
+    suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T?
+}
+
+/**
  * [engine] asked only through [gate], each answer kept in [answers]: every paid question about a page goes through
- * here, the whole-page read, each close-up and each check, so a pause or a chapter taken off the queue stops the
- * spending at the next request, a retry included, and what was paid for is not paid for again.
+ * here, the whole-page read, each close-up, each seam band and each check, so a pause or a chapter taken off the
+ * queue stops the spending at the next request, a retry included, and what was paid for is not paid for again.
  */
 internal class GatedImages(
     private val engine: ReadsImages,
     private val gate: SpendGate,
     private val answers: ImageAnswers,
-) : ReadsImages by engine {
+) : ImageQuestions {
 
-    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
-        askAboutImage(jpeg, prompt) { true }
+    override val boxes get() = engine.boxes
 
-    override suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String {
+    override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
         gate.check()
-        return answers.of(jpeg, prompt, usable) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
+        return answers.of(jpeg, prompt, read) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
     }
 }

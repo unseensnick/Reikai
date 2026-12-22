@@ -2,6 +2,7 @@ package reikai.translate.page
 
 import reikai.translate.TargetScripts
 import reikai.translate.engine.AiEngine
+import reikai.translate.engine.stringOrNull
 
 /** What a page region's answer is worth: the one judgement every read of a page makes, numbered, checked or alone. */
 enum class RegionAnswer {
@@ -26,14 +27,43 @@ enum class RegionAnswer {
             else -> ANSWERED
         }
 
-        /** Whether [reply] reads as an answer at all; one that does not is [GARBLED], and never kept for a later run. */
-        fun readable(reply: String): Boolean = runCatching { AiEngine.answerObject(reply) }.isSuccess
-
         /**
          * Whether [answer] gives [original] nothing at all: blank, or the original handed back. Only this keeps a page
          * from being drawn; one still holding a few of the original's letters earns a read again, then is drawn.
          */
         fun missing(original: String, answer: String): Boolean =
             MissedText.hasOriginal(original) && (answer.isBlank() || answer.trim() == original.trim())
+    }
+}
+
+/** An original and its translation [RegionAnswer.judge] found [RegionAnswer.ANSWERED]: the only text a region takes. */
+class AcceptedAnswer private constructor(val original: String, val translation: String) {
+    companion object {
+        fun of(original: String, translation: String, to: String): AcceptedAnswer? =
+            AcceptedAnswer(original, translation)
+                .takeIf { RegionAnswer.judge(original, translation, to) == RegionAnswer.ANSWERED }
+    }
+}
+
+/** [this] region with [answer]'s original and translation. */
+fun PageRegion.answeredBy(answer: AcceptedAnswer) = copy(original = answer.original, lettering = answer.translation)
+
+/**
+ * A reply to a question about one region, read the one way every such reply is: a JSON object whose original and
+ * "translation" count only as JSON strings (a JSON null is no answer, never the word "null"), judged into the target.
+ */
+class RegionReply private constructor(val original: String, val verdict: RegionAnswer, val accepted: AcceptedAnswer?) {
+    companion object {
+        /** [reply] read, null where it holds no object (garbled); [cleaned] tidies the original before it is judged. */
+        fun of(reply: String, to: String, originalKey: String = "text", cleaned: (String) -> String = String::trim) =
+            AiEngine.answerObjectOrNull(reply)?.let { answer ->
+                val original = cleaned(answer[originalKey]?.stringOrNull().orEmpty())
+                val translation = answer["translation"]?.stringOrNull().orEmpty().trim()
+                RegionReply(
+                    original,
+                    RegionAnswer.judge(original, translation, to),
+                    AcceptedAnswer.of(original, translation, to),
+                )
+            }
     }
 }

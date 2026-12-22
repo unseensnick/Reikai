@@ -17,8 +17,8 @@ class GoogleCloudEngine(http: TranslationHttp, private val preferences: Translat
     override val requiresApiKey = true
     override val credentials get() = Credentials(key = preferences.googleApiKey().get())
     override val tags = TagHandling.HTML
-    override val maxBatchCount = 128
-    override val maxBatchChars = 25_000
+    override val batchCount = 128
+    override val batchChars = 25_000
 
     override fun isConfigured() = preferences.googleApiKey().get().isNotBlank()
 

@@ -1,6 +1,9 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -31,6 +34,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -119,6 +123,10 @@ class TranslationRunTest {
         private val ownFrom: Map<String, String> = emptyMap(),
         // When its plan began, as a plan is stamped before it reads the settings
         stamp: Long = Long.MAX_VALUE,
+        // A backup text engine its plan names, its key left out of the plan's as a part answers alike either way
+        backup: TranslationEngine? = null,
+        // A read waits for this, as a page's read takes its time
+        private val readGate: CompletableDeferred<Unit>? = null,
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -134,6 +142,7 @@ class TranslationRunTest {
         override fun hold() = source.take()
         override val plan = RunPlan(
             ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", "epoch", chunkSize = chunkSize)
+                .let { spec -> spec.copy(backup = backup?.let { spec.copy(engine = it, engineKey = it.cacheKey) }) }
                 .stamped(stamp),
             inReadingLanguage,
             namesApart,
@@ -153,6 +162,7 @@ class TranslationRunTest {
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
             gates += Triple(gate.isOpen(), gate.keptOnly, gate.mayPay(engine))
             gate.check()
+            readGate?.await()
             // As a page with nothing kept, which is never read anew for a caller who agreed to pay nothing
             if (gate.keptOnly) return parts.map { PartRead.NotAsked }
             readFails?.let { throw it }
@@ -181,6 +191,7 @@ class TranslationRunTest {
     private val stored = mutableSetOf<String>()
     private val folder = Folder()
     private val storage = TranslationStorage(cache, folder)
+    private val paid = PaidRequests()
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
@@ -194,7 +205,7 @@ class TranslationRunTest {
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
-        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
         val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
         val names = ChapterNameTranslation(
             preferences,
@@ -477,6 +488,90 @@ class TranslationRunTest {
         (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
     }
 
+    // A run whose plan names a backup joins the part a run without one started, and its backup fills what that left
+    @Test
+    fun `a run planned with a backup joins a part in flight planned without one, and its backup fills the part`() =
+        runTest {
+            val runs = runs()
+            val backup = object : TranslationEngine {
+                override val id = 8L
+                override val name = "Backup"
+                override val requiresApiKey = false
+                override val isOffline = true
+                override val tags = TagHandling.AS_WRITTEN
+                override val cacheKey = "backup"
+                override suspend fun translate(request: TranslationRequest) =
+                    TranslationResult.Success(request.texts.map { "BK $it" })
+            }
+            engine.blanks = setOf("a-2")
+            val reading = CompletableDeferred<Unit>()
+            val starter = Subject(listOf("a"), readGate = reading)
+            val joiner = Subject(listOf("a"), backup = backup)
+
+            val first = async { runs.run(starter, always) }
+            runCurrent()
+            val second = async { runs.run(joiner, always) }
+            runCurrent()
+            reading.complete(Unit)
+            first.await()
+
+            val filled = PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "BK a-2"), "Engine + Backup")
+            (joiner.reads to second.await().parts.getValue("a")) shouldBe (emptyList<List<String>>() to filled)
+        }
+
+    // The backup is lent by the run whose plan names it, for as long as that run wants the part: once it does not, the
+    // run left is never sent through a backup its own plan never named
+    @Test
+    fun `a backup lent by a run that no longer wants the part is not sent its gaps`() = runTest {
+        val runs = runs()
+        val backupAsked = mutableListOf<List<String>>()
+        val backup = object : TranslationEngine {
+            override val id = 8L
+            override val name = "Backup"
+            override val requiresApiKey = false
+            override val isOffline = true
+            override val tags = TagHandling.AS_WRITTEN
+            override val cacheKey = "backup"
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Success(request.texts.map { "BK $it" }).also { backupAsked += request.texts }
+        }
+        engine.blanks = setOf("a-2")
+        val reading = CompletableDeferred<Unit>()
+        val starter = Subject(listOf("a"), readGate = reading)
+        val lender = Subject(listOf("a"), backup = backup)
+        val first = async { runs.run(starter, always) }
+        runCurrent()
+        var lending = true
+        val second = async { runs.run(lender, TranslationCaller(Consent.FREE) { lending }) }
+        runCurrent()
+
+        lending = false
+        reading.complete(Unit)
+        first.await()
+        second.cancel()
+
+        backupAsked shouldBe emptyList()
+    }
+
+    // The part's end is decided as its callers stop wanting it; a run arriving while it is drawn must not inherit it
+    @Test
+    fun `a run arriving as a part ends for its callers' sake gets a part of its own`() = runTest {
+        val runs = runs()
+        var wanted = true
+        engine.onRequest = { wanted = false }
+        val drawing = CompletableDeferred<Unit>()
+        val leaving = Subject(listOf("a"), chunkSize = 1, applyGate = drawing)
+        val first = async { runs.run(leaving, TranslationCaller(Consent.FREE) { wanted }) }
+        runCurrent()
+
+        val second = async { runs.run(Subject(listOf("a"), chunkSize = 1), always) }
+        runCurrent()
+        drawing.complete(Unit)
+        first.await()
+
+        second.await().parts.getValue("a").shouldBeInstanceOf<PartResult.Whole>()
+    }
+
     @ParameterizedTest(name = "refused for want of a tap {0}: {1}")
     @CsvSource("true, NOT_ASKED", "false, STOPPED")
     fun `a part stopped before its read is told why, so a refused one waits for a tap`(
@@ -518,7 +613,7 @@ class TranslationRunTest {
         val appScope = CoroutineScope(
             StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, _ -> },
         )
-        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null })
+        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null }, paid)
         val runs = TranslationRun(appScope, translator, storage, mockk())
         val subject = Subject(listOf("a"), readFails = OutOfMemoryError("page"))
 

@@ -17,8 +17,8 @@ class DeepLEngine(http: TranslationHttp, private val preferences: TranslationPre
     override val requiresApiKey = true
     override val credentials get() = Credentials(key = preferences.deepLApiKey().get())
     override val tags = TagHandling.XML
-    override val maxBatchCount = 50
-    override val maxBatchChars = 100_000
+    override val batchCount = 50
+    override val batchChars = 100_000
 
     override fun isConfigured() = preferences.deepLApiKey().get().isNotBlank()
 

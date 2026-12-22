@@ -33,6 +33,8 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import java.util.Base64
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * A provider of the OpenAI chat API: where it answers, the model it defaults to, whether it wants a key, and the
@@ -96,8 +98,8 @@ class AiEngine(
     }
     override val tags = TagHandling.AS_WRITTEN
     override val takesPrompt = true
-    override val maxBatchCount = 40
-    override val maxBatchChars = 6_000
+    override val batchCount = 40
+    override val batchChars = 6_000
 
     private val preset get() = AiPreset.entries.firstOrNull { it.name == presetOf.get() }
         ?: AiPreset.OPENAI
@@ -144,6 +146,7 @@ class AiEngine(
 
     override val boxes get() = boxStyleOf(model)
 
+    @EngineTransport
     override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
         chat(IMAGE_MAX_TOKENS) {
             putJsonArray("messages") {
@@ -195,7 +198,7 @@ class AiEngine(
         val messages = buildList {
             add(Message("system", instruction(request)))
             contextOf(request.context)?.let { add(Message("user", it)) }
-            add(Message("user", engineJson.encodeToString(texts)))
+            add(Message("user", contractInput(texts)))
         }
         return contractAnswer(
             chat(TEXT_MAX_TOKENS) {
@@ -212,7 +215,9 @@ class AiEngine(
     /**
      * A chat request of [messages] with the preset's fields, its answer's text. A server that refuses the thinking
      * field (vLLM before about 0.18 takes no reasoning effort of none) is asked once more without it, through the
-     * chat template's own switch where thinking is to be off, and is not sent it again.
+     * chat template's own switch where thinking is to be off, and is not sent it again. An answer cut off at its cap
+     * fails as unreadable and is not sent again here: asking again is the caller's one re-ask (a chunk's in
+     * [reikai.translate.PaidRequests], a reader's second ask of a page), so a question never goes out a third time.
      */
     private suspend fun chat(maxTokens: Int, messages: JsonObjectBuilder.() -> Unit): String {
         val endpoint = endpoint()
@@ -235,7 +240,11 @@ class AiEngine(
             val call = endpoint.request("chat/completions")
                 .post(body.toString().toRequestBody(JSON_BODY))
                 .build()
-            return textOf(answerOf(Spending.mayAskAgain(this)) { http.call(this, call) })
+            val answer = http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
+            if (cutShort(answer)) {
+                throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
+            }
+            return textOf(answer)
         }
         val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
         if (effort == null || refusedThinking == server) return ask(refused = effort != null)
@@ -262,7 +271,7 @@ class AiEngine(
         /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
         const val CONTRACT = """
 
-The input is a JSON array of strings. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one translated string per input string, in the same order.
+The input is a JSON object of strings, each under its own id. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the translation of its own string. Never join two strings under one id, even where they read as one sentence.
 $TAGS
 A string already in the target language is returned unchanged."""
 
@@ -272,7 +281,7 @@ A string already in the target language is returned unchanged."""
          */
         const val REWRITE_CONTRACT = """
 
-The input is a JSON array of strings. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": [...]}, holding exactly one rewritten string per input string, in the same order.
+The input is a JSON object of strings, each under its own id. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the rewrite of its own string. Never join two strings under one id, even where they read as one sentence.
 $TAGS"""
 
         /** How [spellings] starts, so a question can be told apart from the names it lists. */
@@ -318,7 +327,14 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }
 
-        // Any item: one that is not text fails the answer as unreadable when it is read (answerText)
+        /** As [answerObject], null where the answer holds no object to read. */
+        fun answerObjectOrNull(answerText: String, list: BareList? = null): JsonObject? = try {
+            answerObject(answerText, list)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
+        // Any item: one that is not text is read as that unit left unanswered (contractAnswer)
         private val translationList = BareList("translations") { true }
 
         // An answer whose first bracket opens a list that parses whole, of the items asked for; a list of anything else
@@ -498,19 +514,9 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
 
         /** Whether a chat answer stopped at its length cap, as one repeating itself does. */
-        fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]?.jsonArray
+        private fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]
+            ?.jsonArray
             ?.firstOrNull()?.jsonObject?.get("finish_reason")?.jsonPrimitive?.content == "length"
-
-        /**
-         * [call]'s answer, asked again once if it was cut at the cap, since the repeating is chance and a second one
-         * ends; failed instead where [reasks] is false (an engine that charges, never asked again without a tap).
-         */
-        suspend fun answerOf(reasks: Boolean, call: suspend () -> String): String {
-            val answer = call()
-            if (!cutShort(answer)) return answer
-            if (!reasks) throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
-            return call()
-        }
 
         /**
          * A chat answer's content, given as a string or as text parts (Gemini sends either). A refusal (OpenAI's
@@ -535,16 +541,100 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }
 
+        /** [texts] as [CONTRACT] sends them, each under its id, so the answer names which one each translation is. */
+        fun contractInput(texts: List<String>): String =
+            engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
+
+        private fun idOf(index: Int) = (index + 1).toString()
+
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
-         * dropped, and the object between the first `{` and the last `}`, or a bare list of the translations, with
-         * the names [learnedNames] keeps against [sent].
+         * dropped, the object between the first `{` and the last `}`, and the names [learnedNames] keeps against [sent].
+         * Each of [sent] is read by its id, null where the model left it out, and a merge ([withoutMerges]) null from
+         * where it starts. An id never sent, or given twice, makes the answer unreadable, since every id after it may
+         * be one off. A list is read by position only where it holds one item per text.
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
             val answer = answerObject(answerText, translationList)
-            val translations = requireNotNull(answer["translations"]) { "No translations in the answer" }
-                .jsonArray.map { it.answerText() }
-            return Answer(translations, names = learnedNames(answer, sent.joinToString("\n")))
+            // A model may give the ids bare, without the object around them
+            val translations = answer["translations"]
+                ?: answer.takeIf { it.keys.any { key -> key.toIntOrNull() != null } }
+            val texts = when (translations) {
+                is JsonObject -> {
+                    val ids = sent.indices.map(::idOf)
+                    val given = translations.keys.filter { it.toIntOrNull() != null }
+                    require(given.all { it in ids }) { "The answer names a text that was not sent" }
+                    // The parser keeps the last of a repeated key, so a repeat is read from the text it parsed, a draft
+                    // in the model's thinking left out
+                    val named = idKey.findAll(answerText.replace(thinking, "")).map { it.groupValues[1] }.toList()
+                    require(named.size == named.toSet().size) { "The answer gives one id twice" }
+                    withoutMerges(ids.map { translations[it]?.stringOrNull() }, sent)
+                }
+                is JsonArray -> translations.takeIf { it.size == sent.size }?.map { it.stringOrNull() }
+                else -> null
+            }
+            requireNotNull(texts) { "No translations in the answer" }
+            return Answer(texts, names = learnedNames(answer, sent.joinToString("\n")))
+        }
+
+        // A JSON key of digits, not inside a string (where its quotes would be escaped)
+        private val idKey = Regex("""(?<!\\)"(\d+)"\s*:""")
+
+        /**
+         * [texts] with a merge left unanswered: an answer whose length, at the batch's usual ratio, fits its own unit and
+         * the next together better than its own, the next long enough to tell. In place, a missed merge costs one unit
+         * read twice and a wrong call a paid answer, so it must be clear; numbered on (only the last ids missing, the
+         * answers after it fitting the unit one further on), a missed merge keeps every later answer one unit off, so
+         * fitting better by [CLEARLY] is enough. Why: translation.md, "Engines".
+         */
+        private fun withoutMerges(texts: List<String?>, sent: List<String>): List<String?> {
+            val missing = texts.indices.filter { texts[it] == null }
+            if (missing.isEmpty()) return texts
+            val last = texts.indices.last - missing.size
+            val numberedOn = missing == texts.indices.toList().takeLast(missing.size)
+            fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {
+                val answer = texts[i] ?: return false
+                // A short next unit (うん, ……) changes too little to tell a merge from a long answer
+                if (i + 1 > texts.indices.last || sent[i + 1].length < maxOf(TELLS, sent[i].length / 2)) return false
+                val ratios = texts.indices.filter { it != i && texts[it] != null && sent[it].isNotEmpty() }
+                    .map { texts[it]!!.length.toDouble() / sent[it].length }.sorted()
+                if (ratios.size < 2) return false
+                val ratio = (ratios[(ratios.size - 1) / 2] + ratios[ratios.size / 2]) / 2
+                fun off(text: String, length: Int) = abs(ln(maxOf(text.length, 1) / (ratio * maxOf(length, 1))))
+                var own = off(answer, sent[i].length)
+                var merged = off(answer, sent[i].length + sent[i + 1].length)
+                (i + 1..through).forEach { j ->
+                    texts[j]?.let {
+                        own += off(it, sent[j].length)
+                        merged += off(it, sent[j + 1].length)
+                    }
+                }
+                return own - merged > CLEARLY && (!clear || 2 * merged < own)
+            }
+            if (numberedOn) {
+                val from = (0..last).firstOrNull { mergedFrom(it, last, clear = false) } ?: return texts
+                return texts.mapIndexed { i, text -> text.takeIf { i < from } }
+            }
+            return texts.mapIndexed { i, text ->
+                text.takeUnless { i + 1 in missing && mergedFrom(i, i, clear = true) }
+            }
+        }
+
+        // The fewest characters a next unit needs before a merge with it can be told by length
+        private const val TELLS = 4
+
+        // How much worse, as the log of a length ratio (about 1.65 times), an answer must fit its own unit to be a merge;
+        // in place it must also fit two units twice as closely
+        private const val CLEARLY = 0.5
+
+        /** Counts an answered request and the tokens its `usage` reports under the API's [prompt] and [answer]. */
+        internal suspend fun meter(body: String, prompt: String, answer: String) {
+            val usage = runCatching { engineJson.parseToJsonElement(body).jsonObject["usage"] as? JsonObject }
+                .getOrNull()
+            metered(
+                (usage?.get(prompt) as? JsonPrimitive)?.content?.toLongOrNull(),
+                (usage?.get(answer) as? JsonPrimitive)?.content?.toLongOrNull(),
+            )
         }
     }
 }

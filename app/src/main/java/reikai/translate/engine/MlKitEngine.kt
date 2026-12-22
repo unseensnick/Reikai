@@ -74,6 +74,7 @@ class MlKitEngine(
     /** A failed language model is fetched again as a chapter next asks for it, without waiting out the cooldown. */
     fun retryModels() = models.update { all -> all.filterValues { it != ModelsState.FAILED } }
 
+    @EngineTransport
     override suspend fun translate(request: TranslationRequest): TranslationResult = try {
         TranslationResult.Success(translator.translate(request.texts, request.from, request.to))
     } catch (e: CancellationException) {

@@ -19,8 +19,8 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
     override val name = NAME
     override val requiresApiKey = false
     override val tags = TagHandling.NONE
-    override val maxBatchCount = 20
-    override val maxBatchChars = 4_000
+    override val batchCount = 20
+    override val batchChars = 4_000
 
     override fun settings() = listOf(EngineSetting.Note(MR.strings.pref_translation_google_free_note))
 

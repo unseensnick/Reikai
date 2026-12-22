@@ -393,14 +393,14 @@ data object SettingsTranslationScreen : SearchableSettings {
                 Readiness.DOWNLOADING -> downloading
                 Readiness.FAILED -> modelFailed
                 Readiness.UNSUPPORTED -> unsupported
+                // A tap's test of the engine itself: one sample, nothing looked up or kept
                 Readiness.READY -> when (
-                    val r = withContext(TESTED) { engine.translate(TranslationRequest(listOf(sample), "en", to)) }
+                    val r = withContext(TESTED) {
+                        context.appGraph.paidRequests.translate(engine, TranslationRequest(listOf(sample), "en", to))
+                    }
                 ) {
-                    is TranslationResult.Success -> r.texts.joinToString(" ")
+                    is TranslationResult.Success -> r.texts.singleOrNull() ?: reasons.getValue(ErrorCode.BAD_ANSWER)
                     is TranslationResult.Error -> "${reasons.getValue(r.code)}\n${r.message}"
-                    // One sample sent once, so it lands whole or not at all
-                    is TranslationResult.Partial ->
-                        "${reasons.getValue(r.error?.code ?: ErrorCode.UNKNOWN)}\n${r.error?.message.orEmpty()}"
                 }
             }
         }
@@ -855,6 +855,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         engine: TranslationEngine,
         watched: List<tachiyomi.core.common.preference.Preference<String>>,
     ): Preference.PreferenceItem<out Any, out Any> {
+        val context = LocalContext.current
         val passed = stringResource(MR.strings.image_test_passed)
         val noImages = stringResource(MR.strings.image_test_no_images)
         val missed = stringResource(MR.strings.image_test_missed)
@@ -869,7 +870,11 @@ data object SettingsTranslationScreen : SearchableSettings {
             if (reads == null) {
                 noImages
             } else {
-                val said = withContext(TESTED) { reads.askAboutImage(ImageCheck.image(), ImageCheck.PROMPT) }
+                // A tap's test of the engine itself, sent once and kept nowhere
+                val said = withContext(TESTED) {
+                    val paid = context.appGraph.paidRequests
+                    paid.testImage(reads, engine.cacheKey, ImageCheck.image(), ImageCheck.PROMPT)
+                }.orEmpty()
                 if (ImageCheck.passed(said)) passed else missed.format(said.trim().take(ANSWER_SHOWN))
             }
         }

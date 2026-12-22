@@ -1,6 +1,7 @@
 package reikai.translate.page
 
-import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -19,7 +20,7 @@ import java.io.File
 internal class LedPageReader(
     private val phone: PhoneStep,
     private val fileOf: (PageModel) -> File,
-    private val engine: ReadsImages,
+    private val engine: ImageQuestions,
     /** Check readings. */
     private val checks: Boolean,
 ) : DetectedReading {
@@ -31,8 +32,19 @@ internal class LedPageReader(
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
-            val text = engine.askAboutImage(crop(image, block.box).jpeg, PROMPT)
-            if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, English
+            // or a drawing read out) is not kept and is asked once more, to a free engine, then read as nothing. A block no
+            // reply came back for at all (cut off at the cap) fails the page, so Retry asks it rather than leave it out
+            val jpeg = crop(image, block.box).jpeg
+            var replied = false
+            val read = { reply: String ->
+                replied = true
+                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
+            }
+            val text = engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read)
+            val unread = text == null && !replied
+            if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
+            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)

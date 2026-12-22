@@ -15,11 +15,8 @@ interface ReadsImages {
      * Throws [TranslationFailure] when the server cannot be asked or refuses, and [IllegalArgumentException] when its
      * answer cannot be read.
      */
+    @EngineTransport
     suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String
-
-    /** As [askAboutImage], for a question whose answer is kept for a later run only when [usable] takes it. */
-    suspend fun askAboutImage(jpeg: ByteArray, prompt: String, usable: (String) -> Boolean): String =
-        askAboutImage(jpeg, prompt)
 }
 
 enum class BoxStyle {

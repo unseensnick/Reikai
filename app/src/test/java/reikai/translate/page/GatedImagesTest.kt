@@ -1,16 +1,23 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 
 class GatedImagesTest {
@@ -34,13 +41,15 @@ class GatedImagesTest {
             ImageAnswers(
                 TranslationStorage(nothingStored, mockk(relaxed = true)).session(),
                 "reader",
+                PaidRequests(),
+                null,
                 { true },
             ) { true }
         val gated = GatedImages(engine, SpendGate({ wanted }) { true }, answers)
-        val _ = gated.askAboutImage(ByteArray(0), "whole page")
+        val _ = gated.readAboutImage(ByteArray(0), "whole page") { it }
         wanted = false
 
-        shouldThrow<Stopped> { gated.askAboutImage(ByteArray(0), "close-up") }
+        shouldThrow<Stopped> { gated.readAboutImage(ByteArray(0), "close-up") { it } }
 
         asked shouldBe listOf("whole page")
     }
@@ -59,11 +68,48 @@ class GatedImagesTest {
             ImageAnswers(
                 TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(),
                 "r",
+                PaidRequests(),
+                null,
                 { true },
             ) { true }
 
-        val _ = GatedImages(seeing, gate, answers).askAboutImage(ByteArray(0), "whole page")
+        val _ = GatedImages(seeing, gate, answers).readAboutImage(ByteArray(0), "whole page") { it }
 
         carried shouldBe gate
+    }
+
+    // Two runs of one chapter, as a reader and the queue are, ask the same page the same question at once
+    @Test
+    fun `a question out with the engine for one run is waited for by another, not paid for twice`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val answer = CompletableDeferred<Unit>()
+        val held = object : ReadsImages by engine {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                asked += prompt
+                answer.await()
+                return "answer"
+            }
+        }
+        val paid = PaidRequests()
+        fun run() = GatedImages(
+            held,
+            SpendGate({ true }) { true },
+            ImageAnswers(storage.session(), "reader", paid, null, { true }) { true },
+        )
+        val first = async { run().readAboutImage(ByteArray(1), "whole page") { it } }
+        runCurrent()
+        val second = async { run().readAboutImage(ByteArray(1), "whole page") { it } }
+        runCurrent()
+
+        answer.complete(Unit)
+
+        listOf(first.await(), second.await()) shouldBe listOf("answer", "answer")
+        asked shouldBe listOf("whole page")
     }
 }

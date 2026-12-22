@@ -1,3 +1,5 @@
+@file:OptIn(EngineTransport::class)
+
 package reikai.translate
 
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -7,7 +9,9 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -29,6 +33,7 @@ import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslationResult.Translated
 import reikai.translate.engine.ContextUnit
+import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
@@ -54,12 +59,16 @@ class ChapterTranslatorTest {
         var dropTags = false
         var blanks = emptySet<String>()
         var echoes = emptySet<String>()
+
+        // Left out of the answer, as a model merging two sentences leaves one
+        var gaps = emptySet<String>()
         var onRequest: () -> Unit = {}
         override var takesPrompt = false
         override var chargesPerUse = false
 
-        // The unit from which the engine fails with [failure], those before it answered, as a later batch failing does
+        // The unit whose request fails with [failure], each unit then sent alone, as a later batch failing does
         var failsFrom: String? = null
+        override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         val listed = mutableListOf<List<Pair<String, String>>>()
         var names = emptyList<LearnedName>()
         val askedNames = mutableListOf<Boolean>()
@@ -72,21 +81,15 @@ class ChapterTranslatorTest {
             contexts += request.context
             onRequest()
             gate?.await()
-            if (fail) return TranslationResult.Error("down", failure)
+            if (fail || failsFrom in request.texts) return TranslationResult.Error("down", failure)
             val answers = request.texts.map {
                 when {
+                    it in gaps -> null
                     it in blanks -> ""
                     it in echoes -> it
                     dropTags -> "EN " + TranslationSegments.plainOf(it)
                     else -> "EN $it"
                 }
-            }
-            val failing = request.texts.indexOf(failsFrom)
-            if (failing >= 0) {
-                return TranslationResult.Partial(
-                    answers.mapIndexed { i, answer -> answer.takeIf { i < failing } },
-                    TranslationResult.Error("down", failure),
-                )
             }
             return TranslationResult.Success(answers, names = if (request.learnNames) names else emptyList())
         }
@@ -104,7 +107,12 @@ class ChapterTranslatorTest {
         var writes = 0
         var unreadable = false
         override suspend fun read(chapter: TranslatedChapter, to: String) = stored.toMap().takeUnless { unreadable }
+
+        // Held open, a job's closing write keeps it in its last step, where a caller may still reach it
+        var writing: CompletableDeferred<Unit>? = null
+
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+            writing?.await()
             writes++
             stored.putAll(entries)
         }
@@ -129,8 +137,9 @@ class ChapterTranslatorTest {
     private val glossary = FakeGlossaryRepository()
 
     private val storage = TranslationStorage(cache, files)
+    private val paid = PaidRequests()
 
-    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null })
+    private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
 
     private val always = TranslationCaller(Consent.FREE) { true }
 
@@ -295,7 +304,7 @@ class ChapterTranslatorTest {
 
     @ParameterizedTest(name = "stored before: {0}")
     @ValueSource(booleans = [false, true])
-    fun `a paragraph handed back untranslated counts as unanswered and is asked again`(storedBefore: Boolean) =
+    fun `a paragraph handed back untranslated counts as unanswered and is asked again once`(storedBefore: Boolean) =
         runTest {
             if (storedBefore) {
                 listOf("가", "나", "라").forEach { cache.rows[ChapterTranslator.unitKey(spec(), it)] = "EN $it" }
@@ -306,12 +315,102 @@ class ChapterTranslatorTest {
             val result = translator().translate(spec(), always)
 
             (result.shouldBeInstanceOf<Original>().reason to engine.requests.flatten().count { it == "다" }) shouldBe
-                (ChapterTranslationResult.Reason.INCOMPLETE to 1)
+                (ChapterTranslationResult.Reason.INCOMPLETE to 2)
         }
 
     private val backupEngine = FakeEngine(name = "Backup").apply { cacheKey = "backup" }
 
     private fun withBackup() = spec().let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+    @Test
+    fun `two jobs of one chapter that differ only in the backup pay the main engine once for each unit`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val plain = async { translator.translate(spec(), always) }
+        runCurrent()
+        val backed = async { translator.translate(withBackup(), always) }
+        runCurrent()
+
+        engine.gate!!.complete(Unit)
+
+        listOf(plain.await(), backed.await()).map { it.shouldBeInstanceOf<Translated>().translations.size } shouldBe
+            listOf(4, 4)
+        engine.requests.flatten() shouldBe listOf("가", "나", "다", "라")
+    }
+
+    // A unit another job asked and got no answer for was asked: the job waiting on it does not pay for it again
+    @Test
+    fun `a unit another job asked that came back blank is not sent again by the job that waited on it`() = runTest {
+        val translator = translator()
+        engine.blanks = setOf("가")
+        engine.gate = CompletableDeferred()
+        val plain = async { translator.translate(spec(), always) }
+        runCurrent()
+        val backed = async { translator.translate(withBackup(), always) }
+        runCurrent()
+
+        engine.gate!!.complete(Unit)
+        plain.await()
+        backed.await()
+
+        engine.requests.count { "가" in it } shouldBe 2
+    }
+
+    // A caller left wanting nothing, or agreeing to no charge, ends a job; one joining as it files must not inherit that
+    enum class CallerEnding(val charges: Boolean, val cached: List<String>, val wantedAfterSend: Boolean) {
+        NOT_WANTED(charges = false, cached = emptyList(), wantedAfterSend = false),
+        NOT_AGREED(charges = true, cached = listOf("가"), wantedAfterSend = true),
+    }
+
+    @ParameterizedTest
+    @EnumSource(CallerEnding::class)
+    fun `a caller arriving as a job ends for its callers' sake gets a job of its own`(case: CallerEnding) = runTest {
+        val translator = translator()
+        engine.chargesPerUse = case.charges
+        case.cached.forEach { cache.rows[ChapterTranslator.unitKey(spec(), it)] = "EN $it" }
+        var wanted = true
+        engine.onRequest = { wanted = case.wantedAfterSend }
+        files.writing = CompletableDeferred()
+        val first = async { translator.translate(spec(), TranslationCaller(Consent.FREE) { wanted }) }
+        runCurrent()
+
+        val agreed = TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true }
+        val second = async { translator.translate(spec(), agreed) }
+        runCurrent()
+        files.writing!!.complete(Unit)
+
+        first.await().shouldBeInstanceOf<Original>()
+        second.await().shouldBeInstanceOf<Translated>().translations.keys shouldBe setOf("가", "나", "다", "라")
+    }
+
+    // The join lands while the job reads its callers, as one from another thread can
+    @Test
+    fun `a caller joining while a job asks whether anyone still wants it keeps the job going`() = runTest {
+        val translator = translator()
+        val second = CompletableDeferred<ChapterTranslationResult>()
+        val joining = lazy {
+            launch(start = CoroutineStart.UNDISPATCHED) { second.complete(translator.translate(spec(), always)) }
+        }
+        val leaving = TranslationCaller(Consent.FREE) { joining.value.let { false } }
+
+        val first = translator.translate(spec(), leaving)
+
+        (first to second.await()).toList().map { it.shouldBeInstanceOf<Translated>().translations.size } shouldBe
+            listOf(4, 4)
+    }
+
+    // Cancelled outright, not stopped through the gate, as a scope going away does: what a request already brought back
+    // was paid for, so it is in the cache before the next request goes out
+    @Test
+    fun `a job cancelled between two requests keeps what the first one brought back`() = runTest {
+        engine.dropTags = true
+        var sent = 0
+        engine.onRequest = { if (sent++ == 1) throw CancellationException("gone") }
+
+        val _ = runCatching { translator().translate(spec(listOf("가", "그는 <b1>검</b1>을 들었다.")), always) }
+
+        cache.rows[ChapterTranslator.unitKey(spec(), "가")] shouldBe "EN 가"
+    }
 
     // A unit the main engine failed on, or answered blank, goes to the backup alone, and the chapter names both
     @ParameterizedTest(name = "{0}")
@@ -586,13 +685,12 @@ class ChapterTranslatorTest {
     }
 
     @Test
-    fun `an answer that loses its tags is retried alone, then sent plain and run by run`() = runTest {
+    fun `an answer that loses its tags is asked again once, plain and run by run`() = runTest {
         engine.dropTags = true
 
         val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), always)
 
         engine.requests shouldBe listOf(
-            listOf("그는 <b1>검</b1>을 들었다."),
             listOf("그는 <b1>검</b1>을 들었다."),
             listOf("그는 검을 들었다.", "검"),
         )
@@ -602,6 +700,22 @@ class ChapterTranslatorTest {
             "검" to "EN 검",
         )
     }
+
+    @Test
+    fun `a unit left out of the answer is asked again once, with the chunk's other failures in one request`() =
+        runTest {
+            engine.dropTags = true
+            engine.gaps = setOf("가")
+
+            val result = translator().translate(spec(listOf("가", "그는 <b1>검</b1>을 들었다.", "나")), always)
+
+            engine.requests.take(2) shouldBe listOf(
+                listOf("가", "그는 <b1>검</b1>을 들었다."),
+                listOf("가", "그는 검을 들었다.", "검"),
+            )
+            engine.requests.count { "가" in it } shouldBe 2
+            result.shouldBeInstanceOf<Original>().translations.keys shouldNotContain "가"
+        }
 
     @Test
     fun `an engine that charges is not asked again for an answer that lost its tags, leaving the chapter incomplete`() =
