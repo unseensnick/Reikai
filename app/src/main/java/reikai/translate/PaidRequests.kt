@@ -98,7 +98,8 @@ class PaidRequests {
         val texts = asks.map { asked.answers[it] }
         return when (val end = asked.end) {
             null -> TranslationResult.Success(texts, asked.names)
-            is Asked.End.Failed -> if (texts.all { it == null }) end.error else TranslationResult.Partial(texts, end.error)
+            is Asked.End.Failed -> TranslationResult.Partial(texts, end.error).takeIf { texts.any { it != null } }
+                ?: end.error
             else -> TranslationResult.Partial(texts, null, asked.names)
         }
     }

@@ -108,7 +108,9 @@ class ShorterLinesTest {
     // an answer under settings changed meanwhile is not this draw's, so the draw stops
     @ParameterizedTest(name = "{0}")
     @EnumSource(End::class)
-    fun `a line nobody agreed to pay for waits for Translate, and a settings change stops the draw`(end: End) = runTest {
+    fun `a line nobody agreed to pay for waits for Translate, and a settings change stops the draw`(
+        end: End,
+    ) = runTest {
         var agreed = end != End.NEVER_AGREED
         var key = "engine"
         val charging = object : TranslationEngine by engine(charges = true) {

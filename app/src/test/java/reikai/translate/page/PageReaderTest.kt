@@ -1207,9 +1207,9 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        the close re-read answers                    | {"original": "中華民國萬歲", "translation": "ROC forever"} | 中華民國萬歲 | ROC forever, note
-        no close re-read, the whole read's answer    | {                                                        | Long live ROC | Long live ROC, note
-        no close re-read, the whole read untranslated | {                                                       | 中華民國萬歲 | ROC, note""",
+        re-read answers | {"original": "中華民國萬歲", "translation": "ROC forever"} | 中華民國萬歲 | ROC forever, note
+        whole read's answer | { | Long live ROC | Long live ROC, note
+        whole read untranslated | { | 中華民國萬歲 | ROC, note""",
     )
     fun `a drawing read whole takes the close re-read of its box, else the whole read's own answer`(
         case: String,

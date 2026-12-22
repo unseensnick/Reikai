@@ -581,7 +581,7 @@ Also add "names" to the object: the proper names the strings contain (characters
          * [texts] with a merge left unanswered: an answer about as long as its unit's text and the next one's would
          * translate to, by the batch's other answers, where the next is missing, or, with only the last ids missing,
          * numbered on, every answer from it on. Told only against two other answers or more; without them a missing
-         * unit is a gap like any other. Why: translation.md, "Keyed answers".
+         * unit is a gap like any other. Why: translation.md, "Engines".
          */
         private fun withoutMerges(texts: List<String?>, sent: List<String>): List<String?> {
             val missing = texts.indices.filter { texts[it] == null }
