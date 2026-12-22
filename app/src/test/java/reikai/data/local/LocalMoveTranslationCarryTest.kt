@@ -20,9 +20,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.local.LocalChapterMoveRepositoryTest.Type
+import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.library.StoredType
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
+import reikai.domain.translate.CachedChapter
 import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
@@ -31,6 +33,7 @@ import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationFolder
 import reikai.translate.TranslationMoveCarry
+import reikai.translate.TranslationStorage
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.data.Database
@@ -75,8 +78,15 @@ class LocalMoveTranslationCarryTest {
         TranslationFolder(context = mockk(), storageManager = storage)
     }
 
+    private val cache by lazy { TranslationCacheRepositoryImpl(database) }
+    private val storage by lazy { TranslationStorage(cache, folder, PendingCarriesImpl(database)) }
+
     private fun repository() =
-        LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database), TranslationMoveCarry(folder))
+        LocalChapterMoveRepositoryImpl(
+            database,
+            ChapterTombstoneRepositoryImpl(database),
+            TranslationMoveCarry(storage),
+        )
 
     @ParameterizedTest(name = "{0}, {1}")
     @CsvSource(
@@ -142,7 +152,7 @@ class LocalMoveTranslationCarryTest {
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
         val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(folder)
+        val carry = TranslationMoveCarry(storage)
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             when {
                 !cutOff -> carry.carry(kind, moved)
@@ -169,7 +179,7 @@ class LocalMoveTranslationCarryTest {
         type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
         val _ = folder.writePage(chapterAt(type.storedType, 2, "B", "B/c1"), TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(folder)
+        val carry = TranslationMoveCarry(storage)
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             !cutOff && carry.carry(kind, moved)
         }
@@ -183,6 +193,44 @@ class LocalMoveTranslationCarryTest {
 
         val after = Verb.RENAMED.landed(type.storedType)
         (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+    }
+
+    // The delete reaches the chapter where its rows now are, so what a carry still had to bring there goes too
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a chapter deleted before its carry replays keeps nothing the carry would have brought`(type: Type) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
+        var cutOff = true
+        val carry = TranslationMoveCarry(storage)
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+            !cutOff && carry.carry(kind, moved)
+        }
+        moves.rename(type.storedType, TO_BEE, ::toBee)
+        val after = Verb.RENAMED.landed(type.storedType)
+
+        val _ = storage.forget(listOf(after)) {}
+        cutOff = false
+        moves.replayCarries()
+
+        folder.readPage(after, TO, 0, PAGE_KEY) shouldBe KeptPage.None
+        folder.readPage(before, TO, 0, PAGE_KEY) shouldBe KeptPage.None
+    }
+
+    // A row stored for the chapter names it by its series' row and its own, so the move renames it with the chapter
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a cache row stored for a moved chapter goes when the chapter's translation is deleted where it landed`(
+        type: Type,
+    ) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        cache.put(mapOf("answer" to "Answer"), CachedChapter(type.storedType, 2, 10))
+
+        Verb.REGROUPED.run(repository(), type.storedType)
+        val _ = storage.forget(listOf(Verb.REGROUPED.landed(type.storedType))) {}
+
+        cache.get(listOf("answer")) shouldBe emptyMap()
     }
 
     enum class Verb(

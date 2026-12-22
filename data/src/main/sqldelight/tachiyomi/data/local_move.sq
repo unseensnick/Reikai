@@ -96,6 +96,12 @@ moveTranslationFix:
 UPDATE OR IGNORE translation_fix SET entry_id = :toOwner, key = :toUrl
 WHERE content_type = :contentType AND entry_id = :fromOwner AND scope = 1 AND key = :fromUrl;
 
+-- A cache row stored for the chapter names it by its series' row and its own, so it follows the chapter as its other
+-- rows do, and Delete translation where the chapter landed finds it.
+moveSegmentTags:
+UPDATE translation_segment SET entry_id = :toOwner, chapter_id = :toChapter
+WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_id = :fromChapter;
+
 forgetTranslationExtras {
     DELETE FROM translation_chapter WHERE content_type = :contentType AND entry_id = :ownerId AND chapter_url = :url;
     DELETE FROM translation_fix WHERE content_type = :contentType AND entry_id = :ownerId AND scope = 1 AND key = :url;

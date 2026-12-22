@@ -24,6 +24,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.novel.local.LocalNovelSource
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Spending
@@ -33,6 +34,7 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.answeredUnder
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.source.local.LocalSource
 
 /** A chapter of either content type: chapter ids repeat across the two, so an id alone names no chapter. */
 data class ChapterKey(val type: StoredType, val chapterId: Long)
@@ -73,6 +75,12 @@ data class TranslatedSeries(val series: EntryId, val source: String, val seriesU
         fun manga(id: Long, source: Long, url: String) = TranslatedSeries(EntryId.Manga(id), source.toString(), url)
 
         fun novel(id: Long, source: String, url: String) = TranslatedSeries(EntryId.Novel(id), source, url)
+
+        /** A local series of [type], as a local move names it: by its row and its folder's address. */
+        fun local(type: StoredType, id: Long, url: String) = when (type) {
+            StoredType.MANGA -> manga(id, LocalSource.ID, url)
+            StoredType.NOVELS -> novel(id, LocalNovelSource.ID, url)
+        }
     }
 }
 

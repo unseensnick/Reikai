@@ -7,6 +7,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
+import reikai.domain.local.MovedChapter
+import reikai.domain.local.PendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -19,7 +22,11 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @Inject
 @SingleIn(AppScope::class)
-class TranslationStorage(private val cache: TranslationCacheRepository, private val files: TranslationFiles) {
+class TranslationStorage(
+    private val cache: TranslationCacheRepository,
+    private val files: TranslationFiles,
+    private val pending: PendingCarries = PendingCarries.NONE,
+) {
 
     @Volatile private var generation = 0
 
@@ -70,8 +77,11 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
         chapters.map { it.key },
         stop,
     ) {
-        cache.forget(files.storedKeys(chapters), chapters.map { it.cached })
-        files.delete(chapters)
+        val carried = chapters.groupBy {
+            it.owner
+        }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
+        cache.forget(files.storedKeys(chapters + carried), chapters.map { it.cached })
+        files.delete(chapters + carried)
     }
 
     /** [forget] for every chapter of [series], whose folder may no longer be found ([owner] null). */
@@ -79,14 +89,33 @@ class TranslationStorage(private val cache: TranslationCacheRepository, private 
         listOf(series),
         stop,
     ) {
+        val carried = owner?.let { dropCarries(it, null) }.orEmpty()
         cache.forget(
-            owner?.let {
-                files.storedKeys(it)
-            }.orEmpty(),
+            owner?.let { files.storedKeys(it) }.orEmpty() + files.storedKeys(carried),
             emptyList(),
             listOf(series.storedType to series.rawId),
         )
-        owner?.let { files.deleteSeries(it) } ?: true
+        (owner?.let { files.deleteSeries(it) } ?: true) and (carried.isEmpty() || files.delete(carried))
+    }
+
+    // The chapters local moves were still to carry into [owner]'s chapters at [urls] (every one where null), whose files
+    // are deleted with theirs, or a later replay would bring the deleted translation back
+    private suspend fun dropCarries(owner: TranslatedSeries, urls: List<String>?): List<TranslatedChapter> =
+        pending.dropLeadingTo(owner.series.storedType, owner.series.rawId, urls).map {
+            TranslatedSeries.local(owner.series.storedType, it.fromOwner, it.fromSeries).chapter(0L, "", it.fromUrl)
+        }
+
+    /**
+     * Carries a local move's [moved] chapters' files to where their rows went, under the lock a forget takes, so the two
+     * never meet half made.
+     */
+    suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean = writing.withLock {
+        files.move(
+            moved.map {
+                TranslatedSeries.local(type, it.fromOwner, it.fromSeries).chapter(0L, "", it.fromUrl) to
+                    TranslatedSeries.local(type, it.toOwner, it.toSeries).chapter(0L, "", it.toUrl)
+            },
+        )
     }
 
     private suspend fun forgetting(keys: List<Any>, stop: () -> Unit, delete: suspend () -> Boolean) =

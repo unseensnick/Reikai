@@ -34,6 +34,22 @@ fun interface MovedChapterFiles {
     suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean
 }
 
+/**
+ * The carries local moves recorded and have not made yet. A chapter's translation deleted at its new address must
+ * not arrive there later from an old one, so the delete drops the carries leading to it.
+ */
+fun interface PendingCarries {
+    /**
+     * Drops every pending carry leading to [type]'s chapters at [urls] of series row [owner] (every chapter of it where
+     * [urls] is null), directly or through an earlier one, and answers them, so their old files can go too.
+     */
+    suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?): List<MovedChapter>
+
+    companion object {
+        val NONE = PendingCarries { _, _, _ -> emptyList() }
+    }
+}
+
 interface LocalChapterMoveRepository {
     /** Carries what a move recorded but did not carry, a kill between its commit and its carry having cut it off. */
     suspend fun replayCarries()

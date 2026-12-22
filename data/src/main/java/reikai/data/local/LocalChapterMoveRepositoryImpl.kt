@@ -265,6 +265,10 @@ class LocalChapterMoveRepositoryImpl(
         }
         queries.moveTranslationChapter(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
+        val landed = chapterIdAt(type, toOwner, toUrl)
+        if (arriving != null && landed != null) {
+            queries.moveSegmentTags(toOwner, landed, type.toDbValue(), fromOwner, arriving)
+        }
         // What the moves above left behind is what the new owner already keyed at the address.
         when (type) {
             StoredType.NOVELS -> queries.forgetNovelExtras(fromOwner, fromUrl)
