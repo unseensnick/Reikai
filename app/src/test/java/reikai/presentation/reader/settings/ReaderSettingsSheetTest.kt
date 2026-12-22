@@ -48,7 +48,10 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun showSheet(pages: ReaderSettingsPages = probe.pages()) = compose.setContent {
+    private fun showSheet(
+        pages: ReaderSettingsPages = probe.pages(),
+        translation: ReaderTranslation? = TranslationOn,
+    ) = compose.setContent {
         ComposeTestHost {
             ReaderSettingsSheet(
                 pages = pages,
@@ -58,7 +61,7 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
                 onDismissRequest = {},
                 onShowMenus = {},
                 onHideMenus = {},
-                translation = probe.translation,
+                translation = translation,
             )
         }
     }
@@ -108,12 +111,21 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
         compose.onNodeWithText("Auto-scroll").assertExists()
     }
 
+    // Both types translate, so the tab follows the switch alone
     @Test
-    fun `a translation tab is offered only where the series is translated`() {
+    fun `a translation tab is offered while translation is on`() {
         showSheet()
 
         compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation")))
-            .assertCountEquals(probe.translationTabs)
+            .assertCountEquals(1)
+    }
+
+    @Test
+    fun `no translation tab is offered while translation is off`() {
+        showSheet(translation = null)
+
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation")))
+            .assertCountEquals(0)
     }
 
     @Test
@@ -167,11 +179,8 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
 
 /** One reader's page set for the sheet, built from preferences in memory. */
 interface SheetProbe {
+    /** The tabs with translation on, its tab among them. */
     val tabCount: Int
-
-    /** The series' translation, null for a type that is not translated. */
-    val translation: ReaderTranslation? get() = null
-    val translationTabs: Int get() = 0
     val seriesModeRows: List<String>
     fun pages(): ReaderSettingsPages
 
@@ -180,7 +189,7 @@ interface SheetProbe {
 }
 
 class MangaSheetProbe : SheetProbe {
-    override val tabCount = 4
+    override val tabCount = 5
     override val seriesModeRows = listOf("Reading mode")
     override fun toString() = "manga"
 
@@ -215,28 +224,29 @@ class MangaSheetProbe : SheetProbe {
     }
 }
 
+/** A series' translation with translation switched on, either type's. */
+internal object TranslationOn : ReaderTranslation {
+    override val isOn = flowOf(true)
+    override val status = flowOf(TranslationStatus.Off)
+    override val own = flowOf<Boolean?>(null)
+    override fun setOwn(on: Boolean?) = Unit
+    override fun retry() = Unit
+
+    override fun progress(chapterId: Long) = flowOf(null)
+
+    override val progressMode = ProgressMode.BLOCKING
+
+    override val bilingual = flowOf(false)
+
+    override fun setBilingual(on: Boolean) = Unit
+    override val targetLanguage = flowOf("")
+    override fun setTargetLanguage(code: String) = Unit
+    override val improveEnglish = flowOf<ImproveEnglish.Menu?>(null)
+    override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) = Unit
+}
+
 class NovelSheetProbe : SheetProbe {
     override val tabCount = 6
-    override val translationTabs = 1
-    override val translation: ReaderTranslation = object : ReaderTranslation {
-        override val isOn = flowOf(true)
-        override val status = flowOf(TranslationStatus.Off)
-        override val own = flowOf<Boolean?>(null)
-        override fun setOwn(on: Boolean?) = Unit
-        override fun retry() = Unit
-
-        override fun progress(chapterId: Long) = flowOf(null)
-
-        override val progressMode = ProgressMode.BLOCKING
-
-        override val bilingual = flowOf(false)
-
-        override fun setBilingual(on: Boolean) = Unit
-        override val targetLanguage = flowOf("")
-        override fun setTargetLanguage(code: String) = Unit
-        override val improveEnglish = flowOf<ImproveEnglish.Menu?>(null)
-        override fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?) = Unit
-    }
     override val seriesModeRows = listOf("Reading mode", "Chapter display")
     override fun toString() = "novels"
 

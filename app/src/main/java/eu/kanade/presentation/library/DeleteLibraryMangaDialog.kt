@@ -23,7 +23,7 @@ fun DeleteLibraryMangaDialog(
     // RK: total grouped sources behind the selection when it contains a merged cover (else 0). When
     //     set, an opt-in checkbox widens the removal from the primary to all N grouped sources.
     groupedSourceCount: Int = 0,
-    // RK: offers deleting the translations of a selection that holds novels
+    // RK: offers deleting the selection's translations while translation is on
     offersTranslations: Boolean = false,
     onDismissRequest: () -> Unit,
     onConfirm: (Boolean, Boolean, Boolean, Boolean) -> Unit, // RK: the fourth deletes translations

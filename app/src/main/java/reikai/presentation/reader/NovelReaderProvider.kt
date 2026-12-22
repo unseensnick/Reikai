@@ -422,12 +422,12 @@ class NovelReaderProvider(
                 if (shown.isNotEmpty()) host.engine.openDialog(ReaderDialog.TranslationOriginal(shown))
             },
             onTranslateAsked = { text ->
-                viewModel.passageOrigin()?.let { (source, novelId) ->
-                    host.engine.openDialog(ReaderDialog.TranslatePassage(text, source, novelId))
+                viewModel.passageOrigin()?.let { novelId ->
+                    host.engine.openDialog(ReaderDialog.TranslatePassage(text, novelId, viewModel.chapter.value?.html))
                 }
             },
             onSpellAsked = { text ->
-                viewModel.passageOrigin()?.let { (_, novelId) ->
+                viewModel.passageOrigin()?.let { novelId ->
                     host.engine.openDialog(ReaderDialog.SpellAs(text, novelId))
                 }
             },

@@ -5,7 +5,6 @@ import androidx.compose.runtime.Stable
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import reikai.domain.entry.EntryId
-import reikai.domain.source.SourceKey
 
 /**
  * The dialogs the reader engine dispatches over one slot. One slot rather than one flag each, so a
@@ -68,8 +67,9 @@ sealed interface ReaderDialog {
      *  asked for. */
     data class TranslationOriginal(val markups: List<String>) : ReaderDialog
 
-    /** A passage the reader selected, translated from the language of [novelId] and its [source] on request. */
-    data class TranslatePassage(val text: String, val source: SourceKey, val novelId: Long) : ReaderDialog
+    /** A passage the reader selected, translated from the language of [novelId] on request, the [chapter] it was
+     *  selected from read for that language where nothing names one. */
+    data class TranslatePassage(val text: String, val novelId: Long, val chapter: String?) : ReaderDialog
 
     /** Spell as: the selected [text] added as a spelling of one of [novelId]'s names. */
     data class SpellAs(val text: String, val novelId: Long) : ReaderDialog

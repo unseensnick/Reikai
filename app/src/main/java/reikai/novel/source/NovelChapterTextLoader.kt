@@ -120,21 +120,12 @@ class NovelChapterTextLoader(
     }
 
     /**
-     * [result] with each original above its translation while the bilingual view is on, put in before the pipeline's
-     * sanitiser since the originals are source markup. Marked [TranslationSegments.ORIGINAL_CLASS] so both renderers
-     * draw it small and read aloud skips it; a chapter that is not translated is left as it is.
+     * [result] with its originals while the bilingual view is on, put in before the pipeline's sanitiser since the
+     * originals are source markup. Marked [TranslationSegments.ORIGINAL_CLASS] so both renderers draw it small and read
+     * aloud skips it.
      */
-    private fun withOriginalsShown(result: NovelChapterTranslation.Translation): NovelChapterTranslation.Translation {
-        if (!translation.bilingual || result.status !is TranslationStatus.Translated || result.content.isPlainText) {
-            return result
-        }
-        val text = TranslationSegments.withOriginals(
-            result.content.text,
-            result.originals,
-            TranslationSegments.ORIGINAL_CLASS,
-        )
-        return result.copy(content = result.content.copy(text = text))
-    }
+    private fun withOriginalsShown(result: NovelChapterTranslation.Translation): NovelChapterTranslation.Translation =
+        if (translation.bilingual) result.withOriginals(TranslationSegments.ORIGINAL_CLASS) else result
 
     /** A chapter fetched and run through the stages before translation, for this loader and the background queue. */
     suspend fun prepared(chapter: NovelChapter, own: NovelRenderingMode?, fromSource: Boolean = false): Prepared {

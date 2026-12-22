@@ -19,7 +19,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -38,6 +37,7 @@ import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.showsContent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -693,24 +693,16 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     /** The language models on the device, each deletable; a deleted one is fetched again when a chapter needs it. */
     @Composable
-    private fun modelsItem(): Preference.PreferenceItem<out Any, out Any> {
+    internal fun modelsItem(): Preference.PreferenceItem<out Any, out Any> {
         val context = LocalContext.current
         val graph = remember { context.appGraph }
         var managing by rememberSaveable { mutableStateOf(false) }
-        // Read again after each delete, since ML Kit reports no change
-        var generation by remember { mutableIntStateOf(0) }
-        val models by produceState<List<String>?>(null, generation) {
-            value = graph.mlKitTranslator.downloaded().sortedBy(::languageName)
-        }
+        val models by remember { graph.mlKitTranslator.downloadedModels.map { it.sortedBy(::languageName) } }
+            .collectAsState(initial = null)
         if (managing) {
             LanguageModelsDialog(
                 models = models.orEmpty(),
-                onDelete = { language ->
-                    graph.appCoroutineScope.launch {
-                        graph.mlKitTranslator.delete(language)
-                        withUIContext { generation++ }
-                    }
-                },
+                onDelete = { language -> graph.appCoroutineScope.launch { graph.mlKitTranslator.delete(language) } },
                 onDismiss = { managing = false },
             )
         }
@@ -817,21 +809,13 @@ data object SettingsTranslationScreen : SearchableSettings {
         val on by prefs.pageCheckReadings().collectAsState()
         // A download that failed or was cleared leaves it on with nothing to check with, which pages pass silently; one
         // from before Korean's recogniser leaves Korean pages so
-        // Read again as a download moves on, so a check whose models just landed stops saying they are missing
-        val download by remember { pageModels.state }.collectAsState(initial = null)
-        val unfetched = produceState<StringResource?>(null, on, download) {
-            value = if (on) {
-                withIOContext {
-                    when {
-                        !pageModels.checksReady() -> MR.strings.pref_page_check_readings_unfetched
-                        pageModels.koreanCheckMissing() -> MR.strings.pref_page_check_readings_korean_unfetched
-                        else -> null
-                    }
-                }
-            } else {
-                null
-            }
-        }.value
+        val onDisk = remember { pageModels.onDisk }.collectAsState(initial = null).value
+        val unfetched = when {
+            !on || onDisk == null -> null
+            !onDisk.checksReady -> MR.strings.pref_page_check_readings_unfetched
+            onDisk.koreanCheckMissing -> MR.strings.pref_page_check_readings_korean_unfetched
+            else -> null
+        }
         // As the ask dialogs judge it: only an engine that reads images reads a bubble again
         val paid = (reading as? ReadsImages) != null && reading.chargesPerUse
         return Preference.PreferenceItem.SwitchPreference(
@@ -987,12 +971,10 @@ data object SettingsTranslationScreen : SearchableSettings {
 
     /** The page models' size on the device, with Delete; shown only while some are there. */
     @Composable
-    private fun pageModelsItem(visible: Boolean): Preference.PreferenceItem<out Any, out Any> {
+    internal fun pageModelsItem(visible: Boolean): Preference.PreferenceItem<out Any, out Any> {
         val context = LocalContext.current
         val graph = remember { context.appGraph }
-        // Bumped after a delete, so the size is read again
-        var deletes by remember { mutableIntStateOf(0) }
-        val bytes = produceState(0L, deletes) { value = withIOContext { graph.pageModels.bytesOnDisk() } }.value
+        val bytes = remember { graph.pageModels.onDisk }.collectAsState(initial = null).value?.bytes ?: 0L
         var confirming by rememberSaveable { mutableStateOf(false) }
         val failed = stringResource(MR.strings.page_models_delete_failed)
         if (confirming) {
@@ -1007,11 +989,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                val whole = graph.pageModels.delete()
-                                withUIContext {
-                                    deletes++
-                                    if (!whole) context.toast(failed)
-                                }
+                                if (!graph.pageModels.delete()) withUIContext { context.toast(failed) }
                             }
                         },
                     ) { Text(stringResource(MR.strings.action_delete)) }

@@ -29,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
@@ -38,6 +39,7 @@ import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -220,28 +222,41 @@ class ChapterTranslationServiceTest {
             translator,
             storage,
         )
+        val novels = mockk<NovelRepository> {
+            coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
+            coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
+        }
+        val mangas = mockk<MangaRepository> {
+            coEvery { getMangaByIds(listOf(5L)) } returns
+                listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
+        }
+        val identifier = ChapterLanguage {
+            identified++
+            identifiedAs
+        }
+        val seriesSettings = SeriesTranslationSettings(settings, epochs, PassThroughTransactions)
+        val languages = SeriesLanguage(
+            preferences,
+            seriesSettings,
+            mangas,
+            novels,
+            mockk(),
+            mockk { coEvery { langOf("src") } answers { sourceLanguage } },
+            mockk(),
+            identifier,
+        )
         return ChapterTranslationService(
             preferences,
             engines,
             translator,
             storage,
-            mockk {
-                coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
-                coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
-            },
-            mockk<MangaRepository> {
-                coEvery { getMangaByIds(listOf(5L)) } returns
-                    listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
-            },
-            mockk { coEvery { langOf("src") } answers { sourceLanguage } },
-            mockk(),
+            novels,
+            mangas,
+            languages,
             settings,
-            SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
+            seriesSettings,
             glossary,
-            {
-                identified++
-                identifiedAs
-            },
+            identifier,
             TranslationPlanning(preferences, engines, glossary, models),
             names,
             TranslationRun(this, translator, storage, names),
@@ -282,16 +297,22 @@ class ChapterTranslationServiceTest {
         translate().status shouldBe TranslationStatus.Original(Reason.NO_ENGINE)
     }
 
-    @ParameterizedTest(name = "engine reads prompts {0}: {1}")
-    @CsvSource("true, AsWritten", "false, Off")
-    fun `a novel already in the target language is shown as written, which only an engine reading prompts improves`(
+    // Whether an engine could improve it is the reader line's to say; the status says only that it needed no
+    // translation, which an export must tell apart from translation switched off
+    @ParameterizedTest(name = "engine reads prompts {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a novel already in the target language is shown as written, whichever engine is picked`(
         readsPrompts: Boolean,
-        shown: String,
     ) = runTest {
         preferences.targetLanguage().set("ko-KR")
         engine.takesPrompt = readsPrompts
 
-        (translate().status.toString() to engine.requests) shouldBe (shown to emptyList<List<String>>())
+        (translate().status.toString() to engine.requests) shouldBe ("AsWritten" to emptyList<List<String>>())
+    }
+
+    @Test
+    fun `a chapter with no text is told apart from translation switched off`() = runTest {
+        translate(html("<p><img src=\"a.png\"></p>")).status.toString() shouldBe "NoText"
     }
 
     @Test
@@ -396,6 +417,7 @@ class ChapterTranslationServiceTest {
         (result.status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
         result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
+        result.answeredBy shouldBe "Engine"
     }
 
     @Test
@@ -432,6 +454,29 @@ class ChapterTranslationServiceTest {
 
         (translate().status to engine.requests) shouldBe
             (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
+    }
+
+    // An export of originals would replace an earlier one of the translation, as the manga export would not
+    @Test
+    fun `an export reads a stored translation while the engine's model is away`() = runTest {
+        val _ = translate()
+        engine.ready = Readiness.DOWNLOADING
+
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, true) { true }
+
+        result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
+    // A caller that may pay would otherwise send the chapter to an engine with no model, whose failure a paid backup
+    // then answers
+    @Test
+    fun `an export whose engine's model is away asks for nothing, though it may pay`() = runTest {
+        engine.ready = Readiness.DOWNLOADING
+
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE, true) { true }
+
+        (result.status to engine.requests) shouldBe
+            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
     }
 
     @Test
@@ -800,6 +845,17 @@ class ChapterTranslationServiceTest {
 
         (afterImprove.promptId to afterImprove.improvePromptId) shouldBe ("translating" to TranslationPrompt.POLISH)
         (afterPrompt.promptId to afterPrompt.improvePromptId) shouldBe ("other" to TranslationPrompt.POLISH)
+    }
+
+    @Test
+    fun `a series set back to the global Improve English from a reader follows the global wording too`() = runTest {
+        val series = EntryId.Manga(5)
+        val service = service()
+        service.setImprove(series, on = true, wording = TranslationPrompt.POLISH)
+
+        service.setImproveEnglish(series, ImproveEnglish.Scope.Series, null)
+
+        settings.stored(StoredType.MANGA)[5L]?.improvePromptId shouldBe null
     }
 
     // In declaration order whatever order they were picked in, and empty for none, which is not following the global

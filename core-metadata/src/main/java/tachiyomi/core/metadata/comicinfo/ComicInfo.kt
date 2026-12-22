@@ -121,6 +121,7 @@ data class ComicInfo(
     val categories: CategoriesTachiyomi?,
     val source: SourceMihon?,
     val languageISO: LanguageISO? = null, // RK
+    val notes: Notes? = null, // RK
 ) {
     @XmlElement(false)
     @XmlSerialName("xmlns:xsd", "", "")
@@ -215,6 +216,11 @@ data class ComicInfo(
     @Serializable
     @XmlSerialName("LanguageISO", "", "")
     data class LanguageISO(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    // Where a translated export marks itself machine-translated, v2.0 having no field of its own for it
+    @XmlSerialName("Notes", "", "")
+    data class Notes(@XmlValue(true) val value: String = "")
     // RK <--
 }
 

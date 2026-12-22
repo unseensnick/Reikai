@@ -128,9 +128,8 @@ class TranslationActionsTest {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
-        devicePages = mockk(),
+        deviceRuns = mockk(),
         translator = pageTranslator,
-        runs = mockk(),
         preferences = preferences,
         setFlags = setMangaFlags,
         mergedChapters = mockk {

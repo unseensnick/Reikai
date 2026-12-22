@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import reikai.domain.entry.EntryId
-import reikai.domain.source.SourceKey
+import reikai.translate.SeriesLanguage
 import reikai.translate.TitleTranslator
 import reikai.translate.creditedAs
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -63,7 +63,10 @@ data class DetailsTranslation(
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
-class DetailsTranslationModel(private val translator: TitleTranslator) : ViewModel() {
+class DetailsTranslationModel(
+    private val translator: TitleTranslator,
+    private val languages: SeriesLanguage,
+) : ViewModel() {
 
     /** Null while the translation is on its way. */
     val translation: StateFlow<DetailsTranslation?>
@@ -71,8 +74,9 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
 
     private var asking: Job? = null
 
-    /** [series] names the series whose own source language applies. */
-    fun translate(source: SourceKey, title: String, description: String?, tags: List<String>, series: EntryId?) {
+    /** [series]' text, read in the language its chapters are; [chapter], the text a passage was selected from, is
+     *  identified in place of the passage where nothing names a language, since a few words are too few to tell. */
+    fun translate(series: EntryId, title: String, description: String?, tags: List<String>, chapter: String?) {
         translation.value = null
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
@@ -84,8 +88,11 @@ class DetailsTranslationModel(private val translator: TitleTranslator) : ViewMod
                 return@launch
             }
             val result = withIOContext {
-                val texts = listOfNotNull(title, description) + tags
-                engine?.let { translator.translate(texts, translator.languageOf(source, series), it) }
+                engine?.let {
+                    val prose = listOfNotNull(title, description)
+                    // Tags are not identified, since many sources write them in English whatever the text is in
+                    translator.translate(prose + tags, languages.of(series, chapter ?: prose.joinToString("\n")), it)
+                }
             }
             val answers = result?.translations.orEmpty()
             translation.value = DetailsTranslation(
@@ -129,15 +136,14 @@ fun detailsTranslationSetup(): DetailsTranslationSetup {
 /** The page's title and description in your language, selectable to copy; the page itself is left as it is. */
 @Composable
 fun DetailsTranslationDialog(
-    source: SourceKey,
+    series: EntryId,
     title: String,
     description: String?,
     tags: List<String>,
-    series: EntryId?,
     onDismissRequest: () -> Unit,
 ) {
     val model = metroViewModel<DetailsTranslationModel>()
-    LaunchedEffect(source, title, description, tags) { model.translate(source, title, description, tags, series) }
+    LaunchedEffect(series, title, description, tags) { model.translate(series, title, description, tags, null) }
     val translation by model.translation.collectAsState()
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -181,10 +187,10 @@ fun DetailsTranslationDialog(
 
 /** A passage the reader selected, with its translation under it, both selectable to copy. */
 @Composable
-fun PassageTranslationDialog(source: SourceKey, novelId: Long, text: String, onDismissRequest: () -> Unit) {
+fun PassageTranslationDialog(novelId: Long, text: String, chapter: String?, onDismissRequest: () -> Unit) {
     val model = metroViewModel<DetailsTranslationModel>()
-    LaunchedEffect(source, text) {
-        model.translate(source, text, description = null, tags = emptyList(), EntryId.Novel(novelId))
+    LaunchedEffect(novelId, text) {
+        model.translate(EntryId.Novel(novelId), text, description = null, tags = emptyList(), chapter)
     }
     val translation by model.translation.collectAsState()
     AlertDialog(

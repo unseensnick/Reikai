@@ -13,13 +13,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
-import org.jsoup.Jsoup
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
-import reikai.domain.library.entryLanguage
 import reikai.domain.novel.NovelRepository
-import reikai.domain.novel.local.LocalNovelLanguageRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.EntryTranslationSettingsRepository
@@ -31,8 +28,6 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.domain.translate.appliesTo
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.content.NovelHtmlUtils
-import reikai.novel.local.LocalNovelSource
-import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.toLangCode
 import reikai.translate.NovelChapterTranslation.Translation
 import reikai.translate.TranslationPlanning.PageReaderSetup
@@ -63,8 +58,7 @@ class ChapterTranslationService(
     private val storage: TranslationStorage,
     private val novels: NovelRepository,
     private val mangas: MangaRepository,
-    private val sources: NovelSourceManager,
-    private val localLanguages: LocalNovelLanguageRepository,
+    private val languages: SeriesLanguage,
     private val settings: EntryTranslationSettingsRepository,
     private val seriesSettings: SeriesTranslationSettings,
     private val glossary: GlossaryRepository,
@@ -219,7 +213,8 @@ class ChapterTranslationService(
     suspend fun setImproveEnglish(series: EntryId, scope: ImproveEnglish.Scope, on: Boolean?) {
         val (type, id) = series.storedType to series.rawId
         when (scope) {
-            ImproveEnglish.Scope.Series -> settings.setFixEnglish(type, id, on)
+            // The series' own setting has one writer, so following the global one drops its own wording too
+            ImproveEnglish.Scope.Series -> return setImprove(series, on, wording = null)
             is ImproveEnglish.Scope.Group -> settings.setGroupFix(type, id, scope.name, on)
             is ImproveEnglish.Scope.Chapter -> settings.setChapterFix(type, id, scope.url, on)
         }
@@ -251,17 +246,22 @@ class ChapterTranslationService(
         prepared: NovelChapterContent,
         consent: Consent,
         wanted: () -> Boolean,
-    ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted)
+    ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted = wanted)
 
-    /** As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. */
+    /**
+     * As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. An export
+     * passes [keptWhileUnready]: a chapter whose engine is not ready (its language model away) is read from what is
+     * kept, sending nothing, so neither that engine nor a backup is asked for it, as the CBZ export asks nothing.
+     */
     suspend fun translateInto(
         to: String,
         chapter: NovelChapter,
         prepared: NovelChapterContent,
         consent: Consent,
+        keptWhileUnready: Boolean = false,
         wanted: () -> Boolean,
     ): Translation {
-        val plan = when (val planned = plan(chapter, prepared, to)) {
+        val plan = when (val planned = plan(chapter, prepared, to, keptWhileUnready)) {
             is Planned.Skip -> return if (planned.inReadingLanguage) {
                 respelled(chapter, prepared, to, planned.status)
             } else {
@@ -269,7 +269,7 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = run(plan, TranslationCaller(consent, wanted))
+        val result = run(plan, TranslationCaller(if (plan.keptOnly) Consent.KeptOnly else consent, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
         if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
@@ -281,7 +281,20 @@ class ChapterTranslationService(
         } else {
             rebuilt.html
         }
-        return Translation(NovelChapterContent(html, isPlainText = false), status, rebuilt.originals, title)
+        // Units are keyed by the engine that answered them, so a chapter shown partly translated was answered by these
+        val answeredBy = when (status) {
+            is TranslationStatus.Translated -> status.engine
+            is TranslationStatus.Polished -> status.engine
+            else -> listOfNotNull(plan.spec.engine.name, plan.spec.backup?.engine?.name).distinct()
+                .joinToString(TranslationPlanning.BILLED_TOGETHER)
+        }
+        return Translation(
+            NovelChapterContent(html, isPlainText = false),
+            status,
+            rebuilt.originals,
+            title,
+            answeredBy = answeredBy,
+        )
     }
 
     /** [plan]'s chapter through its run, the reader's and the queue's alike, its name among the answers once whole. */
@@ -304,15 +317,32 @@ class ChapterTranslationService(
         /** [inReadingLanguage] for a chapter already in the target language, shown with the novel's names respelled. */
         data class Skip(val status: TranslationStatus, val inReadingLanguage: Boolean = false) : Planned
 
-        /** [asWritten] the units already in the target language, never sent and rebuilt as themselves. */
-        class Job(val subject: NovelSubject, val segments: TranslationSegments, val asWritten: Set<String>) : Planned {
+        /**
+         * [asWritten] the units already in the target language, never sent and rebuilt as themselves; [keptOnly] for a
+         * chapter whose engine is not ready, read from what is kept alone.
+         */
+        class Job(
+            val subject: NovelSubject,
+            val segments: TranslationSegments,
+            val asWritten: Set<String>,
+            val keptOnly: Boolean = false,
+        ) : Planned {
             val spec get() = subject.plan.text
 
             val rewrite get() = subject.plan.inReadingLanguage
         }
     }
 
-    suspend fun plan(chapter: NovelChapter, prepared: NovelChapterContent, to: String = targetLanguage()): Planned {
+    /**
+     * What translating [chapter] into [to] would do. A chapter whose engine is not ready is skipped, unless
+     * [keptWhileUnready], when it plans to read only what is kept ([Planned.Job.keptOnly]).
+     */
+    suspend fun plan(
+        chapter: NovelChapter,
+        prepared: NovelChapterContent,
+        to: String = targetLanguage(),
+        keptWhileUnready: Boolean = false,
+    ): Planned {
         val novel = novels.getById(chapter.novelId) ?: return Planned.Skip(TranslationStatus.Off)
         val global = planning.global()
         if (!global.isOn || !translates(novel.viewerFlags, global.translateNovels)) {
@@ -321,20 +351,13 @@ class ChapterTranslationService(
         val selected =
             global.engine ?: return Planned.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         val engine = selected.engine
-        val isLocal = LocalNovelSource.isLocal(novel.source)
-        val declared = engineLanguage(
-            entryLanguage(isLocal, if (isLocal) localLanguages.get(novel.url) else null, sources.langOf(novel.source)),
-        )
         // A plain-text chapter is translated in its escaped HTML form, so the kernel has one path
         val html = if (prepared.isPlainText) NovelHtmlUtils.plainTextToHtml(prepared.text) else prepared.text
         val own = seriesSettings.matched(TranslatedSeries.novel(novel.id, novel.source, novel.url), storage::planStamp)
             as? SeriesTranslationSettings.Matched.Read
             ?: return Planned.Skip(TranslationPlanning.FOLDER_UNREADABLE)
         val novelSettings = own.settings
-        // The novel's own language, else the global Translate from unless it is Detect, else what the source says,
-        // else, for a source of several languages, the text read for its own where the build can, else the engine's guess
-        val chosen = chosenLanguage(novelSettings?.sourceLanguage, global.sourceLanguage)
-        val from = chosen?.let(::engineLanguage) ?: if (declared != AUTO) declared else identified(html) ?: AUTO
+        val from = languages.of(novel, novelSettings?.sourceLanguage, global.sourceLanguage, html)
         // A chapter already in the target language is rewritten where Improve English is on and the engine reads a
         // prompt, else shown as written; the novel's prompt otherwise, whichever engine reads it
         val fix = if (sameLanguage(from, to) && engine.takesPrompt) {
@@ -343,14 +366,14 @@ class ChapterTranslationService(
             null
         }
         if (fix == null && sameLanguage(from, to)) {
-            val status = if (engine.takesPrompt) TranslationStatus.AsWritten else TranslationStatus.Off
-            return Planned.Skip(status, inReadingLanguage = true)
+            return Planned.Skip(TranslationStatus.AsWritten, inReadingLanguage = true)
         }
         val rewrite = fix != null
         val novelPrompt = fix ?: TranslationPlanning.prompt(global, novelSettings?.promptId)
-        TranslationPlanning.notReady(engine, from, to)?.let { return Planned.Skip(it) }
+        val unready = TranslationPlanning.notReady(engine, from, to)
+        if (unready != null && !keptWhileUnready) return Planned.Skip(unready)
         val segments = TranslationSegments.ofHtml(html, Locale.forLanguageTag(from.takeIf { it != AUTO }.orEmpty()))
-        if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.Off)
+        if (segments.texts.isEmpty()) return Planned.Skip(TranslationStatus.NoText)
         // A chapter that is all such paragraphs still goes, its name its one unit, so it is marked translated
         val asWritten = if (rewrite) emptySet() else asWritten(segments.texts, from, to)
         // The text's own heading goes last: a model can copy a heading sent first, then copy what follows it
@@ -373,7 +396,12 @@ class ChapterTranslationService(
             prompt = novelPrompt,
             rewrite = rewrite,
         ).stamped(own.stamp)
-        return Planned.Job(NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)), segments, asWritten)
+        return Planned.Job(
+            NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)),
+            segments,
+            asWritten,
+            keptOnly = unready != null,
+        )
     }
 
     /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
@@ -409,12 +437,6 @@ class ChapterTranslationService(
                 chapterLanguage.identify(plain)?.let(::engineLanguage)?.let { sameLanguage(it, to) } == true
         }
     }
-
-    private suspend fun identified(html: String): String? =
-        chapterLanguage.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf {
-            it !=
-                AUTO
-        }
 
     /** Whether translation is switched on at all; while off nothing offers it. */
     val isOn get() = preferences.enabled().get()
@@ -452,13 +474,6 @@ class ChapterTranslationService(
 
         /** [payees] while translation is off: no engine's, so no tap agrees to it. */
         val PAYEES_WHILE_OFF = Payees("")
-
-        /** The language a novel's text is in when one is set: its [own] over the [global] Translate from, Detect at
-         *  either ([AUTO]) giving null, for the source and the text to say. */
-        fun chosenLanguage(own: String?, global: String): String? = (own ?: global).takeIf { it != AUTO }
-
-        // Enough text to tell a language apart; a whole chapter only costs time
-        private const val IDENTIFY_CHARS = 2_000
 
         // Identification guesses on less; a shorter line with none of the chapter's characters is a name or a number
         private const val AS_WRITTEN_LETTERS = 20

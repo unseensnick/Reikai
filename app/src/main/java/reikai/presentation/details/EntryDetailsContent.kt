@@ -656,11 +656,11 @@ private fun EntryDetailsToolbar(
     var translatingDetails by rememberSaveable { mutableStateOf(false) }
     if (translatingDetails) {
         DetailsTranslationDialog(
-            source = nav.perType.viewedSource.key,
+            // The member shown, whose own settings its Translation page writes and its chapters read
+            series = EntryId.of(state.entryId.storedType, state.viewedEntryId),
             title = state.details.header.title,
             description = state.details.description,
             tags = state.details.tags.orEmpty().map { it.label },
-            series = state.entryId,
             onDismissRequest = { translatingDetails = false },
         )
     }

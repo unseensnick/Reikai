@@ -18,16 +18,19 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
-import reikai.domain.library.StoredType
+import reikai.domain.novel.local.LocalNovelLanguageRepository
+import reikai.domain.novel.model.Novel
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.BrowseTitlesModel
+import reikai.presentation.translate.DetailsTranslationModel
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
@@ -47,6 +50,7 @@ class TitleTranslatorTest {
         override val requiresApiKey = false
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<List<String>>()
+        val froms = mutableListOf<String>()
         var readiness = Readiness.READY
         var fail = false
 
@@ -65,6 +69,7 @@ class TitleTranslatorTest {
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
+            froms += request.from
             gate?.await()
             switchedTo?.let { cacheKey = it }
             if (fail || failsFrom in request.texts) return TranslationResult.Error("down")
@@ -108,9 +113,7 @@ class TitleTranslatorTest {
         engines,
         TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)),
         TranslationStorage(cache, mockk()),
-        mockk(),
-        novelSources,
-        SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
+        languagesOver(novelSources),
         EchoedAnswers { null },
         PaidRequests(),
     )
@@ -347,14 +350,43 @@ class TitleTranslatorTest {
             (setOf(listOf("가"), listOf("あ")) to mapOf("a" to "EN 가", "b" to "EN あ"))
     }
 
-    @ParameterizedTest(name = "novel {0}: {1}")
-    @CsvSource("1, ko", ", auto")
-    fun `one novel's text is read in its own language, a source's lists in the source's`(novelId: Long?, from: String) =
-        runTest {
-            settings.setSourceLanguage(StoredType.NOVELS, 1, "ko")
-
-            translatorFor("all").languageOf(SourceKey.Novel("src"), novelId?.let(EntryId::Novel)) shouldBe from
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("local, ja, ", "all, , ja")
+    fun `a novel's passage goes to a device engine in the language its chapters are read in`(
+        source: String,
+        filesLanguage: String?,
+        textLanguage: String?,
+    ) = runTest {
+        engine = Engine(isOffline = true)
+        val sources = mockk<NovelSourceManager> {
+            io.mockk.coEvery { langOf(source) } returns if (source == LocalNovelSource.ID) "other" else source
         }
+        val novel = Novel.create().copy(id = 1, source = source, url = "/n")
+        val model = DetailsTranslationModel(
+            translatorFor("other"),
+            languagesOver(sources, novel, filesLanguage, textLanguage),
+        )
+
+        model.translate(EntryId.Novel(1), "本文", null, emptyList(), null)
+        advanceUntilIdle()
+
+        model.translation.value?.title shouldBe "EN 本文"
+    }
+
+    @Test
+    fun `a passage is read in the language of the chapter it was selected from`() = runTest {
+        val sources = mockk<NovelSourceManager> { io.mockk.coEvery { langOf("all") } returns "all" }
+        val novel = Novel.create().copy(id = 1, source = "all", url = "/n")
+        val model = DetailsTranslationModel(
+            translatorFor("other"),
+            languagesOver(sources, novel, identify = { if (it.contains("한국어")) "ko" else null }),
+        )
+
+        model.translate(EntryId.Novel(1), "Kim", null, emptyList(), "<p>한국어 본문</p>")
+        advanceUntilIdle()
+
+        engine.froms shouldBe listOf("ko")
+    }
 
     private companion object {
         val KO = SourceKey.Novel("ko-source")
@@ -368,4 +400,26 @@ class TitleTranslatorTest {
         },
         mockk { io.mockk.coEvery { langOf(any()) } answers { languages[firstArg()] ?: language } },
     )
+
+    // [novel] stored with its files in [filesLanguage], its text read as [textLanguage]
+    private fun languagesOver(
+        novelSources: NovelSourceManager,
+        novel: Novel? = null,
+        filesLanguage: String? = null,
+        textLanguage: String? = null,
+        identify: (String) -> String? = { textLanguage },
+    ): SeriesLanguage {
+        val localLanguages = mockk<LocalNovelLanguageRepository>()
+        io.mockk.coEvery { localLanguages.get(any()) } returns filesLanguage
+        return SeriesLanguage(
+            preferences,
+            SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions),
+            mockk(),
+            mockk { io.mockk.coEvery { getById(any()) } returns novel },
+            mockk(),
+            novelSources,
+            localLanguages,
+            { identify(it) },
+        )
+    }
 }

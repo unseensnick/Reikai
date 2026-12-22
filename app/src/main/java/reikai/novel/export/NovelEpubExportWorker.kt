@@ -18,24 +18,17 @@ import coil3.size.Size
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
-import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
-import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
-import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
-import mihon.core.migration.Migrator
+import reikai.data.export.ExportWork
+import reikai.data.local.EPUB
 import reikai.data.notification.hiddenEntryIds
 import reikai.data.novel.NovelStatusCode
-import reikai.data.work.runIsOver
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.bookLanguage
@@ -55,23 +48,18 @@ import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
 import reikai.translate.ChapterTranslationService
 import reikai.translate.Consent
-import reikai.translate.GlossarySwap
+import reikai.translate.ExportRun
+import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
 import reikai.translate.PreparedChapters
-import reikai.translate.TranslationSegments
-import reikai.translate.TranslationStatus
-import reikai.translate.creditedEngines
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.IOException
 import java.io.OutputStream
-import java.util.UUID
-import mihon.icons.materialsymbols.R as MaterialSymbolsR
 
 /**
  * Writes novels as EPUB files: the chapters on the device (downloaded, or a local novel's own) in reading
@@ -113,51 +101,18 @@ class NovelEpubExportWorker(
         EpubTextMode.entries.getOrElse(inputData.getInt(KEY_MODE, 0)) { EpubTextMode.ORIGINAL }
     }
 
-    // Chapters a translated export put in as their original, which the finished notice counts
-    private var untranslated = 0
-
-    private val exportIds = EpubExportIds(context)
-
-    // WorkManager's own cancel intent for this run, so the notification action needs no receiver. A book
-    // cut short is deleted where it is written, so a cancel leaves no unreadable file behind.
-    private val progress by lazy {
-        context.notificationBuilder(Notifications.CHANNEL_COMMON) {
-            setSmallIcon(MaterialSymbolsR.drawable.rounded_book)
-            setOngoing(true)
-            setOnlyAlertOnce(true)
-            addAction(
-                MaterialSymbolsR.drawable.rounded_close,
-                context.stringResource(MR.strings.action_cancel),
-                context.workManager.createCancelPendingIntent(id),
-            )
-        }
-    }
+    // A book cut short is deleted where it is written, so a cancel leaves no unreadable file behind
+    private val progress by lazy { ExportWork.EPUB.progress(context, id) }
 
     override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
-        Notifications.ID_EPUB_EXPORT_PROGRESS,
+        ExportWork.EPUB.progressId,
         progress.build(),
         ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
     )
 
-    override suspend fun doWork(): Result {
-        val _ = Migrator.await()
-        // One export at a time, each its own work: a WorkManager chain would cancel or fail every export
-        // queued behind one the user cancelled or that failed, and the shared progress notice holds one run.
-        return exportLock.withLock {
-            setForegroundSafely()
-            // WorkManager clears the progress only with a foreground service it started; a refused start leaves it.
-            try {
-                exportAll()
-            } finally {
-                context.cancelNotification(Notifications.ID_EPUB_EXPORT_PROGRESS)
-                // Not suspended, so a cancel still deletes; doWork is off Main already.
-                if (runIsOver()) exportIds.delete(id)
-            }
-        }
-    }
+    override suspend fun doWork(): Result = ExportWork.EPUB.run(context, this, ::exportAll)
 
-    private suspend fun exportAll(): Result {
-        val ids = withIOContext { exportIds.read(id) }
+    private suspend fun exportAll(ids: List<Long>): Result {
         val target = inputData.getString(KEY_TARGET)?.let(Uri::parse) ?: return Result.failure()
         val toFolder = inputData.getBoolean(KEY_TO_FOLDER, false)
         val writer = EpubWriter(includePictures = inputData.getBoolean(KEY_PICTURES, true))
@@ -174,8 +129,7 @@ class NovelEpubExportWorker(
             Novel::id,
             adultChecker::adultNovelIdsAmong,
         )
-        val names = EpubFileNames()
-        val translatedWord = context.stringResource(MR.strings.export_epub_text_translated)
+        val books = ExportRun(context.stringResource(MR.strings.export_epub_text_translated), EPUB)
         var written = 0
         val failed = mutableListOf<Novel>()
         for (novel in novels) {
@@ -184,12 +138,12 @@ class NovelEpubExportWorker(
             } else {
                 context.stringResource(MR.strings.export_epub_progress, novel.title)
             }
-            val fileName = names.next(mode.bookTitle(novel.title, translatedWord)).takeIf { toFolder }
-            val outcome = runCatchingCancellable { export(novel, target, fileName, writer, run, shownTitle) }
+            val fileName = books.fileName(novel.title, mode).takeIf { toFolder }
+            val outcome = runCatchingCancellable { export(novel, target, fileName, writer, run, shownTitle, books) }
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not export novel ${novel.id}" } }
             if (outcome.getOrDefault(false)) written++ else failed += novel
         }
-        notifyResult(
+        ExportWork.EPUB.notifyResult(
             context,
             when {
                 failed.isEmpty() -> context.pluralStringResource(MR.plurals.export_epub_done, written, written)
@@ -197,8 +151,7 @@ class NovelEpubExportWorker(
                     context.pluralStringResource(MR.plurals.export_epub_failed_count, failed.size, failed.size)
                 else -> context.stringResource(MR.strings.export_epub_failed, failed.joinToString { it.title })
             },
-            untranslated.takeIf { it > 0 }
-                ?.let { context.pluralStringResource(MR.plurals.export_epub_untranslated, it, it) },
+            ExportWork.untranslatedLine(context, books),
         )
         return if (written > 0 || failed.isEmpty()) Result.success() else Result.failure()
     }
@@ -214,6 +167,7 @@ class NovelEpubExportWorker(
         writer: EpubWriter,
         run: EpubRun?,
         shownTitle: String,
+        books: ExportRun,
     ): Boolean {
         val onDevice = downloadedTexts.chaptersOf(novel.id, sourceScoped = false).onDisk
         val chosen = run?.let { chaptersInRun(onDevice, it) { chapter -> chapter.id } } ?: onDevice
@@ -222,7 +176,7 @@ class NovelEpubExportWorker(
         // Pinned as the export begins, so the book's language and every chapter in it agree
         val pinnedTarget = translation.targetLanguage()
         // Filled as chapters are translated, read once they are all written
-        val engines = LinkedHashSet<String>()
+        val texts = TranslatedExport(withOriginals = mode == EpubTextMode.BOTH)
         val book = EpubExportBook(
             title = novel.title,
             author = novel.author,
@@ -246,20 +200,18 @@ class NovelEpubExportWorker(
             status = NovelStatusCode.toSourceString(novel.status.toInt()),
             // A run is one volume of the novel, placed by its first chapter so several runs import in order.
             seriesPosition = run?.position,
-            translatedBy = { engines.toList() },
+            translatedBy = { texts.credits.translators },
             chapters = chosen.map { chapter ->
                 val sourceId = owners[chapter.novelId]?.source
-                ExportChapter(chapter.name, chapter.url, { imageRequests.localPicture(it, sourceId) }) {
+                ExportChapter(chapter.url, { imageRequests.localPicture(it, sourceId) }) {
                     // Read once: a translation prepared from this copy never fetches the chapter if it goes meanwhile
                     val raw =
                         downloadedTexts.storedText(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
                     val stored = downloadedTexts.htmlOf(raw, chapter)
-                    if (mode ==
-                        EpubTextMode.ORIGINAL
-                    ) {
-                        stored
+                    if (mode == EpubTextMode.ORIGINAL) {
+                        ExportText(stored, chapter.name)
                     } else {
-                        translated(chapter, raw, stored, pinnedTarget, engines)
+                        texts.text(chapter.name, stored, translated(chapter, raw, pinnedTarget), pinnedTarget)
                     }
                 }
             },
@@ -267,7 +219,7 @@ class NovelEpubExportWorker(
         val write: suspend (OutputStream) -> Unit = { out ->
             writer.write(book, out) { done ->
                 progress.setContentTitle(shownTitle).setProgress(chosen.size, done, false)
-                context.notify(Notifications.ID_EPUB_EXPORT_PROGRESS, progress.build())
+                context.notify(ExportWork.EPUB.progressId, progress.build())
             }
         }
         if (fileName != null) {
@@ -277,50 +229,27 @@ class NovelEpubExportWorker(
             // A file the picker named, which the reader chose to create or to replace.
             (UniFile.fromUri(context, target) ?: throw IOException("No file")).writeBookOver(context, write)
         }
+        // Counted once the book is written, so a book that failed, which the notice names, adds none
+        books.written(texts.untranslated)
         return true
     }
 
     /**
-     * [chapter] translated as [mode] asks, joining its chapter's job so an export and the queue never pay twice; [stored]
-     * when it was not, counted as untranslated unless it needed no translation. Exported chapters are translated in
-     * order, for names to be learned.
+     * [chapter] translated as the reader translates it, joining its chapter's job so an export and the queue never pay
+     * twice. Exported chapters are translated in order, for names to be learned.
      */
     private suspend fun translated(
         chapter: NovelChapter,
         raw: String,
-        stored: String,
         target: String,
-        engines: MutableSet<String>,
-    ): String {
+    ): NovelChapterTranslation.Translation {
         val prepared = preparedChapters.of(chapter, raw)
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
         val asked = inputData.getString(KEY_ASKED)
         val agreed = asked?.let(::Payees)
         val consent = if (exportMayPay(translation.payeesNow, agreed)) Consent.Agreed { agreed } else Consent.KeptOnly
-        val result = translation.translateInto(target, chapter, prepared, consent) { !isStopped }
-        val answeredBy = when (val status = result.status) {
-            is TranslationStatus.Translated -> status.engine
-            is TranslationStatus.Polished -> status.engine
-            else -> null
-        }
-        return when (result.status) {
-            is TranslationStatus.Translated, is TranslationStatus.Polished -> {
-                engines += creditedEngines(answeredBy.orEmpty())
-                if (mode == EpubTextMode.BOTH) {
-                    TranslationSegments.withOriginals(result.content.text, result.originals)
-                } else {
-                    result.content.text
-                }
-            }
-            // Already in the target language, or no text to translate: the original is what was asked for, with the
-            // names the reader respells there
-            TranslationStatus.Off, TranslationStatus.AsWritten -> GlossarySwap.respellHtml(
-                stored,
-                result.names,
-                TranslationSegments.isSpaced(target),
-            )
-            is TranslationStatus.Original -> stored.also { untranslated++ }
-        }
+        // As the CBZ export does, what is kept is exported while the engine's model is away, paying nothing
+        return translation.translateInto(target, chapter, prepared, consent, keptWhileUnready = true) { !isStopped }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */
@@ -337,9 +266,6 @@ class NovelEpubExportWorker(
     }
 
     companion object {
-        private const val WORK_NAME = "NovelEpubExport"
-        private val exportLock = Mutex()
-        private val startLock = Mutex()
         private const val KEY_TARGET = "target"
         private const val KEY_TO_FOLDER = "to_folder"
         private const val KEY_PICTURES = "pictures"
@@ -365,7 +291,6 @@ class NovelEpubExportWorker(
             asked: String? = null,
         ) {
             val request = OneTimeWorkRequestBuilder<NovelEpubExportWorker>()
-                .addTag(WORK_NAME)
                 // An export queued behind another goes foreground only when its turn comes, often from the
                 // background, which Android refuses a plain worker.
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -384,56 +309,16 @@ class NovelEpubExportWorker(
                 .build()
             // On the app scope, since the ids are written to disk first and the caller is on Main.
             context.appGraph.appCoroutineScope.launchIO {
-                val workManager = context.workManager
-                val queued = queueExport(
-                    EpubExportIds(context),
-                    request.id,
-                    novelIds,
-                    unfinished = {
-                        workManager.getWorkInfosByTagFlow(WORK_NAME).first()
-                            .filterNot { it.state.isFinished }
-                            .mapTo(HashSet()) { it.id }
-                    },
-                    enqueue = { workManager.enqueue(request).await() },
-                )
+                val queued = ExportWork.EPUB.queue(context, request.id, novelIds) {
+                    context.workManager.enqueue(request).await()
+                }
                 // The library already cleared its selection, so this notice is all that says the export never began.
                 if (!queued) {
-                    notifyResult(
+                    ExportWork.EPUB.notifyResult(
                         context,
                         context.pluralStringResource(MR.plurals.export_epub_failed_count, novelIds.size, novelIds.size),
                     )
                 }
-            }
-        }
-
-        /**
-         * Writes [novelIds] for [work] and enqueues it, locked with the enqueue awaited, so the next export's prune
-         * sees this one unfinished and keeps its ids. False, with nothing queued, when the ids cannot be written.
-         */
-        internal suspend fun queueExport(
-            ids: EpubExportIds,
-            work: UUID,
-            novelIds: List<Long>,
-            unfinished: suspend () -> Set<UUID>,
-            enqueue: suspend () -> Unit,
-        ): Boolean = startLock.withLock {
-            val unfinishedWork = unfinished()
-            val _ = runCatchingCancellable {
-                ids.prune(unfinishedWork)
-                ids.write(work, novelIds)
-            }
-                .onFailure { logcat(LogPriority.ERROR, it) { "Could not save an EPUB export's novels" } }
-                .getOrNull() ?: return@withLock false
-            enqueue()
-            true
-        }
-
-        private fun notifyResult(context: Context, title: String, text: String? = null) {
-            context.notify(Notifications.ID_EPUB_EXPORT_RESULT, Notifications.CHANNEL_COMMON) {
-                setSmallIcon(MaterialSymbolsR.drawable.rounded_book)
-                setContentTitle(title)
-                if (text != null) setContentText(text)
-                setAutoCancel(true)
             }
         }
     }

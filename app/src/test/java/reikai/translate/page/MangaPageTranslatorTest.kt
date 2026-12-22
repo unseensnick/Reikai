@@ -5,8 +5,9 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -17,12 +18,14 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.PromptStyle
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
+import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
+import reikai.translate.SeriesLanguage
 import reikai.translate.SeriesTranslationSettings
-import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
@@ -34,8 +37,10 @@ import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.free.TextDetector
+import tachiyomi.core.metadata.comicinfo.LOCAL_LANGUAGE_MEMO_KEY
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.source.local.LocalSource
 
 /** Whether a manga chapter's pages are translated, by the rules a novel chapter is planned by. */
 class MangaPageTranslatorTest {
@@ -92,6 +97,30 @@ class MangaPageTranslatorTest {
         val plan = planned(true, true, null, "auto", reader) as MangaPageTranslator.Plan.Run
 
         plan.shownFrom shouldBe shown
+    }
+
+    @Test
+    fun `a local manga's pages are read in the language its files name`() = runTest {
+        val local = Manga.create().copy(
+            id = 1,
+            source = LocalSource.ID,
+            title = "T",
+            memo = JsonObject(mapOf(LOCAL_LANGUAGE_MEMO_KEY to JsonPrimitive("en"))),
+        )
+        val languages = SeriesLanguage(
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk { coEvery { get(LocalSource.ID) } returns mockk { every { lang } returns "other" } },
+            mockk(),
+            mockk(),
+            { null },
+        )
+
+        val plan = planned(true, true, null, "unused", "engine", languages = languages, manga = local)
+
+        plan shouldBe MangaPageTranslator.Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
     }
 
     @ParameterizedTest(name = "on {0}, manga default {1}, own {2}, {3}, read by {4}: {5}")
@@ -162,16 +191,31 @@ class MangaPageTranslatorTest {
         (reader == "rewrite") shouldBe (plan.rewrite != null)
     }
 
-    // A plan recorded is its pages' newest, after which a run planned earlier keeps nothing; an export reading kept
-    // pages must not end a translation under way, so the count of records is the behaviour
-    @ParameterizedTest(name = "kept only {0}")
-    @ValueSource(booleans = [false, true])
-    fun `only a plan for translating supersedes a run planned before it`(keptOnly: Boolean) = runTest {
-        val storage = mockk<TranslationStorage>(relaxed = true)
+    // An export draws a paid page again after a draw change, as the reader does, and keeps it only under the chapter's
+    // newest plan; a plan the reader recorded before the change must not leave the export's draw kept nowhere
+    @Test
+    fun `a kept-only plan is its pages' newest, so a page it draws after a draw change is kept`() = runTest {
+        val storage = TranslationStorage(
+            mockk(),
+            object : TranslationFilesStub() {
+                override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+                override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+                override suspend fun writePage(
+                    chapter: TranslatedChapter,
+                    to: String,
+                    index: Int,
+                    key: String,
+                    bytes: ByteArray,
+                    isCurrent: () -> Boolean,
+                ) = if (isCurrent()) PageWrite.KEPT else PageWrite.SUPERSEDED
+            },
+        )
+        val _ = planned(true, true, null, "ja", "phone", storage = storage, eraseGrow = 2.0)
+        val export = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = true)
+            as MangaPageTranslator.Plan.Run
 
-        val _ = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = keptOnly)
-
-        verify(exactly = if (keptOnly) 0 else 1) { storage.planPages(any(), any(), any(), any()) }
+        storage.session().writePage(export.chapter, export.to, 0, "k", export.decision, byteArrayOf(1)) shouldBe
+            PageWrite.KEPT
     }
 
     // A whole-page reader is told the user's own prompt, its placeholders filled, but nothing for the built-in one left
@@ -418,6 +462,8 @@ class MangaPageTranslatorTest {
         style: PromptStyle = PromptStyle(),
         findText: Float = TextDetector.THRESHOLD,
         eraseGrow: Double = 1.0,
+        languages: SeriesLanguage = mockk { coEvery { of(any<Manga>(), any(), any()) } returns language },
+        manga: Manga = Manga.create().copy(id = 1, source = 2, title = "T"),
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns
@@ -428,7 +474,6 @@ class MangaPageTranslatorTest {
                 ChapterJobSpec(arg(2), emptyList(), engine, "engine", arg(4), arg(5), "1", prompt = prompt)
             }
         }
-        val titles = mockk<TitleTranslator> { coEvery { languageOf(any(), any()) } returns language }
         val settings =
             mockk<SeriesTranslationSettings> {
                 coEvery { matched(any(), any()) } returns if (folderRead) {
@@ -436,20 +481,21 @@ class MangaPageTranslatorTest {
                 } else {
                     SeriesTranslationSettings.Matched.FolderUnreadable
                 }
+                coEvery { of(any()) } returns settingsOfSeries
             }
         val translator = MangaPageTranslator(
             mockk(),
             planning,
             settings,
-            titles,
+            languages,
             mockk(),
             mockk(),
             storage,
             glossary,
             PaidRequests(),
         )
-        val manga = Manga.create().copy(id = 1, source = 2, title = "T", viewerFlags = TranslationSwitch.flagOf(own))
-        return translator.plan(manga, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)
+        val switched = manga.copy(viewerFlags = TranslationSwitch.flagOf(own))
+        return translator.plan(switched, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)
     }
 
     private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {

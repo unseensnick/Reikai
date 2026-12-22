@@ -1496,9 +1496,10 @@ private class FakeReaderProvider(
 
     override val textSettings: ReaderTextSettings? = null
 
-    var translationSlot: ReaderTranslation? = null
+    // Switched off unless a test sets one, as translation is until asked for
+    var translationSlot: ReaderTranslation = mockk(relaxed = true) { every { isOn } returns flowOf(false) }
 
-    override val translation: ReaderTranslation? get() = translationSlot
+    override val translation: ReaderTranslation get() = translationSlot
 
     // One instance, since the in-memory store hands out a fresh unwritten one per read.
     override val autoScrollOnOpen = InMemoryPreference("auto_scroll_on_open", null, false)

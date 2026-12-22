@@ -4,11 +4,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import reikai.translate.mlkit.OnDeviceState
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -27,10 +29,16 @@ class ModelDownloader(
 
     fun fileOf(model: ModelFile) = File(dir, model.fileName)
 
-    fun has(model: ModelFile) = fileOf(model).length() == model.bytes
+    // Every write below goes through it, so it is never behind the folder however a download ends
+    private val onDevice = OnDeviceState { withContext(io) { list() } }
 
-    /** The bytes in the models' folder, a download's part file included. */
-    fun bytesOnDisk(): Long = dir.listFiles().orEmpty().sumOf { it.length() }
+    /** The folder as listed now, then after each change made here. */
+    val listings: Flow<FolderListing> get() = onDevice.changes
+
+    /** The folder as last listed, listed here on the caller's thread the first time only. */
+    fun listing(): FolderListing = onDevice.value ?: list().also(onDevice::seed)
+
+    private fun list() = FolderListing(dir.listFiles().orEmpty().associate { it.name to it.length() })
 
     // Held from a file's first byte written to its rename, and by deleteAll, so a delete never meets a file mid-move
     private val writing = Mutex()
@@ -39,16 +47,23 @@ class ModelDownloader(
      * Deletes every file in the models' folder, after any file a download is writing has landed or been dropped;
      * false when one could not be deleted.
      */
-    suspend fun deleteAll(): Boolean = writing.withLock { dir.listFiles().orEmpty().map { it.delete() }.all { it } }
+    suspend fun deleteAll(): Boolean = onDevice.changing {
+        writing.withLock { dir.listFiles().orEmpty().map { it.delete() }.all { it } }
+    }
 
     /** Deletes each file in the models' folder that is none of [listed], nor a part of one: a model since dropped. */
-    suspend fun dropUnlisted(listed: Collection<ModelFile>) = writing.withLock {
-        val names = listed.map { it.fileName }.toSet()
-        dir.listFiles().orEmpty().filter { it.name.removeSuffix(PART) !in names }.forEach { it.delete() }
+    suspend fun dropUnlisted(listed: Collection<ModelFile>) = onDevice.changing {
+        writing.withLock {
+            val names = listed.map { it.fileName }.toSet()
+            dir.listFiles().orEmpty().filter { it.name.removeSuffix(PART) !in names }.forEach { it.delete() }
+        }
     }
 
     /** The bytes still to fetch for [models]. */
-    fun missingBytes(models: Collection<ModelFile>): Long = models.filterNot(::has).sumOf { it.bytes }
+    fun missingBytes(models: Collection<ModelFile>): Long = listing().missingBytes(models)
+
+    // Read from the disk itself, not the listing, since a fetch decides from it what to write
+    private fun has(model: ModelFile) = fileOf(model).length() == model.bytes
 
     /**
      * Fetches each of [models] not on the device, reporting bytes done of the total as they arrive. False when any
@@ -63,22 +78,25 @@ class ModelDownloader(
             missing.map { model ->
                 val part = File(dir, model.fileName + PART)
                 var kept = false
-                writing.withLock {
-                    try {
-                        val matches = try {
-                            download(model, part) {
-                                done += it
-                                progress(done, total)
+                // One model at a time, so a model that landed is seen while the rest still download
+                onDevice.changing {
+                    writing.withLock {
+                        try {
+                            val matches = try {
+                                download(model, part) {
+                                    done += it
+                                    progress(done, total)
+                                }
+                            } catch (e: IOException) {
+                                false
                             }
-                        } catch (e: IOException) {
-                            false
+                            // Cancelled once the last byte came in (Delete stopping it), it puts no model back
+                            currentCoroutineContext().ensureActive()
+                            kept = matches && part.renameTo(fileOf(model))
+                        } finally {
+                            // A cancelled download too, or a part file as large as its model stays behind
+                            if (!kept) part.delete()
                         }
-                        // Cancelled once the last byte came in (Delete stopping it), it puts no model back
-                        currentCoroutineContext().ensureActive()
-                        kept = matches && part.renameTo(fileOf(model))
-                    } finally {
-                        // A cancelled download too, or a part file as large as its model stays behind
-                        if (!kept) part.delete()
                     }
                 }
                 kept
@@ -114,4 +132,13 @@ class ModelDownloader(
         const val PART = ".part"
         const val BUFFER = 64 * 1024
     }
+}
+
+/** The models' folder as listed: each file's length by name, a download's part file included. */
+data class FolderListing(private val lengths: Map<String, Long>) {
+    val bytes: Long get() = lengths.values.sum()
+
+    fun has(model: ModelFile) = lengths[model.fileName] == model.bytes
+
+    fun missingBytes(models: Collection<ModelFile>): Long = models.filterNot(::has).sumOf { it.bytes }
 }

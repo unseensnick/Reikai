@@ -11,11 +11,14 @@ import reikai.translate.engine.TranslationResult
 
 /** Whether a chapter's text was translated, and from what or why not, as the reader's translation line shows it. */
 sealed interface TranslationStatus {
-    /** Translation is off for the chapter, or its text is already in the target language. */
+    /** Translation is switched off for the chapter: globally, for its type, or for its series. */
     data object Off : TranslationStatus
 
-    /** Already in the target language and shown as written, where an AI engine could improve its English. */
+    /** Already in the target language and shown as written; whether an engine could improve it is the reader line's. */
     data object AsWritten : TranslationStatus
+
+    /** Nothing in the chapter to translate, such as a chapter of pictures only. */
+    data object NoText : TranslationStatus
 
     /** Translated by [engine] from [from] into [to], the language read aloud speaks it in. */
     data class Translated(val engine: String, val from: String, val to: String) : TranslationStatus
@@ -141,7 +144,23 @@ interface NovelChapterTranslation {
         val title: String? = null,
         /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
         val names: List<GlossaryTerm> = emptyList(),
-    )
+        /**
+         * The engines whose answers [content] shows, joined as a status names them; null for a chapter shown as it was
+         * written. Set on a chapter shown partly translated too, whose [status] is an [TranslationStatus.Original].
+         */
+        val answeredBy: String? = null,
+    ) {
+        /**
+         * This with each original above its translation, the reader's bilingual view and an export of both alike, marked
+         * [originalClass]. Only a translation has any to show: a rewrite (Polished) is in the language it was written in,
+         * so its originals would repeat every paragraph.
+         */
+        fun withOriginals(originalClass: String? = null): Translation {
+            if (status !is TranslationStatus.Translated || content.isPlainText) return this
+            val text = TranslationSegments.withOriginals(content.text, originals, originalClass)
+            return copy(content = content.copy(text = text))
+        }
+    }
 
     /** Translation that never translates, for a reader built without it. */
     object Off : NovelChapterTranslation {

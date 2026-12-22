@@ -14,7 +14,7 @@ import tachiyomi.core.common.preference.PreferenceStore
 import java.util.Locale
 
 /**
- * Novel translation's settings, ported from Tsundoku's `TranslationPreferences` (tsundoku d73638cd0, Apache-2.0).
+ * Translation's settings, manga and novels alike, ported from Tsundoku's `TranslationPreferences` (tsundoku d73638cd0, Apache-2.0).
  * Keys and service addresses are private keys, as tracker logins are (`TrackPreferences`), so a backup carries them
  * only with Private settings ticked.
  */
@@ -109,7 +109,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
      *  that sits beside its text. */
     fun translateChapterNames() = preferenceStore.getBoolean("translation_chapter_names", false)
 
-    /** The language novels are translated from, [ChapterTranslationService.AUTO] to read it from the source. */
+    /** The language manga and novels are translated from, [ChapterTranslationService.AUTO] to read it from each series. */
     fun sourceLanguage() = preferenceStore.getString("translation_source_language", "auto")
 
     /** Each translated paragraph shown under its original in the reader; display only, so no answer changes. */
@@ -121,7 +121,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** How many paragraphs before each request an AI engine reads, so a name or a tone carries across requests. */
     fun contextParagraphs() = preferenceStore.getInt("translation_context_paragraphs", 3)
 
-    /** Queue each downloaded chapter of a novel set to translate, so it opens translated. */
+    /** Queue each downloaded chapter of a series set to translate, so it opens translated. */
     fun translateDownloads() = preferenceStore.getBoolean("translation_downloads", false)
 
     /** Learned characters turned down for a character sheet, as `type:entry:name`; app state, not a setting. */
@@ -225,7 +225,7 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
         TranslationPrompt::decode,
     )
 
-    /** The prompt a novel with none of its own uses; never a rewrite prompt. */
+    /** The prompt a series with none of its own uses; never a rewrite prompt. */
     fun promptId() = preferenceStore.getString("translation_prompt_id", TranslationPrompt.TRANSLATE)
 
     /** What a translate prompt is told of tone, of what is being read and of the original's style ([PromptStyle]). */

@@ -36,9 +36,34 @@ class PageModels(
      * nothing waits on a download that ended without them.
      */
     val state: Flow<ModelsState>
-        get() = combine(PageModelWorker.runs(context), preferences.pageReader().changes()) { runs, _ -> runs }
-            .map { runs -> pageModelsState(withIOContext { missingBytes() } == 0L, runs) }
+        get() = combine(PageModelWorker.runs(context), preferences.pageReader().changes(), downloader.listings) {
+                runs,
+                reader,
+                listing,
+            ->
+            pageModelsState(listing.missingBytes(needed(reader)) == 0L, runs)
+        }
             .distinctUntilChanged()
+
+    /**
+     * What the page models' folder holds now, then after each download or delete however it ends, so a screen
+     * showing it never waits for a reopen to see models land or go.
+     */
+    val onDisk: Flow<OnDisk> get() = downloader.listings.map(::OnDisk)
+
+    /** What [onDisk] says of the folder: its size, and whether Check readings can run. */
+    data class OnDisk(private val listing: FolderListing) {
+        val bytes: Long get() = listing.bytes
+
+        /**
+         * Whether Check readings can run: its models are on the device, Korean's recogniser aside, which came in a
+         * later release than the rest, so a check set up before it keeps checking Japanese and Chinese pages without it.
+         */
+        val checksReady: Boolean get() = listing.missingBytes(CHECK_READINGS - KOREAN_CHECK) == 0L
+
+        /** Whether Korean pages go unchecked for want of Korean's own recogniser. */
+        val koreanCheckMissing: Boolean get() = listing.missingBytes(KOREAN_CHECK) > 0L
+    }
 
     /** The bytes still to fetch before every page model the chosen reader needs is on the device. */
     fun missingBytes(): Long = missingBytes(preferences.pageReader().get())
@@ -49,32 +74,8 @@ class PageModels(
     /** The bytes still to fetch before Check readings can run, which no page waits on, Korean's recogniser included. */
     fun checkMissingBytes(): Long = downloader.missingBytes(CHECK_READINGS.toList())
 
-    /**
-     * Whether Check readings can run: its models are on the device, Korean's recogniser aside, which came in a later
-     * release than the rest, so a check set up before it keeps checking Japanese and Chinese pages without it.
-     */
-    fun checksReady(): Boolean = checkFiles().ready
-
-    /** Whether Korean pages go unchecked for want of Korean's own recogniser. */
-    fun koreanCheckMissing(): Boolean = checkFiles().koreanMissing
-
-    // What Check readings' files held when last read: read once, then again only where they change (a download, a
-    // delete), so a tap planning a chapter, which asks whether checks run, reads memory rather than the disk
-    @Volatile private var checkFiles: CheckFiles? = null
-
-    private class CheckFiles(val ready: Boolean, val koreanMissing: Boolean)
-
-    private fun checkFiles(): CheckFiles = checkFiles ?: readCheckFiles()
-
-    private fun readCheckFiles() = CheckFiles(
-        ready = downloader.missingBytes((CHECK_READINGS - KOREAN_CHECK).toList()) == 0L,
-        koreanMissing = downloader.missingBytes(KOREAN_CHECK.toList()) > 0L,
-    ).also { checkFiles = it }
-
-    /** Reads Check readings' files again, after something changed them. */
-    internal fun refreshCheckFiles() {
-        val _ = readCheckFiles()
-    }
+    /** [OnDisk.checksReady] as last listed, so a tap planning a chapter reads memory rather than the disk. */
+    fun checksReady(): Boolean = OnDisk(downloader.listing()).checksReady
 
     /** Fetches the missing models in the background, on Wi-Fi alone while the setting says so. */
     fun download() = PageModelWorker.start(context, wifiOnly = preferences.modelsWifiOnly().get())
@@ -88,9 +89,6 @@ class PageModels(
     /** Called as Wi-Fi only changes, so a download waiting for Wi-Fi does not wait on after it is turned off. */
     suspend fun wifiOnlyChanged(wifiOnly: Boolean) = PageModelWorker.requeueIfWaiting(context, wifiOnly)
 
-    /** The bytes the page models take on the device. */
-    fun bytesOnDisk(): Long = downloader.bytesOnDisk()
-
     /**
      * Deletes the page models and turns Translate manga pages and Check readings off, since nothing would fetch them
      * again while they stayed on. A download under way is stopped first, so it cannot write a model back.
@@ -99,13 +97,13 @@ class PageModels(
         preferences.translateMangaPages().set(false)
         preferences.pageCheckReadings().set(false)
         PageModelWorker.stop(context)
-        return withIOContext { downloader.deleteAll().also { refreshCheckFiles() } }
+        return withIOContext { downloader.deleteAll() }
     }
 
     // A model a later release dropped goes before anything is fetched, so its megabytes do not stay behind
     internal suspend fun fetch(reader: PageReaderSetup, progress: (done: Long, total: Long) -> Unit): Boolean {
         downloader.dropUnlisted(PageModel.entries)
-        return downloader.fetch(wanted(reader), progress).also { refreshCheckFiles() }
+        return downloader.fetch(wanted(reader), progress)
     }
 
     /** The models a download fetches: those the chosen reader needs, and Check readings' while it runs on [reader]. */

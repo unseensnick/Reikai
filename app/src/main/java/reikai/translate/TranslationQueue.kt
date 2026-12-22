@@ -490,7 +490,8 @@ class TranslationQueue(
  * an engine set up or a model on its way, failed where asking again cannot help.
  */
 internal fun skippedState(status: TranslationStatus): QueueState? = when (status) {
-    TranslationStatus.Off, TranslationStatus.AsWritten, is TranslationStatus.Translated, is TranslationStatus.Polished,
+    TranslationStatus.Off, TranslationStatus.AsWritten, TranslationStatus.NoText, is TranslationStatus.Translated,
+    is TranslationStatus.Polished,
     -> null
     is TranslationStatus.Original -> when (status.reason) {
         // Picking an engine before typing its key must not end every queued chapter as done

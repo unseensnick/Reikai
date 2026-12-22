@@ -755,18 +755,16 @@ class LibraryEngine(
     fun canExportSelection(): Boolean = singleContentType(selection.value.map { it.contentType }) == ContentType.NOVELS
 
     /**
-     * Whether Translate takes the selection: a translation for every selected series' type. Whether translation is on
-     * and an engine set up the toolbar follows as the details page does (`detailsTranslationSetup`).
+     * Whether Translate takes the selection: any series, every type being translated. Whether translation is on and an
+     * engine set up the toolbar follows as the details page does (`detailsTranslationSetup`).
      */
-    fun canTranslateSelection(contentType: ContentType): Boolean {
-        val translations = providersFor(contentType).owning(selection.value).map { it.translation }
-        return translations.isNotEmpty() && translations.all { it != null }
-    }
+    fun canTranslateSelection(contentType: ContentType): Boolean =
+        providersFor(contentType).owning(selection.value).isNotEmpty()
 
     // Counted before it opens, so the dialog says how many chapters a tap would queue, over every type selected
     fun openTranslateDialog(contentType: ContentType) {
         val entries = selection.value
-        val translations = providersFor(contentType).owning(entries).mapNotNull { it.translation }
+        val translations = providersFor(contentType).owning(entries).map { it.translation }
         if (translations.isEmpty()) return
         // Off Main: counting reads every selected series' chapters and what is on the device, and the billing reads
         // whether Check readings' models are here
@@ -785,7 +783,7 @@ class LibraryEngine(
     fun translateEntries(entries: Set<EntryId>, all: Boolean, agreed: Payees?) {
         val live = stillSelected(entries)
         providers.owning(live).forEach { provider ->
-            provider.translation?.translate(live, all, agreed) { added ->
+            provider.translation.translate(live, all, agreed) { added ->
                 viewModelScope.launch {
                     volumeMoves.snackbarHostState.showSnackbar(queuedMessage(context, added))
                 }
@@ -842,7 +840,7 @@ class LibraryEngine(
             entries = entries,
             groupedSourceCount = targets.sumOf { it.groupedSourceCount(entries) },
             containsLocal = targets.any { it.containsLocal(entries) },
-            offersTranslations = targets.any { it.translation?.isOn == true },
+            offersTranslations = targets.any { it.translation.isOn },
         )
     }
 
@@ -874,7 +872,7 @@ class LibraryEngine(
         providers.owning(live).forEach {
             it.deleteEntries(live, deleteFromLibrary, deleteDownloads, removeGroupedSources)
             if (deleteTranslations) {
-                it.translation?.deleteTranslations(live) {
+                it.translation.deleteTranslations(live) {
                     viewModelScope.launch {
                         volumeMoves.snackbarHostState.showSnackbar(
                             context.stringResource(MR.strings.translation_delete_failed),

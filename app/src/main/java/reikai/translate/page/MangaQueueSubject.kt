@@ -5,7 +5,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import kotlinx.coroutines.flow.flow
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
@@ -20,11 +19,9 @@ import reikai.translate.QueueEntry
 import reikai.translate.QueuePlan
 import reikai.translate.QueueSubject
 import reikai.translate.SeriesRow
-import reikai.translate.SourceHold
 import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
-import reikai.translate.TranslationRun
 import reikai.translate.chapterOutcome
 import reikai.translate.readFrom
 import tachiyomi.domain.chapter.model.Chapter
@@ -39,9 +36,8 @@ class MangaQueueSubject(
     private val mangas: MangaRepository,
     private val chapters: ChapterRepository,
     private val downloadManager: DownloadManager,
-    private val devicePages: DevicePages,
+    private val deviceRuns: DeviceChapterRuns,
     private val translator: MangaPageTranslator,
-    private val runs: TranslationRun,
     private val preferences: TranslationPreferences,
     private val setFlags: SetMangaViewerFlags,
     private val mergedChapters: MergedChapterProvider,
@@ -124,25 +120,11 @@ class MangaQueueSubject(
     ): ChapterOutcome {
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
         // the reader
-        val loader = devicePages.open(chapter, manga) ?: return ChapterOutcome.Gone
-        // A part job the reader joined goes on reading after this run, so the last of them recycles the loader
-        val pagesFrom = SourceHold(loader::recycle)
-        val release = pagesFrom.take()
-        try {
-            val pages = loader.getPages()
-            // An empty chapter has nothing to record as translated
-            if (pages.isEmpty()) return ChapterOutcome.Done
-            val parts = flow {
-                eachWithNeighbours(loader, pages) { page, here, beside ->
-                    emit(translator.part(plan, page.index, here.bytes, here.read) { below -> beside(below) })
-                }
-            }
-            val subject = translator.subject(plan, parts, pages.size, pagesFrom, shown = { _, _ -> }, failed = {})
-            // A page the engine left unanswered is not kept, so the chapter is not whole
-            return chapterOutcome(runs.run(subject, caller).parts.values, pages.size, caller.wanted())
-        } finally {
-            release()
-        }
+        val ran = deviceRuns.run(plan, chapter, manga, caller) ?: return ChapterOutcome.Gone
+        // An empty chapter has nothing to record as translated
+        if (ran.pages == 0) return ChapterOutcome.Done
+        // A page the engine left unanswered is not kept, so the chapter is not whole
+        return chapterOutcome(ran.results, ran.pages, caller.wanted())
     }
 }
 

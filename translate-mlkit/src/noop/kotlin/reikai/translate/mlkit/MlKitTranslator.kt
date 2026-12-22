@@ -1,6 +1,8 @@
 package reikai.translate.mlkit
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** A FOSS build's stand-in: no Google code, so nothing translates on the device and no language is identified. */
 @Suppress("UNUSED_PARAMETER")
@@ -10,7 +12,7 @@ class MlKitTranslator(scope: CoroutineScope) {
 
     fun supports(language: String): Boolean = false
 
-    suspend fun downloaded(): Set<String> = emptySet()
+    val downloadedModels: Flow<Set<String>> = flowOf(emptySet())
 
     suspend fun isDownloaded(language: String): Boolean = false
 
