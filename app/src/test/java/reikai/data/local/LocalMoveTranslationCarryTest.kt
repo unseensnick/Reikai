@@ -37,6 +37,7 @@ import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationFolder
 import reikai.translate.TranslationMoveCarry
 import reikai.translate.TranslationStorage
+import reikai.translate.keptBytes
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.data.Database
@@ -112,7 +113,7 @@ class LocalMoveTranslationCarryTest {
 
         val after = verb.landed(type.storedType)
         folder.finished(listOf(after), TO) shouldBe mapOf(10L to "Translated name")
-        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+        folder.readPage(after, TO, 0, PAGE_KEY).keptBytes()?.toList() shouldBe PAGE.toList()
     }
 
     /**
@@ -171,7 +172,7 @@ class LocalMoveTranslationCarryTest {
         moves.replayCarries()
 
         stranded shouldBe KeptPage.None
-        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+        folder.readPage(after, TO, 0, PAGE_KEY).keptBytes()?.toList() shouldBe PAGE.toList()
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 
@@ -195,7 +196,7 @@ class LocalMoveTranslationCarryTest {
         moves.replayCarries()
 
         val after = Verb.RENAMED.landed(type.storedType)
-        (folder.readPage(after, TO, 0, PAGE_KEY) as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+        folder.readPage(after, TO, 0, PAGE_KEY).keptBytes()?.toList() shouldBe PAGE.toList()
     }
 
     // The delete reaches the chapter where its rows now are, so what a carry still had to bring there goes too

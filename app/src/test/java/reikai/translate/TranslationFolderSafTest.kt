@@ -193,8 +193,8 @@ class TranslationFolderSafTest {
         val _ = folder.writePage(chapter, "en", Seams.index(0), "k2", byteArrayOf(2)) { true }
         val _ = folder.writeRecord(chapter, "en", Seams.index(0), "r2", byteArrayOf(2)) { true }
 
-        (folder.readPage(chapter, "en", Seams.index(0), "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
-        (folder.readRecord(chapter, "en", Seams.index(0), "r") as KeptPage.Bytes).bytes.toList() shouldBe
+        folder.readPage(chapter, "en", Seams.index(0), "k").keptBytes()!!.toList() shouldBe listOf<Byte>(1)
+        folder.readRecord(chapter, "en", Seams.index(0), "r").keptBytes()!!.toList() shouldBe
             listOf<Byte>(1)
     }
 

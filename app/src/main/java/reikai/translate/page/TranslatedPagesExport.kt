@@ -11,6 +11,7 @@ import reikai.translate.PartResult
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationStorage
 import reikai.translate.UnreadableTranslation
+import reikai.translate.fold
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
@@ -47,11 +48,11 @@ class TranslatedPagesExport(
          * A page's kept translation, else its [original]; an empty kept file is a page left as it was. A kept page that
          * could not be read throws, so the chapter's earlier export is not replaced by one of originals.
          */
-        internal fun exported(kept: KeptPage?, original: ByteArray): ByteArray = when (kept) {
-            is KeptPage.Bytes -> kept.bytes.takeIf { it.isNotEmpty() } ?: original
-            KeptPage.Unknown -> throw UnreadableTranslation()
-            KeptPage.None, null -> original
-        }
+        internal fun exported(kept: KeptPage?, original: ByteArray): ByteArray = kept?.fold(
+            kept = { it.takeIf { bytes -> bytes.isNotEmpty() } ?: original },
+            none = { original },
+            unknown = { throw UnreadableTranslation() },
+        ) ?: original
     }
 
     /** [chapter] of [manga] into [out] while [wanted], or null where its pages are not on the device. */
@@ -82,7 +83,7 @@ class TranslatedPagesExport(
                     val image = exported(kept, original)
                     if (image !== original) {
                         translated++
-                    } else if (kept is KeptPage.Bytes) {
+                    } else if (kept?.fold({ true }, { false }, { false }) == true) {
                         asWritten++
                     }
                     val type = ImageUtil.findImageType { image.inputStream() }?.extension ?: "jpg"

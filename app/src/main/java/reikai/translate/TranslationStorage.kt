@@ -194,9 +194,9 @@ class TranslationStorage(
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
         ) = files.readPage(chapter, to, index, key).orLegacy(legacy) { old ->
-            files.readPage(chapter, to, index, old).also {
-                if (it is KeptPage.Bytes) {
-                    refile(chapter, stamp) { current -> files.writePage(chapter, to, index, key, it.bytes, current) }
+            files.readPage(chapter, to, index, old).also { found ->
+                found.fold({ it }, { null }, { null })?.let { bytes ->
+                    refile(chapter, stamp) { current -> files.writePage(chapter, to, index, key, bytes, current) }
                 }
             }
         }
@@ -221,9 +221,9 @@ class TranslationStorage(
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
         ) = files.readRecord(chapter, to, index, key).orLegacy(legacy) { old ->
-            files.readRecord(chapter, to, index, old).also {
-                if (it is KeptPage.Bytes) {
-                    refile(chapter, stamp) { current -> files.writeRecord(chapter, to, index, key, it.bytes, current) }
+            files.readRecord(chapter, to, index, old).also { found ->
+                found.fold({ it }, { null }, { null })?.let { bytes ->
+                    refile(chapter, stamp) { current -> files.writeRecord(chapter, to, index, key, bytes, current) }
                 }
             }
         }

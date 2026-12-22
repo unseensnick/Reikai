@@ -152,8 +152,8 @@ class LegacyAnswersTest {
 
         val found = kept.read(storage.session(), chapter, "new", "old")
 
-        (found as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
-        (kept.readFiles(folder(), chapter, "new") as? KeptPage.Bytes)?.bytes?.toList() shouldBe PAGE.toList()
+        found.keptBytes()?.toList() shouldBe PAGE.toList()
+        kept.readFiles(folder(), chapter, "new").keptBytes()?.toList() shouldBe PAGE.toList()
         kept.readFiles(folder(), chapter, "old") shouldBe KeptPage.None
     }
 
@@ -186,12 +186,12 @@ class LegacyAnswersTest {
     ) {
         PAGE_FILE(
             { folder, chapter, key -> folder.writePage(chapter, TO, 0, key, PAGE) { true } },
-            { session, chapter, key, old -> session.readPage(chapter, TO, 0, key, old) },
+            { session, chapter, key, old -> session.readPage(chapter, TO, 0, key, old, Long.MAX_VALUE) },
             { folder, chapter, key -> folder.readPage(chapter, TO, 0, key) },
         ),
         READ_RECORD(
             { folder, chapter, key -> folder.writeRecord(chapter, TO, 0, key, PAGE) { true } },
-            { session, chapter, key, old -> session.readRecord(chapter, TO, 0, key, old) },
+            { session, chapter, key, old -> session.readRecord(chapter, TO, 0, key, old, Long.MAX_VALUE) },
             { folder, chapter, key -> folder.readRecord(chapter, TO, 0, key) },
         ),
     }

@@ -356,7 +356,10 @@ class LocalChapterMoveRepositoryTest {
     fun `a moved chapter's translation epoch and fix go with it`(type: Type, move: Move) = runTest {
         type.seed.forEach { val _ = exec(it) }
         val dbType = if (type.storedType == StoredType.NOVELS) 1 else 0
-        val _ = exec("INSERT INTO translation_chapter VALUES ($dbType, 2, 'B/c1', 'e1')")
+        val _ = exec(
+            "INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch) " +
+                "VALUES ($dbType, 2, 'B/c1', 'e1')",
+        )
         val _ = exec("INSERT INTO translation_fix VALUES ($dbType, 2, 1, 'B/c1', 1)")
 
         move.run(repository(), type.storedType)

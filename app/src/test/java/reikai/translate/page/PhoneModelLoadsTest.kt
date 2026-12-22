@@ -149,7 +149,7 @@ class PhoneModelLoadsTest {
     private val files = mutableMapOf<Pair<Int, String>, ByteArray>()
     private val session = mockk<TranslationStorage.Session> {
         coEvery { readRecord(any(), any(), any(), any(), any(), any()) } coAnswers {
-            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
             val look = seamLook?.takeIf { arg<String>(3) in seamRecords }
             if (look != null) {
                 seamLook = null
@@ -163,7 +163,7 @@ class PhoneModelLoadsTest {
             PageWrite.KEPT
         }
         coEvery { readPage(any(), any(), any(), any(), any(), any()) } answers {
-            files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+            files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
         }
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
             files[arg<Int>(2) to arg<String>(3)] = arg(6)

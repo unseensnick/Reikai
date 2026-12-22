@@ -51,7 +51,7 @@ class TranslationStorageTest {
 
         // A page kept under the old key only, as an earlier build left it
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
-            if (key == "old") KeptPage.Bytes(byteArrayOf(1)) else KeptPage.None
+            if (key == "old") KeptPage.of(byteArrayOf(1)) else KeptPage.None
 
         override suspend fun writePage(
             chapter: TranslatedChapter,
@@ -130,7 +130,7 @@ class TranslationStorageTest {
 
             val page = storage.session().readPage(chapter, "en", 0, "new", "old", stamp)
 
-            (page as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
+            page.keptBytes()!!.toList() shouldBe listOf<Byte>(1)
             (calls - "delete") shouldBe listOfNotNull(kept)
         }
 }

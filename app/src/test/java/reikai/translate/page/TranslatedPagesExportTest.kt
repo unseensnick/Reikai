@@ -17,8 +17,8 @@ class TranslatedPagesExportTest {
     @CsvSource("kept, true", "left as it was, false", "not kept, false", "not translated, false")
     fun `a page is exported as its kept translation, else as its original`(kept: String, translated: Boolean) {
         val answer = when (kept) {
-            "kept" -> KeptPage.Bytes(byteArrayOf(9))
-            "left as it was" -> KeptPage.Bytes(ByteArray(0))
+            "kept" -> KeptPage.of(byteArrayOf(9))
+            "left as it was" -> KeptPage.of(ByteArray(0))
             "not kept" -> KeptPage.None
             else -> null
         }

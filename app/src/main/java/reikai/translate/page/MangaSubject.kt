@@ -14,6 +14,7 @@ import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.fold
 
 /**
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
@@ -126,15 +127,15 @@ internal class MangaSubject(
 
     override fun hold() = source.take()
 
-    override suspend fun kept(part: MangaPart): PartResult? = when (val kept = pages.kept(run, part, session())) {
-        is KeptPage.Bytes -> {
-            shown(part.index, kept.bytes)
+    override suspend fun kept(part: MangaPart): PartResult? = pages.kept(run, part, session()).fold(
+        kept = { bytes ->
+            shown(part.index, bytes)
             PartResult.Whole(emptyMap(), plan.engine)
-        }
-        KeptPage.None -> null
+        },
+        none = { null },
         // Not told to [failed]: a part another run made is asked again only to be shown, and its result stands
-        KeptPage.Unknown -> PartResult.Failed(ErrorCode.STORAGE_FAILED)
-    }
+        unknown = { PartResult.Failed(ErrorCode.STORAGE_FAILED) },
+    )
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
         pages.read(run, parts, session(), gate, failed)

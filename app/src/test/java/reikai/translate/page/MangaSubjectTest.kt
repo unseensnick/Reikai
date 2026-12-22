@@ -65,7 +65,10 @@ class MangaSubjectTest {
         ) = (if (isCurrent()) writes else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) written += index }
 
         override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
-            (records[key]?.let { KeptPage.Bytes(it) } ?: KeptPage.None).also { recordReads++ }
+            when (key) {
+                in unreadable -> KeptPage.Unknown
+                else -> records[key]?.let { KeptPage.of(it) } ?: KeptPage.None
+            }.also { recordReads++ }
 
         override suspend fun writeRecord(
             chapter: TranslatedChapter,
@@ -77,6 +80,7 @@ class MangaSubjectTest {
         ) = if (isCurrent()) PageWrite.KEPT.also { records[key] = bytes } else PageWrite.SUPERSEDED
     }
     private val records = mutableMapOf<String, ByteArray>()
+    private val unreadable = mutableSetOf<String>()
     private var recordReads = 0
     private val storage = TranslationStorage(mockk(relaxed = true), files)
 
@@ -263,7 +267,7 @@ class MangaSubjectTest {
         settled: String,
     ) = runTest {
         kept = when (case) {
-            "kept" -> KeptPage.Bytes(byteArrayOf(1))
+            "kept" -> KeptPage.of(byteArrayOf(1))
             "none" -> KeptPage.None
             else -> KeptPage.Unknown
         }
@@ -352,6 +356,36 @@ class MangaSubjectTest {
         }.getOrNull()?.single()
 
         ((read as? PartRead.Ok)?.read?.recorded == true) shouldBe fromRecord
+        imageRead shouldBe false
+    }
+
+    // A record the folder holds but cannot hand over was paid for once; read anew, the page would be paid for again
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "its own record, r, true",
+        "its strip seam's record, seam, true",
+        "its strip seam's record with none of its own, seam, false",
+    )
+    fun `a page whose read record the folder cannot read fails rather than being read again`(
+        lost: String,
+        record: String,
+        ownKept: Boolean,
+    ) = runTest {
+        records["r"] = PageRecord.encode(PageRead(listOf(region("ダメ", "No")), BooleanArray(6)), 2, 3)
+        records -= listOfNotNull("r".takeUnless { ownKept })
+        records["seam"] = ByteArray(0)
+        unreadable += record
+        var imageRead = false
+        val seam = PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3)
+        val part = MangaPart(0, "k", "r", 2, 3, listOf(seam)) {
+            imageRead = true
+            ByteArray(0)
+        }
+
+        // A page sent to the readers fails here, which have no models
+        val read = runCatching { subject("phone").read(listOf(part), SpendGate({ true }) { true }) }
+
+        read.getOrNull()?.single() shouldBe PartRead.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
         imageRead shouldBe false
     }
 

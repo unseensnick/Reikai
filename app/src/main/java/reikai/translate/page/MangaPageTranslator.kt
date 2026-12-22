@@ -68,6 +68,7 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.answeredUnder
 import reikai.translate.engine.logTranslationFailure
+import reikai.translate.fold
 import reikai.translate.learnFound
 import reikai.translate.page.free.Detection
 import reikai.translate.page.free.FreePageReader
@@ -446,27 +447,7 @@ class MangaPageTranslator(
             // A page read before under what decides its read is drawn from its record, asking nothing and loading
             // no model
             val recorded = parts.map { part ->
-                session.keptRecord(run, part.index, part.record, part.legacyRecord)
-                    ?.let { PageRecord.decode(it.bytes, part.width, part.height) }
-                    // A region left unanswered while its kind was left as drawn is asked again once that kind is
-                    // ticked; the rest of the page's answers come back unpaid
-                    ?.takeUnless { read ->
-                        run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
-                    }
-                    // Its seams' crossing regions came from their records, so a page whose seam lost its record reads
-                    // again, rather than draw a patch with no erase marks
-                    ?.takeIf {
-                        part.seams.all { seam ->
-                            session.readRecord(
-                                run.chapter,
-                                run.to,
-                                seam.index,
-                                seam.record,
-                                seam.legacyRecord,
-                                run.text.stamp,
-                            ) is KeptPage.Bytes
-                        }
-                    }
+                orUnreadable(failed, { unreadablePart }) { recordedRead(run, part, session)?.let { PartRead.Ok(it) } }
             }
             val unread = parts.filterIndexed { i, _ -> recorded[i] == null }
             // A page with nothing kept is read anew, which a caller who agreed to pay nothing never has done
@@ -475,10 +456,13 @@ class MangaPageTranslator(
             } else if (gate.keptOnly) {
                 unread.map { PartRead.NotAsked }
             } else {
-                readPages(run, unread, session, gate, due, failed)
+                // A seam whose record the folder cannot read fails the batch before its bands are paid for
+                orUnreadable(failed, {
+                    unread.map { unreadablePart }
+                }) { readPages(run, unread, session, gate, due, failed) }
             }
             var next = 0
-            recorded.map { it?.let { record -> PartRead.Ok(record) } ?: reads[next++] }
+            recorded.map { it ?: reads[next++] }
         } finally {
             due.done()
         }
@@ -645,7 +629,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
     ): List<PageRegion>? =
         session.keptRecord(run, seam.index, seam.record, seam.legacyRecord)
-            ?.let { PageRecord.decode(it.bytes, part.width, bandOf(part, seam).second) }
+            ?.let { PageRecord.decode(it, part.width, bandOf(part, seam).second) }
             // Asked again by the page's own rule ([read]): a region left unanswered while its kind was left as drawn
             ?.takeUnless { read ->
                 run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
@@ -698,12 +682,12 @@ class MangaPageTranslator(
     ): List<SeamPatch> = part.seams.mapNotNull { seam ->
         val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
         if (crossing.isEmpty()) return@mapNotNull null
-        (session.keptPage(run, seam.index, seam.key, seam.legacyKey))
-            ?.let { return@mapNotNull SeamPatch.Kept(seam, it.bytes) }
+        session.keptPage(run, seam.index, seam.key, seam.legacyKey)
+            ?.let { return@mapNotNull SeamPatch.Kept(seam, it) }
         val (line, height) = bandOf(part, seam)
         val core =
             session.keptRecord(run, seam.index, seam.record, seam.legacyRecord)
-                ?.let { PageRecord.decode(it.bytes, part.width, height) }?.core
+                ?.let { PageRecord.decode(it, part.width, height) }?.core
                 // A page's record names its seams' crossing regions only while their records are kept ([read])
                 ?: throw IllegalStateException("A seam's read is no longer kept")
         SeamPatch.Drawn(part, seam, crossing.map { Seams.onBand(it, height, line, part.height, seam.atFoot) }, core)
@@ -725,7 +709,7 @@ class MangaPageTranslator(
         bitmap.recycle()
         return seamLock(seam.key).withLock {
             val kept = session.keptPage(run, seam.index, seam.key, seam.legacyKey)
-            kept?.bytes ?: bytes.also {
+            kept ?: bytes.also {
                 check(
                     session.writePage(run.chapter, run.to, seam.index, seam.key, run.text.stamp, run.decision, it) ==
                         PageWrite.KEPT,
@@ -755,12 +739,43 @@ class MangaPageTranslator(
         return page
     }
 
-    // A page's kept file or read record under its key, else its key from before, kept anew while [run] is current
+    // A page's kept file or read record under its key, else its key from before, kept anew while [run] is current; null
+    // where none is kept, a storage failure where the folder cannot tell, since read anew it would be paid for again
     private suspend fun TranslationStorage.Session.keptPage(run: Plan.Run, index: Int, key: String, legacy: String?) =
-        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp) as? KeptPage.Bytes
+        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp).fold({ it }, { null }, { throw unreadable() })
 
     private suspend fun TranslationStorage.Session.keptRecord(run: Plan.Run, index: Int, key: String, legacy: String?) =
-        readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp) as? KeptPage.Bytes
+        readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp).fold({
+            it
+        }, { null }, { throw unreadable() })
+
+    private fun unreadable() = TranslationFailure("The storage folder could not be read", ErrorCode.STORAGE_FAILED)
+
+    private val unreadablePart = PartRead.Failed(ErrorCode.STORAGE_FAILED)
+
+    // [block]'s answer, else [unreadable]'s where the folder could not tell what it keeps, a failure told to [failed]
+    private inline fun <T> orUnreadable(failed: (ErrorCode?) -> Unit, unreadable: () -> T, block: () -> T): T = try {
+        block()
+    } catch (e: TranslationFailure) {
+        if (e.code != ErrorCode.STORAGE_FAILED) throw e
+        failed(e.code)
+        unreadable()
+    }
+
+    /**
+     * [part]'s read as its kept record holds it, null where it is read anew: none kept, a region left unanswered while
+     * its kind was left as drawn (asked again once that kind is ticked, the rest coming back unpaid), or a seam whose
+     * record is gone, so a patch is never drawn with no erase marks.
+     */
+    private suspend fun recordedRead(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): PageRead? =
+        session.keptRecord(run, part.index, part.record, part.legacyRecord)
+            ?.let { PageRecord.decode(it, part.width, part.height) }
+            ?.takeUnless { read ->
+                run.readsWhole && read.regions.any { MissedText.unanswered(it, run.to) && it.kind in run.kinds }
+            }
+            ?.takeIf {
+                part.seams.all { seam -> session.keptRecord(run, seam.index, seam.record, seam.legacyRecord) != null }
+            }
 
     private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 

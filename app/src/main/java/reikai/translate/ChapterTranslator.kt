@@ -186,14 +186,26 @@ enum class PageWrite {
     NOT_STORED,
 }
 
-/** A processed page as the storage folder answers for it. */
+/** A processed page or read record as the storage folder answers for it, read only through [fold]. */
 sealed interface KeptPage {
-    class Bytes(val bytes: ByteArray) : KeptPage
-
     data object None : KeptPage
 
     /** The folder could not be read, so whether the page is kept cannot be told and it must not be paid for again. */
     data object Unknown : KeptPage
+
+    companion object {
+        fun of(bytes: ByteArray): KeptPage = Held(bytes)
+    }
+}
+
+// Private, so no caller reads the bytes by a cast that lets Unknown pass as None and pays for the page again
+private class Held(val bytes: ByteArray) : KeptPage
+
+/** [kept] with the page's bytes, [none] when the folder keeps none, [unknown] when it could not be read. */
+fun <T> KeptPage.fold(kept: (ByteArray) -> T, none: () -> T, unknown: () -> T): T = when (this) {
+    is Held -> kept(bytes)
+    KeptPage.None -> none()
+    KeptPage.Unknown -> unknown()
 }
 
 /** What a storage folder keeps of a series. */

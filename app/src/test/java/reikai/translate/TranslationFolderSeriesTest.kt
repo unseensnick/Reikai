@@ -135,7 +135,7 @@ class TranslationFolderSeriesTest {
             val kept = listOf(folder.readPage(manga, "en", 3, "old"), folder.readPage(manga, "en", 3, "new"))
             folder.delete(listOf(manga))
 
-            kept.map { (it as? KeptPage.Bytes)?.bytes?.toList() } shouldBe listOf(null, listOf<Byte>(2))
+            kept.map { it.keptBytes()?.toList() } shouldBe listOf(null, listOf<Byte>(2))
             folder.readPage(manga, "en", 4, "new") shouldBe KeptPage.None
         }
 
@@ -155,7 +155,7 @@ class TranslationFolderSeriesTest {
             val _ = late.writePage(manga, "en", 3, "k-old", older, "old", byteArrayOf(1))
 
             listOf(folder.readPage(manga, "en", 3, "k-new"), folder.readPage(manga, "en", 3, "k-old"))
-                .map { (it as? KeptPage.Bytes)?.bytes?.toList() } shouldBe listOf(listOf<Byte>(2), null)
+                .map { it.keptBytes()?.toList() } shouldBe listOf(listOf<Byte>(2), null)
         }
 
     @Test
@@ -268,8 +268,8 @@ class TranslationFolderSeriesTest {
         }
 
         val fresh = newFolder()
-        (fresh.readRecord(manga, "en", 3, "r") is KeptPage.Bytes) shouldBe recordKept
-        (fresh.readPage(manga, "en", 3, "k") is KeptPage.Bytes) shouldBe pageKept
+        (fresh.readRecord(manga, "en", 3, "r").keptBytes() != null) shouldBe recordKept
+        (fresh.readPage(manga, "en", 3, "k").keptBytes() != null) shouldBe pageKept
     }
 
     @Test
@@ -315,8 +315,8 @@ class TranslationFolderSeriesTest {
         mapOf(
             "units" to fresh.read(manga, "en").orEmpty().isNotEmpty(),
             "finished mark" to fresh.finished(listOf(manga), "en").isNotEmpty(),
-            "page" to (fresh.readPage(manga, "en", 3, "k") is KeptPage.Bytes),
-            "read record" to (fresh.readRecord(manga, "en", 3, "r") is KeptPage.Bytes),
+            "page" to (fresh.readPage(manga, "en", 3, "k").keptBytes() != null),
+            "read record" to (fresh.readRecord(manga, "en", 3, "r").keptBytes() != null),
         ).filterValues { it }.keys shouldBe emptySet()
     }
 

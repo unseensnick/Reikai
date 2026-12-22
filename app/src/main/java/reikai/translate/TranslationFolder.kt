@@ -142,7 +142,7 @@ class TranslationFolder(
             Lookup.Unknown -> return@locked KeptPage.Unknown
         }
         when (val read = readListed(pages, name, "A processed page")) {
-            is Listed.Read -> KeptPage.Bytes(read.bytes)
+            is Listed.Read -> KeptPage.of(read.bytes)
             Listed.Absent -> KeptPage.None
             Listed.Unknown -> KeptPage.Unknown
         }
