@@ -35,7 +35,7 @@ class SeriesTranslationSettings(
      * What a plan of [owner] reads, the [stamp] taken first, so a forget after it ends everything the plan keeps;
      * [Matched.FolderUnreadable] while the folder's old epochs cannot be read ([legacyEpochs]).
      */
-    suspend fun matched(owner: TranslatedSeries, stamp: () -> Long): Matched {
+    suspend fun matched(owner: TranslatedSeries, stamp: suspend () -> Long): Matched {
         val taken = stamp()
         val legacy = legacyEpochs(owner) ?: return Matched.FolderUnreadable
         return Matched.Read(of(owner.series), taken, legacy)

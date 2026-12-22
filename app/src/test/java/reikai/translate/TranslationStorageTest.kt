@@ -44,7 +44,11 @@ class TranslationStorageTest {
             return true
         }
 
+        // Held open while [deleting] is set, as a slow folder would hold it
+        var deleting: CompletableDeferred<Unit>? = null
+
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
+            deleting?.await()
             calls += "delete"
             return true
         }
@@ -133,4 +137,23 @@ class TranslationStorageTest {
             page.keptBytes()!!.toList() shouldBe listOf<Byte>(1)
             (calls - "delete") shouldBe listOfNotNull(kept)
         }
+
+    // A plan begun while a delete runs reads what the delete leaves, so what it keeps is current; one stamped in the
+    // middle of the delete could read what it was removing and put it back
+    @Test
+    fun `a plan begun while a delete runs takes its stamp once the delete is done`() = runTest {
+        val deleting = CompletableDeferred<Unit>()
+        files.deleting = deleting
+        launch { val _ = storage.forget(listOf(chapter)) {} }
+        runCurrent()
+        val stamp = async { storage.planStamp() }
+        runCurrent()
+
+        val stampedDuring = stamp.isCompleted
+        deleting.complete(Unit)
+        runCurrent()
+
+        stampedDuring shouldBe false
+        storage.session().put(mapOf("k" to "v"), chapter, stamp.await()) shouldBe true
+    }
 }

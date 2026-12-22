@@ -45,8 +45,11 @@ class TranslationStorage(
 
     fun session() = current
 
-    /** A stamp for a plan about to read what it keys by, later than every one handed out before. */
-    fun planStamp() = planStamps.incrementAndGet()
+    /**
+     * A stamp for a plan about to read what it keys by, later than every one handed out before; taken under the lock a
+     * delete holds, so a plan never reads what a delete under way is still removing.
+     */
+    suspend fun planStamp() = writing.withLock { planStamps.incrementAndGet() }
 
     /**
      * Records [decision] as what [chapter]'s pages in [to] are planned under, before any run under it writes, unless a
@@ -123,7 +126,6 @@ class TranslationStorage(
         )
     }
 
-    // Retired before the stamp, so a plan stamped after it reads the retirement
     private suspend fun forgetting(
         keys: List<Any>,
         retire: suspend () -> Unit,
@@ -131,10 +133,12 @@ class TranslationStorage(
         delete: suspend () -> Boolean,
     ) = writing.withLock {
         retire()
-        val stamp = planStamp()
-        keys.forEach { forgotten[it] = stamp }
         stop()
-        delete()
+        // Stamped once the delete is done; a plan waits for the lock to take its own, so it reads what the delete left
+        delete().also {
+            val stamp = planStamps.incrementAndGet()
+            keys.forEach { key -> forgotten[key] = stamp }
+        }
     }
 
     /** Of [chapters], those the storage folder keeps anything of, every one of a series whose folder cannot vouch. */
