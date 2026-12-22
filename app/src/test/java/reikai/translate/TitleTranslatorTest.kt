@@ -26,6 +26,7 @@ import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
@@ -122,7 +123,7 @@ class TitleTranslatorTest {
         preferences,
         engines,
         TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)),
-        TranslationStorage(cache, mockk()),
+        TranslationStorage(cache, mockk(), NoPendingCarries),
         languagesOver(novelSources),
         EchoedAnswers { null },
         PaidRequests(),

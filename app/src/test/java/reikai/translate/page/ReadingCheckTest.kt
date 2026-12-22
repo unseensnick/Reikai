@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -194,6 +195,7 @@ class ReadingCheckTest {
                     override suspend fun clear() = rows.clear()
                 },
                 mockk(relaxed = true),
+                NoPendingCarries,
             ).session(),
             IMAGE_CHAPTER,
             Long.MAX_VALUE,

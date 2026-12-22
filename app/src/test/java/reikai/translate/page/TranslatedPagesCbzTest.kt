@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NoPendingCarries
 import reikai.translate.ChapterJobSpec
 import reikai.translate.Consent
 import reikai.translate.ExportedAs
@@ -96,7 +97,7 @@ class TranslatedPagesCbzTest {
     private val export = TranslatedPagesExport(
         translator,
         mockk { coEvery { open(any(), any()) } answers { Loader() } },
-        TranslationStorage(mockk(), mockk()),
+        TranslationStorage(mockk(), mockk(), NoPendingCarries),
         runs,
         mockk { coEvery { getOrStub(any()) } returns mockk { every { name } returns "Source" } },
         XML.v1 {},

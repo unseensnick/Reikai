@@ -44,10 +44,6 @@ fun interface PendingCarries {
      * [urls] is null), directly or through an earlier one, and answers them, so their old files can go too.
      */
     suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?): List<MovedChapter>
-
-    companion object {
-        val NONE = PendingCarries { _, _, _ -> emptyList() }
-    }
 }
 
 interface LocalChapterMoveRepository {

@@ -28,6 +28,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.util.stubUniFileStatics
@@ -143,7 +144,7 @@ class TranslationFolderSeriesTest {
     fun `a page from a plan begun before the latest keeps nothing, and the newer page stays`() =
         runTest {
             val manga = chapter(EntryId.Manga(1L))
-            val storage = TranslationStorage(NoCache, folder)
+            val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
             val older = storage.planStamp()
             val late = storage.session()
             val newer = storage.planStamp()
@@ -161,7 +162,7 @@ class TranslationFolderSeriesTest {
     @Test
     fun `a page from a run begun before Clear translations is not kept`() = runTest {
         val manga = chapter(EntryId.Manga(1L))
-        val storage = TranslationStorage(NoCache, folder)
+        val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
         val before = storage.session()
         val _ = storage.clear()
 
@@ -262,7 +263,7 @@ class TranslationFolderSeriesTest {
         when (verb) {
             "Delete translation" -> folder.delete(listOf(manga))
             "Retranslate" -> folder.deleteSeries(manga.owner)
-            "Clear translations" -> TranslationStorage(NoCache, folder).clear()
+            "Clear translations" -> TranslationStorage(NoCache, folder, NoPendingCarries).clear()
             "the page drawn again" -> folder.writePage(manga, "en", 3, "k2", byteArrayOf(3)) { true }
             else -> folder.writeRecord(manga, "en", 3, "r2", byteArrayOf(4)) { true }
         }
@@ -275,7 +276,7 @@ class TranslationFolderSeriesTest {
     @Test
     fun `a read record from a plan begun before the latest is not kept`() = runTest {
         val manga = chapter(EntryId.Manga(1L))
-        val storage = TranslationStorage(NoCache, folder)
+        val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
         val late = storage.session()
         storage.planPages(manga, "en", "new", storage.planStamp())
 
@@ -298,7 +299,7 @@ class TranslationFolderSeriesTest {
     )
     fun `no write of a run planned before a renewal is kept, whichever it is`(write: String, by: String) = runTest {
         val manga = chapter(EntryId.Manga(1L))
-        val storage = TranslationStorage(NoCache, folder)
+        val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
         val stale = storage.planStamp()
         storage.planPages(manga, "en", "d", stale)
         val _ = if (by == "series") storage.forget(manga.series, manga.owner) {} else storage.forget(listOf(manga)) {}
@@ -326,7 +327,7 @@ class TranslationFolderSeriesTest {
     fun `units from a plan begun before a forget are not filed, and a later plan's are`(by: String) =
         runTest {
             val novel = chapter(EntryId.Novel(1L))
-            val storage = TranslationStorage(NoCache, folder)
+            val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
             val stale = storage.planStamp()
             val _ = if (by ==
                 "series"
@@ -359,7 +360,7 @@ class TranslationFolderSeriesTest {
                 return true
             }
         }
-        val storage = TranslationStorage(NoCache, files)
+        val storage = TranslationStorage(NoCache, files, NoPendingCarries)
         val write = launch { storage.session().write(novel, "en", mapOf("a" to "A"), storage.planStamp()) }
         runCurrent()
 

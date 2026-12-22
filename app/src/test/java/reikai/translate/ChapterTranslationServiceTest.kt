@@ -44,6 +44,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -163,7 +164,7 @@ class ChapterTranslationServiceTest {
     private val cache = MemoryTranslationCache()
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
-    private val storage = TranslationStorage(cache, folder)
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
         translateNovels().set(true)

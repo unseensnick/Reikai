@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.PaidRequests
@@ -26,6 +27,7 @@ class ImageAnswersTest {
 
             override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
         },
+        NoPendingCarries,
     )
     private val asked = mutableListOf<String>()
 

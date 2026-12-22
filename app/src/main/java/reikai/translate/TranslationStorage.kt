@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 class TranslationStorage(
     private val cache: TranslationCacheRepository,
     private val files: TranslationFiles,
-    private val pending: PendingCarries = PendingCarries.NONE,
+    private val pending: PendingCarries,
 ) {
 
     @Volatile private var generation = 0

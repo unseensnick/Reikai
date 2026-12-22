@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -47,7 +48,7 @@ class GatedImagesTest {
         }
         val answers =
             ImageAnswers(
-                TranslationStorage(nothingStored, mockk(relaxed = true)).session(),
+                TranslationStorage(nothingStored, mockk(relaxed = true), NoPendingCarries).session(),
                 IMAGE_CHAPTER,
                 Long.MAX_VALUE,
                 "reader",
@@ -76,7 +77,7 @@ class GatedImagesTest {
         }
         val answers =
             ImageAnswers(
-                TranslationStorage(mockk(relaxed = true), mockk(relaxed = true)).session(),
+                TranslationStorage(mockk(relaxed = true), mockk(relaxed = true), NoPendingCarries).session(),
                 IMAGE_CHAPTER,
                 Long.MAX_VALUE,
                 "r",
@@ -105,7 +106,7 @@ class GatedImagesTest {
             ) { }
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val answer = CompletableDeferred<Unit>()
         val held = object : ReadsImages by engine {
             override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -53,7 +54,7 @@ class FinishedChaptersTest {
     fun `a list's marks follow chapters finishing and the reading language, and go while translation is off`() =
         runTest {
             val seen = mutableListOf<Map<Long, String>>()
-            val finished = FinishedChapters(TranslationStorage(NoCache, files), preferences)
+            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 finished.of(flowOf(listOf(chapter))).collect { seen += it }
             }
@@ -70,7 +71,7 @@ class FinishedChaptersTest {
     @Test
     fun `a record that cannot be read keeps the marks shown until it can be read again`() = runTest {
         val seen = mutableListOf<Map<Long, String>>()
-        val finished = FinishedChapters(TranslationStorage(NoCache, files), preferences)
+        val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
         files.held["en"] = mapOf(7L to "One")
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             finished.of(flowOf(listOf(chapter))).collect { seen += it }
@@ -92,7 +93,7 @@ class FinishedChaptersTest {
     fun `a record that cannot be read keeps the marks shown and is asked again, never another language's`() =
         runTest {
             val seen = mutableListOf<Map<Long, String>>()
-            val finished = FinishedChapters(TranslationStorage(NoCache, files), preferences)
+            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
             files.held["en"] = mapOf(7L to "One")
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 finished.of(flowOf(listOf(chapter))).collect { seen += it }

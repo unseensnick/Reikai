@@ -18,6 +18,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
@@ -214,6 +215,7 @@ class MangaPageTranslatorTest {
                     isCurrent: () -> Boolean,
                 ) = if (isCurrent()) PageWrite.KEPT else PageWrite.SUPERSEDED
             },
+            NoPendingCarries,
         )
         val _ = planned(true, true, null, "ja", "phone", storage = storage, eraseGrow = 2.0)
         val export = planned(true, true, null, "ja", "phone", storage = storage, keptOnly = true)

@@ -36,6 +36,7 @@ import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -129,7 +130,7 @@ class MangaReaderPagesTest {
 
     private val engine = Engine()
     private val folder = Folder()
-    private val storage = TranslationStorage(Cache(), folder)
+    private val storage = TranslationStorage(Cache(), folder, NoPendingCarries)
     private val glossary = FakeGlossaryRepository()
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)

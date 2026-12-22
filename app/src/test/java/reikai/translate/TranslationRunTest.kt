@@ -29,6 +29,7 @@ import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -200,7 +201,7 @@ class TranslationRunTest {
     // The parts kept by any run, as a manga page's file is
     private val stored = mutableSetOf<String>()
     private val folder = Folder()
-    private val storage = TranslationStorage(cache, folder)
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val paid = PaidRequests()
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")

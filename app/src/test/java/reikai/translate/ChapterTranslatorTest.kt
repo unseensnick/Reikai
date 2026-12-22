@@ -28,6 +28,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
@@ -129,7 +130,7 @@ class ChapterTranslatorTest {
 
     private val glossary = FakeGlossaryRepository()
 
-    private val storage = TranslationStorage(cache, files)
+    private val storage = TranslationStorage(cache, files, NoPendingCarries)
     private val paid = PaidRequests()
 
     private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)

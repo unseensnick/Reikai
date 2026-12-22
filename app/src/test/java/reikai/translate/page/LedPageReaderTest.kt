@@ -11,6 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -43,6 +44,7 @@ class LedPageReaderTest {
             override suspend fun clear() = rows.clear()
         },
         mockk(relaxed = true),
+        NoPendingCarries,
     )
 
     // Answers each crop in turn; a null answer is one cut off at its length cap, which reads as no reply at all

@@ -13,6 +13,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 
 class TranslationStorageTest {
@@ -71,7 +72,7 @@ class TranslationStorageTest {
         }
     }
 
-    private val storage = TranslationStorage(MemoryTranslationCache(), files)
+    private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
 
     // A delete in the middle of a carry would miss the files still on their way, which then land after it
     @Test

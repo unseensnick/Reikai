@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -1190,7 +1191,7 @@ class PageReaderTest {
             }
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val engine = Numbered(
             """{"boxes": [{"n": 1, "text": "お前", "translation": ""}]}""",
             """{"text": "お前", "translation": ""}""",
@@ -1351,7 +1352,7 @@ class PageReaderTest {
             ) = Unit
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
         val mark = Box(400, 600, 430, 660)
         val engine = Numbered(
@@ -1396,7 +1397,7 @@ class PageReaderTest {
             }
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val engine = Numbered(
             """{"boxes": [{"n": 1, "text": "懇請大家持續給予支持", "translation": "Please"}, """ +
                 """{"n": 2, "text": "懇請大家持續給予支持", "translation": "Please"}]}""",
@@ -1466,7 +1467,7 @@ class PageReaderTest {
             ) = Unit
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val engine = Numbered(case.page, case.first, case.then)
         val asked = mutableListOf<String>()
         val counted = object : ReadsImages by engine {
@@ -1551,7 +1552,7 @@ class PageReaderTest {
             }
             override suspend fun clear() = rows.clear()
         }
-        val storage = TranslationStorage(cache, mockk(relaxed = true))
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
         val engine = Engine(
             BoxStyle.XY_1000,
             "not json",

@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -66,7 +67,7 @@ class ShorterLinesTest {
             }
         }
 
-    private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
+    private val storage = TranslationStorage(Cache(), mockk(relaxed = true), NoPendingCarries)
     private val paid = PaidRequests()
 
     private fun lines(

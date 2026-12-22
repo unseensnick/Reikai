@@ -35,6 +35,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
@@ -210,7 +211,7 @@ class TranslationQueueTest {
         specs.translator =
             ChapterTranslator(
                 scope,
-                TranslationStorage(cache, Folder()),
+                TranslationStorage(cache, Folder(), NoPendingCarries),
                 FakeGlossaryRepository(),
                 EchoedAnswers {
                     null

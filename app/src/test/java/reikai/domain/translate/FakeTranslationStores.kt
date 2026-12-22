@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
+import reikai.domain.local.PendingCarries
 import reikai.domain.translate.CachedChapter
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.KeptPage
@@ -272,3 +273,6 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = KeptSeries.UNKNOWN
 }
+
+/** No local move carries pending, for a storage whose test moves nothing. */
+val NoPendingCarries = PendingCarries { _, _, _ -> emptyList() }

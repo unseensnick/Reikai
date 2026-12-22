@@ -24,6 +24,7 @@ import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -110,7 +111,7 @@ class LegacyAnswersTest {
                     "INSERT INTO translation_segment(key, translation, bytes, last_used) VALUES ('$cached', 'Kept', 1, 0)",
                 )
             val cache = TranslationCacheRepositoryImpl(database)
-            val storage = TranslationStorage(cache, folder)
+            val storage = TranslationStorage(cache, folder, NoPendingCarries)
             val settings = SeriesTranslationSettings(
                 EntryTranslationSettingsRepositoryImpl(database),
                 folder,
@@ -148,7 +149,7 @@ class LegacyAnswersTest {
     fun `a page kept under its old key is found and kept under its new one in its place`(kept: Kept) = runTest {
         val chapter = Type.MANGA.owner.chapter(10, "C", "/c1")
         val _ = kept.write(folder(), chapter, "old")
-        val storage = TranslationStorage(TranslationCacheRepositoryImpl(database), folder())
+        val storage = TranslationStorage(TranslationCacheRepositoryImpl(database), folder(), NoPendingCarries)
 
         val found = kept.read(storage.session(), chapter, "new", "old")
 
