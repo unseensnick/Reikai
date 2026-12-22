@@ -261,6 +261,28 @@ class TranslationFolderSafTest {
         folder().read(moved, "en") shouldBe mapOf("a" to "A")
     }
 
+    // A kill mid-copy is a copy cut off that its own cleanup never removed: it must not pass for carried on the replay,
+    // for a units file and a pages folder alike
+    @Test
+    fun `a copy cut off mid-move is carried whole on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        val _ = folder().writePage(chapter, "en", 0, "k", byteArrayOf(1, 2)) { true }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.path.contains(hashOf("T"))) error("read cut off")
+            if (call == "deleteDocument" && target.path.contains(hashOf("U"))) error("cleanup cut off")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+        folder().readPage(moved, "en", 0, "k").keptBytes()?.toList() shouldBe listOf<Byte>(1, 2)
+    }
+
     @Test
     fun `a move whose target folder cannot be listed answers false`() = runTest {
         FakeSafProvider.install(context, tmp.root)

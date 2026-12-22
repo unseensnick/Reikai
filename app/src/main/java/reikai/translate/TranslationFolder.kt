@@ -22,6 +22,7 @@ import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.SET_ASIDE_SUFFIX
 import reikai.storage.copyVerified
 import reikai.storage.deleteFile
+import reikai.storage.deleteTree
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
 import reikai.storage.recoverSetAside
@@ -364,7 +365,7 @@ class TranslationFolder(
                 val done = if (same) {
                     file.rename(moved)
                 } else {
-                    runCatching { to.copyVerified(context, file, moved) }
+                    runCatching { landed(file, moved) }
                         .onFailure { logcat(LogPriority.ERROR, it) { "A chapter's translation could not be moved" } }
                         .getOrNull()?.let { file.retireMoved(it) } != null
                 }
@@ -376,6 +377,16 @@ class TranslationFolder(
                 }
             }
             return whole
+        }
+
+        // [file] copied under an in-flight name and renamed into place, so a kill mid-copy never leaves a cut-off file under
+        // the name a replay takes for carried; one such a kill left is cleared first
+        private fun landed(file: UniFile, name: String): UniFile {
+            val landing = name + IN_FLIGHT_SUFFIX
+            to.findFile(landing)?.let { check(it.deleteTree()) { "A copy cut off could not be cleared" } }
+            val copy = to.copyVerified(context, file, landing)
+            check(copy.rename(name)) { "A copy could not take its name" }
+            return to.findFile(name) ?: error("A copy is gone after taking its name")
         }
 
         fun moveFinished(bases: Map<String, String>): Boolean {
