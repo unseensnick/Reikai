@@ -1,8 +1,9 @@
 -- One translated unit of chapter or title text, or one answer about a page image. key is a hash of what the engine
--- was sent (engine and model, prompt, kernel version, languages, the text, the user's glossary terms sent with it),
+-- was sent (engine and model, prompt, kernel version, languages, the text, the user's glossary terms sent with it, the
+-- series where the engine reads a names list),
 -- so a change to any of them misses by itself. An empty translation means the unit was answered through the kernel's
 -- fallback, its pieces stored under their own keys. The chapter it was last stored for (by content type, series row
--- and chapter row, null for a title or a shorter line) is how Delete translation finds a row no units file lists.
+-- and chapter row, null for a title) is how Delete translation finds a row no units file lists.
 CREATE TABLE translation_segment(
     key TEXT NOT NULL PRIMARY KEY,
     translation TEXT NOT NULL,
