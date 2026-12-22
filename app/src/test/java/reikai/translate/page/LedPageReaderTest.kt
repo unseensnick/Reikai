@@ -16,6 +16,8 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -60,13 +62,26 @@ class LedPageReaderTest {
         checks = false,
     ).read(page, found).read.regions.map { it.original }
 
-    // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again
+    // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again at once
     @Test
-    fun `a block's reply that is neither text nor nothing is asked again on Retry`() = runTest {
+    fun `a block's reply that is neither text nor nothing is asked again in the run`() = runTest {
         val engine = Turns("I cannot read this image", "お前")
 
-        val read = listOf(read(engine), read(engine))
+        val read = read(engine)
 
-        read shouldBe listOf(emptyList(), listOf("お前"))
+        read shouldBe listOf("お前")
+        engine.asked shouldBe 2
+    }
+
+    // A block asked once and dropped would leave its bubble unlettered on a page kept as done
+    @Test
+    fun `a block no reply can be read from twice fails the page, and Retry asks it again`() = runTest {
+        val engine = Turns("I cannot read this image", "{\"tr", "お前")
+
+        val first = runCatching { read(engine) }
+        val retry = read(engine)
+
+        (first.exceptionOrNull() as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        retry shouldBe listOf("お前")
     }
 }

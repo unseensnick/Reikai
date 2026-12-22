@@ -1,5 +1,7 @@
 package reikai.translate.page
 
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -30,12 +32,15 @@ internal class LedPageReader(
         val image = RasterPageImage(page)
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
-            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal) is not
-            // kept and the block is asked again on Retry
-            val text = engine.readAboutImage(crop(image, block.box).jpeg, PROMPT) { reply ->
-                reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) }
-            }
-            if (text != null && MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
+            // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, one cut
+            // off) is not kept and is asked once more, to a free engine; still unread, the page fails, so Retry asks it
+            // again rather than the page being kept with the block left out
+            val jpeg = crop(image, block.box).jpeg
+            val read = { reply: String -> reply.takeIf { it.isBlank() || MissedText.hasOriginal(it) } }
+            val text = engine.readAboutImage(jpeg, PROMPT, read)
+                ?: engine.readAboutImage(jpeg, PROMPT, read)
+                ?: throw TranslationFailure("A block could not be read twice", ErrorCode.BAD_ANSWER)
+            if (MissedText.hasOriginal(text)) block to MissedText.oneLine(text) else null
         }
         val unchecked = regionsOf(texts, null, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)
