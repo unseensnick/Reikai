@@ -2,13 +2,13 @@ package reikai.translate.engine
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 
 /** What Reikai reads out of an AI engine's answer. */
 class AiEngineAnswerTest {
@@ -97,29 +97,50 @@ class AiEngineAnswerTest {
         shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer(answer, listOf("a", "b", "c")) }
     }
 
-    // Five units of four letters, each answered in eight: an answer as long as two units' is a merge, which leaves the
-    // unit after it out, or, numbered on, the last one; from a merge on nothing is kept as any one unit's translation
+    // Every id answered is kept and a missing one is a gap. A merge is told only where the answer fits two units clearly
+    // better than its own: then it goes, and numbered on, every answer after it. Short units (うん, ……) tell nothing,
+    // so a unit dropped beside them, or an answer reading long before a gap, keeps every answer given
+    enum class Gaps(val sent: List<String>, val given: Map<Int, String>, val read: List<String?>) {
+        LAST_UNIT_DROPPED(KO, mapOf(1 to A, 2 to B, 3 to C, 4 to D), listOf(A, B, C, D, null)),
+        A_UNIT_DROPPED_BETWEEN(KO, mapOf(1 to A, 2 to B, 4 to D, 5 to E), listOf(A, B, null, D, E)),
+        MERGED_IN_PLACE(KO, mapOf(1 to A, 2 to "$B $C", 4 to D, 5 to E), listOf(A, null, null, D, E)),
+        MERGED_THEN_NUMBERED_ON(KO, mapOf(1 to A, 2 to "$B $C", 3 to D, 4 to E), listOf(A, null, null, null, null)),
+        LAST_DROPPED_AFTER_SHORT_UNITS(
+            listOf(ASKED, YES, ANSWERED, DOTS, RAIN),
+            mapOf(1 to "Why are you here? she asked.", 2 to "Yeah.", 3 to "That was all I could say.", 4 to "..."),
+            listOf("Why are you here? she asked.", "Yeah.", "That was all I could say.", "...", null),
+        ),
+        A_SHORT_UNIT_DROPPED(
+            listOf(ANSWERED, YES, RAIN, DOOR),
+            mapOf(1 to "That was all I could say. Yeah.", 3 to RAIN_EN, 4 to DOOR_EN),
+            listOf("That was all I could say. Yeah.", null, RAIN_EN, DOOR_EN),
+        ),
+        A_SHORT_UNIT_DROPPED_AFTER_ANOTHER(
+            listOf(RAIN, YES, DOTS, DOOR, ANSWERED),
+            mapOf(1 to RAIN_EN, 2 to "Yeah, I guess.", 4 to DOOR_EN, 5 to "That was all I could say."),
+            listOf(RAIN_EN, "Yeah, I guess.", null, DOOR_EN, "That was all I could say."),
+        ),
+        A_LONG_ANSWER_BEFORE_A_GAP(
+            listOf(ASKED, ANSWERED, RAIN, DOOR),
+            mapOf(1 to LONG_EN, 3 to RAIN_EN, 4 to DOOR_EN),
+            listOf(LONG_EN, null, RAIN_EN, DOOR_EN),
+        ),
+    }
+
     @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "the last unit dropped | 1=Aaaaaaaa;2=Bbbbbbbb;3=Cccccccc;4=Dddddddd | Aaaaaaaa,Bbbbbbbb,Cccccccc,Dddddddd,-",
-            "a unit dropped between | 1=Aaaaaaaa;2=Bbbbbbbb;4=Dddddddd;5=Eeeeeeee | Aaaaaaaa,Bbbbbbbb,-,Dddddddd,Eeeeeeee",
-            "merged in place | 1=Aaaaaaaa;2=Bbbbbbbb Cccccccc;4=Dddddddd;5=Eeeeeeee | Aaaaaaaa,-,-,Dddddddd,Eeeeeeee",
-            "merged then numbered on | 1=Aaaaaaaa;2=Bbbbbbbb Cccccccc;3=Dddddddd;4=Eeeeeeee | Aaaaaaaa,-,-,-,-",
-        ],
-    )
-    fun `units left out are each a gap, and a merge is never kept as one unit's translation`(
-        case: String,
-        given: String,
-        texts: String,
-    ) {
-        val sent = listOf("가나다라", "마바사아", "자차카타", "파하가나", "다라마바")
-        val ids = given.split(";").joinToString(",") { "\"${it.substringBefore("=")}\": \"${it.substringAfter("=")}\"" }
+    @EnumSource(Gaps::class)
+    fun `units left out are each a gap, and a merge is never kept as one unit's translation`(case: Gaps) {
+        val ids = case.given.entries.joinToString(",") { (id, text) -> "\"$id\": \"$text\"" }
 
-        val read = AiEngine.contractAnswer("""{"translations": {$ids}}""", sent).texts
+        AiEngine.contractAnswer("""{"translations": {$ids}}""", case.sent).texts shouldBe case.read
+    }
 
-        read shouldBe texts.split(",").map { it.takeUnless { t -> t == "-" } }
+    // A model drafting its answer while it thinks may write an id twice there; only the answer given is read
+    @Test
+    fun `an id written twice only in the model's thinking leaves the answer readable`() {
+        val answer = """<think>"1": "A?", "1": "A"</think>{"translations": {"1": "A", "2": "B"}}"""
+
+        AiEngine.contractAnswer(answer, listOf("a", "b")).texts shouldBe listOf("A", "B")
     }
 
     @Test
@@ -150,5 +171,26 @@ class AiEngineAnswerTest {
         // Every case's source but the last is in what was sent, so each is kept or dropped by its own rule
         val sent = "金田が来た。Kaneda came. 金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金"
         AiEngine.learnedNames(answer, sent).isNotEmpty() shouldBe learned
+    }
+
+    private companion object {
+        // Five units of four letters, each answered in eight
+        val KO = listOf("가나다라", "마바사아", "자차카타", "파하가나", "다라마바")
+        const val A = "Aaaaaaaa"
+        const val B = "Bbbbbbbb"
+        const val C = "Cccccccc"
+        const val D = "Dddddddd"
+        const val E = "Eeeeeeee"
+
+        // Japanese lines of mixed length, some of two characters
+        const val ASKED = "「どうしてここにいるの？」と彼女は聞いた"
+        const val YES = "うん"
+        const val ANSWERED = "俺はそう答えるしかなかった。"
+        const val DOTS = "……"
+        const val RAIN = "窓の外では雨が降り続いていた。"
+        const val DOOR = "彼は静かにドアを閉めて部屋を出た。"
+        const val RAIN_EN = "Outside the rain kept falling."
+        const val DOOR_EN = "He closed the door and left the room."
+        const val LONG_EN = "Why are you here she asked again in the dark and quiet hall"
     }
 }

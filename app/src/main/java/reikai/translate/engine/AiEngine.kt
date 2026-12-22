@@ -33,6 +33,8 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import java.util.Base64
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * A provider of the OpenAI chat API: where it answers, the model it defaults to, whether it wants a key, and the
@@ -562,8 +564,9 @@ Also add "names" to the object: the proper names the strings contain (characters
                     val ids = sent.indices.map(::idOf)
                     val given = translations.keys.filter { it.toIntOrNull() != null }
                     require(given.all { it in ids }) { "The answer names a text that was not sent" }
-                    // The parser keeps the last of a repeated key, so a repeat is read from the text itself
-                    val named = idKey.findAll(answerText).map { it.groupValues[1] }.toList()
+                    // The parser keeps the last of a repeated key, so a repeat is read from the text it parsed, a draft
+                    // in the model's thinking left out
+                    val named = idKey.findAll(answerText.replace(thinking, "")).map { it.groupValues[1] }.toList()
                     require(named.size == named.toSet().size) { "The answer gives one id twice" }
                     withoutMerges(ids.map { translations[it]?.stringOrNull() }, sent)
                 }
@@ -578,29 +581,48 @@ Also add "names" to the object: the proper names the strings contain (characters
         private val idKey = Regex("""(?<!\\)"(\d+)"\s*:""")
 
         /**
-         * [texts] with a merge left unanswered: an answer about as long as its unit's text and the next one's would
-         * translate to, by the batch's other answers, where the next is missing, or, with only the last ids missing,
-         * numbered on, every answer from it on. Told only against two other answers or more; without them a missing
-         * unit is a gap like any other. Why: translation.md, "Engines".
+         * [texts] with a merge left unanswered, only where it is clear: every answer is kept unless an answer's length,
+         * at the batch's usual ratio, fits its own unit and the next one together clearly better than its own (and, with
+         * only the last ids missing, the answers after it fit the unit one further on), with the next unit long enough
+         * to tell. A merge missed costs a unit read twice; a correct answer thrown away is paid for again, so ties keep.
+         * Why: translation.md, "Engines".
          */
         private fun withoutMerges(texts: List<String?>, sent: List<String>): List<String?> {
             val missing = texts.indices.filter { texts[it] == null }
             if (missing.isEmpty()) return texts
-            fun merged(i: Int): Boolean {
+            val last = texts.indices.last - missing.size
+            val numberedOn = missing == texts.indices.toList().takeLast(missing.size)
+            fun mergedFrom(i: Int, through: Int): Boolean {
                 val answer = texts[i] ?: return false
-                if (i + 1 >= sent.size || sent[i].isEmpty()) return false
+                // A short next unit (うん, ……) changes too little to tell a merge from a long answer
+                if (i + 1 > texts.indices.last || sent[i + 1].length < maxOf(TELLS, sent[i].length / 2)) return false
                 val ratios = texts.indices.filter { it != i && texts[it] != null && sent[it].isNotEmpty() }
                     .map { texts[it]!!.length.toDouble() / sent[it].length }.sorted()
                 if (ratios.size < 2) return false
-                return answer.length >= ratios[ratios.size / 2] * (sent[i].length + sent[i + 1].length / 2.0)
+                val ratio = (ratios[(ratios.size - 1) / 2] + ratios[ratios.size / 2]) / 2
+                fun off(text: String, length: Int) = abs(ln(maxOf(text.length, 1) / (ratio * maxOf(length, 1))))
+                var own = off(answer, sent[i].length)
+                var merged = off(answer, sent[i].length + sent[i + 1].length)
+                (i + 1..through).forEach { j ->
+                    texts[j]?.let {
+                        own += off(it, sent[j].length)
+                        merged += off(it, sent[j + 1].length)
+                    }
+                }
+                return 2 * merged < own && own - merged > CLEARLY
             }
-            val numberedOn = missing == texts.indices.toList().takeLast(missing.size)
             if (numberedOn) {
-                val from = texts.indices.firstOrNull(::merged) ?: return texts
+                val from = (0..last).firstOrNull { mergedFrom(it, last) } ?: return texts
                 return texts.mapIndexed { i, text -> text.takeIf { i < from } }
             }
-            return texts.mapIndexed { i, text -> text.takeUnless { i + 1 in missing && merged(i) } }
+            return texts.mapIndexed { i, text -> text.takeUnless { i + 1 in missing && mergedFrom(i, i) } }
         }
+
+        // The fewest characters a next unit needs before a merge with it can be told by length
+        private const val TELLS = 4
+
+        // How much worse, as the log of a length ratio (about 1.65 times), an answer must fit its own unit to be a merge
+        private const val CLEARLY = 0.5
 
         /** Counts an answered request and the tokens its `usage` reports under the API's [prompt] and [answer]. */
         internal suspend fun meter(body: String, prompt: String, answer: String) {
