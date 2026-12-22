@@ -68,12 +68,14 @@ class PhoneModelLoadsTest {
     private var draws = 0
 
     // Each pipeline read of a seam band and whether each drawing may ask for shorter lines. Runs racing on one strip:
-    // the first read call waits for [firstRead], a band [failsBand]'s call reads fails as one that keeps nothing, a
-    // page in [failsPage] fails, and the read call [stalls] waits until cancelled with its due never done
+    // a read call waits for its [hold], a band [failsBand]'s call reads fails as one that keeps nothing, a page in
+    // [failsPage] fails, and the read call [stalls] waits until cancelled with its due never done; each call's pixels
+    // are noted by call
     private var bandReads = 0
     private val shortens = mutableListOf<Boolean>()
     private var readCalls = 0
-    private var firstRead: CompletableDeferred<Unit>? = null
+    private val holds = mutableMapOf<Int, CompletableDeferred<Unit>>()
+    private val pixels = mutableMapOf<Int, List<Long>>()
     private var failsBand = 0
     private val failsPage = mutableSetOf<Int>()
     private var stalls = 0
@@ -197,6 +199,8 @@ class PhoneModelLoadsTest {
     )
 
     // The pipeline MangaPageTranslator builds, each call counted: a read finds no text, a draw marks one pixel
+    private fun hold(call: Int) = CompletableDeferred<Unit>().also { holds[call] = it }
+
     private fun countPipelineCalls() {
         mockkConstructor(PagePipeline::class)
         coEvery { anyConstructed<PagePipeline>().readOnPhone(any(), any(), any(), any(), any(), any()) } coAnswers {
@@ -205,7 +209,8 @@ class PhoneModelLoadsTest {
             val page = arg<suspend (Int) -> Raster>(3)
             if (call == stalls) awaitCancellation()
             arg<PhoneLock.Due>(4).done()
-            if (call == 1) firstRead?.await()
+            pixels[call] = List(arg<Int>(1)) { arg<(Int) -> Long>(2)(it) }
+            holds[call]?.await()
             List(arg<Int>(1)) { i ->
                 val raster = page(i)
                 val band = raster.height != HEIGHT
@@ -330,7 +335,7 @@ class PhoneModelLoadsTest {
     @Test
     fun `a seam band two runs reach at once is read once`() = runTest {
         countPipelineCalls()
-        firstRead = CompletableDeferred()
+        val firstRead = hold(1)
         val parts = strip()
         val translator = translator()
 
@@ -338,7 +343,7 @@ class PhoneModelLoadsTest {
             async { translator.read(run, batch, session, gate) {} }
         }
         advanceUntilIdle()
-        firstRead!!.complete(Unit)
+        firstRead.complete(Unit)
 
         reads.awaitAll().flatten().all { it is PartRead.Ok } shouldBe true
         bandReads shouldBe 2
@@ -367,7 +372,7 @@ class PhoneModelLoadsTest {
     @Test
     fun `a run waiting on a band another run reads waits only until that band is kept`() = runTest {
         countPipelineCalls()
-        firstRead = CompletableDeferred()
+        val firstRead = hold(1)
         val parts = strip()
         slowKeep = parts[1].seams.single { it.atFoot }.record
         val translator = translator()
@@ -375,7 +380,7 @@ class PhoneModelLoadsTest {
         val waiter = async { translator.read(run, listOf(parts[0]), session, gate) {} }
         advanceUntilIdle()
 
-        firstRead!!.complete(Unit)
+        firstRead.complete(Unit)
         advanceUntilIdle()
 
         assertSoftly {
@@ -400,7 +405,7 @@ class PhoneModelLoadsTest {
 
     private suspend fun TestScope.bandReads(ownFailed: Boolean): Int {
         countPipelineCalls()
-        firstRead = CompletableDeferred()
+        val firstRead = hold(1)
         failsBand = 1
         if (ownFailed) failsPage += 1
         val parts = strip()
@@ -409,7 +414,7 @@ class PhoneModelLoadsTest {
         val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
         advanceUntilIdle()
 
-        firstRead!!.complete(Unit)
+        firstRead.complete(Unit)
         awaitAll(claimer, waiter)
         return bandReads
     }
@@ -418,7 +423,7 @@ class PhoneModelLoadsTest {
     @Test
     fun `a band read again and stopped before its step lets the phone go to draws`() = runTest {
         countPipelineCalls()
-        firstRead = CompletableDeferred()
+        val firstRead = hold(1)
         failsBand = 1
         stalls = 3
         val parts = strip()
@@ -426,7 +431,7 @@ class PhoneModelLoadsTest {
         val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
         val waiter = async { translator.read(run, listOf(parts[1]), session, gate) {} }
         advanceUntilIdle()
-        firstRead!!.complete(Unit)
+        firstRead.complete(Unit)
         claimer.await()
         advanceUntilIdle()
         waiter.cancel()
@@ -438,6 +443,37 @@ class PhoneModelLoadsTest {
         advanceUntilIdle()
 
         draw.isCompleted shouldBe true
+    }
+
+    // A band read again has no page of its batch decoded, so its own page is decoded to cut it beside the other's
+    @Test
+    fun `a band read again holds its share of the heap for both pages it is cut from`() = runTest {
+        val _ = bandReads(ownFailed = false)
+        val part = strip()[1]
+        val seam = part.seams.single { !it.atFoot }
+
+        pixels[3] shouldBe listOf(WIDTH.toLong() * MangaPageTranslator.bandOf(part, seam).second + 2L * WIDTH * HEIGHT)
+    }
+
+    // Two runs left waiting on a band whose claimer kept none both read it again: one claims it, the other takes it
+    @Test
+    fun `a band two waiting runs read again is read once`() = runTest {
+        countPipelineCalls()
+        val firstRead = hold(1)
+        val retake = hold(4)
+        failsBand = 1
+        val parts = strip()
+        val translator = translator()
+        val claimer = async { translator.read(run, listOf(parts[0]), session, gate) {} }
+        val waiters = List(2) { async { translator.read(run, listOf(parts[1]), session, gate) {} } }
+        advanceUntilIdle()
+
+        firstRead.complete(Unit)
+        advanceUntilIdle()
+        retake.complete(Unit)
+        val _ = awaitAll(claimer, *waiters.toTypedArray())
+
+        bandReads shouldBe 3
     }
 
     private fun white(width: Int, height: Int) = Raster(width, height, IntArray(width * height) { Color.WHITE })
