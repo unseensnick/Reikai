@@ -519,6 +519,40 @@ class TranslationRunTest {
             (joiner.reads to second.await().parts.getValue("a")) shouldBe (emptyList<List<String>>() to filled)
         }
 
+    // The backup is lent by the run whose plan names it, for as long as that run wants the part: once it does not, the
+    // run left is never sent through a backup its own plan never named
+    @Test
+    fun `a backup lent by a run that no longer wants the part is not sent its gaps`() = runTest {
+        val runs = runs()
+        val backupAsked = mutableListOf<List<String>>()
+        val backup = object : TranslationEngine {
+            override val id = 8L
+            override val name = "Backup"
+            override val requiresApiKey = false
+            override val isOffline = true
+            override val tags = TagHandling.AS_WRITTEN
+            override val cacheKey = "backup"
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Success(request.texts.map { "BK $it" }).also { backupAsked += request.texts }
+        }
+        engine.blanks = setOf("a-2")
+        val reading = CompletableDeferred<Unit>()
+        val starter = Subject(listOf("a"), readGate = reading)
+        val lender = Subject(listOf("a"), backup = backup)
+        val first = async { runs.run(starter, always) }
+        runCurrent()
+        var lending = true
+        val second = async { runs.run(lender, TranslationCaller(Consent.FREE) { lending }) }
+        runCurrent()
+
+        lending = false
+        reading.complete(Unit)
+        first.await()
+        second.cancel()
+
+        backupAsked shouldBe emptyList()
+    }
+
     // The part's end is decided as its callers stop wanting it; a run arriving while it is drawn must not inherit it
     @Test
     fun `a run arriving as a part ends for its callers' sake gets a part of its own`() = runTest {

@@ -215,9 +215,9 @@ class TranslationRun(
         val callers = mutableSetOf<TranslationCaller>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
-        // backup engines their plans name, the first of which answers what the main engine left
+        // backup engine each caller's plan names, lent only while that caller still wants the part
         var joins = 0
-        val backups = mutableListOf<ChapterJobSpec>()
+        val backups = mutableMapOf<TranslationCaller, ChapterJobSpec>()
 
         // Done once its read and text are, with whether a part of its work ended the run there
         val read = CompletableDeferred<Boolean>()
@@ -407,7 +407,7 @@ class TranslationRun(
                 jobs.getValue(it).also { job ->
                     job.callers += caller
                     job.joins++
-                    subject.plan.text.backup?.let(job.backups::add)
+                    subject.plan.text.backup?.let { job.backups[caller] = it }
                 }
             }
         }
@@ -421,7 +421,12 @@ class TranslationRun(
         } finally {
             // A run let go hands its parts on, so they end rather than wait on a turn nobody gives them
             mine.forEach { it.turn.complete(Unit) }
-            synchronized(jobs) { own.forEach { it.callers -= caller } }
+            synchronized(jobs) {
+                own.forEach {
+                    it.callers -= caller
+                    it.backups -= caller
+                }
+            }
         }
         // A part joined was made through the run that started it, so this subject takes its output as kept
         group.forEachIndexed { i, part ->
@@ -440,7 +445,11 @@ class TranslationRun(
         val gate = SpendGate({ anyCaller(subject, own) { it.wanted() } }) { engine ->
             anyCaller(subject, own) { it.mayPay(engine) }
         }
-        val backup = { synchronized(jobs) { own.values.firstNotNullOfOrNull { it.backups.firstOrNull() } } }
+        // Read outside the lock, as a caller's checks take locks of their own
+        val backup = {
+            val lent = synchronized(jobs) { own.values.flatMap { it.backups.entries.map { (by, spec) -> by to spec } } }
+            lent.firstOrNull { (by, _) -> by.wanted() }?.second
+        }
         // Released when the job ends, even one cancelled before it starts, since other runs may join it after this one
         val release = subject.hold()
         appScope.launch {
