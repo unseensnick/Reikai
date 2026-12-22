@@ -10,6 +10,21 @@ Built on the root-cause spikes (20 run, `spike/rc-1` to `spike/rc-22`, 19 and 21
 
 The spike branches are references, not merges. Each cause lands as its own change on the current tip by the usual bar (attacked again, failing test first, siblings swept, one skeptic; the full treatment for causes marked data), and the change closes every gap listed for it here. A cause whose fix would still leave a gap open goes back here with that gap, rather than landing part done.
 
+### Two reworks under waves 2 and 3
+
+Most partial causes share two mechanisms, so each wave would otherwise patch them cause by cause. Both reworks are spiked before the waves start; a rework replaces the cause-by-cause fixes it closes only if its spike passes those causes' own spike tests.
+
+**Rework A, answers keyed by what was sent.** Today a unit's key (`ChapterTranslator.unitKey`) holds the series' content type, source and address and the chapter's epoch, and the manga page key holds the epoch too. So every verb that moves a chapter or renews it has to carry or bump those, and the epochs need a durable owner in two places. The rework keys a unit by what the engine is sent and nothing else: engine and model, prompt, kernel version, languages, the unit's text, and the glossary list sent with it. Consequences:
+
+- A chapter that moves keeps its answers once its files move (root cause 1, with `spike/rc-1`'s move kernel); the "keyed as" record is not needed.
+- Translate again and Delete remove the chapter's stored answers (its units file, the cache rows it lists, its pages folder) instead of renewing an epoch. An epoch survives only as an in-memory and database fence that refuses a late write (root cause 3), never in a key, so `series.json` no longer carries epochs and root cause 8's two owners go away.
+- The key is built from the request itself, so no key restates the inputs (root cause 5, the glossary list included as ruled).
+- Answers already stored under the old keys cannot be re-keyed, since a units file holds hashes, not text. A lookup that misses the new key tries the old one and files a hit under the new key, so nothing already paid for is asked again; the old form is read for one release and then dropped.
+- Data work: the full treatment (a spike branch, several skeptics, a backup and restore check, a migration check on a database and folder from the current nightly).
+
+**Rework B, one path for every paid request.** Today four pieces each guard part of a request: the cache check (and, for images, whether an answer is acceptable), the in-flight claim, keeping what landed, and matching answers to units. Each caller wires its own subset, which is how causes 2, 4, 12 and 22 keep reappearing at the next caller (`ShorterLines`, the led reader, seam bands, part jobs). The rework is one service every engine call goes through, novel batches, page reads, reading checks, shorter lines and titles alike: look up each unit, claim the misses, send only those, judge and store each answer as it lands, re-ask a chunk's failures once, release the claims. It also writes a spend record per request (units asked, cache hits, re-asks, and the tokens the engine reports), kept per chapter, so waste is measured rather than estimated and a paid chapter can show an estimate before the ask.
+
+**What a spike must show.** Each rework spike ports the failing tests of the spikes it claims to replace (A: `spike/rc-1`, `rc-3`, `rc-5`, `rc-8`, with rc-1's characterization test flipped to the strict check; B: `rc-2`, `rc-4`, `rc-12`, `rc-22`) and the reviewers' gaps for those causes as new failing tests, then makes all of them pass with no per-test special case. A gap it cannot close is reported, and that cause keeps its cause-by-cause fix in the waves.
 ### Wave 1, security (one-off defects)
 
 The ONNX telemetry provider removed from the merged manifest; the malformed key kept out of logcat. No spike needed.
