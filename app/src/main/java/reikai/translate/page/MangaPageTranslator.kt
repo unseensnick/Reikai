@@ -22,7 +22,6 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.domain.source.SourceKey
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
@@ -45,11 +44,11 @@ import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
+import reikai.translate.SeriesLanguage
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
-import reikai.translate.TitleTranslator
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
@@ -95,7 +94,7 @@ class MangaPageTranslator(
     private val context: Context,
     private val planning: TranslationPlanning,
     private val seriesSettings: SeriesTranslationSettings,
-    private val titles: TitleTranslator,
+    private val languages: SeriesLanguage,
     private val models: PageModels,
     private val fonts: NovelFontManager,
     private val storage: TranslationStorage,
@@ -194,7 +193,7 @@ class MangaPageTranslator(
         val selected =
             global.engine ?: return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         val series = EntryId.Manga(manga.id)
-        val from = titles.languageOf(SourceKey.Manga(manga.source), series)
+        val from = languages.of(manga, seriesSettings.of(series)?.sourceLanguage, global.sourceLanguage)
         val to = planning.target()
         // A scanlation in the reading language is only cleaned of its leftover original text, and only for a series
         // switched on by hand, never by the manga default, since most have nothing to clean and each page may cost

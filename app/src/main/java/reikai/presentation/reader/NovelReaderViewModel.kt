@@ -379,9 +379,8 @@ class NovelReaderViewModel(
         reloadChapter(fromSource = false)
     }
 
-    /** The chapter on screen's source and novel, whose language a selected passage is translated from. */
-    fun passageOrigin(): Pair<SourceKey, Long>? =
-        textLoader.cachedSource(currentNovelId)?.id?.let { SourceKey.Novel(it) to currentNovelId }
+    /** The novel on screen once its source is loaded, whose language a selected passage is translated from. */
+    fun passageOrigin(): Long? = currentNovelId.takeIf { textLoader.cachedSource(it) != null }
 
     fun translationProgress(chapterId: Long) = chapterTranslation.progress(chapterId)
 

@@ -29,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
@@ -38,6 +39,7 @@ import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -220,28 +222,41 @@ class ChapterTranslationServiceTest {
             translator,
             storage,
         )
+        val novels = mockk<NovelRepository> {
+            coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
+            coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
+        }
+        val mangas = mockk<MangaRepository> {
+            coEvery { getMangaByIds(listOf(5L)) } returns
+                listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
+        }
+        val identifier = ChapterLanguage {
+            identified++
+            identifiedAs
+        }
+        val seriesSettings = SeriesTranslationSettings(settings, epochs, PassThroughTransactions)
+        val languages = SeriesLanguage(
+            preferences,
+            seriesSettings,
+            mangas,
+            novels,
+            mockk(),
+            mockk { coEvery { langOf("src") } answers { sourceLanguage } },
+            mockk(),
+            identifier,
+        )
         return ChapterTranslationService(
             preferences,
             engines,
             translator,
             storage,
-            mockk {
-                coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
-                coEvery { getByIds(listOf(1L)) } answers { listOf(novel) }
-            },
-            mockk<MangaRepository> {
-                coEvery { getMangaByIds(listOf(5L)) } returns
-                    listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
-            },
-            mockk { coEvery { langOf("src") } answers { sourceLanguage } },
-            mockk(),
+            novels,
+            mangas,
+            languages,
             settings,
-            SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
+            seriesSettings,
             glossary,
-            {
-                identified++
-                identifiedAs
-            },
+            identifier,
             TranslationPlanning(preferences, engines, glossary, models),
             names,
             TranslationRun(this, translator, storage, names),
@@ -800,6 +815,17 @@ class ChapterTranslationServiceTest {
 
         (afterImprove.promptId to afterImprove.improvePromptId) shouldBe ("translating" to TranslationPrompt.POLISH)
         (afterPrompt.promptId to afterPrompt.improvePromptId) shouldBe ("other" to TranslationPrompt.POLISH)
+    }
+
+    @Test
+    fun `a series set back to the global Improve English from a reader follows the global wording too`() = runTest {
+        val series = EntryId.Manga(5)
+        val service = service()
+        service.setImprove(series, on = true, wording = TranslationPrompt.POLISH)
+
+        service.setImproveEnglish(series, ImproveEnglish.Scope.Series, null)
+
+        settings.stored(StoredType.MANGA)[5L]?.improvePromptId shouldBe null
     }
 
     // In declaration order whatever order they were picked in, and empty for none, which is not following the global
