@@ -18,21 +18,13 @@ import coil3.size.Size
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
-import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
-import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
-import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
-import mihon.core.migration.Migrator
 import reikai.data.export.ExportWork
 import reikai.data.local.EPUB
 import reikai.data.notification.hiddenEntryIds
@@ -68,8 +60,6 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.IOException
 import java.io.OutputStream
-import java.util.UUID
-import mihon.icons.materialsymbols.R as MaterialSymbolsR
 
 /**
  * Writes novels as EPUB files: the chapters on the device (downloaded, or a local novel's own) in reading
