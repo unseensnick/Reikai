@@ -59,8 +59,12 @@ class TranslationStorage(
         plannedPages.merge(chapter.key to to, stamp to decision) { held, new -> maxOf(held, new, BY_STAMP) }
     }
 
-    private fun forgottenAt(chapter: TranslatedChapter) =
-        maxOf(forgotten[chapter.key] ?: 0, forgotten[chapter.series] ?: 0)
+    // By its chapter key, its series, or the address a local move carried it away from
+    private fun forgottenAt(chapter: TranslatedChapter) = maxOf(
+        forgotten[chapter.key] ?: 0,
+        forgotten[chapter.series] ?: 0,
+        forgotten[chapter.owner to chapter.chapterUrl] ?: 0,
+    )
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
@@ -115,14 +119,20 @@ class TranslationStorage(
 
     /**
      * Carries a local move's [moved] chapters' files to where their rows went, under the lock a forget takes, so the two
-     * never meet half made.
+     * never meet half made. A run of a chapter carried, planned at its old address, keeps nothing
+     * more there and is told by [stop], so it plans again where the chapter landed.
      */
-    suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean = writing.withLock {
-        files.move(
-            moved.map {
-                it.from(type) to it.to(type)
-            },
-        )
+    suspend fun carry(
+        type: StoredType,
+        moved: List<MovedChapter>,
+        stop: (reaches: (TranslatedChapter) -> Boolean) -> Unit,
+    ): Boolean = writing.withLock {
+        val left = moved.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
+        stop { (it.owner to it.chapterUrl) in left }
+        files.move(moved.map { it.from(type) to it.to(type) }).also {
+            val stamp = planStamps.incrementAndGet()
+            left.forEach { forgotten[it] = stamp }
+        }
     }
 
     private suspend fun forgetting(

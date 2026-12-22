@@ -76,7 +76,7 @@ class TranslationStorageTest {
     @Test
     fun `a delete waits for a carry under way, so it deletes what the carry brought`() = runTest {
         val move = MovedChapter(1, "/old", "/c", 1, "/s", "/c")
-        launch { val _ = storage.carry(StoredType.MANGA, listOf(move)) }
+        launch { val _ = storage.carry(StoredType.MANGA, listOf(move)) {} }
         runCurrent()
         launch { val _ = storage.forget(listOf(chapter)) {} }
         runCurrent()
@@ -165,5 +165,22 @@ class TranslationStorageTest {
 
         stampedDuring shouldBe false
         storage.session().put(mapOf("k" to "v"), chapter, stamp.await()) shouldBe true
+    }
+
+    // A run translating a chapter a local move carried away keeps nothing more at the old address and is stopped, so it
+    // plans again where the chapter landed
+    @Test
+    fun `a run planned before its chapter was carried away keeps nothing there and is stopped`() = runTest {
+        moving.complete(Unit)
+        val local = TranslatedSeries.local(StoredType.MANGA, 1, "/old").chapter(10, "C", "/c")
+        val stamp = storage.planStamp()
+        var stopped = false
+
+        val _ = storage.carry(StoredType.MANGA, listOf(MovedChapter(1, "/old", "/c", 2, "/new", "/c"))) { reaches ->
+            stopped = reaches(local)
+        }
+
+        stopped shouldBe true
+        storage.session().put(mapOf("k" to "v"), local, stamp) shouldBe false
     }
 }

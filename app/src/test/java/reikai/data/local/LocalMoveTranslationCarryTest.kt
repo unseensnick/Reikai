@@ -94,7 +94,7 @@ class LocalMoveTranslationCarryTest {
         LocalChapterMoveRepositoryImpl(
             database,
             ChapterTombstoneRepositoryImpl(database),
-            TranslationMoveCarry(storage, translationSettings),
+            TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true)),
         )
 
     @ParameterizedTest(name = "{0}, {1}")
@@ -161,7 +161,7 @@ class LocalMoveTranslationCarryTest {
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
         val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage, translationSettings)
+        val carry = TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             when {
                 !cutOff -> carry.carry(kind, moved)
@@ -188,7 +188,7 @@ class LocalMoveTranslationCarryTest {
         type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
         val _ = folder.writePage(chapterAt(type.storedType, 2, "B", "B/c1"), TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage, translationSettings)
+        val carry = TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             !cutOff && carry.carry(kind, moved)
         }
@@ -212,7 +212,7 @@ class LocalMoveTranslationCarryTest {
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
         val _ = folder.writePage(before, TO, 0, PAGE_KEY, PAGE) { true }
         var cutOff = true
-        val carry = TranslationMoveCarry(storage, translationSettings)
+        val carry = TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
         val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
             !cutOff && carry.carry(kind, moved)
         }
