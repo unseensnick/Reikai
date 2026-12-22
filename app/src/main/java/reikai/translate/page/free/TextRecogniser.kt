@@ -2,9 +2,12 @@ package reikai.translate.page.free
 
 import ai.onnxruntime.OrtSession
 import reikai.translate.page.free.Onnx.firstOutput
+import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.GREEN
+import reikai.translate.page.image.RED
 import reikai.translate.page.image.Raster
-import reikai.translate.page.image.resample
+import reikai.translate.page.image.normalisedPlanes
 
 /**
  * PaddleOCR's PP-OCRv5 text recogniser (Apache-2.0): a line of lettering read at a time, a column turned on its side
@@ -13,7 +16,7 @@ import reikai.translate.page.image.resample
 internal class TextRecogniser(private val session: OrtSession, private val characters: List<String>) {
 
     /** The lettering of [lines], one stretch's lines on [page], read in reading order and joined. */
-    fun read(page: Raster, lines: List<Box>): String = inReadingOrder(lines).joinToString("") { line ->
+    fun read(page: Raster, lines: List<Box>): String = Box.inReadingOrder(lines).joinToString("") { line ->
         val (planes, width) = input(page, line)
         val (scores, shape) = Onnx.floats(planes, 1, 3, HEIGHT.toLong(), width.toLong()).use {
             session.firstOutput(mapOf("x" to it))
@@ -28,11 +31,8 @@ internal class TextRecogniser(private val session: OrtSession, private val chara
         // ARGB's blue, green and red, as OpenCV holds a page and PaddleOCR reads it
         private val ORDER = intArrayOf(BLUE, GREEN, RED)
 
-        /** Columns right to left when most lines stand upright, as Japanese runs; rows top to bottom otherwise. */
-        fun inReadingOrder(lines: List<Box>): List<Box> {
-            val vertical = lines.count { it.upright } >= lines.size / 2f
-            return if (vertical) lines.sortedBy { -it.left } else lines.sortedBy { it.top }
-        }
+        // -1..1, as PaddleOCR's recogniser normalises
+        private val HALF = floatArrayOf(0.5f, 0.5f, 0.5f)
 
         /**
          * [line] as the model reads it: grown past the detector's core, which marks about three quarters of a glyph,
@@ -45,20 +45,14 @@ internal class TextRecogniser(private val session: OrtSession, private val chara
             var w = right - left
             var h = bottom - top
             var pixels = IntArray(w * h) { page.argb[(top + it / w) * page.width + left + it % w] }
-            if (line.upright) {
+            if (line.isUpright) {
                 // A quarter turn anticlockwise, as numpy's rot90, so the column reads left to right
                 val turned = IntArray(w * h) { pixels[(it % h) * w + (w - 1 - it / h)] }
                 pixels = turned
                 w = h.also { h = w }
             }
             val width = maxOf(MIN_WIDTH, w * HEIGHT / h)
-            val out = FloatArray(3 * HEIGHT * width)
-            for (c in 0..2) {
-                val plane = IntArray(pixels.size) { pixels[it] shr ORDER[c] and 0xFF }
-                val scaled = resample(plane, w, h, width, HEIGHT, antialias = false)
-                for (i in scaled.indices) out[c * HEIGHT * width + i] = (scaled[i] / 255f - 0.5f) / 0.5f
-            }
-            return out to width
+            return normalisedPlanes(Raster(w, h, pixels), width, HEIGHT, ORDER, antialias = false, HALF, HALF) to width
         }
 
         /** The best class at each of [steps], a run of one class read once and the blank between runs dropped. */
@@ -75,7 +69,5 @@ internal class TextRecogniser(private val session: OrtSession, private val chara
         }
 
         private const val BLANK = 0
-
-        private val Box.upright get() = height > 1.5f * width
     }
 }

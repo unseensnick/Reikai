@@ -73,11 +73,8 @@ internal object Letters {
         )
     }
 
-    /** Whether [t] is a column of vertical text, read right to left beside its neighbours. */
-    fun isTall(t: Box) = t.height > 1.5 * t.width
-
     private fun near(a: Letter, b: Letter): Boolean {
-        if (!(isTall(a.textBox) && isTall(b.textBox)) || a.lobe != b.lobe) return false
+        if (!(a.textBox.isUpright && b.textBox.isUpright) || a.lobe != b.lobe) return false
         val gapX = maxOf(0, maxOf(a.textBox.left, b.textBox.left) - minOf(a.textBox.right, b.textBox.right))
         val overlapY = minOf(a.textBox.bottom, b.textBox.bottom) - maxOf(a.textBox.top, b.textBox.top)
         return gapX <= 0.6 * minOf(a.textBox.width, b.textBox.width) + 8 &&

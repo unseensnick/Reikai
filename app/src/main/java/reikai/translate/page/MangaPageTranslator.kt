@@ -69,7 +69,6 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.answeredUnder
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.learnFound
-import reikai.translate.page.free.BubbleDetector
 import reikai.translate.page.free.Detection
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.free.TextDetector
@@ -729,12 +728,7 @@ class MangaPageTranslator(
         val fileOf = models::fileOf
         val pipeline = pipeline(run)
         val ends = { e: Exception -> codeOf(e) in TranslationRun.FATAL }
-        val detecting = { session: (PageModel) -> OrtSession ->
-            val text = TextDetector(session(PageModel.TEXT_DETECTOR), run.findText)
-            val bubbles = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
-            val detect: (Raster) -> Detection = { page -> text.detect(page, bubbles.detect(page).bubbles) }
-            detect
-        }
+        val detecting = { session: (PageModel) -> OrtSession -> TextDetector.detecting(session, run.findText) }
         val reads = when {
             reader == null ->
                 pipeline.readOnPhone({ FreePageReader.open(it, fileOf, run.findText) }, count, pixels, page, due, ends)

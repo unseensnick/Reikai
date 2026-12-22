@@ -1,13 +1,17 @@
 package reikai.translate.page.free
 
 import ai.onnxruntime.OrtSession
-import reikai.translate.page.StripTiles
 import reikai.translate.page.free.Onnx.firstOutput
+import reikai.translate.page.image.BLUE
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.GREEN
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.MaskOps
+import reikai.translate.page.image.RED
 import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlocks
+import reikai.translate.page.image.normalisedPlanes
+import reikai.translate.page.model.PageModel
 
 /**
  * What the detectors found on a page: the [core] of its lettering, pixel by pixel, a box round each line of it, and
@@ -20,19 +24,6 @@ class Detection(val core: BooleanArray, val lines: List<Box>, val bubbles: List<
  * a pixel is lettering; lower finds fainter text, and more art with it.
  */
 internal class TextDetector(private val session: OrtSession, private val threshold: Float = THRESHOLD) {
-
-    /**
-     * The page's lettering, with the [bubbles] found on it; a tall strip is read in page-sized tiles, as the model
-     * shrinks a whole one too far.
-     */
-    fun detect(page: Raster, bubbles: List<Box>): Detection {
-        val core = BooleanArray(page.width * page.height)
-        for (rows in tiles(page.width, page.height)) {
-            val tileCore = coreOf(page.rows(rows))
-            for (i in tileCore.indices) if (tileCore[i]) core[rows.first * page.width + i] = true
-        }
-        return Detection(core, lines(core, page.width, page.height), bubbles)
-    }
 
     private fun coreOf(page: Raster): BooleanArray {
         val (w, h) = inputSize(page.width, page.height)
@@ -47,13 +38,27 @@ internal class TextDetector(private val session: OrtSession, private val thresho
         private const val STEP = 32
         const val THRESHOLD = 0.3f
 
-        // A strip goes in tiles of a page's shape, overlapping by a quarter width so a line a seam cuts is whole in
-        // one of them
-        private const val TILE = 1.5
-        private const val OVERLAP = 0.25
-
-        // OpenCV's blue, green, red order, as PaddleOCR normalises it
+        // OpenCV's blue, green, red order, as PaddleOCR normalises it, by ImageNet's mean and spread in that order
         private val ORDER = intArrayOf(BLUE, GREEN, RED)
+        private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+        private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+
+        /**
+         * A page's lettering and bubbles, by the two detectors over the sessions [session] opens: the one composition
+         * the phone reader and the engine-led reads share. A strip reaches it already cut by StripTiles, which is the
+         * only place a strip is tiled, so each raster is read whole.
+         */
+        fun detecting(session: (PageModel) -> OrtSession, threshold: Float): (Raster) -> Detection {
+            val text = TextDetector(session(PageModel.TEXT_DETECTOR), threshold)
+            val bubbles = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
+            return detecting(text::coreOf) { bubbles.detect(it).bubbles }
+        }
+
+        /** A page's lettering [core] and [bubbles] as one [Detection], each line boxed from the core. */
+        fun detecting(core: (Raster) -> BooleanArray, bubbles: (Raster) -> List<Box>): (Raster) -> Detection = { page ->
+            val found = core(page)
+            Detection(found, lines(found, page.width, page.height), bubbles(page))
+        }
 
         /** The page's size shrunk to fit [MAX_SIDE], each side cut down to a multiple of [STEP], as the model needs. */
         fun inputSize(width: Int, height: Int): Pair<Int, Int> {
@@ -63,7 +68,8 @@ internal class TextDetector(private val session: OrtSession, private val thresho
         }
 
         /** The page at [w] by [h] as three normalised planes, blue first. */
-        fun input(page: Raster, w: Int, h: Int): FloatArray = normalisedPlanes(page, w, h, ORDER)
+        fun input(page: Raster, w: Int, h: Int): FloatArray =
+            normalisedPlanes(page, w, h, ORDER, antialias = false, MEAN, STD)
 
         /** The model's [prob] map of [w] by [h] cut at [threshold] and brought to a page of [width] by [height]. */
         fun core(
@@ -81,15 +87,5 @@ internal class TextDetector(private val session: OrtSession, private val thresho
             MaskOps.components(Mask.page(width, height, core), eight = true).parts
                 .filter { it.pixels > TextBlocks.MIN_LINE_PIXELS }
                 .map { it.box }
-
-        /** The rows read at once: the whole page, or a tall strip's overlapping tiles, the last flush with its end. */
-        fun tiles(width: Int, height: Int): List<IntRange> {
-            if (!StripTiles.isStrip(width, height)) return listOf(0 until height)
-            val tile = (TILE * width).toInt()
-            val step = tile - (OVERLAP * width).toInt()
-            val starts = (0 until height - tile step step).toMutableList()
-            starts += height - tile
-            return starts.distinct().map { it until it + tile }
-        }
     }
 }

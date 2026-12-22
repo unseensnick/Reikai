@@ -52,13 +52,4 @@ class TextRecogniserTest {
 
         TextRecogniser.decode(scores, best.size, classes, listOf("A", "B")) shouldBe "AAB B"
     }
-
-    @Test
-    fun `upright lines read right to left, lying ones top to bottom`() {
-        val columns = listOf(Box(10, 0, 20, 60), Box(40, 0, 50, 60))
-        val rows = listOf(Box(0, 40, 60, 50), Box(0, 10, 60, 20))
-
-        (TextRecogniser.inReadingOrder(columns) to TextRecogniser.inReadingOrder(rows)) shouldBe
-            (columns.reversed() to rows.reversed())
-    }
 }

@@ -25,9 +25,7 @@ data class TextBlock(
      */
     fun crops(width: Int, height: Int): List<Box> {
         if (lines.isEmpty()) return emptyList()
-        val vertical = lines.count { it.height > 1.5f * it.width } >= lines.size / 2f
-        // Japanese columns run right to left
-        val grown = (if (vertical) lines.sortedBy { -it.left } else lines.sortedBy { it.top }).map {
+        val grown = Box.inReadingOrder(lines).map {
             it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
         }
         val sizes = lines.map { minOf(it.width, it.height) }

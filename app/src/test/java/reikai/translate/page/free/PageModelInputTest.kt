@@ -44,23 +44,6 @@ class PageModelInputTest {
         TextDetector.lines(TextDetector.core(prob, 16, 16, 32, 32), 32, 32) shouldBe listOf(Box(4, 4, 20, 12))
     }
 
-    @ParameterizedTest(name = "{0} x {1}: {2}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "100 | 150 | 0-149",
-            "100 | 200 | 0-199",
-            "100 | 500 | 0-149, 125-274, 250-399, 350-499",
-        ],
-    )
-    fun `a page goes to the detector whole, a strip over two widths tall in overlapping page-sized tiles`(
-        width: Int,
-        height: Int,
-        expected: String,
-    ) {
-        TextDetector.tiles(width, height).joinToString { "${it.first}-${it.last}" } shouldBe expected
-    }
-
     @Test
     fun `manga-ocr reads the crop's own pixels, grey in every channel`() {
         val crop = Box(5, 2, 15, 8)

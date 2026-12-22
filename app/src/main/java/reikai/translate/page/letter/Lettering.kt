@@ -129,7 +129,7 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
     }
 
     // A caption's lines top first; its columns, as a bubble's, right to left
-    private fun inReadingOrder(a: Letter, b: Letter) = if (Letters.isTall(a.textBox) && Letters.isTall(b.textBox)) {
+    private fun inReadingOrder(a: Letter, b: Letter) = if (a.textBox.isUpright && b.textBox.isUpright) {
         listOf(a, b).sortedBy { -it.textBox.left }
     } else {
         listOf(a, b).sortedBy { it.textBox.top }

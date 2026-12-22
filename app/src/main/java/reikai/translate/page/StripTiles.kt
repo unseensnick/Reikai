@@ -129,7 +129,7 @@ internal object StripTiles {
     // Where a cut is wanted, in widths below the last
     private const val TILE = 1.5
 
-    // How far a tile is read past its cuts, in widths, as the text detector's own tiles overlap
+    // How far a tile is read past its cuts, in widths, so a line a cut runs through is whole in one read
     private const val OVERLAP = 0.25
 
     // Grey levels a row may spread more than the evenest row in reach and still count as even, for scan noise

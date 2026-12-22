@@ -868,7 +868,7 @@ class PageErase(
                 m += MaskOps.dilate(marks.maskOf(i), 7)
             }
         }
-        if (t.height > 1.5 * t.width) m = longColumnEnds(t, px, m)
+        if (t.isUpright) m = longColumnEnds(t, px, m)
         unlistedBubbles(m)
         m = Mask.of(width, height, m.win) { m[it] && !innerAll[it] }
         // Only the outline's ink that runs on past the box: a letter's stroke lying on the outline stops inside it
