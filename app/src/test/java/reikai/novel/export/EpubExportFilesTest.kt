@@ -39,6 +39,7 @@ class EpubExportFilesTest {
 
     @Before
     fun setUp() {
+        writable = true
         Robolectric.setupContentProvider(Documents::class.java, AUTHORITY)
         book.writeText("an older and much longer book")
     }
@@ -68,6 +69,22 @@ class EpubExportFilesTest {
         }
 
         book.readText() shouldBe "an older and much longer book"
+    }
+
+    // The copy kept in the cache is then the only whole one, and the write's own failure is the one reported
+    @Test
+    fun `a write that cannot be put back keeps the earlier copy and reports both failures`() = runTest {
+        val failed = shouldThrow<IOException> {
+            file.writeOrRestore(context) {
+                // The picked file becomes unwritable, as a provider gone away leaves it
+                writable = false
+                throw IOException("No space left")
+            }
+        }
+
+        val kept = context.cacheDir.listFiles()!!.filter { it.name.endsWith(".epub.old") }.map { it.readText() }
+        (failed.message to failed.suppressed.size to kept) shouldBe
+            ("No space left" to 1 to listOf("an older and much longer book"))
     }
 
     @Test
@@ -169,6 +186,7 @@ class EpubExportFilesTest {
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             val target = File(context!!.cacheDir, uri.lastPathSegment!!)
             if (mode == "r") return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY)
+            if (!writable) throw java.io.FileNotFoundException("Gone")
             val flags = ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE
             return ParcelFileDescriptor.open(
                 target,
@@ -186,5 +204,8 @@ class EpubExportFilesTest {
 
     private companion object {
         const val AUTHORITY = "reikai.test.documents"
+
+        // Read by the provider, which Robolectric builds itself
+        var writable = true
     }
 }

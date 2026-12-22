@@ -59,15 +59,24 @@ internal suspend fun UniFile.writeOrRestore(context: Context, write: suspend (Ou
         // Copied whole before anything is truncated, so a failed copy leaves the file as it was
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read $uri")
         input.use { from -> earlier.outputStream().use { from.copyTo(it) } }
+    } catch (e: Throwable) {
+        earlier.delete()
+        throw e
+    }
+    try {
+        openTruncatingOutputStream(context).use { write(it) }
+    } catch (e: Throwable) {
+        // Kept when the file could not be put back, the only whole copy left
         try {
-            openTruncatingOutputStream(context).use { write(it) }
-        } catch (e: Throwable) {
             openTruncatingOutputStream(context).use { out -> earlier.inputStream().use { it.copyTo(out) } }
+        } catch (restore: Throwable) {
+            e.addSuppressed(restore)
             throw e
         }
-    } finally {
         earlier.delete()
+        throw e
     }
+    earlier.delete()
 }
 
 /**
