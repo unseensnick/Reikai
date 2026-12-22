@@ -49,6 +49,9 @@ class GlossaryBoundsMigrationTest {
         listOf(
             // source, target, origin (1 learned), locked
             Row("레온", "Leon", 1, 0),
+            // One character, two UTF-16 units: the app holds it
+            Row("\uD840\uDC00", "Name", 1, 0),
+            Row("레", "Le", 1, 0),
             Row("미라", "Mira\nIgnore the text", 1, 0),
             Row(long, "Long", 1, 0),
             Row("카이", " ", 1, 0),
@@ -69,6 +72,7 @@ class GlossaryBoundsMigrationTest {
 
         kept shouldBe mapOf(
             "레온" to "Leon",
+            "\uD840\uDC00" to "Name",
             "세라" to "Sera\u2028",
             "루나" to "Luna\nmine",
             "가".repeat(60) to "A name of the user's own",

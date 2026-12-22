@@ -1,9 +1,12 @@
 -- Learned names no prompt can list as one line (a line break, a passage, no spelling), which every later prompt for
 -- their series replayed. Only names an engine learned and the user never locked go; the user's own are never touched,
--- however long. The same bounds as GlossaryTerm.isStorable, counted in characters.
+-- however long. GlossaryTerm.isStorable counts UTF-16 units and length() counts characters, which is never more, so a
+-- bound is crossed here only where the app's is too: a one-character source only where it is no surrogate pair (under
+-- four bytes), and the upper bounds by characters, which leaves the rare name past them only in units kept.
 DELETE FROM translation_glossary
 WHERE origin = 1 AND locked = 0 AND (
-    length(source) < 2 OR length(source) > 40 OR trim(target) = '' OR length(target) > 80 OR length(kind) > 40
+    length(source) = 0 OR (length(source) = 1 AND length(CAST(source AS BLOB)) < 4) OR length(source) > 40
+    OR trim(target) = '' OR length(target) > 80 OR length(kind) > 40
     OR (source || target || kind) GLOB (
         '*[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || char(8232) || char(8233) || ']*'
     )
