@@ -162,6 +162,14 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a blank source note leaves the target note alone even with the notes flag`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(Setup(notes = " \t"), replace = true, flags = setOf(Flag.NOTES))
+
+        checkNotNull(outcome.targetSwap).notes shouldBe null
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `without the notes flag the note stays behind`(engine: MigrateEngine) = runTest {
         engine.migrate(Setup(notes = "my note"), replace = false).targetSwap?.notes shouldBe null
     }

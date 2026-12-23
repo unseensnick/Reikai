@@ -175,7 +175,7 @@ class MigrateNovelUseCase(
                 // the target unconditionally, matching manga migration.
                 chapterFlags = current.chapterFlags
                 viewerFlags = current.viewerFlags
-                if (NovelMigrationFlag.NOTES in flags) notes = current.notes
+                if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
             transactions.run {
                 // Keep the merge consistent: the target takes the source's place in the group on a

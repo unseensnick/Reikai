@@ -217,7 +217,9 @@ class MigrateMangaUseCase(
                 favoriteAt = current.favoriteAt?.takeIf { replace } ?: Clock.System.now()
                 chapterFlags = current.chapterFlags
                 viewerFlags = current.viewerFlags
-                if (MigrationFlag.NOTES in flags) notes = current.notes
+                // RK -->
+                if (MigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
+                // RK <--
             }
 
             // RK --> the favorite swap and the merge-group rewrite are ONE unit of work, with the
