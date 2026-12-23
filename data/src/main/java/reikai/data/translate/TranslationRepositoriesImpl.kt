@@ -57,7 +57,6 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     override suspend fun forget(
         keys: Collection<String>,
         chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>>,
     ) = database.transaction {
         keys.chunked(MAX_VARIABLES).forEach { queries.forgetSegments(it) }
         chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
@@ -65,7 +64,6 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                 queries.forgetChapterSegments(owner.first.toDbValue(), owner.second, it)
             }
         }
-        series.forEach { (type, id) -> queries.forgetSeriesSegments(type.toDbValue(), id) }
     }
 
     override suspend fun clear() {
@@ -162,15 +160,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
 
     private val queries = database.translationQueries
 
-    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = database.transaction {
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>) = database.transaction {
         val retired = EntryTranslationSettingsRepository.RETIRED
-        if (urls == null) {
-            queries.ensureSeries(type.toDbValue(), id)
-            queries.setEpoch(retired, type.toDbValue(), id)
-            queries.retireKeyedEpochs(retired, type.toDbValue(), id)
-        } else {
-            urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
-        }
+        urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
     }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) = database.transaction {

@@ -134,14 +134,8 @@ interface TranslationFiles {
     /** Takes [chapters]' finished marks from every record, keeping their files; false when a mark may remain. */
     suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean
 
-    /** Deletes the stored translations of every chapter of [series], as [delete] does; false when some stay. */
-    suspend fun deleteSeries(series: TranslatedSeries): Boolean
-
     /** The cache keys [chapters]' units files list, in every language, so a delete takes those rows too. */
     suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String>
-
-    /** The cache keys every units file of [series] lists. */
-    suspend fun storedKeys(series: TranslatedSeries): Set<String>
 
     /**
      * Carries each chapter's stored translation from the address the first of its pair names to the second's: its files

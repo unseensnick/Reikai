@@ -170,19 +170,17 @@ class TranslationRepositoriesTest {
         announced.size shouldBe 100
     }
 
-    // Retired, the old lookup ends there, for the series or for its chapters alone
+    // Retired, the old lookup ends there for those chapters alone
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a retirement marks the series' epoch or its chapters' and nothing else`(type: StoredType) = runTest {
+    fun `a retirement marks its chapters' epochs and nothing else`(type: StoredType) = runTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
         settings.restore(type, 1, EntryTranslationSettings(epoch = "old", chapterEpochs = mapOf("/b" to "b")))
 
         settings.retireEpochs(type, 1, listOf("/a"))
-        val chapters = settings.settingsOf(type, listOf(1L)).getValue(1L)
-        settings.retireEpochs(type, 1, null)
 
+        val chapters = settings.settingsOf(type, listOf(1L)).getValue(1L)
         (chapters.epoch to chapters.chapterEpochs) shouldBe ("old" to mapOf("/a" to RETIRED, "/b" to "b"))
-        settings.settingsOf(type, listOf(1L)).getValue(1L).epoch shouldBe RETIRED
     }
 
     @ParameterizedTest
@@ -200,9 +198,9 @@ class TranslationRepositoriesTest {
 
     // A retirement ends the old lookup under where the chapter came from too, but keeps that address, which keys an AI
     // engine's answers and which the folder's copy keeps as well, so a key never flips after a reinstall
-    @ParameterizedTest(name = "{0}, retired {1}")
-    @CsvSource("MANGA, chapter", "MANGA, series", "NOVELS, chapter", "NOVELS, series")
-    fun `a retirement keeps where a moved chapter was keyed and ends its old epoch`(type: StoredType, scope: String) =
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a retirement keeps where a moved chapter was keyed and ends its old epoch`(type: StoredType) =
         runTest {
             val settings = EntryTranslationSettingsRepositoryImpl(database)
             settings.restore(
@@ -214,7 +212,7 @@ class TranslationRepositoriesTest {
                 ),
             )
 
-            settings.retireEpochs(type, 1, listOf("/a").takeIf { scope == "chapter" })
+            settings.retireEpochs(type, 1, listOf("/a"))
 
             val after = settings.settingsOf(type, listOf(1L)).getValue(1L)
             (after.chapterKeyedAs to after.chapterKeyedEpochs) shouldBe
@@ -252,8 +250,8 @@ class TranslationRepositoriesTest {
         val settings = EntryTranslationSettingsRepositoryImpl(database)
         settings.setPrompt(type, 1, "mine")
         settings.setLearnNames(type, 1, true)
-        settings.retireEpochs(type, 1, null)
-        val epoch = RETIRED
+        settings.restore(type, 1, EntryTranslationSettings(epoch = "mine"))
+        val epoch = "mine"
 
         settings.restore(
             type,
@@ -421,7 +419,7 @@ class TranslationRepositoriesTest {
     // Answers are keyed by what was sent, so a chapter's rows are found by the chapter they were stored for, a row no
     // units file lists included, and one stored again for another chapter, or for none, is found by the last chapter
     @Test
-    fun `a forget takes the rows listed and the rows last stored for its chapters or series`() = runTest {
+    fun `a forget takes the rows listed and the rows last stored for its chapters`() = runTest {
         val cache = TranslationCacheRepositoryImpl(database)
         val one = CachedChapter(StoredType.MANGA, 1, 10)
         val two = CachedChapter(StoredType.MANGA, 1, 11)
@@ -433,12 +431,11 @@ class TranslationRepositoriesTest {
         cache.put(mapOf("title" to "T"))
 
         cache.forget(listOf("listed"), listOf(one))
-        val afterChapter = cache.get(listOf("listed", "one", "shared", "two", "novel", "title")).keys
-        cache.forget(emptyList(), emptyList(), listOf(StoredType.MANGA to 1L))
 
-        afterChapter shouldBe setOf("two", "novel", "title")
-        cache.get(listOf("two", "novel", "title")).keys shouldBe setOf("novel", "title")
-        database.translationQueries.total().awaitAsOne() shouldBe ("novel".length + 1 + "title".length + 1).toLong()
+        cache.get(listOf("listed", "one", "shared", "two", "novel", "title")).keys shouldBe
+            setOf("two", "novel", "title")
+        database.translationQueries.total().awaitAsOne() shouldBe
+            ("two".length + 1 + "novel".length + 1 + "title".length + 1).toLong()
     }
 
     @Test

@@ -37,7 +37,6 @@ class FinishedChaptersTest {
         override suspend fun forget(
             keys: Collection<String>,
             chapters: Collection<CachedChapter>,
-            series: Collection<Pair<StoredType, Long>>,
         ) { }
         override suspend fun clear() = Unit
     }

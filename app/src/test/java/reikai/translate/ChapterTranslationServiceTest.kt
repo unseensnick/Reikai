@@ -122,12 +122,6 @@ class ChapterTranslationServiceTest {
     private class Folder : TranslationFilesStub() {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
-        val seriesDeleted = mutableListOf<TranslatedSeries>()
-
-        override suspend fun deleteSeries(series: TranslatedSeries): Boolean {
-            seriesDeleted += series
-            return true
-        }
 
         // As the folder does, true only when the record changed
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
@@ -257,7 +251,6 @@ class ChapterTranslationServiceTest {
             translator,
             storage,
             novels,
-            mangas,
             languages,
             settings,
             seriesSettings,
@@ -546,24 +539,6 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
-    fun `Retranslate sends a novel's stored chapter to the engine again`() = runTest {
-        val _ = translate()
-
-        service().retranslate(EntryId.Novel(novel.id))
-        val _ = translate()
-
-        engine.requests.size shouldBe 2
-        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n"))
-    }
-
-    @Test
-    fun `Retranslate on a manga deletes what its chapters keep`() = runTest {
-        service().retranslate(EntryId.Manga(5))
-
-        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "/m"))
-    }
-
-    @Test
     fun `a forgotten chapter is translated again, its files deleted, while another of the same text is not`() =
         runTest {
             val other = chapter.copy(id = 11L, url = "/c2")
@@ -592,13 +567,12 @@ class ChapterTranslationServiceTest {
 
     // Nothing is keyed by an epoch any more, so no verb writes one to the folder for the database to keep in step with
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate", "Translate again", "Retranslate", "Delete translation"])
+    @ValueSource(strings = ["Translate", "Translate again", "Delete translation"])
     fun `no verb writes an epoch to the storage folder or the database`(verb: String) = runTest {
         val _ = translate()
 
         when (verb) {
             "Translate again" -> service().renew(listOf(translatedChapter(novel, chapter)))
-            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
             "Delete translation" -> {
                 val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
             }
@@ -609,21 +583,6 @@ class ChapterTranslationServiceTest {
         val held = settings.stored[novel.id]
         (listOfNotNull(held?.epoch) + held?.chapterEpochs?.values.orEmpty())
             .filter { it != EntryTranslationSettingsRepository.RETIRED } shouldBe emptyList()
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate again", "Retranslate"])
-    fun `a plan begun before a renewal files nothing after it`(verb: String) = runTest {
-        val stale = storage.planStamp()
-        if (verb == "Retranslate") {
-            service().retranslate(EntryId.Novel(novel.id))
-        } else {
-            service().renew(listOf(translatedChapter(novel, chapter)))
-        }
-
-        storage.session().write(translatedChapter(novel, chapter), "en", mapOf("a" to "A"), stale)
-
-        folder.written shouldBe emptyList()
     }
 
     @Test
@@ -660,14 +619,14 @@ class ChapterTranslationServiceTest {
 
     // A reader replanning on the change writes anew, so the old files must be gone by then
     @Test
-    fun `old units files are deleted before Retranslate is announced`() = runTest {
+    fun `old units files are deleted before Delete translation is announced`() = runTest {
         val service = service()
         val deletedAtReplan = mutableListOf<Int>()
         val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
-            service.replans.collect { deletedAtReplan += folder.deleted.size + folder.seriesDeleted.size }
+            service.replans.collect { deletedAtReplan += folder.deleted.size }
         }
 
-        service.retranslate(EntryId.Novel(novel.id))
+        val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
         watching.cancel()
 
         deletedAtReplan shouldBe listOf(1)
@@ -675,7 +634,7 @@ class ChapterTranslationServiceTest {
 
     // A caller that stays wanted through every replan (an export) is ended only by the verb's own stop
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate again", "Retranslate", "Delete translation"])
+    @ValueSource(strings = ["Translate again", "Delete translation"])
     fun `a run begun before a renewal sends nothing more after it`(verb: String) = runTest {
         // The plan reads its settings on IO, here the test's own scheduler, or a real thread's timing decides the run
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
@@ -691,7 +650,6 @@ class ChapterTranslationServiceTest {
             val sentBefore = engine.requests.size
 
             val _ = when (verb) {
-                "Retranslate" -> service.retranslate(EntryId.Novel(novel.id))
                 "Delete translation" -> service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
                 else -> service.renew(listOf(translatedChapter(novel, chapter)))
             }
@@ -765,7 +723,7 @@ class ChapterTranslationServiceTest {
     // A folder gone lists no units file, so the cache rows go by the chapter they were stored for, and the deleted
     // translation is not served from the cache and filed again
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    @ValueSource(strings = ["Delete translation", "Translate again"])
     fun `a translation ended while its folder is gone is asked for again`(verb: String) = runTest {
         folder.lost = true
         val _ = translate()
@@ -774,7 +732,6 @@ class ChapterTranslationServiceTest {
             "Delete translation" -> {
                 val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
             }
-            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
             else -> service().renew(listOf(translatedChapter(novel, chapter)))
         }
         val _ = translate()
@@ -785,7 +742,7 @@ class ChapterTranslationServiceTest {
     // An answer from before keys were made from what is sent, which only the cache holds, is found by its old key and
     // paid for nothing; once the chapter is translated again its old key is retired, so that answer is not found again
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    @ValueSource(strings = ["Delete translation", "Translate again"])
     fun `an answer the cache kept under its old key is found once, and never after its chapter is ended`(verb: String) =
         runTest {
             folder.lost = true
@@ -799,7 +756,6 @@ class ChapterTranslationServiceTest {
                 "Delete translation" -> {
                     val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
                 }
-                "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
                 else -> service().renew(listOf(translatedChapter(novel, chapter)))
             }
             val _ = translate()
@@ -1259,13 +1215,15 @@ class ChapterTranslationServiceTest {
         private val novel2 = setOf(Replan.Series(EntryId.Novel(2)))
         private val manga = setOf(Replan.Type(StoredType.MANGA))
 
+        private fun novelChapter(id: Long) = TranslatedSeries.novel(id, "src", "/n").chapter(id, "C", "/c")
+
         @JvmStatic
         fun changes() = listOf(
             Change("the target language", 1, all) { preferences.targetLanguage().set("de") },
             Change("the global prompt", 1, all) { preferences.promptId().set("mine") },
-            Change("Retranslate", 1, novel1) { service.retranslate(EntryId.Novel(1)) },
+            Change("Translate again", 1, novel1) { service.renew(listOf(novelChapter(1))) },
             Change("a glossary term", 1, novel1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Retranslate", 0, novel2) { service.retranslate(EntryId.Novel(2)) },
+            Change("another novel's Translate again", 0, novel2) { service.renew(listOf(novelChapter(2))) },
             Change("another novel's glossary term", 0, novel2) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
                 glossary.put(StoredType.MANGA, 1, term)

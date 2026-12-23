@@ -88,6 +88,7 @@ class TranslationActionsTest {
             coEvery { getById(10) } returns chapter(10, 3)
             coEvery { getById(40) } returns chapter(40, 2)
             coEvery { getById(41) } returns chapter(41, 3)
+            coEvery { getByNovelIds(listOf(2L)) } returns mapOf(2L to listOf(chapter(40, 2), chapter(42, 2)))
         },
         prepared = prepared,
         service = service,
@@ -123,6 +124,7 @@ class TranslationActionsTest {
             coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10)
             coEvery { getChapterById(40) } returns mergedRow
             coEvery { getChapterById(41) } returns copyOnDevice
+            coEvery { getChapterByMangaId(2, any()) } returns listOf(mergedRow, mergedRow.copy(id = 42, url = "/c42"))
         },
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
@@ -237,6 +239,25 @@ class TranslationActionsTest {
             coVerify(exactly = 0) { service.forgetTranslated(any()) }
             coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), tap = true, agreed = null) }
         }
+
+    // Retranslate this series follows Translate again: every chapter of the series renewed in one call, so under one
+    // mark, and nothing deleted or queued
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `Retranslate renews every chapter of the series under one mark, deleting nothing`(type: StoredType) = runTest {
+        actions().retranslate(EntryId.of(type, 2))
+
+        coVerify(exactly = 1) {
+            service.renew(
+                match { renewed ->
+                    renewed.map { it.key } ==
+                        listOf(ChapterKey(type, 40), ChapterKey(type, 42))
+                },
+            )
+        }
+        coVerify(exactly = 0) { service.forgetTranslated(any()) }
+        coVerify(exactly = 0) { queue.enqueue(any(), any(), any(), any()) }
+    }
 
     // Series 1's own switch is off, 2's on, and 3 follows its type's default; the master switch is the callers'
     @ParameterizedTest(name = "{0}, series {1}, default on {2}: translates {3}")

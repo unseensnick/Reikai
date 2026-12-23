@@ -77,17 +77,14 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
         stored(type)[id] = (stored(type)[id] ?: EntryTranslationSettings()).change()
     }
 
-    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = update(type, id) {
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>) = update(type, id) {
         val retired = EntryTranslationSettingsRepository.RETIRED
-        if (urls == null) {
-            copy(epoch = retired, chapterKeyedEpochs = chapterKeyedEpochs.mapValues { retired })
-        } else {
-            copy(
-                chapterEpochs = chapterEpochs + urls.associateWith { retired },
-                chapterKeyedEpochs = chapterKeyedEpochs +
-                    chapterKeyedEpochs.filterKeys { it in urls }.mapValues { retired },
-            )
-        }
+        copy(
+            chapterEpochs = chapterEpochs + urls.associateWith { retired },
+            chapterKeyedEpochs = chapterKeyedEpochs + chapterKeyedEpochs.filterKeys {
+                it in urls
+            }.mapValues { retired },
+        )
     }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) =
@@ -190,9 +187,8 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun forget(
         keys: Collection<String>,
         chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>>,
     ) {
-        val gone = keys.toSet() + owners.filterValues { it in chapters || (it.type to it.entryId) in series }.keys
+        val gone = keys.toSet() + owners.filterValues { it in chapters }.keys
         rows -= gone
         owners -= gone
     }
@@ -251,13 +247,9 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
-    override suspend fun deleteSeries(series: TranslatedSeries): Boolean = true
-
     override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean = true
 
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> = emptySet()
-
-    override suspend fun storedKeys(series: TranslatedSeries): Set<String> = emptySet()
 
     override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) = true
 

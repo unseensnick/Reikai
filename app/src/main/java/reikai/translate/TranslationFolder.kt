@@ -271,34 +271,11 @@ class TranslationFolder(
         return (pagesGone + unitsGone).all { it }
     }
 
-    // Every chapter's files and every finished record; the old epochs stay, as nothing is keyed under them any more
-    override suspend fun deleteSeries(series: TranslatedSeries): Boolean = locked(series) {
-        val dir = when (val found = seriesDir(series, make = false)) {
-            is Lookup.Found -> found.dir
-            Lookup.Missing -> return@locked true
-            Lookup.Unknown -> return@locked false
-        }
-        val listed = dir.listOrNull(context) ?: return@locked false
-        namesIn(dir)?.filter(::isFinishedFile)?.forEach {
-            synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(it))) }
-        }
-        val (chapterFiles, others) = listed.filter { it.name != EPOCHS }
-            .partition { file -> file.name?.let { UNITS_OR_PAGES.matches(it) } == true }
-        val whole =
-            deleteChapterFiles(dir, chapterFiles) && others.map { it.deleteListed(dir, UniFile::delete) }.all { it }
-        finishedChanges.tryEmit(Unit)
-        whole
-    }
-
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> =
         perSeries(chapters, missing = emptySet(), unknown = emptySet()) { dir, own ->
             val bases = own.mapTo(mutableSetOf(), ::fileBase)
             keysIn(dir) { it in bases }
         }.flatten().toSet()
-
-    override suspend fun storedKeys(series: TranslatedSeries): Set<String> = locked(series) {
-        seriesDir(series, make = false).dir?.let { dir -> keysIn(dir) { true } }.orEmpty()
-    }
 
     // Every key the units files of the chapters [ofChapter] names list, in every language
     private fun keysIn(dir: UniFile, ofChapter: (String) -> Boolean): Set<String> =
@@ -774,8 +751,5 @@ class TranslationFolder(
 
         // Any chapter's units file in a series folder, by its hashed name
         private val UNITS_FILE = Regex("""([0-9a-fA-F]{$HASH_LENGTH})$LANGUAGE_TAIL$UNITS_TAIL""")
-
-        // Any chapter's file in a series folder: its units file, what a write left beside it, or its pages folder
-        private val UNITS_OR_PAGES = Regex("""[0-9a-fA-F]{$HASH_LENGTH}$FILE_TAIL""")
     }
 }

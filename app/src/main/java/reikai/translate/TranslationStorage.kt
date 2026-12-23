@@ -5,7 +5,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
@@ -40,7 +39,8 @@ class TranslationStorage(
     private val plannedPages = ConcurrentHashMap<Pair<ChapterKey, String>, Pair<Long, String>>()
     private val planStamps = AtomicLong()
 
-    // The stamp of each chapter's and each series' last forget, by its ChapterKey or EntryId
+    // The stamp of each chapter's last forget or Translate again, by its ChapterKey, and of each local move away from an
+    // address, by its owner and chapter address
     private val forgotten = ConcurrentHashMap<Any, Long>()
 
     // Chapters given Translate again, by ChapterKey, until one finishes whole or is deleted. Held in memory, so a restart
@@ -63,12 +63,12 @@ class TranslationStorage(
         plannedPages.merge(chapter.key to to, stamp to decision) { held, new -> maxOf(held, new, BY_STAMP) }
     }
 
-    // By its chapter key, its series, or the address a local move carried it away from
+    // By its chapter key, or the address a local move carried it away from
     private fun forgottenAt(chapter: TranslatedChapter) =
         maxOf(endedAt(chapter), forgotten[chapter.owner to chapter.chapterUrl] ?: 0)
 
-    // By what ended its answers rather than moved them: a delete, Translate again, of the chapter or its series
-    private fun endedAt(chapter: TranslatedChapter) = maxOf(forgotten[chapter.key] ?: 0, forgotten[chapter.series] ?: 0)
+    // By what ended its answers rather than moved them: a delete or Translate again
+    private fun endedAt(chapter: TranslatedChapter) = forgotten[chapter.key] ?: 0
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
@@ -90,7 +90,7 @@ class TranslationStorage(
         stop()
         // One set for the chapters given it together, so a line they share is paid for once
         val fresh = ConcurrentHashMap.newKeySet<String>()
-        chapters.forEach { renewing[it.key] = Renewal(it.series, fresh) }
+        chapters.forEach { renewing[it.key] = Renewal(fresh) }
         files.unfinish(chapters).also {
             val stamp = planStamps.incrementAndGet()
             chapters.forEach { forgotten[it.key] = stamp }
@@ -117,26 +117,9 @@ class TranslationStorage(
         files.delete(chapters + carried)
     }
 
-    /** [forget] for every chapter of [series], whose folder may no longer be found ([owner] null). */
-    suspend fun forget(
-        series: EntryId,
-        owner: TranslatedSeries?,
-        retire: suspend () -> Unit = {},
-        stop: () -> Unit,
-    ): Boolean = forgetting(listOf(series), retire, stop) {
-        renewing.values.removeIf { it.series == series }
-        val carried = owner?.let { dropCarries(it, null) }.orEmpty()
-        cache.forget(
-            owner?.let { files.storedKeys(it) }.orEmpty() + files.storedKeys(carried),
-            emptyList(),
-            listOf(series.storedType to series.rawId),
-        )
-        (owner?.let { files.deleteSeries(it) } ?: true) and (carried.isEmpty() || files.delete(carried))
-    }
-
-    // The chapters local moves were still to carry into [owner]'s chapters at [urls] (every one where null), whose files
-    // are deleted with theirs, or a later replay would bring the deleted translation back
-    private suspend fun dropCarries(owner: TranslatedSeries, urls: List<String>?): List<TranslatedChapter> =
+    // The chapters local moves were still to carry into [owner]'s chapters at [urls], whose files are deleted with theirs,
+    // or a later replay would bring the deleted translation back
+    private suspend fun dropCarries(owner: TranslatedSeries, urls: List<String>): List<TranslatedChapter> =
         pending.dropLeadingTo(owner.series.storedType, owner.series.rawId, urls).map {
             it.from(owner.series.storedType)
         }
@@ -391,7 +374,7 @@ private fun MovedChapter.from(type: StoredType) =
 private fun MovedChapter.to(type: StoredType) = TranslatedSeries.local(type, toOwner, toSeries).chapter(0L, "", toUrl)
 
 // What was kept since for a chapter given Translate again: cache and units keys, and page and record ids
-private class Renewal(val series: EntryId, private val fresh: MutableSet<String>) {
+private class Renewal(private val fresh: MutableSet<String>) {
 
     fun kept(id: String) = id in fresh
 

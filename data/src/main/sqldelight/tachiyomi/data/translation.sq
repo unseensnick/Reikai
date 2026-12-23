@@ -184,9 +184,6 @@ forgetChapterSegments:
 DELETE FROM translation_segment
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds;
 
-forgetSeriesSegments:
-DELETE FROM translation_segment WHERE content_type = :contentType AND entry_id = :entryId;
-
 evictOldest:
 DELETE FROM translation_segment WHERE key IN (
     SELECT key FROM translation_segment ORDER BY last_used LIMIT :count
@@ -230,9 +227,6 @@ WHERE prompt_id IN :rewriteIds AND improve_prompt_id IS NULL;
 
 setLearnNames:
 UPDATE translation_series SET learn_names = :learnNames WHERE content_type = :contentType AND entry_id = :entryId;
-
-setEpoch:
-UPDATE translation_series SET epoch = :epoch WHERE content_type = :contentType AND entry_id = :entryId;
 
 setSourceLanguage:
 UPDATE translation_series SET source_language = :language WHERE content_type = :contentType AND entry_id = :entryId;
@@ -285,11 +279,6 @@ VALUES (:contentType, :entryId, :url, :retired)
 ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET
     epoch = excluded.epoch,
     keyed_epoch = CASE WHEN keyed_epoch IS NULL THEN NULL ELSE excluded.epoch END;
-
--- Ends the old lookup of every chapter of a series a local move carried in, as its own series epoch is retired.
-retireKeyedEpochs:
-UPDATE translation_chapter SET keyed_epoch = :retired
-WHERE content_type = :contentType AND entry_id = :entryId AND keyed_epoch IS NOT NULL;
 
 -- A restore fills only what the device has not set.
 restoreChapterEpoch:

@@ -52,7 +52,7 @@ class AnswerKeysMigrationTest {
 
         database.transaction { Database.Schema.migrate(driver, 103, Database.Schema.version).await() }
         val cache = TranslationCacheRepositoryImpl(database)
-        cache.forget(emptyList(), listOf(CachedChapter(StoredType.MANGA, 1, 1)), listOf(StoredType.NOVELS to 1L))
+        cache.forget(emptyList(), listOf(CachedChapter(StoredType.MANGA, 1, 1)))
 
         cache.get(listOf("old")) shouldBe mapOf("old" to "A")
         database.translationQueries.total().awaitAsOne() shouldBe 2L

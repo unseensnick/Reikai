@@ -13,12 +13,8 @@ interface TranslationCacheRepository {
      */
     suspend fun put(entries: Map<String, String>, chapter: CachedChapter? = null)
 
-    /** Removes [keys], every row last stored for one of [chapters], and every row of each of [series]. */
-    suspend fun forget(
-        keys: Collection<String>,
-        chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>> = emptyList(),
-    )
+    /** Removes [keys] and every row last stored for one of [chapters]. */
+    suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 
     suspend fun clear()
 }
@@ -130,10 +126,10 @@ interface EntryTranslationSettingsRepository {
     }
 
     /**
-     * Ends the lookup of answers stored under the series' epochs, the whole series' when [urls] is null, else only the
-     * chapters' at [urls], so a translation deleted stays deleted where only the cache still holds it.
+     * Ends the lookup of answers stored under the series' epochs for its chapters at [urls], so a translation deleted
+     * stays deleted where only the cache still holds it.
      */
-    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?)
+    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>)
 
     suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings>
 
