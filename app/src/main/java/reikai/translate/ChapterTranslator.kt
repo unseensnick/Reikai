@@ -822,8 +822,9 @@ class ChapterTranslator(
         /**
          * A unit's cache key, read off the request it goes out in ([ChapterJobSpec.outgoing]), so it holds exactly what
          * decides the answer: the engine, the request's own settings ([inputsOf]), the text as sent, the user's terms
-         * swapped into it or listed with it, and whether it was asked alone. No series and no epoch: an answer follows
-         * its text wherever the chapter moves, and Translate again deletes what it ends instead of renewing a key.
+         * swapped into it or listed with it, whether it was asked alone, and the series where the engine reads a names list.
+         * No epoch and no chapter: an answer follows its text wherever the chapter moves, and Translate again asks anew
+         * under the same key, the new answer replacing the old ([TranslationStorage.renew]).
          */
         fun unitKey(spec: ChapterJobSpec, text: String): String {
             val sent = spec.outgoing(listOf(text))

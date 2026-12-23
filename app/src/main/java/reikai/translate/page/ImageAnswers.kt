@@ -12,8 +12,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
  * The engine's answers to questions about page images, kept in the translation cache as each comes, so a run cut short
  * by a failure or a pause pays only for what it never got an answer to, and asked through [paid], so a question out
  * for another run is waited for rather than paid for twice. [readKey] names what decides an answer beyond the image
- * and the question: the reader's engine and model. Kept as [chapter]'s, so Translate again and Delete translation find
- * them, and only while its run, planned at [stamp], is current; [chapter] is also what their spend is counted under.
+ * and the question: the reader's engine and model. Kept as [chapter]'s, so Delete translation finds them
+ * (Translate again asks them anew), and only while its run, planned at [stamp], is current; [chapter] is also what their spend is counted under.
  */
 internal class ImageAnswers(
     private val session: TranslationStorage.Session,

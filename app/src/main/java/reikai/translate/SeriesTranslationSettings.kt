@@ -75,7 +75,7 @@ class SeriesTranslationSettings(
 
     /**
      * Ends the lookup of [owner]'s answers keyed before keys were made from what is sent, the whole series' when [urls]
-     * is null: Translate again and Delete translation, where only the cache may still hold such an answer.
+     * is null: Delete translation, where only the cache may still hold such an answer.
      */
     suspend fun retire(series: EntryId, urls: Collection<String>?) =
         settings.retireEpochs(series.storedType, series.rawId, urls)

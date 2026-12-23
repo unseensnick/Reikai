@@ -257,7 +257,7 @@ class TranslationFolder(
             .all { it }
 
     // A units file after what a write left beside it, and only once all of that went: one deleted with its `.old` left
-    // behind would come back as the next listing recovers it, and with it the answers Translate again ended
+    // behind would come back as the next listing recovers it, and with it the answers Delete translation ended
     private fun deleteChapterFiles(dir: UniFile, files: List<UniFile>): Boolean {
         // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
         synchronized(names) { files.forEach { names.remove(it.uri.toString()) } }
