@@ -72,6 +72,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A paged novel restored over a copy that was never opened now gets its full page list right away.** Before, the page picker showed only the pages its chapters came from until the next refresh.
 - **Restoring a backup now fills in a manga chapter's page count when the rest of that chapter already matches the device.** Before, it showed the page you reached without the total until the chapter was opened again.
 
+### Tracking
+
+#### Fixed
+
+- **A cover filled in from the MDList tracker now loads on a series from any source (from Komikku).**
+
 ## [0.5.1]
 
 ### Reader
