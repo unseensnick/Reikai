@@ -126,6 +126,9 @@ interface NovelChapterTranslation {
      */
     val payees: Payees? get() = null
 
+    /** The engines [payees] agrees to pay, by the names an ask shows; null when none charges. */
+    val billing: String? get() = null
+
     /** Whether the reader shows each translated paragraph under its original; display only, so not in [replans]. */
     val bilingual: Boolean get() = false
 

@@ -569,7 +569,7 @@ class ReadAloudSession(
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
-                val engines = chapterTranslation.payees?.joined?.takeIf { loaded.translation.waitsForTranslate }
+                val engines = chapterTranslation.billing?.takeIf { loaded.translation.waitsForTranslate }
                 if (engines == null) asks.remove(chapterId) else asks[chapterId] = engines
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))

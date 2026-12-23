@@ -52,6 +52,7 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
     override val replans = MutableSharedFlow<Replan>()
     override val readAheadIsFree = false
     override val payees = Payees(Spending.payee(engine)).takeIf { charges }
+    override val billing = engine.name.takeIf { charges }
 
     override fun translates(viewerFlags: Long) = true
 

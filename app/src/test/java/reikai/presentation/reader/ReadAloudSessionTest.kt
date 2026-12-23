@@ -893,9 +893,9 @@ class ReadAloudSessionTest {
     }
 
     /** A translation that charges, recording what each chapter it is asked for may spend. */
-    private class Charging : NovelChapterTranslation {
+    private class Charging(override val billing: String? = "Paid") : NovelChapterTranslation {
         override val readAheadIsFree = false
-        override val payees = Payees("Paid")
+        override val payees = Payees(if (billing == null) "" else "9:8591d82c8e685abe")
         override val replans = MutableSharedFlow<Replan>()
         val consents = mutableListOf<Pair<Long, Consent>>()
 
@@ -1018,6 +1018,45 @@ class ReadAloudSessionTest {
             translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(true)
         }
 
+    // No engine is named once translation is switched off as the chapter loads, so nothing is left to agree to
+    @ParameterizedTest(name = "charging: {0}, asks as {1}, then {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = ["Claude, Claude, Paused", "Claude + DeepL, Claude + DeepL, Paused", "null, null, Playing"],
+    )
+    fun `read aloud's ask names the engines as the other asks do, and is not made where none is named`(
+        billing: String?,
+        asking: String?,
+        playback: TtsPlayback,
+    ) = sessionTest { harness ->
+        harness.translation = Charging(billing)
+        val paragraphs = (1..6).map { "Line $it" }
+        closeReader(harness, reading(harness, paragraphs = paragraphs))
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+
+        val shown = harness.notification.last
+
+        (shown?.asking to shown?.playback) shouldBe (asking to playback)
+    }
+
+    @Test
+    fun `a chapter translated once agreed to is read on, with no second ask`() = sessionTest { harness ->
+        harness.translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        val paragraphs = (1..6).map { "Line $it" }
+        closeReader(harness, reading(harness, paragraphs = paragraphs))
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+
+        harness.notification.onTranslate()
+        advanceTimeBy(1.minutes)
+
+        val shown = harness.notification.last
+        (shown?.asking to shown?.playback) shouldBe (null to TtsPlayback.Playing)
+    }
+
     /** Its taps outlive a session, so one read aloud earlier would pay again for a chapter deleted since. */
     @ParameterizedTest(name = "deleted meanwhile: {0}")
     @ValueSource(booleans = [true, false])
@@ -1085,7 +1124,7 @@ class ReadAloudSessionTest {
         advanceTimeBy(1.minutes)
 
         (translation.engine.requests to translation.dropped) shouldBe (sent to dropped)
-        harness.notification.last?.asking shouldNotBe null
+        harness.notification.last?.asking shouldBe "Engine"
     }
 
     /** A call's pause does not count towards the paused stop, and the ask's pause must not inherit that. */

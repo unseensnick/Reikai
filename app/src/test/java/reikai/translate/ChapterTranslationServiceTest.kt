@@ -935,6 +935,31 @@ class ChapterTranslationServiceTest {
         finishChapter = { service.translate(chapter, html("<p>가</p>"), consent = Consent.FREE) { true } },
     ) { engine.cacheKey = it }
 
+    // What read aloud's ask shows: a backup is agreed to with the main engine, and off has no engine to name
+    @ParameterizedTest(name = "translation on {0}, engine charges {1}, backup charges {2}: asks as {3}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "true, false, false, null",
+            "true, true, false, Engine",
+            "true, false, true, Backup",
+            "true, true, true, Engine + Backup",
+            "false, true, true, null",
+        ],
+    )
+    fun `an ask names every engine that would charge for a chapter`(
+        on: Boolean,
+        charges: Boolean,
+        backupCharges: Boolean,
+        named: String?,
+    ) = runTest {
+        preferences.enabled().set(on)
+        engine.requiresApiKey = charges
+        backup = Engine("Backup", cacheKey = "backup", id = 10L).apply { requiresApiKey = backupCharges }
+
+        service().billing shouldBe named
+    }
+
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
     // Off bills on no engine's payee, so a reader's ask taken while off agrees to no engine the switch later brings
     @ParameterizedTest(name = "translation on {0}, engine charges {1}: billed by {2}")
