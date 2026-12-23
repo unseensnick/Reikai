@@ -17,9 +17,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Every stored translation, the cache and the storage folder, which every writer reaches through a [Session] taken as
- * its work starts. Answers are keyed by what was sent, so nothing a key holds can make them miss: Translate again
- * [renew]s a chapter, whose runs then read only what was kept for it since, and Delete translation [forget]s them, and Clear translations deletes both and starts a new generation, so a
- * session taken before the clear ended has every later write dropped.
+ * its work starts. Answers are keyed by what was sent, so nothing a key holds can make them miss. Translate again
+ * marks a chapter ([renew]), whose runs then count only what it was answered since; Delete translation deletes its
+ * answers ([forget]); Clear translations deletes everything and starts a new generation, so a session taken before
+ * the clear ended has every later write dropped.
  */
 @Inject
 @SingleIn(AppScope::class)
