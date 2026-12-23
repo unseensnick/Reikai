@@ -8,11 +8,10 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.util.lang.Hash
 import logcat.LogPriority
 import okhttp3.Request
+import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * Downloads compiled plugin `.js` files and keeps the installed ones under
@@ -64,7 +63,7 @@ class LnPluginLoader(
     }
 
     /** Makes [script] the installed one for [url], replacing the file whole so a crash can't leave half. */
-    suspend fun store(url: String, script: String): Unit = withIOContext { writeWhole(fileFor(url), script) }
+    suspend fun store(url: String, script: String): Unit = withIOContext { fileFor(url).writeTextWhole(script) }
 
     suspend fun delete(url: String) = withIOContext {
         fileFor(url).delete()
@@ -79,19 +78,7 @@ class LnPluginLoader(
     /** Makes [css] the plugin's chapter stylesheet, or removes the stored one when it ships none. */
     suspend fun storeStylesheet(url: String, css: String?): Unit = withIOContext {
         val file = fileFor(url, STYLESHEET_EXTENSION)
-        if (css == null) file.delete() else writeWhole(file, css)
-    }
-
-    private fun writeWhole(file: File, text: String) {
-        // Named apart per write: a self-heal load and a reinstall can store one plugin at once.
-        val partial = File.createTempFile(file.name, ".tmp", file.parentFile)
-        try {
-            partial.writeText(text)
-            Files.move(partial.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            // Gone already once moved; a write that failed leaves no stray file behind.
-            partial.delete()
-        }
+        if (css == null) file.delete() else file.writeTextWhole(css)
     }
 
     /** Scripts used to live in the cache folder, where Android could clear them and force a download. */

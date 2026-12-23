@@ -194,7 +194,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
-- **Closing the app while it saves the novel download index no longer makes downloaded novel chapters read as missing until a full rescan.**
+- **Closing the app, or the phone losing power, while the novel download index is saved no longer makes downloaded novel chapters read as missing until a full rescan.**
 - **Downloads from a few extensions no longer move to a new folder each time Reikai starts (from Mihon).** Upstream: mihon d16a3867f.
 - **Novel downloads now run several sources at once, up to the same limit as manga, so one slow site holds up only itself.**
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
@@ -536,6 +536,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **After a light-novel plugin call times out, the next one no longer waits on it or reports its error.**
 - **A light-novel plugin load cut off by a timeout or a closed screen no longer keeps running in the background.**
 - **Updating a light-novel plugin while plugins load no longer leaves the old version running.**
+- **A light-novel plugin no longer goes missing when the phone loses power right after you install or update it.**
 - **The light-novel plugin update check is no longer skipped after restoring a backup from another device.**
 - **A FlareSolverr reply with an unusable browser identity no longer crashes the app on that site's later requests.**
 - **A site that redirects you to a Cloudflare-protected one is now checked once instead of again on each request, through WebView or FlareSolverr.**
