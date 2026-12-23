@@ -211,6 +211,10 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The user's own word that [preset]'s server charges; offered for Other, whose server the app cannot know. */
     fun aiCharges(preset: String) = preferenceStore.getBoolean("translation_ai_charges_$preset", false)
 
+    /** Every service the user can say charges, which a restore may switch on and never off, or its ask would go. */
+    fun chargeSwitches(): List<Preference<Boolean>> =
+        listOf(customHttpCharges()) + AiPreset.entries.map { aiCharges(it.name) }
+
     /** [preset]'s model; blank means the preset's own default. */
     fun aiModel(preset: String) = preferenceStore.getString("translation_ai_model_$preset", "")
 

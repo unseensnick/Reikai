@@ -58,7 +58,8 @@ class AppPreferenceCarry(
 
     // Restored only when the backup holds the safer value. Verbose logging without header redaction puts
     // cookies and sign-in headers in the crash log users share; the app lock asks to authenticate before
-    // the settings screen loosens it; telemetry the user opted out of stays off.
+    // the settings screen loosens it; telemetry the user opted out of stays off; and a service the user said charges
+    // keeps asking before it is paid.
     private val saferValues = mapOf(
         networkPreferences.redactSensitiveHeaders.key() to true,
         networkPreferences.verboseLogging.key() to false,
@@ -67,7 +68,7 @@ class AppPreferenceCarry(
         securityPreferences.useAuthenticator.key() to true,
         securityPreferences.hideNotificationContent.key() to true,
         securityPreferences.hideAdultNotificationContent.key() to true,
-    )
+    ) + translationPreferences.chargeSwitches().associate { it.key() to true }
 
     /** Carries the keys it owns, hands the rest to [write], then applies what must follow the write. */
     suspend fun restore(toRestore: List<BackupPreference>, write: suspend (List<BackupPreference>) -> Unit) {

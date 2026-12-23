@@ -58,6 +58,7 @@ import reikai.novel.content.NovelSnippets
 import reikai.novel.host.LnPluginHost
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.AiPreset
 import reikai.util.testAppScope
 import tachiyomi.domain.category.interactor.GetCategories
 
@@ -476,7 +477,7 @@ class PreferenceRestorerTest {
     /** A backup may be someone else's, so it can turn these toward the safer choice and never away from it. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("saferSwitches")
-    @DisplayName("a restore never loosens a privacy or security switch")
+    @DisplayName("a restore never loosens a privacy, security or charge switch")
     fun restoreNeverLoosens(name: String, key: String, safe: Boolean) = runTest {
         store.getBoolean(key, safe).set(safe)
 
@@ -490,7 +491,7 @@ class PreferenceRestorerTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("saferSwitches")
-    @DisplayName("a restore still tightens a privacy or security switch")
+    @DisplayName("a restore still tightens a privacy, security or charge switch")
     fun restoreStillTightens(name: String, key: String, safe: Boolean) = runTest {
         store.getBoolean(key, !safe).set(!safe)
 
@@ -601,6 +602,7 @@ class PreferenceRestorerTest {
             val network = NetworkPreferences(store, isDebugBuild = false)
             val privacy = PrivacyPreferences(store)
             val security = SecurityPreferences(store)
+            val translation = TranslationPreferences(store)
             return listOf(
                 Arguments.of("header redaction", network.redactSensitiveHeaders.key(), true),
                 Arguments.of("verbose logging", network.verboseLogging.key(), false),
@@ -609,6 +611,8 @@ class PreferenceRestorerTest {
                 Arguments.of("the app lock", security.useAuthenticator.key(), true),
                 Arguments.of("hidden notification content", security.hideNotificationContent.key(), true),
                 Arguments.of("hidden adult notifications", security.hideAdultNotificationContent.key(), true),
+                Arguments.of("Custom HTTP charging", translation.customHttpCharges().key(), true),
+                Arguments.of("an AI server charging", translation.aiCharges(AiPreset.CUSTOM.name).key(), true),
             )
         }
 
