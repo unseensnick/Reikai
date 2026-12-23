@@ -68,6 +68,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Galleries from a self-hosted archive server running a newer server version load their details again (from Komikku).**
 - **Novel plugin sources that use pictures addressed from the site root with // now load their covers and chapter images.**
 - **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
+- **A repo that serves an oversized index now fails with an error instead of closing the app.**
 
 ### Backup & restore
 
