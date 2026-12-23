@@ -312,9 +312,11 @@ class TranslationQueue(
      * the queue, so it holds no service until asked; stopped for anything else it leaves the queue to that rerun.
      */
     suspend fun run(atTimeLimit: () -> Boolean = { false }) {
-        runner.lock()
-        // Inside the try, so a run cancelled while it waits for the queue's lock still lets the runner go
+        var holdsRunner = false
+        // Waiting included, so a run stopped at the time limit before its turn pauses the queue as one stopped in it does
         try {
+            runner.lock()
+            holdsRunner = true
             lock.withLock {
                 newFailures = 0
                 doneInRun.value = 0
@@ -359,7 +361,7 @@ class TranslationQueue(
             withContext(NonCancellable) { lock.withLock { jobDue = false } }
             // Before a run waiting for this one can take a chapter
             if (atTimeLimit()) pause()
-            runner.unlock()
+            if (holdsRunner) runner.unlock()
         }
     }
 

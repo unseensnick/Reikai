@@ -611,6 +611,35 @@ class TranslationQueueTest {
         }
 
     @Test
+    fun `a rerun stopped at the time limit while it waits for the first pauses the queue`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L, 20L to 2L))
+        val ending = CompletableDeferred<Unit>()
+        specs.pages = {
+            withContext(NonCancellable) { ending.await() }
+            ChapterOutcome.Done
+        }
+        val stopped = launch { queue.run() }
+        runCurrent()
+        stopped.cancel()
+
+        val rerun = launch { queue.run { true } }
+        runCurrent()
+        rerun.cancel()
+        runCurrent()
+        val pausedWaiting = paused.value
+        queue.resume()
+        val next = launch { queue.run() }
+        runCurrent()
+        ending.complete(Unit)
+        next.join()
+
+        pausedWaiting shouldBe true
+        // Only the run that held the runner lets it go, so the next waits its turn and takes the rest
+        queue.queued.value.size shouldBe 0
+    }
+
+    @Test
     fun `a setting changed mid-chapter stops the old job and starts the chapter under the new one`() = runTest {
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
