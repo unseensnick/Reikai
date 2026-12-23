@@ -106,6 +106,65 @@ class ReadingCheckTest {
         again?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
     }
 
+    // Only the network's failure passes by itself: a page failed for any other could fail for good over an opinion
+    @ParameterizedTest(name = "{0}: fails the page {1}")
+    @CsvSource(
+        "NETWORK_ERROR, true",
+        "RATE_LIMITED, false",
+        "SERVICE_UNAVAILABLE, false",
+        "DECLINED, false",
+        "TEXT_TOO_LONG, false",
+    )
+    fun `a re-read that fails keeps the first reading, unless the network cut it off`(code: ErrorCode, fails: Boolean) =
+        runTest {
+            val engine = object : ReadsImages {
+                override val boxes = BoxStyle.PIXELS
+
+                override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String =
+                    throw TranslationFailure("failed", code)
+            }.questions()
+            val box = Box(40, 40, 120, 80)
+
+            listOf(
+                runCatching { ReadingCheck.transcribe(engine, Page, box) },
+                runCatching { retranslated(engine, box) },
+            ).map { (it.exceptionOrNull() as? TranslationFailure)?.code } shouldBe List(2) { code.takeIf { fails } }
+        }
+
+    @Test
+    fun `Retry after a re-read the network cut off asks that one alone, the re-reads before it kept`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val asked = mutableListOf<String>()
+        var online = false
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                asked += jpeg.decodeToString()
+                if (asked.size > 1 && !online) throw TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+                return """{"original": "サーファー", "translation": "Surfer"}"""
+            }
+        }
+        // Named by the crop, so the answers kept for two crops are two
+        val page = object : PageImage by Page {
+            override fun part(left: Int, top: Int, right: Int, bottom: Int, longSide: Int, outlines: List<Box>) =
+                EncodedImage("$top".encodeToByteArray(), longSide, longSide)
+        }
+        val regions = listOf(region(0.1f, "サイファー", "Cipher"), region(0.5f, "サイファー", "Cipher"))
+        suspend fun checked() = ReadingCheck.checkedRegions(
+            regions,
+            Page.width,
+            Page.height,
+            vote = { { text -> if (text == "サイファー") 1 else 0 } },
+        ) { ReadingCheck.retranslate(gated(engine, rows), page, it, "English", "en", emptyList()) }
+
+        shouldThrow<TranslationFailure> { checked() }
+        online = true
+
+        checked().map { it.lettering } shouldBe listOf("Surfer", "Surfer")
+        asked.groupingBy { it }.eachCount().values.toList() shouldBe listOf(1, 2)
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         "Japanese, こんにちは, Hello, true",

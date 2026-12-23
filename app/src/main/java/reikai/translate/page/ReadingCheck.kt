@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import logcat.logcat
 import reikai.translate.engine.AiEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -157,7 +159,7 @@ internal class ReadingCheck(
             ReadingVote.normalized(again).size >= ReadingVote.normalized(first).size - ReadingVote.MAX_INNER_GAP &&
                 suspects(again) < suspects(first)
 
-        /** The engine's second transcription of [box], or null when it reads no original text there or fails. */
+        /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
         suspend fun transcribe(engine: ImageQuestions, image: PageImage, box: Box): String? = orNull {
             // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
             engine.readAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
@@ -185,12 +187,14 @@ internal class ReadingCheck(
             }?.accepted
         }
 
-        // A re-read is a second opinion, so one that fails keeps the first reading rather than failing the page
+        // A re-read is a second opinion, so one that cannot be answered keeps the first reading rather than failing the
+        // page on every Retry; one the network cut off fails it, as Retry asks only that, every answer before it kept
         private inline fun <T> orNull(read: () -> T?): T? = try {
             read()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if ((e as? TranslationFailure)?.code == ErrorCode.NETWORK_ERROR) throw e
             logcat(LogPriority.WARN) { "Check readings' re-read failed: ${e.javaClass.simpleName}" }
             null
         }

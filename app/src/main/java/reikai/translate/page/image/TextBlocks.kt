@@ -64,7 +64,7 @@ object TextBlocks {
      * The page's speech glyph: [glyphOf] the lines left once those under [RUBY] of the larger lines' size are dropped, so
      * furigana on a ruby-heavy page does not drag it down.
      */
-    private fun speechGlyphOf(lines: List<Box>): Int {
+    fun speechGlyphOf(lines: List<Box>): Int {
         val sizes = lines.map { minOf(it.width, it.height) }.sorted()
         if (sizes.isEmpty()) return DEFAULT_GLYPH
         val large = sizes[3 * (sizes.size - 1) / 4]

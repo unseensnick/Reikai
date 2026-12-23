@@ -116,7 +116,8 @@ class PageReaderTest {
         from: String = "ja",
         blocks: List<TextBlock> = emptyList(),
         instructions: String = "",
-    ) = read(engine.questions(), mode, lines, page, from, blocks, instructions)
+        bubbles: List<Box> = emptyList(),
+    ) = read(engine.questions(), mode, lines, page, from, blocks, instructions, bubbles)
 
     private suspend fun read(
         engine: ImageQuestions,
@@ -126,9 +127,10 @@ class PageReaderTest {
         from: String = "ja",
         blocks: List<TextBlock> = emptyList(),
         instructions: String = "",
+        bubbles: List<Box> = emptyList(),
     ) = PageReader(engine, {
         lines
-    }, { blocks }, to = "es", instructions = instructions).read(page, mode, from, "Spanish")
+    }, { blocks }, to = "es", instructions = instructions, bubbles = bubbles).read(page, mode, from, "Spanish")
 
     @ParameterizedTest
     @EnumSource(BoxStyle::class)
@@ -306,15 +308,17 @@ class PageReaderTest {
     // A series' logo the detector found no block on, listed outside them (광마 퇴치 on a murim chapter's first page)
     @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "a sign, sign, 광마퇴치, true, SIGN",
-        "a sign of two characters, sign, 광마, false, SIGN",
-        "a sound effect, sfx, 광마퇴치, false, SFX",
-        "no kind given, '', 광마퇴치, false, ",
+        "a sign, sign, 광마퇴치, false, true, SIGN",
+        "a sign in a detected bubble, sign, 광마퇴치, true, false, SIGN",
+        "a sign of two characters, sign, 광마, false, false, SIGN",
+        "a sound effect, sfx, 광마퇴치, false, false, SFX",
+        "no kind given, '', 광마퇴치, false, false, ",
     )
-    fun `a sign listed outside every block is drawn lettering, any other kind is lettered`(
+    fun `a sign listed outside every block is drawn lettering, any other kind or one in a bubble is lettered`(
         case: String,
         kind: String,
         text: String,
+        inBubble: Boolean,
         drawing: Boolean,
         expected: RegionKind?,
     ) = runTest {
@@ -338,6 +342,7 @@ class PageReaderTest {
             blocks = BLOCKS.take(1).map {
                 it.copy(bubble = null)
             },
+            bubbles = listOf(Box(50, 420, 680, 1080)).filter { inBubble },
         ).single()
 
         read.drawing shouldBe drawing
@@ -1714,6 +1719,91 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, blocks = blocks)
 
         (read.first().drawing to read.last().drawing) shouldBe (drawing to false)
+    }
+
+    // Three lines of speech 24 px thick under four of furigana, whose 10 px pull the median of them all down to 17
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a shout under 1.4 times the speech, 30, 130, 魔殿門, false",
+        "a sign over it, 40, 130, 魔殿門, true",
+        "small print beside the speech, 80, 16, 中華民國, true",
+    )
+    fun `furigana does not shrink the text a sign is measured against`(
+        case: String,
+        width: Int,
+        height: Int,
+        text: String,
+        drawing: Boolean,
+    ) = runTest {
+        val sign = Box(80, 160, 80 + width, 160 + height)
+        val speech = (0 until 3).map { Box(440 + 40 * it, 910, 464 + 40 * it, 1150) }
+        val furigana = (0 until 4).map { Box(464, 910 + 30 * it, 474, 930 + 30 * it) }
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "$text", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"text": "$text", "translation": "Demon Hall"}""",
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = listOf(
+                TextBlock(sign, listOf(sign)),
+                TextBlock(Box(440, 910, 544, 1150), speech + furigana, bubble = Box(420, 890, 622, 1170)),
+            ),
+        )
+
+        read.first().drawing shouldBe drawing
+    }
+
+    // Two captions joined across a bubble answered as no text, which is read alone as no answer read its bubble
+    @Test
+    fun `a join whose box takes in a bubble read alone is refused, so its text is lettered once`() = runTest {
+        val bubble = Box(240, 90, 310, 310)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "アウ", "translation": "Hola adios"}, """ +
+                """{"n": 2, "kind": "none", "text": ""}, """ +
+                """{"n": 3, "with": [1], "kind": "caption", "text": "", "translation": ""}]}""",
+            """{"text": "アアアア", "translation": "Hola"}""",
+            """{"text": "イイイイ", "translation": "Hey"}""",
+            """{"text": "ウウウウ", "translation": "Adios"}""",
+        )
+        val boxes = listOf(Box(100, 100, 150, 300), Box(250, 100, 300, 300), Box(400, 100, 450, 300))
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = boxes.mapIndexed { i, it -> TextBlock(it, listOf(it), bubble = bubble.takeIf { i == 1 }) },
+        )
+
+        read.map { it.lettering to it.box } shouldBe
+            listOf("Hola", "Hey", "Adios").zip(boxes.map { it.onPage(720, 1500) })
+    }
+
+    // A title the detector found a stroke of, boxed whole over the bubble beside it that no answer read
+    @Test
+    fun `text boxed whole over a bubble read alone keeps the part found`() = runTest {
+        val stroke = Box(100, 100, 120, 120)
+        val beside = Box(200, 100, 260, 300)
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String = when {
+                prompt.startsWith("This manga page has numbered") ->
+                    """{"boxes": [{"n": 1, "kind": "caption", "text": "天魔殿大門前広場", "translation": "Hall"}, """ +
+                        """{"n": 2, "kind": "none", "text": ""}]}"""
+                prompt.startsWith("This crop from a manga page shows the text") -> """{"box": [0, 0, 1000, 1000]}"""
+                else -> """{"text": "こんにちは", "translation": "Hello"}"""
+            }
+        }
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = listOf(TextBlock(stroke, listOf(stroke)), TextBlock(beside, listOf(beside), bubble = beside)),
+        )
+
+        read.map { it.box } shouldBe listOf(stroke, beside).map { it.onPage(720, 1500) }
     }
 
     /**

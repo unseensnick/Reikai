@@ -34,7 +34,7 @@ internal class VisionPageReader(
         val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
         val regions = PageReader(engine, {
             found.lines
-        }, blocks, terms, learn, to, instructions).read(image, mode, from, target)
+        }, blocks, terms, learn, to, instructions, found.bubbles).read(image, mode, from, target)
         val read = PageRead(regions, found.core)
         if (!checks || regions.none(ReadingCheck::isChecked)) return Checking.done(read)
         val lines = found.lines

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -35,6 +36,7 @@ import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.SpendGate
+import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
@@ -288,6 +290,17 @@ class PhoneModelLoadsTest {
             reads shouldBe 1
             decoded.sorted() shouldBe listOf(0, 1, 2)
         }
+    }
+
+    // The phone's own reader asks no engine, whose gate stops any other reader at its next request
+    @Test
+    fun `a read on the phone nobody wants any more stops before its next page`() = runTest {
+        countPipelineCalls()
+        val wanted = SpendGate({ decoded.isEmpty() }, mayPay = { true })
+
+        shouldThrow<Stopped> { translator().read(run, strip(), session, wanted) {} }
+
+        decoded shouldBe listOf(0)
     }
 
     // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept

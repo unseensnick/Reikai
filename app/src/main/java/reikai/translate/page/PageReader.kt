@@ -146,6 +146,8 @@ class PageReader(
     private val to: String,
     /** The user's own instructions for the translations, told with the names in every question that translates. */
     private val instructions: String = "",
+    /** The page's detected bubbles, in its pixels. */
+    private val bubbles: List<Box> = emptyList(),
 ) {
 
     // The user's own instructions, before a question's answer is set out, as a novel's prompt comes before its contract
@@ -206,14 +208,18 @@ class PageReader(
             .toMap()
         val written = MissedText.isWrittenInOriginal(from)
         val pageGlyph = TextBlocks.glyphOf(blocks.flatMap { it.lines })
-        val read = joined(blocks, answers, 2 * pageGlyph, splitsBubbles = written).map { join ->
+        val speechGlyph = TextBlocks.speechGlyphOf(blocks.flatMap { it.lines })
+        val joins = joined(blocks, answers, 2 * pageGlyph, splitsBubbles = written)
+        val inJoins = joins.flatMapTo(HashSet()) { it.blocks }
+        val read = joins.map { join ->
             val own = join.blocks.map { blocks[it] }
             val box = Box.around(own.map { it.box }).onPage(w, h)
             val glyph = TextBlocks.glyphOf(own.flatMap { it.lines })
             // Every other block but one the model answered as no text, which can be another glyph of this same lettering;
-            // one answered blank of another kind is read alone later, so a box over it would letter it twice
-            val others = blocks.filterIndexed { i, _ -> i !in join.blocks && answers[i]?.text("kind") != NO_TEXT }
-                .map { it.box }
+            // one read alone later (answered blank of another kind, or in a bubble no answer read) would be lettered twice
+            val others = blocks.filterIndexed { i, _ ->
+                i !in join.blocks && (i in inJoins || answers[i]?.text("kind") != NO_TEXT)
+            }.map { it.box }
             // A refused join's first box answered for the whole bubble, so each block is read alone for its own part
             val onArt = own.none { it.bubble != null || it.balloon != null }
             if (join.refused) {
@@ -239,7 +245,7 @@ class PageReader(
                 // the detector found or one walled in by light paper, is a balloon's however it is answered
                 drawing = used.any { it.text("kind") == SIGN || it.text("kind") == CAPTION } &&
                     own.none { b -> b.bubble != null || b.balloon != null } &&
-                    isDrawn(original, own.flatMap { it.lines }, pageGlyph),
+                    isDrawn(original, own.flatMap { it.lines }, speechGlyph),
                 // The kind of the answers whose text it keeps; for a join answered blank, its blocks' own
                 kind = kindOf(used.ifEmpty { join.blocks.mapNotNull { answers[it] } }),
             )
@@ -293,8 +299,10 @@ class PageReader(
             val box = o.boxIn(sent) ?: return@mapNotNull null
             val px = box.inPixels(w, h)
             val kind = kindOf(listOf(o))
-            // A sign outside every block is most often a title drawn into the art (a series' logo): drawn lettering
-            val drawn = kind == RegionKind.SIGN && characters(o.text("text")) >= DRAWN_CHARACTERS
+            // A sign outside every block is most often a title drawn into the art (a series' logo): drawn lettering, but
+            // not in a bubble, whose text is a balloon's however it is answered
+            val inBubble = Box.smallestHolding(bubbles, (px.left + px.right) / 2, (px.top + px.bottom) / 2) != null
+            val drawn = kind == RegionKind.SIGN && !inBubble && characters(o.text("text")) >= DRAWN_CHARACTERS
             // The model lists boxed text here again at times, and a stretch of art with no text in it
             PageRegion(box, o.text("text").trim(), o.text("translation").trim(), null, drawn, kind = kind).takeIf {
                 (it.original.isNotBlank() || it.lettering.isNotBlank()) && blocks.none { b -> b.box.overlaps(px) }
@@ -379,7 +387,7 @@ class PageReader(
                             blocks[it].balloon == null
                     } &&
                     characters(r.original) >= DRAWN_CHARACTERS &&
-                    px.area < SMALL_AREA * characters(r.original) * pageGlyph * pageGlyph
+                    px.area < SMALL_AREA * characters(r.original) * speechGlyph * speechGlyph
                 if (small) r.copy(drawing = true) else r
             }
         }
@@ -606,8 +614,8 @@ class PageReader(
      * lists in "with" (from 1). A listed block answered none or left out joins too (a bubble's other columns) within
      * [reach] only, so a speck does not stretch a region across the art; past it, one left out is a blank region of its
      * own, read alone later (its text given to the block listing it), as is a detected bubble no block was read in. A
-     * join apart by [splitsBubbles], or whose box takes in another block answered as text, is refused: each of its
-     * blocks is then read alone.
+     * join apart by [splitsBubbles], or whose box takes in another block given a region, is refused: each of its blocks
+     * is then read alone.
      */
     private fun joined(
         blocks: List<TextBlock>,
@@ -629,9 +637,8 @@ class PageReader(
         // A detected bubble no block was read in holds text the answer missed (the detector gives a bubble one block)
         val readIn = texted.mapNotNullTo(HashSet()) { blocks[it].bubble }
         val unread = blocks.indices.filter { it !in texted && blocks[it].bubble.let { b -> b != null && b !in readIn } }
-        return blocks.indices.groupBy(::find).values.filter { group ->
-            group.any { it in texted || it in listed || it in unread }
-        }.flatMap { group ->
+        val lettered = texted + listed + unread
+        return blocks.indices.groupBy(::find).values.filter { group -> group.any { it in lettered } }.flatMap { group ->
             val around = Box.around(group.map { blocks[it].box })
             // Two bubbles, detected or balloons the detector missed, are two speakers; so are a balloon's text and text
             // on other paper, as its walls bound its speech, and two papers walled apart (two loose balloons). Sky a speed
@@ -641,7 +648,7 @@ class PageReader(
             val walled = group.any { a -> group.any { blocks[it].box in blocks[a].apartFrom } }
             val apart = bubbles.size > 1 || (papers.size > 1 && (walled || group.any { blocks[it].balloon != null }))
             if (group.size > 1 &&
-                ((splitsBubbles && apart) || texted.any { it !in group && blocks[it].box.overlaps(around) })
+                ((splitsBubbles && apart) || lettered.any { it !in group && blocks[it].box.overlaps(around) })
             ) {
                 // Every block, as the model answers a joined bubble's other columns as no text
                 group.map { Join(listOf(it), refused = true) }
@@ -674,12 +681,12 @@ class PageReader(
 
     /**
      * Whether text answered as a sign is drawn into the scene: [DRAWN_CHARACTERS] or more of them, in [lines] at least
-     * [DRAWN_GLYPH] times the page's glyph. Shorter or smaller ones are sound effects and stray strokes far more often
-     * than signs, so they go as any other region.
+     * [DRAWN_GLYPH] times the page's speech glyph. Shorter or smaller ones are sound effects and stray strokes far more
+     * often than signs, so they go as any other region.
      */
-    private fun isDrawn(original: String, lines: List<Box>, pageGlyph: Int) =
+    private fun isDrawn(original: String, lines: List<Box>, speechGlyph: Int) =
         characters(original) >= DRAWN_CHARACTERS && lines.isNotEmpty() &&
-            TextBlocks.glyphOf(lines) >= DRAWN_GLYPH * pageGlyph
+            TextBlocks.glyphOf(lines) >= DRAWN_GLYPH * speechGlyph
 
     private fun characters(text: String) = text.codePoints().filter(Character::isLetterOrDigit).count()
 
