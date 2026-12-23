@@ -277,8 +277,8 @@ class ChapterTranslationService(
         val result = run(plan, TranslationCaller(if (plan.keptOnly) Consent.KeptOnly else consent, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
-        if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
-        val rebuilt = plan.segments.rebuild(result.translations + plan.asWritten.associateWith { it }, plan.spec.to)
+        if (!TranslationPlanning.shows(result) || result.shown.isEmpty()) return Translation(prepared, status)
+        val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
         val title = shownName(result, TranslationSegments.lineOf(chapter.name))
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {

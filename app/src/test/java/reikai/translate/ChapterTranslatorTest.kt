@@ -620,6 +620,19 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // What a chapter held before Translate again is shown, apart from what it was answered: a page's next part reads only
+    // the new answers as its lead, and nothing old counts towards whole
+    @Test
+    fun `a chapter translated again shows its old answers apart from what it is answered`() = runTest {
+        val keys = spec().units.associateWith { ChapterTranslator.unitKey(spec(), it) }
+        cache.put(keys.values.associateWith { "Old" })
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        (result.translations to result.shown.values.toSet()) shouldBe (emptyMap<String, String>() to setOf("Old"))
+    }
+
     // A run killed under Translate again leaves its paid answers in the cache alone, its file still holding the old ones:
     // after a restart the answer paid since is read and filed over the old, and nothing is asked again
     @Test

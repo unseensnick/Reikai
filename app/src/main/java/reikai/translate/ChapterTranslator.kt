@@ -336,7 +336,11 @@ class TranslationCaller(val consent: Consent, val wanted: () -> Boolean) {
 
 /** A chapter's answers by unit text (fallback pieces included), what [TranslationSegments.rebuild] reads. */
 sealed interface ChapterTranslationResult {
+    /** What was answered, the lines the chapter counts as translated. */
     val translations: Map<String, String>
+
+    /** What to show: [translations], and for a chapter given Translate again what it held before for the rest. */
+    val shown: Map<String, String> get() = translations
 
     /** [engine] is the one that answered: the spec's own, or its backup's after it failed. */
     data class Translated(override val translations: Map<String, String>, val engine: String) :
@@ -348,9 +352,11 @@ sealed interface ChapterTranslationResult {
         val reason: Reason,
         override val translations: Map<String, String>,
         val error: TranslationResult.ErrorCode? = null,
-        /** Given Translate again, [translations] hold what it held before for lines not answered anew, shown so. */
-        val keptShown: Boolean = false,
-    ) : ChapterTranslationResult
+        /** Given Translate again, what it held before for lines not answered anew: shown, never counted. */
+        val previous: Map<String, String> = emptyMap(),
+    ) : ChapterTranslationResult {
+        override val shown: Map<String, String> get() = previous + translations
+    }
 
     /** [SETTINGS_CHANGED]: the engine's settings changed while a chunk was out, so the chapter is planned again. */
     // INCOMPLETE: the engine left some units unanswered; the rest are shown, and asked again only those are sent
@@ -440,7 +446,7 @@ class ChapterTranslator(
             short.reason,
             both.translations,
             short.error ?: result.error,
-            keptShown = (both as? ChapterTranslationResult.Original)?.keptShown == true,
+            previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
         )
     }
 
@@ -712,11 +718,11 @@ class ChapterTranslator(
             return (spec.lead + own).takeLast(count)
         }
 
-        fun byText(): Map<String, String> = previous + found
+        fun byText(): Map<String, String> = found.toMap()
 
         /** The chapter short of whole, shown with what it held before Translate again where it has any ([previous]). */
         fun original(reason: ChapterTranslationResult.Reason, error: TranslationResult.ErrorCode? = null) =
-            ChapterTranslationResult.Original(reason, byText(), error, keptShown = previous.keys.any { it !in found })
+            ChapterTranslationResult.Original(reason, byText(), error, previous = previous.filterKeys { it !in found })
     }
 
     private fun plainCovered(unit: String, found: Map<String, String>) =
